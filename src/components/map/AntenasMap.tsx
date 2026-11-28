@@ -2247,7 +2247,8 @@ export function AntenasMap(props: AntenasMapProps) {
       }
       if (
         typeof window !== 'undefined' &&
-        window.matchMedia?.('(pointer: coarse)').matches
+        (window.matchMedia?.('(pointer: coarse)').matches ||
+          document.documentElement.getAttribute('data-view-mode') === 'mobile')
       ) {
         const pad = 10;
         return map.queryRenderedFeatures(

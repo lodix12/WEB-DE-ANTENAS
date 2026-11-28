@@ -6,6 +6,7 @@ import {
   Download,
   LayoutGrid,
   Map as MapIcon,
+  Monitor,
   Moon,
   RadioTower,
   Smartphone,
@@ -43,6 +44,8 @@ export function AppHeader() {
   const {
     theme,
     toggleTheme,
+    isMobileView,
+    toggleViewMode,
     sectionsMenuOpen,
     setSectionsMenuOpen,
   } = useWorkspace();
@@ -289,39 +292,85 @@ export function AppHeader() {
               <span>Apariencia</span>
             </div>
 
-            <button
-              type="button"
-              id="theme-toggle-btn"
-              role="switch"
-              aria-checked={theme === 'dark'}
-              aria-label={
-                theme === 'dark'
-                  ? 'Cambiar a modo claro'
-                  : 'Cambiar a modo oscuro'
-              }
-              className="sections-theme-toggle"
-              onClick={toggleTheme}
-            >
-              <span className="sections-theme-left">
-                <span className="sections-nav-icon" aria-hidden="true">
-                  {theme === 'dark' ? <Moon size={17} /> : <Sun size={17} />}
+            <div className="sections-appearance-row">
+              <button
+                type="button"
+                id="theme-toggle-btn"
+                role="switch"
+                aria-checked={theme === 'dark'}
+                aria-label={
+                  theme === 'dark'
+                    ? 'Cambiar a modo claro'
+                    : 'Cambiar a modo oscuro'
+                }
+                title={
+                  theme === 'dark'
+                    ? 'Modo oscuro activo · Pulsa para cambiar a modo claro'
+                    : 'Modo claro activo · Pulsa para cambiar a modo oscuro'
+                }
+                className={`sections-theme-toggle sections-appearance-toggle${theme === 'dark' ? ' is-active' : ''}`}
+                onClick={toggleTheme}
+              >
+                <span className="sections-appearance-head">
+                  <span className="sections-nav-icon" aria-hidden="true">
+                    {theme === 'dark' ? <Moon size={16} /> : <Sun size={16} />}
+                  </span>
+                  <span
+                    className={`sections-switch-pill ${theme === 'dark' ? 'is-on' : ''}`}
+                    aria-hidden="true"
+                  >
+                    <span className="sections-switch-thumb" />
+                  </span>
                 </span>
                 <span className="sections-nav-copy">
                   <span className="sections-nav-title">Modo oscuro</span>
                   <span className="sections-nav-sub">
-                    {theme === 'dark'
-                      ? 'Activado · Pulsa para cambiar a modo claro'
-                      : 'Desactivado · Modo claro activo'}
+                    {theme === 'dark' ? 'Oscuro activo' : 'Modo claro'}
                   </span>
                 </span>
-              </span>
-              <span
-                className={`sections-switch-pill ${theme === 'dark' ? 'is-on' : ''}`}
-                aria-hidden="true"
+              </button>
+
+              <button
+                type="button"
+                id="view-mode-toggle-btn"
+                role="switch"
+                aria-checked={isMobileView}
+                aria-label={
+                  isMobileView
+                    ? 'Cambiar a versión de ordenador de sobremesa'
+                    : 'Cambiar a versión móvil'
+                }
+                title={
+                  isMobileView
+                    ? 'Versión móvil activa · Pulsa para cambiar a ordenador de sobremesa'
+                    : 'Ordenador de sobremesa activo · Pulsa para cambiar a versión móvil'
+                }
+                className={`sections-theme-toggle sections-appearance-toggle${isMobileView ? ' is-active' : ''}`}
+                onClick={toggleViewMode}
               >
-                <span className="sections-switch-thumb" />
-              </span>
-            </button>
+                <span className="sections-appearance-head">
+                  <span className="sections-nav-icon" aria-hidden="true">
+                    {isMobileView ? (
+                      <Smartphone size={16} />
+                    ) : (
+                      <Monitor size={16} />
+                    )}
+                  </span>
+                  <span
+                    className={`sections-switch-pill ${isMobileView ? 'is-on' : ''}`}
+                    aria-hidden="true"
+                  >
+                    <span className="sections-switch-thumb" />
+                  </span>
+                </span>
+                <span className="sections-nav-copy">
+                  <span className="sections-nav-title">Versión móvil</span>
+                  <span className="sections-nav-sub">
+                    {isMobileView ? 'Móvil activo' : 'Modo sobremesa'}
+                  </span>
+                </span>
+              </button>
+            </div>
           </section>
 
           {!isStandalone && (

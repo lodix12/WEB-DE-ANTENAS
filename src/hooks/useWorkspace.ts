@@ -12,10 +12,68 @@ import type {
 } from '../types/map';
 
 export type ThemeMode = 'light' | 'dark';
+export type ViewMode = 'mobile' | 'desktop';
+
+export const VIEW_MODE_STORAGE_KEY = 'radiomapa-view-mode';
+export const MOBILE_VIEW_MEDIA_QUERY = '(max-width: 860px)';
+export const DEFAULT_VIEWPORT_CONTENT =
+  'width=device-width, initial-scale=1.0, viewport-fit=cover';
+export const DESKTOP_VIEWPORT_CONTENT = 'width=1280, viewport-fit=cover';
+const DESKTOP_VIEWPORT_MIN_WIDTH = 1280;
+
+export function readStoredViewMode(
+  storage?: Pick<Storage, 'getItem'> | null,
+): ViewMode | null {
+  try {
+    const targetStorage =
+      storage === undefined
+        ? typeof window !== 'undefined'
+          ? window.localStorage
+          : null
+        : storage;
+    const saved = targetStorage?.getItem(VIEW_MODE_STORAGE_KEY);
+    if (saved === 'mobile' || saved === 'desktop') {
+      return saved;
+    }
+  } catch {
+    // Ignorar errores de acceso a localStorage (modo privado / restricciones)
+  }
+  return null;
+}
+
+export function resolveEffectiveViewMode(
+  override: ViewMode | null,
+  isViewportMobile: boolean,
+): ViewMode {
+  if (override === 'mobile' || override === 'desktop') {
+    return override;
+  }
+  return isViewportMobile ? 'mobile' : 'desktop';
+}
+
+export function resolveViewportMetaContent(
+  override: ViewMode | null,
+  screenWidth?: number,
+): string {
+  if (
+    override === 'desktop' &&
+    typeof screenWidth === 'number' &&
+    Number.isFinite(screenWidth) &&
+    screenWidth > 0 &&
+    screenWidth < DESKTOP_VIEWPORT_MIN_WIDTH
+  ) {
+    return DESKTOP_VIEWPORT_CONTENT;
+  }
+  return DEFAULT_VIEWPORT_CONTENT;
+}
 
 export interface WorkspaceContextValue {
   theme: ThemeMode;
   toggleTheme: () => void;
+  viewMode: ViewMode;
+  setViewMode: (mode: ViewMode) => void;
+  toggleViewMode: () => void;
+  isMobileView: boolean;
   styleId: OpenFreeMapStyleOption['id'];
   setStyleId: (id: OpenFreeMapStyleOption['id']) => void;
 

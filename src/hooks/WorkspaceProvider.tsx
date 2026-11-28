@@ -26,8 +26,14 @@ import {
   matchesAntennaBandsFilter,
 } from './useAntenasData';
 import {
+  MOBILE_VIEW_MEDIA_QUERY,
+  VIEW_MODE_STORAGE_KEY,
   WorkspaceContext,
+  readStoredViewMode,
+  resolveEffectiveViewMode,
+  resolveViewportMetaContent,
   type ThemeMode,
+  type ViewMode,
   type WorkspaceContextValue,
 } from './useWorkspace';
 
@@ -43,6 +49,13 @@ function getInitialTheme(): ThemeMode {
     : 'light';
 }
 
+function detectInitialViewportMobile(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia(MOBILE_VIEW_MEDIA_QUERY).matches;
+}
+
 function getInitialStyleId(): OpenFreeMapStyleOption['id'] {
   if (typeof window !== 'undefined') {
     const saved = window.localStorage.getItem(MAP_STYLE_STORAGE_KEY);
@@ -53,6 +66,12 @@ function getInitialStyleId(): OpenFreeMapStyleOption['id'] {
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+  const [viewModeOverride, setViewModeOverride] = useState<ViewMode | null>(
+    () => readStoredViewMode(),
+  );
+  const [isViewportMobile, setIsViewportMobile] = useState<boolean>(
+    detectInitialViewportMobile,
+  );
   const [styleId, setStyleIdState] =
     useState<OpenFreeMapStyleOption['id']>(getInitialStyleId);
 
@@ -88,6 +107,30 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [gpsLoading, setGpsLoading] = useState<boolean>(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
 
+  const viewMode: ViewMode = resolveEffectiveViewMode(
+    viewModeOverride,
+    isViewportMobile,
+  );
+  const isMobileView = viewMode === 'mobile';
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mediaQuery = window.matchMedia(MOBILE_VIEW_MEDIA_QUERY);
+    const syncViewport = () => {
+      setIsViewportMobile(mediaQuery.matches);
+    };
+    syncViewport();
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', syncViewport);
+      return () => {
+        mediaQuery.removeEventListener('change', syncViewport);
+      };
+    }
+    return undefined;
+  }, []);
+
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
@@ -100,6 +143,40 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
   }, [theme]);
 
+  useEffect(() => {
+    if (viewModeOverride === 'mobile' || viewModeOverride === 'desktop') {
+      document.documentElement.setAttribute('data-view-mode', viewModeOverride);
+      try {
+        window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, viewModeOverride);
+      } catch {
+        // Ignorar errores de almacenamiento local
+      }
+    } else {
+      document.documentElement.removeAttribute('data-view-mode');
+    }
+
+    const metaViewport = document.querySelector('meta[name="viewport"]');
+    if (metaViewport) {
+      const nextViewportContent = resolveViewportMetaContent(
+        viewModeOverride,
+        window.screen?.width,
+      );
+      if (metaViewport.getAttribute('content') !== nextViewportContent) {
+        metaViewport.setAttribute('content', nextViewportContent);
+      }
+    }
+
+    if (viewModeOverride !== null && typeof window !== 'undefined') {
+      const frame = window.requestAnimationFrame(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      return () => {
+        window.cancelAnimationFrame(frame);
+      };
+    }
+    return undefined;
+  }, [viewModeOverride]);
+
   const toggleTheme = useCallback(() => {
     setTheme((prev) => {
       const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
@@ -111,6 +188,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       return next;
     });
   }, []);
+
+  const setViewMode = useCallback((mode: ViewMode) => {
+    setViewModeOverride(mode);
+  }, []);
+
+  const toggleViewMode = useCallback(() => {
+    setViewModeOverride((prev) => {
+      const current = resolveEffectiveViewMode(prev, isViewportMobile);
+      return current === 'mobile' ? 'desktop' : 'mobile';
+    });
+  }, [isViewportMobile]);
 
   const setStyleId = useCallback((id: OpenFreeMapStyleOption['id']) => {
     setStyleIdState(id);
@@ -340,6 +428,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     () => ({
       theme,
       toggleTheme,
+      viewMode,
+      setViewMode,
+      toggleViewMode,
+      isMobileView,
       styleId,
       setStyleId,
       searchQuery,
@@ -401,6 +493,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [
       theme,
       toggleTheme,
+      viewMode,
+      setViewMode,
+      toggleViewMode,
+      isMobileView,
       styleId,
       setStyleId,
       searchQuery,

@@ -1,0 +1,271 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import appHeaderRawSource from '../components/ui/AppHeader.tsx?raw';
+import filterPanelRawSource from '../components/ui/FilterPanel.tsx?raw';
+import { RootLayout } from '../components/ui/RootLayout';
+import type { AntenasDataset } from '../types/antena';
+import mapaViewRawSource from '../views/MapaView.tsx?raw';
+import {
+  DEFAULT_VIEWPORT_CONTENT,
+  DESKTOP_VIEWPORT_CONTENT,
+  VIEW_MODE_STORAGE_KEY,
+  readStoredViewMode,
+  resolveEffectiveViewMode,
+  resolveViewportMetaContent,
+} from './useWorkspace';
+import { WorkspaceProvider } from './WorkspaceProvider';
+
+function createMinimalDataset(): AntenasDataset {
+  return {
+    updatedAt: '2026-11-28T04:00:00Z',
+    sourceUrl: 'https://geoportal.minetur.gob.es/VCTEL/vcne.do',
+    total: 1,
+    crawlStats: {
+      requestsCount: 1,
+      durationSeconds: 1,
+      gridBoxesVisited: 1,
+      subdividedBoxes: 0,
+      zoomParam: 7,
+      delaySeconds: 0.5,
+    },
+    operators: {
+      movistar: {
+        key: 'movistar',
+        name: 'Movistar (Telefónica)',
+        count: 1,
+        legalEntities: ['TELEFONICA MOVILES ESPAÑA, S.A.U.'],
+      },
+      orange: {
+        key: 'orange',
+        name: 'Orange (MasOrange)',
+        count: 0,
+        legalEntities: [],
+      },
+      vodafone: {
+        key: 'vodafone',
+        name: 'Vodafone España',
+        count: 0,
+        legalEntities: [],
+      },
+      digi: {
+        key: 'digi',
+        name: 'DIGI Spain',
+        count: 0,
+        legalEntities: [],
+      },
+      otros: {
+        key: 'otros',
+        name: 'Otros Operadores',
+        count: 0,
+        legalEntities: [],
+      },
+    },
+    provinces: [
+      {
+        provincia: 'MADRID',
+        count: 1,
+        byOperator: { movistar: 1 },
+      },
+    ],
+    antenas: [
+      {
+        id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2800001',
+        gid: '2800001',
+        op: 'movistar',
+        opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+        lat: 40.4168,
+        lon: -3.7038,
+        dir: 'GRAN VIA 28',
+        mun: 'MADRID',
+        prov: 'MADRID',
+      },
+    ],
+  };
+}
+
+async function renderAppHeaderHtml(): Promise<string> {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  queryClient.setQueryData(['antenas-dataset'], createMinimalDataset());
+  queryClient.setQueryData(['novedades-dataset'], {
+    updatedAt: '2026-11-28T04:00:00Z',
+    previousUpdatedAt: '2026-11-27T04:00:00Z',
+    total: 0,
+    nuevasAntenasCount: 0,
+    nuevasFrecuenciasCount: 0,
+    items: [],
+  });
+  queryClient.setQueryData(['eliminaciones-dataset'], {
+    updatedAt: '2026-11-28T04:00:00Z',
+    previousUpdatedAt: '2026-11-27T04:00:00Z',
+    total: 0,
+    antenasEliminadasCount: 0,
+    frecuenciasEliminadasCount: 0,
+    items: [],
+  });
+  queryClient.setQueryData(['scan-status'], null);
+
+  const root = createRootRoute({ component: RootLayout });
+  const stubRoute = createRoute({
+    getParentRoute: () => root,
+    path: '/novedades',
+    component: () => createElement('main', null, 'Novedades'),
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([stubRoute]),
+    history: createMemoryHistory({ initialEntries: ['/novedades'] }),
+  });
+  await router.load();
+
+  return renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(
+        WorkspaceProvider,
+        null,
+        createElement(RouterProvider, { router }),
+      ),
+    ),
+  );
+}
+
+describe('Modo Versión Móvil / Ordenador de Sobremesa (switch en menú de Secciones)', () => {
+  it('resuelve correctamente almacenamiento local, detección automática y meta viewport', () => {
+    expect(
+      readStoredViewMode({
+        getItem: (key) => (key === VIEW_MODE_STORAGE_KEY ? 'mobile' : null),
+      }),
+    ).toBe('mobile');
+
+    expect(
+      readStoredViewMode({
+        getItem: (key) => (key === VIEW_MODE_STORAGE_KEY ? 'desktop' : null),
+      }),
+    ).toBe('desktop');
+
+    expect(
+      readStoredViewMode({
+        getItem: () => 'invalid-value',
+      }),
+    ).toBeNull();
+
+    expect(
+      readStoredViewMode({
+        getItem: () => {
+          throw new Error('storage blocked');
+        },
+      }),
+    ).toBeNull();
+
+    expect(resolveEffectiveViewMode(null, true)).toBe('mobile');
+    expect(resolveEffectiveViewMode(null, false)).toBe('desktop');
+    expect(resolveEffectiveViewMode('mobile', false)).toBe('mobile');
+    expect(resolveEffectiveViewMode('desktop', true)).toBe('desktop');
+
+    expect(resolveViewportMetaContent('desktop', 390)).toBe(
+      DESKTOP_VIEWPORT_CONTENT,
+    );
+    expect(resolveViewportMetaContent('desktop', 1440)).toBe(
+      DEFAULT_VIEWPORT_CONTENT,
+    );
+    expect(resolveViewportMetaContent('mobile', 390)).toBe(
+      DEFAULT_VIEWPORT_CONTENT,
+    );
+    expect(resolveViewportMetaContent(null, 390)).toBe(
+      DEFAULT_VIEWPORT_CONTENT,
+    );
+  });
+
+  it('renderiza #view-mode-toggle-btn a la derecha de #theme-toggle-btn en la misma fila (.sections-appearance-row) en AppHeader', async () => {
+    const html = await renderAppHeaderHtml();
+
+    const rowStart = html.indexOf('class="sections-appearance-row"');
+    const themeBtnIdx = html.indexOf('id="theme-toggle-btn"');
+    const viewModeBtnIdx = html.indexOf('id="view-mode-toggle-btn"');
+    const pwaSectionIdx = html.indexOf('Aplicación móvil');
+
+    expect(rowStart).toBeGreaterThan(-1);
+    expect(themeBtnIdx).toBeGreaterThan(rowStart);
+    expect(viewModeBtnIdx).toBeGreaterThan(themeBtnIdx);
+    if (pwaSectionIdx !== -1) {
+      expect(pwaSectionIdx).toBeGreaterThan(viewModeBtnIdx);
+    }
+
+    expect(html).toContain('role="switch"');
+    expect(html).toContain('Modo oscuro');
+    expect(html).toContain('Versión móvil');
+    expect(html).toContain('Modo sobremesa');
+    expect(html).toContain('Cambiar a versión móvil');
+
+    expect(appHeaderRawSource).toContain('id="view-mode-toggle-btn"');
+    expect(appHeaderRawSource).toContain('toggleViewMode');
+    expect(appHeaderRawSource).toContain(
+      'Cambiar a versión de ordenador de sobremesa',
+    );
+  });
+
+  it('define rejilla de 2 columnas en la misma línea (.sections-appearance-row) y overrides de data-view-mode en los 4 archivos CSS', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(
+      /* @vite-ignore */ fsSpecifier
+    )) as {
+      readFileSync: (path: URL, encoding: 'utf-8') => string;
+    };
+    const indexCssRawSource = readFileSync(
+      new URL('../styles/index.css', import.meta.url),
+      'utf-8',
+    );
+    const mapCssRawSource = readFileSync(
+      new URL('../styles/map.css', import.meta.url),
+      'utf-8',
+    );
+    const unico5gCssRawSource = readFileSync(
+      new URL('../styles/unico5g.css', import.meta.url),
+      'utf-8',
+    );
+    const cnmcCssRawSource = readFileSync(
+      new URL('../styles/cnmc.css', import.meta.url),
+      'utf-8',
+    );
+
+    expect(indexCssRawSource).toMatch(
+      /\.sections-appearance-row\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/,
+    );
+    expect(indexCssRawSource).toContain("html[data-view-mode='mobile'] .mobile-controls-bar");
+    expect(indexCssRawSource).toContain("html[data-view-mode='mobile'] .desktop-floating-controls");
+    expect(indexCssRawSource).toContain("html[data-view-mode='desktop'] .desktop-floating-controls");
+    expect(indexCssRawSource).toContain("html[data-view-mode='desktop'] .mobile-controls-bar");
+    expect(indexCssRawSource).toContain("html[data-view-mode='desktop'] .filter-sidebar");
+    expect(indexCssRawSource).toContain("html[data-view-mode='mobile'] .station-drawer");
+    expect(indexCssRawSource).toContain("html[data-view-mode='desktop'] .station-drawer");
+
+    expect(mapCssRawSource).toContain("html[data-view-mode='mobile'] .map-tool-btn-label");
+    expect(mapCssRawSource).toContain("html[data-view-mode='desktop'] .map-tool-btn-label");
+    expect(mapCssRawSource).toContain("html[data-view-mode='mobile'] .antenas-map-root .maplibregl-ctrl-scale");
+    expect(mapCssRawSource).toContain("html[data-view-mode='desktop'] .antenas-map-root .maplibregl-ctrl-scale");
+
+    expect(unico5gCssRawSource).toContain("html[data-view-mode='mobile'] .unico-checkbox-grid");
+    expect(unico5gCssRawSource).toContain("html[data-view-mode='desktop'] .unico-checkbox-grid");
+
+    expect(cnmcCssRawSource).toContain("html[data-view-mode='mobile'] .cnmc-kpi-grid");
+    expect(cnmcCssRawSource).toContain("html[data-view-mode='desktop'] .cnmc-kpi-grid");
+  });
+
+  it('conecta isMobileView desde MapaView hacia FilterPanel para cerrar correctamente el panel en modo forzado', () => {
+    expect(mapaViewRawSource).toContain('isMobileView');
+    expect(mapaViewRawSource).toContain('isMobileView={isMobileView}');
+    expect(filterPanelRawSource).toContain('isMobileView?: boolean');
+    expect(filterPanelRawSource).toContain('const effectiveMobile =');
+  });
+});

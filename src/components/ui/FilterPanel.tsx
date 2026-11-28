@@ -56,6 +56,7 @@ export interface FilterPanelProps {
   facetCounts?: MapFilterFacetCounts;
   collapsed: boolean;
   mobileOpen: boolean;
+  isMobileView?: boolean;
   onCollapseDesktop: () => void;
   onCloseMobile: () => void;
 
@@ -94,6 +95,7 @@ export function FilterPanel({
   facetCounts,
   collapsed,
   mobileOpen,
+  isMobileView,
   onCollapseDesktop,
   onCloseMobile,
   searchQuery,
@@ -389,10 +391,11 @@ export function FilterPanel({
   }
 
   function handleClosePanel() {
-    if (
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(max-width: 860px)').matches
-    ) {
+    const effectiveMobile =
+      isMobileView ??
+      (typeof window !== 'undefined' &&
+        Boolean(window.matchMedia?.('(max-width: 860px)').matches));
+    if (effectiveMobile) {
       onCloseMobile();
     } else {
       onCollapseDesktop();

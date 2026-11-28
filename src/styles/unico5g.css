@@ -456,3 +456,119 @@
     font-size: 12px;
   }
 }
+
+/* ==========================================================================
+   Modo de Vista Manual (Versión Móvil / Ordenador de Sobremesa)
+   ========================================================================== */
+
+html[data-view-mode='mobile'] .page-container.unico-simple-page {
+  max-width: 480px;
+}
+
+html[data-view-mode='mobile'] .unico-top-tabs-row {
+  padding: 4px 16px 6px;
+}
+
+html[data-view-mode='mobile'] .unico-filter-card-body {
+  padding: 14px 16px 18px;
+}
+
+html[data-view-mode='mobile'] .unico-pie-card {
+  padding: 20px 18px;
+}
+
+html[data-view-mode='mobile'] .unico-pie-layout {
+  grid-template-columns: 1fr;
+  gap: 18px;
+}
+
+html[data-view-mode='mobile'] .unico-pie-svg {
+  width: 192px;
+  height: 192px;
+}
+
+html[data-view-mode='mobile'] .unico-declared-card {
+  padding: 18px 16px 20px;
+}
+
+html[data-view-mode='mobile'] .unico-checkbox-grid,
+html[data-view-mode='mobile'] .unico-checkbox-grid.is-comunidades {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 10px;
+}
+
+html[data-view-mode='mobile'] .unico-check-label {
+  font-size: 12.5px;
+  gap: 7px;
+}
+
+html[data-view-mode='mobile'] .unico-underline-tab {
+  padding: 10px 9px;
+  font-size: 13px;
+}
+
+html[data-view-mode='mobile'] .unico-fase-tab {
+  padding: 4px 9px;
+  font-size: 12px;
+}
+
+html[data-view-mode='desktop'] .page-container.unico-simple-page {
+  max-width: 1020px;
+  gap: 18px;
+}
+
+html[data-view-mode='desktop'] .unico-top-tabs-row {
+  padding: 2px 20px 0;
+}
+
+html[data-view-mode='desktop'] .unico-filter-card-body {
+  padding: 16px 20px 20px;
+}
+
+html[data-view-mode='desktop'] .unico-checkbox-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+html[data-view-mode='desktop'] .unico-checkbox-grid.is-comunidades {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+html[data-view-mode='desktop'] .unico-check-label {
+  font-size: 13px;
+  gap: 8px;
+}
+
+html[data-view-mode='desktop'] .unico-underline-tab {
+  padding: 12px 12px;
+  font-size: 13.5px;
+}
+
+html[data-view-mode='desktop'] .unico-band-tabs .unico-underline-tab {
+  padding: 8px 10px 10px;
+  font-size: 13px;
+}
+
+html[data-view-mode='desktop'] .unico-fase-tab {
+  padding: 4px 11px;
+  font-size: 12.5px;
+}
+
+html[data-view-mode='desktop'] .unico-pie-card {
+  padding: 24px 28px;
+}
+
+html[data-view-mode='desktop'] .unico-pie-layout {
+  grid-template-columns: minmax(190px, 0.92fr) minmax(230px, 1.08fr);
+  gap: 28px;
+}
+
+html[data-view-mode='desktop'] .unico-pie-svg {
+  width: 214px;
+  height: 214px;
+}
+
+html[data-view-mode='desktop'] .unico-declared-card {
+  padding: 22px 24px 24px;
+}

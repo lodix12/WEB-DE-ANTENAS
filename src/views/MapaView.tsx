@@ -75,6 +75,7 @@ export function MapaView() {
     toggleShowUnicoProjects,
     sectionsMenuOpen,
     setSectionsMenuOpen,
+    isMobileView,
     focusAntennaOnMap,
   } = useWorkspace();
 
@@ -86,6 +87,7 @@ export function MapaView() {
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
   const [highlightedAntenna, setHighlightedAntenna] =
     useState<HighlightedAntennaTarget | null>(null);
+  const effectiveMobilePanelOpen = isMobileView && mobilePanelOpen;
 
   useEffect(() => {
     document.title =
@@ -102,7 +104,7 @@ export function MapaView() {
   }, []);
 
   useEffect(() => {
-    if (!mobilePanelOpen) {
+    if (!effectiveMobilePanelOpen) {
       return;
     }
 
@@ -116,7 +118,7 @@ export function MapaView() {
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [mobilePanelOpen]);
+  }, [effectiveMobilePanelOpen]);
 
   // Soporte de enlace directo #/?gid=3600449&id=... y respaldo por coordenadas #/?lat=...&lon=...
   useEffect(() => {
@@ -436,7 +438,7 @@ export function MapaView() {
         Mapa Interactivo de Estaciones Base y Antenas Móviles en España
       </h1>
 
-      {mobilePanelOpen && (
+      {effectiveMobilePanelOpen && (
         <div
           className="mobile-backdrop"
           onClick={() => setMobilePanelOpen(false)}
@@ -449,7 +451,8 @@ export function MapaView() {
         filteredAntenas={filteredAntenas}
         facetCounts={facetCounts}
         collapsed={sidebarCollapsed}
-        mobileOpen={mobilePanelOpen}
+        mobileOpen={effectiveMobilePanelOpen}
+        isMobileView={isMobileView}
         onCollapseDesktop={() => setSidebarCollapsed(true)}
         onCloseMobile={() => setMobilePanelOpen(false)}
         searchQuery={searchQuery}

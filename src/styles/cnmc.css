@@ -1282,3 +1282,96 @@
     font-size: 19px;
   }
 }
+
+/* ==========================================================================
+   Modo de Vista Manual (Versión Móvil / Ordenador de Sobremesa)
+   ========================================================================== */
+
+html[data-view-mode='mobile'] .page-container.cnmc-page {
+  max-width: 480px;
+}
+
+html[data-view-mode='mobile'] .cnmc-hero-actions {
+  align-items: flex-start;
+}
+
+html[data-view-mode='mobile'] .cnmc-year-inputs-row {
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+}
+
+html[data-view-mode='mobile'] .cnmc-dual-slider-wrap {
+  grid-column: 1 / -1;
+  order: 3;
+}
+
+html[data-view-mode='mobile'] .cnmc-controls-body {
+  padding: 14px 15px 16px;
+}
+
+html[data-view-mode='mobile'] .cnmc-chart-card,
+html[data-view-mode='mobile'] .cnmc-share-card,
+html[data-view-mode='mobile'] .cnmc-table-card {
+  padding: 16px 15px 18px;
+}
+
+html[data-view-mode='mobile'] .cnmc-api-meta-grid {
+  grid-template-columns: 1fr;
+}
+
+html[data-view-mode='mobile'] .cnmc-api-summary-meta {
+  display: none;
+}
+
+html[data-view-mode='mobile'] .cnmc-kpi-grid {
+  grid-template-columns: 1fr;
+}
+
+html[data-view-mode='mobile'] .cnmc-kpi-value {
+  font-size: 19px;
+}
+
+html[data-view-mode='desktop'] .page-container.cnmc-page {
+  max-width: 1120px;
+  gap: 20px;
+}
+
+html[data-view-mode='desktop'] .cnmc-hero-actions {
+  align-items: flex-end;
+}
+
+html[data-view-mode='desktop'] .cnmc-year-inputs-row {
+  grid-template-columns: auto 1fr auto;
+  gap: 16px;
+}
+
+html[data-view-mode='desktop'] .cnmc-dual-slider-wrap {
+  grid-column: auto;
+  order: 0;
+}
+
+html[data-view-mode='desktop'] .cnmc-controls-body {
+  padding: 18px 20px 20px;
+}
+
+html[data-view-mode='desktop'] .cnmc-chart-card,
+html[data-view-mode='desktop'] .cnmc-share-card,
+html[data-view-mode='desktop'] .cnmc-table-card {
+  padding: 20px 22px 22px;
+}
+
+html[data-view-mode='desktop'] .cnmc-api-meta-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+html[data-view-mode='desktop'] .cnmc-api-summary-meta {
+  display: inline;
+}
+
+html[data-view-mode='desktop'] .cnmc-kpi-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+html[data-view-mode='desktop'] .cnmc-kpi-value {
+  font-size: 21px;
+}
