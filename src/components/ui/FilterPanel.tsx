@@ -131,7 +131,7 @@ export function FilterPanel({
   const [highlightRemainingSec, setHighlightRemainingSec] = useState<
     number | null
   >(null);
-  const codeSearchSectionRef = useRef<HTMLElement | null>(null);
+  const codeSearchSectionRef = useRef<HTMLDivElement | null>(null);
 
   const parsedCoords = useMemo(
     () => parseCoordinateInput(searchQuery),
@@ -594,13 +594,10 @@ export function FilterPanel({
       </div>
 
       <div className="sidebar-scroll">
-        {/* Búsqueda instantánea + Coordenadas WGS84 + Buscador específico por código */}
-        <section className="panel-section" ref={codeSearchSectionRef}>
-          <div className="field-label">
-            <span>Búsqueda o Coordenadas WGS84</span>
-          </div>
-
-          <div className="search-inputs-row">
+        {/* Búsqueda instantánea + Coordenadas WGS84 + Buscador por código + Comunidad Autónoma y Provincia */}
+        <section className="panel-section filter-search-territorial-section">
+          <div className="search-filter-group" ref={codeSearchSectionRef}>
+            <div className="search-inputs-row">
             <div className="search-input-field">
               <label htmlFor="map-search-input" className="sub-field-label">
                 Buscador general
@@ -880,13 +877,8 @@ export function FilterPanel({
               </button>
             </div>
           )}
-        </section>
-
-        {/* Comunidad Autónoma y Provincia */}
-        <section className="panel-section">
-          <div className="field-label">
-            <span>Ámbito Territorial</span>
           </div>
+
           <div className="territorial-selects-stack">
             <div className="territorial-select-field">
               <label htmlFor="map-ccaa-select" className="sub-field-label">

@@ -1932,6 +1932,16 @@ code {
   padding-bottom: 0;
 }
 
+.filter-search-territorial-section {
+  gap: 8px;
+}
+
+.search-filter-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .form-grid-2,
 .field-row-2 {
   display: grid;
@@ -2021,7 +2031,11 @@ code {
   font-size: 11px;
   font-weight: 600;
   color: var(--text-secondary);
-  line-height: 1.25;
+  line-height: 1.35;
+  padding-bottom: 1px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
 }
 
 /* Map Stage */

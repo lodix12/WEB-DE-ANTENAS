@@ -9426,10 +9426,11 @@ describe('Mapa — FilterPanel: fila compacta "Exclusivamente" + Reset permanent
     const idleHtml = renderPanel(false, false);
     const headerPart = idleHtml.split('<div class="sidebar-scroll">')[0] ?? '';
     const searchSection =
-      idleHtml.split('Búsqueda o Coordenadas WGS84')[1]?.split('</section>')[0] ?? '';
+      idleHtml.split('<div class="sidebar-scroll">')[1]?.split('</section>')[0] ?? '';
     const bandsActionsPart = idleHtml.split('class="bands-actions-row"')[1] ?? '';
 
     expect(headerPart).not.toContain('id="sidebar-collapse-btn"');
+    expect(searchSection).toContain('id="map-search-input"');
     expect(searchSection).not.toContain('id="map-reset-filters-btn"');
     expect(searchSection).not.toContain('Restablecer');
 
@@ -9448,7 +9449,8 @@ describe('Mapa — FilterPanel: fila compacta "Exclusivamente" + Reset permanent
     // 2. Con filtros activos: NO aparece ningún botón Reset arriba en búsqueda; solo el único permanente en la fila de Exclusivamente
     const activeHtml = renderPanel(true, true);
     const activeSearchSection =
-      activeHtml.split('Búsqueda o Coordenadas WGS84')[1]?.split('</section>')[0] ?? '';
+      activeHtml.split('<div class="sidebar-scroll">')[1]?.split('</section>')[0] ?? '';
+    expect(activeSearchSection).toContain('id="map-search-input"');
     expect(activeSearchSection).not.toContain('id="map-reset-filters-btn"');
     expect(activeSearchSection).not.toContain('Restablecer');
     expect(activeHtml.match(/id="map-reset-filters-btn"/g)).toHaveLength(1);
@@ -10995,4 +10997,79 @@ describe('Mapa — FilterPanel: filtro UNICO 5G compacto a la derecha de "Exclus
   });
 });
 
+describe('Mapa — FilterPanel: eliminación de títulos "Búsqueda o Coordenadas WGS84" y "Ámbito Territorial", bloque unificado sin separación y 4 subtítulos subrayados', () => {
+  it('elimina ambos títulos, une búsqueda y territorio en la misma sección sin separador y subraya los 4 subtítulos .sub-field-label', async () => {
+    const sample = createSampleCustomDataset();
+    const derived = buildDerivedAntenasStructures(sample);
 
+    const html = renderToStaticMarkup(
+      createElement(FilterPanel, {
+        derived,
+        filteredAntenas: derived.dataset.antenas,
+        collapsed: false,
+        mobileOpen: false,
+        onCollapseDesktop: () => {},
+        onCloseMobile: () => {},
+        searchQuery: '',
+        onSearchChange: () => {},
+        selectedComunidad: '',
+        onComunidadChange: () => {},
+        selectedProvince: '',
+        onProvinceChange: () => {},
+        selectedBands: [],
+        onToggleBand: () => {},
+        onClearBands: () => {},
+        exclusiveBands: false,
+        onExclusiveBandsChange: () => {},
+        activeOperators: [...OPERATOR_ORDER],
+        onToggleOperator: () => {},
+        onSelectAllOperators: () => {},
+        onClearAllOperators: () => {},
+        hasActiveFilters: false,
+        onResetFilters: () => {},
+        onFlyTo: () => {},
+      }),
+    );
+
+    // 1. Títulos eliminados
+    expect(html).not.toContain('Búsqueda o Coordenadas WGS84');
+    expect(html).not.toContain('Ámbito Territorial');
+
+    // 2. Ambos tipos de filtros en una única sección .filter-search-territorial-section sin </section> intermedio
+    expect(html).toContain('class="panel-section filter-search-territorial-section"');
+    const unifiedSection =
+      html.split('class="panel-section filter-search-territorial-section"')[1]?.split('</section>')[0] ??
+      '';
+    expect(unifiedSection).toContain('class="search-inputs-row"');
+    expect(unifiedSection).toContain('class="territorial-selects-stack"');
+    expect(unifiedSection).toContain('id="map-search-input"');
+    expect(unifiedSection).toContain('id="map-code-search-input"');
+    expect(unifiedSection).toContain('id="map-ccaa-select"');
+    expect(unifiedSection).toContain('id="map-province-select"');
+    expect(unifiedSection).not.toContain('class="field-label"');
+
+    // 3. Los 4 subtítulos presentes con la clase .sub-field-label
+    const subLabelMatches = unifiedSection.match(/class="sub-field-label"/g) ?? [];
+    expect(subLabelMatches).toHaveLength(4);
+    expect(unifiedSection).toContain('for="map-search-input" class="sub-field-label">Buscador general</label>');
+    expect(unifiedSection).toContain('for="map-code-search-input" class="sub-field-label">Código antena</label>');
+    expect(unifiedSection).toContain('for="map-ccaa-select" class="sub-field-label">Comunidad autónoma</label>');
+    expect(unifiedSection).toContain('for="map-province-select" class="sub-field-label">Provincia</label>');
+
+    // 4. Reglas CSS: sección unificada compacta y subrayado en .sub-field-label
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const indexCssSource = readFileSync(
+      new URL('../styles/index.css', import.meta.url),
+      'utf-8',
+    );
+    expect(indexCssSource).toMatch(
+      /\.filter-search-territorial-section\s*\{[^}]*gap:\s*8px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.sub-field-label\s*\{[^}]*text-decoration:\s*underline;/s,
+    );
+  });
+});
