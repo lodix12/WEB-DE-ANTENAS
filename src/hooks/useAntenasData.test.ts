@@ -10110,7 +10110,7 @@ describe('Mapa — Buscador específico por código de antena en la misma fila +
     expect(antenasMapRawSource).toContain('requestAnimationFrame');
 
     expect(indexCssSource).toMatch(
-      /\.search-inputs-row\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1\.12fr\)\s+minmax\(0,\s*1fr\);/s,
+      /\.search-inputs-row\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);[^}]*gap:\s*8px;/s,
     );
     expect(indexCssSource).toContain('.search-code-input');
     expect(indexCssSource).toContain('.code-highlight-banner');
@@ -11056,7 +11056,7 @@ describe('Mapa — FilterPanel: eliminación de títulos "Búsqueda o Coordenada
     expect(unifiedSection).toContain('for="map-ccaa-select" class="sub-field-label">Comunidad autónoma</label>');
     expect(unifiedSection).toContain('for="map-province-select" class="sub-field-label">Provincia</label>');
 
-    // 4. Reglas CSS: sección unificada compacta y subrayado en .sub-field-label
+    // 4. Reglas CSS: cuadrícula simétrica 2×2 (mismo ancho, alto 34px y gap 8px) y subrayado en .sub-field-label
     const fsSpecifier = 'node:fs';
     const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
       readFileSync: (path: URL, encoding: string) => string;
@@ -11067,6 +11067,18 @@ describe('Mapa — FilterPanel: eliminación de títulos "Búsqueda o Coordenada
     );
     expect(indexCssSource).toMatch(
       /\.filter-search-territorial-section\s*\{[^}]*gap:\s*8px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.search-inputs-row\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);[^}]*gap:\s*8px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.territorial-selects-stack\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);[^}]*gap:\s*8px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.search-input-compact\s*\{[^}]*height:\s*34px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.territorial-select-control\s*\{[^}]*height:\s*34px;/s,
     );
     expect(indexCssSource).toMatch(
       /\.sub-field-label\s*\{[^}]*text-decoration:\s*underline;/s,

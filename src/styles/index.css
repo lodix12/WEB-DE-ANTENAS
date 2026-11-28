@@ -802,11 +802,11 @@ code {
   color: var(--accent-primary);
 }
 
-/* Fila paralela: Buscador general acortado + Buscador específico por código de antena */
+/* Fila paralela simétrica: Buscador general + Buscador específico por código de antena */
 .search-inputs-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
-  gap: 7px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
   align-items: end;
 }
 
@@ -1976,7 +1976,7 @@ code {
 
 .filter-sidebar .territorial-select-control,
 .territorial-select-control {
-  height: 33px;
+  height: 34px;
   background-color: #e8d5c0;
   border-color: #c9ab8b;
   color: #2c1e12;
