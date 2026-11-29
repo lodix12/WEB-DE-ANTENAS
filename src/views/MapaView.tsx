@@ -21,10 +21,7 @@ import {
 import { useUnico5gData } from '../hooks/useUnico5gData';
 import { useWorkspace } from '../hooks/useWorkspace';
 import type { AntennaRecord } from '../types/antena';
-import {
-  CODE_HIGHLIGHT_DURATION_MS,
-  type HighlightedAntennaTarget,
-} from '../types/map';
+import { CODE_HIGHLIGHT_DURATION_MS } from '../types/map';
 
 export function MapaView() {
   const { derived, isLoading, isError, error, refetch } = useAntenasData();
@@ -59,6 +56,10 @@ export function MapaView() {
     resetAllFilters,
     selectedAntenna,
     setSelectedAntenna,
+    highlightedAntenna,
+    highlightAntennaTimed,
+    togglePermanentHighlight,
+    clearHighlightedAntenna,
     flyToTarget,
     triggerFlyTo,
     measurePoints,
@@ -81,26 +82,14 @@ export function MapaView() {
 
   const searchParams = useSearch({ from: '/' });
   const appliedGidRef = useRef<string | null>(null);
-  const highlightTimerRef = useRef<number | null>(null);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
-  const [highlightedAntenna, setHighlightedAntenna] =
-    useState<HighlightedAntennaTarget | null>(null);
   const effectiveMobilePanelOpen = isMobileView && mobilePanelOpen;
 
   useEffect(() => {
     document.title =
       'Redes Moviles España · Mapa Interactivo de Antenas de Redes Móviles';
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (highlightTimerRef.current !== null) {
-        window.clearTimeout(highlightTimerRef.current);
-        highlightTimerRef.current = null;
-      }
-    };
   }, []);
 
   useEffect(() => {
@@ -280,14 +269,6 @@ export function MapaView() {
     unicoDeclaredIds: activeUnicoDeclaredIds,
   });
 
-  const clearHighlightedAntenna = useCallback(() => {
-    if (highlightTimerRef.current !== null) {
-      window.clearTimeout(highlightTimerRef.current);
-      highlightTimerRef.current = null;
-    }
-    setHighlightedAntenna(null);
-  }, []);
-
   const handleLocateAntennaByCode = useCallback(
     (antenna: AntennaRecord, matchedCode: string) => {
       // No filtrar ni ocultar las demás antenas: solo relajar filtros previos si impiden ver esta antena
@@ -326,28 +307,8 @@ export function MapaView() {
         }
       }
 
-      if (highlightTimerRef.current !== null) {
-        window.clearTimeout(highlightTimerRef.current);
-      }
-
-      const startedAt = Date.now();
-      const expiresAt = startedAt + CODE_HIGHLIGHT_DURATION_MS;
-      const token = `${startedAt}-${Math.random().toString(36).slice(2, 7)}`;
-
-      setHighlightedAntenna({
-        antenna,
-        matchedCode: matchedCode || antenna.gid,
-        token,
-        startedAt,
-        expiresAt,
-      });
-
+      highlightAntennaTimed(antenna, matchedCode, CODE_HIGHLIGHT_DURATION_MS);
       triggerFlyTo(antenna.lat, antenna.lon, 16);
-
-      highlightTimerRef.current = window.setTimeout(() => {
-        highlightTimerRef.current = null;
-        setHighlightedAntenna((prev) => (prev?.token === token ? null : prev));
-      }, CODE_HIGHLIGHT_DURATION_MS);
     },
     [
       filteredAntenas,
@@ -367,6 +328,7 @@ export function MapaView() {
       setOnlyUnicoDeclared,
       searchQuery,
       setSearchQuery,
+      highlightAntennaTimed,
       triggerFlyTo,
     ],
   );
@@ -569,6 +531,8 @@ export function MapaView() {
             onStyleChange={setStyleId}
             flyToTarget={flyToTarget}
             highlightedAntenna={highlightedAntenna}
+            onTogglePermanentHighlight={togglePermanentHighlight}
+            onClearHighlightedAntenna={clearHighlightedAntenna}
             measurePoints={measurePoints}
             onMeasurePointsChange={(pts) => {
               setMeasurePoints(pts);

@@ -7,6 +7,7 @@ import type {
 import type {
   ClusteringLevel,
   FlyToTarget,
+  HighlightedAntennaTarget,
   MeasurePoint,
   RadarPoint,
 } from '../types/map';
@@ -101,6 +102,17 @@ export interface WorkspaceContextValue {
   /* Selección, Cámara y Radar */
   selectedAntenna: AntennaRecord | null;
   setSelectedAntenna: (ant: AntennaRecord | null) => void;
+  highlightedAntenna: HighlightedAntennaTarget | null;
+  highlightAntennaTimed: (
+    antenna: AntennaRecord,
+    matchedCode?: string,
+    durationMs?: number,
+  ) => void;
+  togglePermanentHighlight: (
+    antenna: AntennaRecord,
+    siteMemberIds?: readonly string[],
+  ) => void;
+  clearHighlightedAntenna: () => void;
   flyToTarget: FlyToTarget | null;
   triggerFlyTo: (lat: number, lon: number, zoom?: number) => void;
   radarPoint: RadarPoint | null;

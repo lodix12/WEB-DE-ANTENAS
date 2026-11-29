@@ -16,18 +16,22 @@ export interface FlyToTarget {
 }
 
 export const CODE_HIGHLIGHT_DURATION_MS = 10_000;
+export const ANTENNA_LONG_PRESS_DURATION_MS = 500;
+export const ANTENNA_LONG_PRESS_MOVE_TOLERANCE_PX = 10;
 
 export interface HighlightedAntennaTarget {
-  /** Antena localizada mediante el buscador específico por código */
+  /** Antena localizada mediante el buscador específico por código o fijada por pulsación prolongada */
   antenna: AntennaRecord;
   /** Código exacto o absorbido (`gid` / `mergedGids`) que originó la localización */
   matchedCode: string;
-  /** Token único de disparo para reiniciar el temporizador de 10 s incluso en la misma antena */
+  /** Token único de disparo para reiniciar el temporizador de 10 s o identificar el resaltado activo */
   token: string;
   /** Marca temporal de inicio en milisegundos (`Date.now()`) */
   startedAt: number;
-  /** Marca temporal de expiración en milisegundos (`startedAt + CODE_HIGHLIGHT_DURATION_MS`) */
-  expiresAt: number;
+  /** Marca temporal de expiración en milisegundos (`startedAt + CODE_HIGHLIGHT_DURATION_MS`), o `null` si es permanente */
+  expiresAt: number | null;
+  /** Si es `true`, el resaltado permanece activo indefinidamente hasta volver a pulsar la antena o pulsar Atrás */
+  permanent?: boolean;
 }
 
 export interface RadarPoint {
@@ -172,6 +176,13 @@ export interface AntenasMapProps {
   onToggleShowUnicoProjects?: () => void;
   /** Enfocar y abrir ficha de una antena real emparejada desde una coordenada UNICO 5G (incluso si está filtrada o a <= 1.200 m) */
   onFocusUnicoMatchedAntenna?: (antennaId: string) => void;
-  /** Antena resaltada temporalmente (10 s) en el mapa tras búsqueda específica por código */
+  /** Antena resaltada en el mapa (temporal de 10 s tras búsqueda por código o permanente por pulsación prolongada) */
   highlightedAntenna?: HighlightedAntennaTarget | null;
+  /** Activar o alternar el resaltado permanente de una antena al mantenerla pulsada */
+  onTogglePermanentHighlight?: (
+    antenna: AntennaRecord,
+    siteMemberIds?: readonly string[],
+  ) => void;
+  /** Quitar el resaltado activo (por ejemplo, al volver a pulsar una antena resaltada permanentemente) */
+  onClearHighlightedAntenna?: () => void;
 }

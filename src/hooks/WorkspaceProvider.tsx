@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -14,12 +15,24 @@ import {
   type OperatorKey,
 } from '../types/antena';
 import {
+  CODE_HIGHLIGHT_DURATION_MS,
   DEFAULT_CLUSTERING_LEVEL,
   type ClusteringLevel,
   type FlyToTarget,
+  type HighlightedAntennaTarget,
   type MeasurePoint,
   type RadarPoint,
 } from '../types/map';
+import {
+  buildPermanentHighlightHistoryState,
+  createPermanentHighlightTarget,
+  isPermanentHighlightedAntenna,
+  isSameHighlightedAntennaSite,
+  readHistoryStateIndex,
+  readPermanentHighlightHistoryToken,
+  shouldClearPermanentHighlightOnPopState,
+  type PermanentHighlightHistoryEntry,
+} from '../utils/codeHighlight';
 import {
   computeNextActiveOperators,
   getComunidadAutonomaByProvince,
@@ -88,6 +101,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [selectedAntenna, setSelectedAntenna] = useState<AntennaRecord | null>(
     null,
   );
+  const [highlightedAntenna, setHighlightedAntenna] =
+    useState<HighlightedAntennaTarget | null>(null);
+  const highlightedAntennaRef = useRef<HighlightedAntennaTarget | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+  const permanentHighlightHistoryRef =
+    useRef<PermanentHighlightHistoryEntry | null>(null);
   const [flyToTarget, setFlyToTarget] = useState<FlyToTarget | null>(null);
   const [radarRadiusKm, setRadarRadiusKmState] = useState<number>(2);
   const [radarPoint, setRadarPointState] = useState<RadarPoint | null>(null);
@@ -273,6 +292,175 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     onlyUnicoDeclared ||
     activeOperators.length !== OPERATOR_ORDER.length;
 
+  const clearHighlightTimer = useCallback(() => {
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = null;
+    }
+  }, []);
+
+  const popPermanentHighlightHistoryIfActive = useCallback(() => {
+    const entry = permanentHighlightHistoryRef.current;
+    permanentHighlightHistoryRef.current = null;
+    if (!entry || typeof window === 'undefined') {
+      return;
+    }
+    const currentToken = readPermanentHighlightHistoryToken(
+      window.history.state,
+    );
+    if (currentToken === entry.token) {
+      try {
+        window.history.back();
+      } catch {
+        // Ignorar restricciones de historial en entornos aislados
+      }
+    }
+  }, []);
+
+  const clearHighlightedAntenna = useCallback(() => {
+    clearHighlightTimer();
+    highlightedAntennaRef.current = null;
+    setHighlightedAntenna(null);
+    popPermanentHighlightHistoryIfActive();
+  }, [clearHighlightTimer, popPermanentHighlightHistoryIfActive]);
+
+  const highlightAntennaTimed = useCallback(
+    (
+      antenna: AntennaRecord,
+      matchedCode?: string,
+      durationMs: number = CODE_HIGHLIGHT_DURATION_MS,
+    ) => {
+      clearHighlightTimer();
+      popPermanentHighlightHistoryIfActive();
+
+      const safeDuration = Math.max(1, durationMs);
+      const startedAt = Date.now();
+      const expiresAt = startedAt + safeDuration;
+      const token = `${startedAt}-${Math.random().toString(36).slice(2, 7)}`;
+      const nextTarget: HighlightedAntennaTarget = {
+        antenna,
+        matchedCode: matchedCode || antenna.gid,
+        token,
+        startedAt,
+        expiresAt,
+        permanent: false,
+      };
+
+      highlightedAntennaRef.current = nextTarget;
+      setHighlightedAntenna(nextTarget);
+
+      highlightTimerRef.current = window.setTimeout(() => {
+        highlightTimerRef.current = null;
+        setHighlightedAntenna((prev) => {
+          if (prev?.token === token) {
+            highlightedAntennaRef.current = null;
+            return null;
+          }
+          return prev;
+        });
+      }, safeDuration);
+    },
+    [clearHighlightTimer, popPermanentHighlightHistoryIfActive],
+  );
+
+  const togglePermanentHighlight = useCallback(
+    (antenna: AntennaRecord, siteMemberIds?: readonly string[]) => {
+      clearHighlightTimer();
+
+      const current = highlightedAntennaRef.current;
+      if (
+        current &&
+        isPermanentHighlightedAntenna(current) &&
+        isSameHighlightedAntennaSite(
+          antenna.id,
+          siteMemberIds,
+          current.antenna.id,
+        )
+      ) {
+        highlightedAntennaRef.current = null;
+        setHighlightedAntenna(null);
+        popPermanentHighlightHistoryIfActive();
+        return;
+      }
+
+      const nextTarget = createPermanentHighlightTarget(antenna);
+      highlightedAntennaRef.current = nextTarget;
+      setHighlightedAntenna(nextTarget);
+
+      if (typeof window !== 'undefined') {
+        const existingEntry = permanentHighlightHistoryRef.current;
+        const currentStateToken = readPermanentHighlightHistoryToken(
+          window.history.state,
+        );
+        try {
+          if (existingEntry && currentStateToken === existingEntry.token) {
+            const replacedState = buildPermanentHighlightHistoryState(
+              window.history.state,
+              nextTarget.token,
+              'replace',
+            );
+            window.history.replaceState(replacedState, '', window.location.href);
+            permanentHighlightHistoryRef.current = {
+              token: nextTarget.token,
+              index:
+                readHistoryStateIndex(replacedState) ?? existingEntry.index,
+            };
+          } else {
+            const pushedState = buildPermanentHighlightHistoryState(
+              window.history.state,
+              nextTarget.token,
+              'push',
+            );
+            window.history.pushState(pushedState, '', window.location.href);
+            permanentHighlightHistoryRef.current = {
+              token: nextTarget.token,
+              index: readHistoryStateIndex(pushedState) ?? 1,
+            };
+          }
+        } catch {
+          permanentHighlightHistoryRef.current = null;
+        }
+      }
+    },
+    [clearHighlightTimer, popPermanentHighlightHistoryIfActive],
+  );
+
+  useEffect(() => {
+    highlightedAntennaRef.current = highlightedAntenna;
+  }, [highlightedAntenna]);
+
+  useEffect(() => {
+    return () => {
+      clearHighlightTimer();
+    };
+  }, [clearHighlightTimer]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const handlePopState = () => {
+      const entry = permanentHighlightHistoryRef.current;
+      if (!shouldClearPermanentHighlightOnPopState(entry, window.history.state)) {
+        return;
+      }
+      permanentHighlightHistoryRef.current = null;
+      clearHighlightTimer();
+      setHighlightedAntenna((prev) => {
+        if (isPermanentHighlightedAntenna(prev)) {
+          highlightedAntennaRef.current = null;
+          return null;
+        }
+        return prev;
+      });
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [clearHighlightTimer]);
+
   const triggerFlyTo = useCallback((lat: number, lon: number, zoom = 14) => {
     setFlyToTarget({
       lat,
@@ -455,6 +643,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       hasActiveFilters,
       selectedAntenna,
       setSelectedAntenna,
+      highlightedAntenna,
+      highlightAntennaTimed,
+      togglePermanentHighlight,
+      clearHighlightedAntenna,
       flyToTarget,
       triggerFlyTo,
       radarPoint,
@@ -516,6 +708,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       resetAllFilters,
       hasActiveFilters,
       selectedAntenna,
+      highlightedAntenna,
+      highlightAntennaTimed,
+      togglePermanentHighlight,
+      clearHighlightedAntenna,
       flyToTarget,
       triggerFlyTo,
       radarPoint,

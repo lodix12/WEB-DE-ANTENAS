@@ -1159,6 +1159,10 @@ code {
   color: #fef08a;
 }
 
+.code-highlight-countdown.is-permanent {
+  letter-spacing: 0.01em;
+}
+
 .code-highlight-dismiss-btn {
   appearance: none;
   width: 22px;

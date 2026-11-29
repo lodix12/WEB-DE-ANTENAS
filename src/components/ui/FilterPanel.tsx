@@ -34,6 +34,7 @@ import {
   CODE_HIGHLIGHT_DURATION_MS,
   type HighlightedAntennaTarget,
 } from '../../types/map';
+import { isPermanentHighlightedAntenna } from '../../utils/codeHighlight';
 import { parseCoordinateInput } from '../../utils/export';
 
 const EU_FLAG_STARS_PATH =
@@ -204,12 +205,20 @@ export function FilterPanel({
     };
   }, [codeDropdownOpen]);
 
+  const isPermanentHighlight =
+    isPermanentHighlightedAntenna(highlightedAntenna);
+
   useEffect(() => {
-    if (!highlightedAntenna) {
+    if (
+      !highlightedAntenna ||
+      isPermanentHighlight ||
+      highlightedAntenna.expiresAt === null
+    ) {
       return;
     }
+    const expiresAt = highlightedAntenna.expiresAt;
     const updateRemaining = () => {
-      const remainingMs = highlightedAntenna.expiresAt - Date.now();
+      const remainingMs = expiresAt - Date.now();
       setHighlightRemainingSec(
         remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0,
       );
@@ -219,23 +228,26 @@ export function FilterPanel({
     return () => {
       window.clearInterval(timer);
     };
-  }, [highlightedAntenna]);
+  }, [highlightedAntenna, isPermanentHighlight]);
 
-  const displayedRemainingSec = highlightedAntenna
-    ? highlightRemainingSec !== null &&
-      highlightRemainingSec > 0 &&
-      highlightRemainingSec <= Math.ceil(CODE_HIGHLIGHT_DURATION_MS / 1000)
-      ? highlightRemainingSec
-      : Math.max(
-          1,
-          Math.ceil(
-            Math.max(
-              0,
-              highlightedAntenna.expiresAt - highlightedAntenna.startedAt,
-            ) / 1000,
-          ),
-        )
-    : 0;
+  const displayedRemainingSec =
+    highlightedAntenna &&
+    !isPermanentHighlight &&
+    highlightedAntenna.expiresAt !== null
+      ? highlightRemainingSec !== null &&
+        highlightRemainingSec > 0 &&
+        highlightRemainingSec <= Math.ceil(CODE_HIGHLIGHT_DURATION_MS / 1000)
+        ? highlightRemainingSec
+        : Math.max(
+            1,
+            Math.ceil(
+              Math.max(
+                0,
+                highlightedAntenna.expiresAt - highlightedAntenna.startedAt,
+              ) / 1000,
+            ),
+          )
+      : 0;
 
   function locateCodeMatch(match: AntennaCodeMatch) {
     setCodeQuery(match.matchedCode);
@@ -793,7 +805,7 @@ export function FilterPanel({
           {highlightedAntenna && !showCodeResults && (
             <div
               id="map-code-highlight-banner"
-              className="code-highlight-banner"
+              className={`code-highlight-banner${isPermanentHighlight ? ' is-permanent' : ''}`}
               role="status"
               aria-live="polite"
             >
@@ -801,7 +813,7 @@ export function FilterPanel({
                 type="button"
                 className="code-highlight-banner-main"
                 onClick={() => {
-                  if (onLocateAntennaByCode) {
+                  if (!isPermanentHighlight && onLocateAntennaByCode) {
                     onLocateAntennaByCode(
                       highlightedAntenna.antenna,
                       highlightedAntenna.matchedCode,
@@ -815,7 +827,11 @@ export function FilterPanel({
                   }
                   onCloseMobile();
                 }}
-                title="Volver a centrar en el mapa y reiniciar resaltado de 10 s"
+                title={
+                  isPermanentHighlight
+                    ? 'Centrar en la antena resaltada de forma permanente'
+                    : 'Volver a centrar en el mapa y reiniciar resaltado de 10 s'
+                }
               >
                 <span className="code-highlight-pulse-dot" aria-hidden="true" />
                 <span className="code-highlight-banner-copy">
@@ -835,10 +851,14 @@ export function FilterPanel({
                 </span>
               </button>
               <span
-                className="code-highlight-countdown mono"
-                title="Tiempo restante de resaltado en el mapa"
+                className={`code-highlight-countdown${isPermanentHighlight ? ' is-permanent' : ' mono'}`}
+                title={
+                  isPermanentHighlight
+                    ? 'Resaltado permanente: vuelve a pulsar la antena o pulsa Atrás para quitarlo'
+                    : 'Tiempo restante de resaltado en el mapa'
+                }
               >
-                {displayedRemainingSec} s
+                {isPermanentHighlight ? 'Fija' : `${displayedRemainingSec} s`}
               </span>
               {onClearHighlightedAntenna && (
                 <button
