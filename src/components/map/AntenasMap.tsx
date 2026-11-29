@@ -210,11 +210,16 @@ function parseOperatorsFromIconKey(iconKey: string): OperatorKey[] {
   return operators;
 }
 
+const ANTENNA_BORDER_COLOR = '#FACC15';
 const MULTI_SPRITE_RADIUS_PX = 27;
 const MULTI_SPRITE_PIXEL_RATIO = 2;
-/** Radio base en píxeles CSS del icono multicolor cuando `icon-size` = 1 (`27 / 2 = 13.5` px) */
+const MULTI_SPRITE_BORDER_WIDTH_PX = 2.4;
+/** Radio base en píxeles CSS del relleno del icono multicolor cuando `icon-size` = 1 (`27 / 2 = 13.5` px) */
 const MULTI_SPRITE_BASE_CSS_RADIUS =
   MULTI_SPRITE_RADIUS_PX / MULTI_SPRITE_PIXEL_RATIO;
+/** Grosor base en píxeles CSS del borde amarillo exterior cuando `icon-size` = 1 (`2.4 / 2 = 1.2` px) */
+const MULTI_SPRITE_BORDER_BASE_CSS_WIDTH =
+  MULTI_SPRITE_BORDER_WIDTH_PX / MULTI_SPRITE_PIXEL_RATIO;
 
 const CLUSTERED_MULTI_ICON_STOPS: readonly [number, number][] = [
   [5, 0.51],
@@ -235,15 +240,18 @@ const UNCLUSTERED_MULTI_ICON_STOPS: readonly [number, number][] = [
 ];
 
 /**
- * Genera en Canvas 2D (`64x64` px, `pixelRatio: 2`) un icono circular multicolor de relleno
- * plano y sólido sin bordes exteriores ni líneas separadoras blancas, repartiendo en sectores
- * iguales los colores de los operadores integrados sin costuras de antialiasing.
+ * Genera en Canvas 2D (`64x64` px, `pixelRatio: 2`) un icono circular multicolor repartiendo en
+ * sectores iguales los colores de los operadores integrados, con bordeado fino amarillo exterior
+ * (`#FACC15`) y finas líneas radiales amarillas separando cada operadora.
  */
 function createMultiOperatorSprite(operators: OperatorKey[]): ImageData {
   const size = 64;
   const cx = size / 2;
   const cy = size / 2;
   const radius = 27;
+  const borderColor = '#FACC15';
+  const borderWidth = 2.4;
+  const separatorWidth = 2.2;
 
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -279,7 +287,26 @@ function createMultiOperatorSprite(operators: OperatorKey[]): ImageData {
       ctx.fillStyle = meta.color;
       ctx.fill();
     }
+
+    // Separadores radiales finos en amarillo entre las distintas operadoras del círculo
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = separatorWidth;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < ops.length; i++) {
+      const angle = startBase + i * sliceAngle;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius);
+      ctx.stroke();
+    }
   }
+
+  // Bordeado fino exterior en amarillo (encaja exactamente con el `circle-stroke-width` de antenas de 1 operadora)
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + borderWidth / 2, 0, Math.PI * 2);
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = borderWidth;
+  ctx.stroke();
 
   return ctx.getImageData(0, 0, size, size);
 }
@@ -295,7 +322,7 @@ function registerMultiOperatorSprite(
   if (operators.length === 0) {
     return;
   }
-  const cacheKey = `flat:${iconKey}`;
+  const cacheKey = `yellow-border:${iconKey}`;
   let imageData = MULTI_SPRITE_CACHE.get(cacheKey);
   if (!imageData) {
     imageData = createMultiOperatorSprite(operators);
@@ -633,6 +660,23 @@ function buildUnclusteredCircleRadiusExpr(
   return expr as maplibregl.ExpressionSpecification;
 }
 
+function buildUnclusteredCircleStrokeWidthExpr(
+  disableClustering: boolean,
+): maplibregl.ExpressionSpecification {
+  const stops = disableClustering
+    ? UNCLUSTERED_MULTI_ICON_STOPS
+    : CLUSTERED_MULTI_ICON_STOPS;
+  const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
+  for (let i = 0; i < stops.length; i++) {
+    const [zoom, iconScale] = stops[i];
+    expr.push(
+      zoom,
+      Number((MULTI_SPRITE_BORDER_BASE_CSS_WIDTH * iconScale).toFixed(4)),
+    );
+  }
+  return expr as maplibregl.ExpressionSpecification;
+}
+
 function buildUnclusteredMultiIconSizeExpr(
   disableClustering: boolean,
 ): maplibregl.ExpressionSpecification {
@@ -674,7 +718,9 @@ function buildUnicoRingRadiusExpr(
   const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
   for (let i = 0; i < stops.length; i++) {
     const [zoom, iconScale] = stops[i];
-    const baseRadius = MULTI_SPRITE_BASE_CSS_RADIUS * iconScale;
+    const baseRadius =
+      (MULTI_SPRITE_BASE_CSS_RADIUS + MULTI_SPRITE_BORDER_BASE_CSS_WIDTH) *
+      iconScale;
     expr.push(zoom, Number((baseRadius + gaps[i]).toFixed(4)));
   }
   return expr as maplibregl.ExpressionSpecification;
@@ -708,7 +754,9 @@ function buildUnicoHaloRadiusExpr(
   const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
   for (let i = 0; i < stops.length; i++) {
     const [zoom, iconScale] = stops[i];
-    const baseRadius = MULTI_SPRITE_BASE_CSS_RADIUS * iconScale;
+    const baseRadius =
+      (MULTI_SPRITE_BASE_CSS_RADIUS + MULTI_SPRITE_BORDER_BASE_CSS_WIDTH) *
+      iconScale;
     expr.push(zoom, Number((baseRadius + pads[i]).toFixed(4)));
   }
   return expr as maplibregl.ExpressionSpecification;
@@ -818,6 +866,11 @@ function syncClusteringVisualLayers(
       LAYER_UNCLUSTERED,
       'circle-radius',
       buildUnclusteredCircleRadiusExpr(disableClustering),
+    );
+    map.setPaintProperty(
+      LAYER_UNCLUSTERED,
+      'circle-stroke-width',
+      buildUnclusteredCircleStrokeWidthExpr(disableClustering),
     );
   }
   if (map.getLayer(LAYER_UNCLUSTERED_MULTI)) {
@@ -1540,7 +1593,10 @@ export function AntenasMap(props: AntenasMapProps) {
             disableClusteringActive,
           ),
           'circle-pitch-scale': 'viewport',
-          'circle-stroke-width': 0,
+          'circle-stroke-width': buildUnclusteredCircleStrokeWidthExpr(
+            disableClusteringActive,
+          ),
+          'circle-stroke-color': ANTENNA_BORDER_COLOR,
         },
       });
     }
@@ -1725,13 +1781,13 @@ export function AntenasMap(props: AntenasMapProps) {
             ['linear'],
             ['zoom'],
             5,
-            ['literal', [0, 7.5]],
+            ['literal', [0, 8.5]],
             11,
-            ['literal', [0, 12]],
+            ['literal', [0, 13]],
             14,
-            ['literal', [0, 15]],
+            ['literal', [0, 16.5]],
             17,
-            ['literal', [0, 19.5]],
+            ['literal', [0, 21]],
           ],
           'icon-size': [
             'interpolate',

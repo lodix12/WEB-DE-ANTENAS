@@ -1689,20 +1689,22 @@ describe('Iconos planos sin bordes ni separadores blancos (createMultiOperatorSp
     throw new Error('Bloque createMultiOperatorSprite sin cierre balanceado');
   }
 
-  it('createMultiOperatorSprite(["movistar", "vodafone", "digi"]) dibuja sectores planos sólidos sin borde blanco, sin separadores blancos, sin sombra ni núcleo central', () => {
+  it('createMultiOperatorSprite(["movistar", "vodafone", "digi"]) dibuja sectores sólidos con bordeado fino amarillo y separadores radiales amarillos sin blanco ni sombra', () => {
     const antenasMapSource = antenasMapRawSource;
     const spriteFnSource =
       extractCreateMultiOperatorSpriteSource(antenasMapSource);
 
     // Verificación estructural del código fuente de AntenasMap.tsx:
-    // ni createMultiOperatorSprite ni las capas de puntos/clústeres aplican trazos blancos exteriores
+    // bordeado fino amarillo (#FACC15) en antenas de 1 operadora y multioperador, sin trazos blancos ni en clústeres
     expect(spriteFnSource).not.toMatch(/#ffffff|#fff\b/i);
-    expect(spriteFnSource).not.toContain('.stroke(');
-    expect(spriteFnSource).not.toContain('strokeStyle');
+    expect(spriteFnSource).toContain('#FACC15');
+    expect(spriteFnSource).toContain('.stroke(');
+    expect(spriteFnSource).toContain('strokeStyle');
     expect(spriteFnSource).not.toContain('shadowBlur');
     expect(antenasMapSource).not.toContain('LAYER_CLUSTERS_HALO');
+    expect(antenasMapSource).toContain("const ANTENNA_BORDER_COLOR = '#FACC15';");
     expect(antenasMapSource).toMatch(
-      /id:\s*LAYER_UNCLUSTERED[\s\S]*?'circle-stroke-width':\s*0/,
+      /id:\s*LAYER_UNCLUSTERED[\s\S]*?'circle-stroke-width':\s*buildUnclusteredCircleStrokeWidthExpr\([\s\S]*?'circle-stroke-color':\s*ANTENNA_BORDER_COLOR/,
     );
     expect(antenasMapSource).toMatch(
       /id:\s*LAYER_CLUSTERS[\s\S]*?'circle-stroke-width':\s*0/,
@@ -1724,6 +1726,8 @@ describe('Iconos planos sin bordes ni separadores blancos (createMultiOperatorSp
     let currentStrokeStyle = '#000000';
     let currentShadowBlur = 0;
     let currentMoveToCenter = false;
+    let currentMovePoint = { x: 0, y: 0 };
+    let currentLinePoint: { x: number; y: number } | null = null;
     let currentArc: RecordedArcCall | null = null;
 
     const mockCtx = {
@@ -1754,10 +1758,12 @@ describe('Iconos planos sin bordes ni separadores blancos (createMultiOperatorSp
       restore(): void {},
       beginPath(): void {
         currentMoveToCenter = false;
+        currentLinePoint = null;
         currentArc = null;
       },
       closePath(): void {},
       moveTo(x: number, y: number): void {
+        currentMovePoint = { x, y };
         if (
           Math.abs(x - canvasWidth / 2) < 0.01 &&
           Math.abs(y - canvasHeight / 2) < 0.01
@@ -1765,8 +1771,9 @@ describe('Iconos planos sin bordes ni separadores blancos (createMultiOperatorSp
           currentMoveToCenter = true;
         }
       },
-      lineTo(): void {
+      lineTo(x: number, y: number): void {
         lineToCallCount += 1;
+        currentLinePoint = { x, y };
       },
       arc(
         x: number,
@@ -1781,6 +1788,62 @@ describe('Iconos planos sin bordes ni separadores blancos (createMultiOperatorSp
       },
       stroke(): void {
         strokeCallCount += 1;
+        const [rCol, gCol, bCol] = parseHexRgb(currentStrokeStyle);
+        const halfWidth = mockCtx.lineWidth / 2;
+
+        if (currentArc) {
+          for (let py = 0; py < canvasHeight; py++) {
+            for (let px = 0; px < canvasWidth; px++) {
+              const dist = Math.hypot(
+                px + 0.5 - currentArc.x,
+                py + 0.5 - currentArc.y,
+              );
+              if (Math.abs(dist - currentArc.radius) <= halfWidth) {
+                const offset = (py * canvasWidth + px) * 4;
+                pixelBuffer[offset] = rCol;
+                pixelBuffer[offset + 1] = gCol;
+                pixelBuffer[offset + 2] = bCol;
+                pixelBuffer[offset + 3] = 255;
+              }
+            }
+          }
+          return;
+        }
+
+        if (currentLinePoint) {
+          const x1 = currentMovePoint.x;
+          const y1 = currentMovePoint.y;
+          const x2 = currentLinePoint.x;
+          const y2 = currentLinePoint.y;
+          const segDx = x2 - x1;
+          const segDy = y2 - y1;
+          const segLenSq = segDx * segDx + segDy * segDy;
+          for (let py = 0; py < canvasHeight; py++) {
+            for (let px = 0; px < canvasWidth; px++) {
+              const cxPx = px + 0.5;
+              const cyPx = py + 0.5;
+              const t =
+                segLenSq > 0
+                  ? Math.max(
+                      0,
+                      Math.min(
+                        1,
+                        ((cxPx - x1) * segDx + (cyPx - y1) * segDy) / segLenSq,
+                      ),
+                    )
+                  : 0;
+              const projX = x1 + t * segDx;
+              const projY = y1 + t * segDy;
+              if (Math.hypot(cxPx - projX, cyPx - projY) <= halfWidth) {
+                const offset = (py * canvasWidth + px) * 4;
+                pixelBuffer[offset] = rCol;
+                pixelBuffer[offset + 1] = gCol;
+                pixelBuffer[offset + 2] = bCol;
+                pixelBuffer[offset + 3] = 255;
+              }
+            }
+          }
+        }
       },
       fill(): void {
         fillCallCount += 1;
@@ -1918,10 +1981,13 @@ describe('Iconos planos sin bordes ni separadores blancos (createMultiOperatorSp
     expect(spriteImage.width).toBe(64);
     expect(spriteImage.height).toBe(64);
 
-    // Cero trazos exteriores, cero líneas radiales separadoras, cero sombras, cero blanco (#FFFFFF)
-    expect(strokeCallCount).toBe(0);
-    expect(lineToCallCount).toBe(0);
-    expect(strokeStylesAssigned).toEqual([]);
+    // 3 separadores radiales + 1 borde exterior, todos en amarillo #FACC15, sin blanco ni sombras
+    expect(lineToCallCount).toBe(3);
+    expect(strokeCallCount).toBe(4);
+    expect(strokeStylesAssigned.length).toBeGreaterThanOrEqual(2);
+    for (const style of strokeStylesAssigned) {
+      expect(style.toUpperCase()).toBe('#FACC15');
+    }
     expect(shadowBlursAssigned.every((v) => v <= 0)).toBe(true);
     for (const style of fillStylesAssigned) {
       expect(style.toUpperCase()).not.toBe('#FFFFFF');
@@ -1940,15 +2006,16 @@ describe('Iconos planos sin bordes ni separadores blancos (createMultiOperatorSp
       expect(allowedOperatorColors.has(style)).toBe(true);
     }
 
-    // Ningún arco pequeño de punto/núcleo central (todos los arcos usan el radio exterior completo 27)
-    expect(arcCalls.length).toBeGreaterThanOrEqual(4);
+    // Todos los arcos corresponden al relleno exterior (27) o al borde fino amarillo exterior (28.2)
+    expect(arcCalls.length).toBeGreaterThanOrEqual(5);
     for (const call of arcCalls) {
-      expect(call.radius).toBe(27);
+      expect([27, 28.2]).toContain(call.radius);
     }
 
-    // Verificación pixel a pixel en el ImageData resultante: cero píxeles blancos y sectores exactos
+    // Verificación pixel a pixel en el ImageData resultante: cero píxeles blancos, sectores exactos y borde/separadores amarillos
     const rgba = spriteImage.data;
     let opaquePixels = 0;
+    let yellowPixels = 0;
     for (let i = 0; i < rgba.length; i += 4) {
       const a = rgba[i + 3];
       if (a > 0) {
@@ -1956,9 +2023,13 @@ describe('Iconos planos sin bordes ni separadores blancos (createMultiOperatorSp
         const isWhite =
           rgba[i] === 255 && rgba[i + 1] === 255 && rgba[i + 2] === 255;
         expect(isWhite).toBe(false);
+        if (rgba[i] === 0xfa && rgba[i + 1] === 0xcc && rgba[i + 2] === 0x15) {
+          yellowPixels += 1;
+        }
       }
     }
-    expect(opaquePixels).toBeGreaterThan(2000);
+    expect(opaquePixels).toBeGreaterThan(2200);
+    expect(yellowPixels).toBeGreaterThan(350);
 
     const readPixelHex = (px: number, py: number): string => {
       const idx = (py * 64 + px) * 4;
@@ -1972,10 +2043,13 @@ describe('Iconos planos sin bordes ni separadores blancos (createMultiOperatorSp
     expect(readPixelHex(32, 46)).toBe(OPERATOR_META.vodafone.color);
     // Sector superior izquierdo (+210°): DIGI (#7C3AED)
     expect(readPixelHex(20, 25)).toBe(OPERATOR_META.digi.color);
-    // Centro exacto (32, 32): sin núcleo blanco (#FFFFFF) ni punto oscuro (#0F172A)
+    // Separador radial superior (-90°, entre DIGI y Movistar): amarillo #FACC15
+    expect(readPixelHex(32, 16)).toBe('#FACC15');
+    // Bordeado fino exterior superior (radio ~28.5 px): amarillo #FACC15
+    expect(readPixelHex(32, 3)).toBe('#FACC15');
+    // Sin núcleo blanco (#FFFFFF) ni punto oscuro (#0F172A)
     expect(readPixelHex(32, 32)).not.toBe('#FFFFFF');
     expect(readPixelHex(32, 32)).not.toBe('#0F172A');
-    expect(allowedOperatorColors.has(readPixelHex(32, 32))).toBe(true);
   });
 });
 
