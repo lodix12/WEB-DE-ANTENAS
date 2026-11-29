@@ -441,7 +441,7 @@ describe('Resaltado permanente — Modelo, animación infinita, colocalización 
     expect(PERMANENT_HIGHLIGHT_HISTORY_KEY).toBe('__webAntenasPinnedHighlight');
   });
 
-  it('amplía un 50% los círculos de las antenas en el mapa (individuales y multioperador) sin cambiar el tamaño de los pines lágrima UNICO 5G', async () => {
+  it('reduce un 20% los círculos de las antenas en el mapa (individuales y multioperador) sin cambiar el tamaño de los pines lágrima UNICO 5G', async () => {
     const fsSpecifier = 'node:fs';
     const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
       readFileSync: (path: URL, encoding: string) => string;
@@ -452,12 +452,12 @@ describe('Resaltado permanente — Modelo, animación infinita, colocalización 
       'utf-8',
     );
 
-    // 1. Paradas ampliadas exactamente 1,5x (+50%) para círculos de antenas (clusterizado y sin clustering)
+    // 1. Paradas reducidas exactamente un 20% (0,8x respecto a la escala anterior) para círculos de antenas
     expect(antenasMapSource).toMatch(
-      /const CLUSTERED_MULTI_ICON_STOPS:\s*readonly \[number, number\]\[\]\s*=\s*\[\s*\[5,\s*0\.51\],\s*\[8,\s*0\.66\],\s*\[11,\s*0\.81\],\s*\[14,\s*1\.02\],\s*\[17,\s*1\.32\],\s*\];/s,
+      /const CLUSTERED_MULTI_ICON_STOPS:\s*readonly \[number, number\]\[\]\s*=\s*\[\s*\[5,\s*0\.408\],\s*\[8,\s*0\.528\],\s*\[11,\s*0\.648\],\s*\[14,\s*0\.816\],\s*\[17,\s*1\.056\],\s*\];/s,
     );
     expect(antenasMapSource).toMatch(
-      /const UNCLUSTERED_MULTI_ICON_STOPS:\s*readonly \[number, number\]\[\]\s*=\s*\[\s*\[3,\s*0\.195\],\s*\[5,\s*0\.285\],\s*\[7,\s*0\.435\],\s*\[9,\s*0\.6\],\s*\[11,\s*0\.795\],\s*\[14,\s*1\.02\],\s*\[17,\s*1\.32\],\s*\];/s,
+      /const UNCLUSTERED_MULTI_ICON_STOPS:\s*readonly \[number, number\]\[\]\s*=\s*\[\s*\[3,\s*0\.156\],\s*\[5,\s*0\.228\],\s*\[7,\s*0\.348\],\s*\[9,\s*0\.48\],\s*\[11,\s*0\.636\],\s*\[14,\s*0\.816\],\s*\[17,\s*1\.056\],\s*\];/s,
     );
 
     // 2. Los pines en formato de lágrima de coordenadas UNICO 5G conservan exactamente su tamaño original
