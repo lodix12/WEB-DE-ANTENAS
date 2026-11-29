@@ -4073,12 +4073,13 @@ class FetchAntenasUnitTests(unittest.TestCase):
             "bandsScannedAt": "2026-11-17T07:46:00Z",
         }
 
-        # 3) Guardia crítica: dos estaciones nativas ORANGE ESPAGNE con GID distinto a ~10 m
-        #    JAMÁS deben fusionarse entre sí, ni siquiera con una estación Xfera en medio (~4 m y ~6 m).
+        # 3) Guardia crítica (18–30 m): dos estaciones nativas ORANGE ESPAGNE con GID distinto a ~22.2 m
+        #    (>= 18 m y < 30 m) JAMÁS deben fusionarse entre sí mediante una estación Xfera en medio (~10 m y ~12.2 m).
         base_lat, base_lon = 40.420000, -3.700000
-        lat_4m = 40.420036   # ~4.0 m respecto a base_lat
-        lat_10m = 40.420090  # ~10.0 m respecto a base_lat (~6.0 m respecto a lat_4m)
-        self.assertLess(fa.haversine_m(base_lat, base_lon, lat_10m, base_lon), 11.0)
+        lat_10m = 40.420090   # ~10.0 m respecto a base_lat
+        lat_22m = 40.420200   # ~22.2 m respecto a base_lat (~12.2 m respecto a lat_10m)
+        self.assertGreaterEqual(fa.haversine_m(base_lat, base_lon, lat_22m, base_lon), 18.0)
+        self.assertLess(fa.haversine_m(base_lat, base_lon, lat_22m, base_lon), 30.0)
         ora_native_a = {
             "id": "ORANGE ESPAGNE, S.A.U. - MADR1001A",
             "gid": "MADR1001A",
@@ -4099,7 +4100,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
             "gid": "MADR1002B",
             "op": "orange",
             "opRaw": "ORANGE ESPAGNE, S.A.U.",
-            "lat": lat_10m,
+            "lat": lat_22m,
             "lon": base_lon,
             "dir": "CL ALCALÁ, 12",
             "mun": "MADRID",
@@ -4114,7 +4115,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
             "gid": "TRMADR99",
             "op": "orange",
             "opRaw": "XFERA MÓVILES, S.A.U.",
-            "lat": lat_4m,
+            "lat": lat_10m,
             "lon": base_lon,
             "dir": "CL ALCALÁ, 10",
             "mun": "MADRID",
@@ -4127,7 +4128,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
 
         # 4) Estación independiente de Xfera a >= 30 m (~150 m) conservada con op == "orange".
         lat_150m = 40.421350  # ~150.1 m respecto a base_lat
-        self.assertGreater(fa.haversine_m(lat_10m, base_lon, lat_150m, base_lon), 130.0)
+        self.assertGreater(fa.haversine_m(lat_22m, base_lon, lat_150m, base_lon), 120.0)
         xfera_standalone = {
             "id": "XFERA MÓVILES, S.A.U. - EXTR6566A",
             "gid": "EXTR6566A",
@@ -6128,13 +6129,13 @@ class FetchAntenasUnitTests(unittest.TestCase):
                 ],
                 "bandsScannedAt": "2026-11-23T23:48:05Z",
             },
-            # Orange nativo distinta coordenada (~0.33 m): NO se fusiona
+            # Orange nativo distinta coordenada (~20.2 m, >= 18 m): NO se fusiona
             {
                 "id": "ORANGE ESPAGNE, S.A.U. - GALR0044Z",
                 "gid": "GALR0044Z",
                 "op": "orange",
                 "opRaw": "ORANGE ESPAGNE, S.A.U.",
-                "lat": 43.353281,
+                "lat": 43.353460,
                 "lon": -8.423861,
                 "dir": "CL COPERNICO, 8",
                 "mun": "A CORUÑA",
@@ -7148,6 +7149,292 @@ class FetchAntenasUnitTests(unittest.TestCase):
             self.assertEqual(tail_doc.get("eliminaciones", []), [])
             self.assertEqual(len(tail_doc["bandPatches"]), 1)
             self.assertIn("3600.00 - 3700.00", tail_doc["bandPatches"][0]["frecuencias"])
+
+    def test_fuse_same_operator_nearby_under_18m_non_telefonica_and_real_dataset(
+        self,
+    ) -> None:
+        # 1) Orange trío a < 18 m (CLMR8321A/B/C) + cadena anti-transitiva (0 m -- 11 m -- 22 m)
+        # 2) DIGI pareja a < 18 m -> 1 sola entidad
+        # 3) Otros misma razón social a < 18 m -> 1 sola entidad; distinta razón social -> separadas
+        # 4) Telefónica a ~5 m (> 0 m) -> JAMÁS fusiona; Telefónica misma coord exacta (no doble N78) -> 1 sola entidad
+        records = [
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - CLMR8321B",
+                "gid": "CLMR8321B",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "lat": 39.609725,
+                "lon": -2.282294,
+                "dir": "POLIGONO 1",
+                "mun": "CUENCA",
+                "prov": "CUENCA",
+                "bandas": ["1800 MHz"],
+                "frecuencias": ["1855.10 - 1879.90"],
+                "concesiones": [{"ref": "CL-1800", "freq": "1855.10 - 1879.90"}],
+                "bandsScannedAt": "2026-11-28T10:00:00Z",
+            },
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - CLMR8321C",
+                "gid": "CLMR8321C",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "lat": 39.609750,
+                "lon": -2.282306,
+                "dir": "POLIGONO 1",
+                "mun": "CUENCA",
+                "prov": "CUENCA",
+                "bandas": ["800 MHz"],
+                "frecuencias": ["832.00 - 842.00"],
+                "concesiones": [{"ref": "CL-800", "freq": "832.00 - 842.00"}],
+                "bandsScannedAt": "2026-11-28T10:05:00Z",
+            },
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - CLMR8321A",
+                "gid": "CLMR8321A",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "lat": 39.609678,
+                "lon": -2.282336,
+                "dir": "POLIGONO 1",
+                "mun": "CUENCA",
+                "prov": "CUENCA",
+                "bandas": ["900 MHz"],
+                "frecuencias": ["925.10 - 935.10"],
+                "concesiones": [{"ref": "CL-900", "freq": "925.10 - 935.10"}],
+                "bandsScannedAt": "2026-11-28T09:50:00Z",
+            },
+            # Cadena Orange: A (0 m) -- B (~10 m) -- C (~21.1 m de A, ~11.1 m de B): enlace completo une solo A+B y deja C aparte
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - CHAIN_A",
+                "gid": "CHAIN_A",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "lat": 40.500000,
+                "lon": -3.700000,
+                "dir": "CL A",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "bandas": ["800 MHz"],
+                "frecuencias": ["832.00 - 842.00"],
+                "concesiones": [{"ref": "CH-A", "freq": "832.00 - 842.00"}],
+                "bandsScannedAt": "2026-11-28T10:00:00Z",
+            },
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - CHAIN_B",
+                "gid": "CHAIN_B",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "lat": 40.500090,  # ~10.0 m de A
+                "lon": -3.700000,
+                "dir": "CL A",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "bandas": ["1800 MHz"],
+                "frecuencias": ["1855.10 - 1879.90"],
+                "concesiones": [{"ref": "CH-B", "freq": "1855.10 - 1879.90"}],
+                "bandsScannedAt": "2026-11-28T10:00:00Z",
+            },
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - CHAIN_C",
+                "gid": "CHAIN_C",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "lat": 40.500190,  # ~21.1 m de A (>= 18 m), ~11.1 m de B
+                "lon": -3.700000,
+                "dir": "CL C",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "bandas": ["3500 MHz"],
+                "frecuencias": ["3600.00 - 3700.00"],
+                "concesiones": [{"ref": "CH-C", "freq": "3600.00 - 3700.00"}],
+                "bandsScannedAt": "2026-11-28T10:00:00Z",
+            },
+            # DIGI pareja a ~8 m (< 18 m)
+            {
+                "id": "DS MOBILE NETWORKS, S.L. - DG1",
+                "gid": "DG1",
+                "op": "digi",
+                "opRaw": "DS MOBILE NETWORKS, S.L.",
+                "lat": 40.420000,
+                "lon": -3.700000,
+                "dir": "CL DIGI",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "bandas": ["1800 MHz"],
+                "frecuencias": ["1840.00 - 1850.00"],
+                "concesiones": [{"ref": "D1", "freq": "1840.00 - 1850.00"}],
+                "bandsScannedAt": "2026-11-28T10:00:00Z",
+            },
+            {
+                "id": "DS MOBILE NETWORKS, S.L. - DG2",
+                "gid": "DG2",
+                "op": "digi",
+                "opRaw": "DS MOBILE NETWORKS, S.L.",
+                "lat": 40.420072,
+                "lon": -3.700000,
+                "dir": "CL DIGI",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "bandas": ["3500 MHz"],
+                "frecuencias": ["3500.00 - 3520.00"],
+                "concesiones": [{"ref": "D2", "freq": "3500.00 - 3520.00"}],
+                "bandsScannedAt": "2026-11-28T10:00:00Z",
+            },
+            # Otros: misma razón social a ~6 m fusiona; distinta razón social a ~6 m NO fusiona
+            {
+                "id": "RETEVISION MOVIL SA - RT1",
+                "gid": "RT1",
+                "op": "otros",
+                "opRaw": "RETEVISION MOVIL SA",
+                "lat": 41.390000,
+                "lon": 2.160000,
+                "dir": "TORRE",
+                "mun": "BARCELONA",
+                "prov": "BARCELONA",
+                "bandas": ["900 MHz"],
+                "frecuencias": ["920.00 - 925.00"],
+                "concesiones": [{"ref": "RT-1", "freq": "920.00 - 925.00"}],
+                "bandsScannedAt": "2026-11-28T10:00:00Z",
+            },
+            {
+                "id": "RETEVISION MOVIL SA - RT2",
+                "gid": "RT2",
+                "op": "otros",
+                "opRaw": "RETEVISIÓN MOVIL SA",
+                "lat": 41.390054,
+                "lon": 2.160000,
+                "dir": "TORRE",
+                "mun": "BARCELONA",
+                "prov": "BARCELONA",
+                "bandas": ["1800 MHz"],
+                "frecuencias": ["1800.00 - 1805.00"],
+                "concesiones": [{"ref": "RT-2", "freq": "1800.00 - 1805.00"}],
+                "bandsScannedAt": "2026-11-28T10:00:00Z",
+            },
+            {
+                "id": "TELEAST DIGITAL, SL - TA1",
+                "gid": "TA1",
+                "op": "otros",
+                "opRaw": "TELEAST DIGITAL, SL",
+                "lat": 41.390020,
+                "lon": 2.160000,
+                "dir": "TORRE",
+                "mun": "BARCELONA",
+                "prov": "BARCELONA",
+                "bandas": ["2600 MHz"],
+                "frecuencias": ["2600.00 - 2610.00"],
+                "concesiones": [{"ref": "TA-1", "freq": "2600.00 - 2610.00"}],
+                "bandsScannedAt": "2026-11-28T10:00:00Z",
+            },
+            # Telefónica: 2 exactas (1 sola con N78) -> fusionan; 3.ª a ~5 m -> NO fusiona
+            {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - MV1",
+                "gid": "MV1",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.300000,
+                "lon": -3.800000,
+                "dir": "CL MV",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "bandas": ["800 MHz"],
+                "frecuencias": ["852.00 - 862.00"],
+                "concesiones": [{"ref": "MV-800", "freq": "852.00 - 862.00"}],
+                "bandsScannedAt": "2026-11-28T10:00:00Z",
+            },
+            {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - MV2",
+                "gid": "MV2",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.300000,
+                "lon": -3.800000,
+                "dir": "CL MV",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "bandas": ["3500 MHz"],
+                "frecuencias": ["3460.00 - 3600.00"],
+                "concesiones": [{"ref": "MV-3500", "freq": "3460.00 - 3600.00"}],
+                "bandsScannedAt": "2026-11-28T10:00:00Z",
+            },
+            {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - MV3",
+                "gid": "MV3",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.300045,  # ~5.0 m -> Telefónica nunca fusiona a > 0 m
+                "lon": -3.800000,
+                "dir": "CL MV 2",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "bandas": ["900 MHz"],
+                "frecuencias": ["935.10 - 949.90"],
+                "concesiones": [{"ref": "MV-900", "freq": "935.10 - 949.90"}],
+                "bandsScannedAt": "2026-11-28T10:00:00Z",
+            },
+        ]
+
+        self.assertTrue(fa._needs_same_operator_nearby_fusion(records))
+        ds = fa.build_dataset(
+            records,
+            crawl_stats={"requestsCount": 1, "durationSeconds": 0.1},
+            updated_at="2026-11-28T12:00:00Z",
+        )
+        self.assertFalse(fa._needs_same_operator_nearby_fusion(ds["antenas"]))
+        # 14 iniciales - 1 exacta (MV1+MV2) - 5 cercanas (2 en CLMR + 1 en CHAIN + 1 en DG + 1 en RT) = 8
+        self.assertEqual(ds["total"], 8)
+        self.assertEqual(ds["crawlStats"]["exactCoordFusedDuplicates"], 1)
+        self.assertEqual(ds["crawlStats"]["sameOperatorNearbyFusedDuplicates"], 5)
+        self.assertEqual(ds["operators"]["orange"]["count"], 3)
+        self.assertEqual(ds["operators"]["digi"]["count"], 1)
+        self.assertEqual(ds["operators"]["otros"]["count"], 2)
+        self.assertEqual(ds["operators"]["movistar"]["count"], 2)
+
+        by_gid = {a["gid"]: a for a in ds["antenas"]}
+        self.assertEqual(
+            by_gid["CLMR8321A"]["mergedGids"],
+            ["CLMR8321A", "CLMR8321B", "CLMR8321C"],
+        )
+        self.assertEqual(
+            by_gid["CLMR8321A"]["bandas"],
+            ["800 MHz", "900 MHz", "1800 MHz"],
+        )
+        self.assertEqual(by_gid["CLMR8321A"]["bandsScannedAt"], "2026-11-28T09:50:00Z")
+
+        self.assertEqual(by_gid["CHAIN_A"]["mergedGids"], ["CHAIN_A", "CHAIN_B"])
+        self.assertEqual(by_gid["CHAIN_A"]["bandas"], ["800 MHz", "1800 MHz"])
+        self.assertNotIn("mergedGids", by_gid["CHAIN_C"])
+
+        self.assertEqual(by_gid["DG1"]["mergedGids"], ["DG1", "DG2"])
+        self.assertEqual(by_gid["DG1"]["bandas"], ["1800 MHz", "3500 MHz"])
+
+        self.assertEqual(by_gid["RT1"]["mergedGids"], ["RT1", "RT2"])
+        self.assertNotIn("mergedGids", by_gid["TA1"])
+
+        self.assertEqual(by_gid["MV1"]["mergedGids"], ["MV1", "MV2"])
+        self.assertEqual(by_gid["MV1"]["bandas"], ["800 MHz", "3500 MHz"])
+        self.assertNotIn("mergedGids", by_gid["MV3"])
+
+        # Compatibilidad con prior sin fusionar: 0 novedades falsas y 0 bajas falsas
+        prior_idx = fa.build_prior_antenna_index(
+            {"updatedAt": "2026-11-27T00:00:00Z", "antenas": records}
+        )
+        ant_novs, new_ids = fa.diff_new_antennas(ds["antenas"], prior_idx)
+        ant_elims, rem_ids = fa.diff_removed_antennas(ds["antenas"], prior_idx)
+        self.assertEqual(ant_novs, [])
+        self.assertEqual(new_ids, set())
+        self.assertEqual(ant_elims, [])
+        self.assertEqual(rem_ids, set())
+
+        # Verificación directa sobre public/data/antenas.json real
+        real_path = Path(__file__).resolve().parent.parent / "public" / "data" / "antenas.json"
+        if real_path.exists():
+            real_doc = json.loads(real_path.read_text(encoding="utf-8"))
+            self.assertFalse(fa._needs_exact_coord_fusion(real_doc["antenas"]))
+            self.assertFalse(fa._needs_same_operator_nearby_fusion(real_doc["antenas"]))
+            self.assertGreater(
+                real_doc["crawlStats"].get("sameOperatorNearbyFusedDuplicates", 0), 0
+            )
 
 
 if __name__ == "__main__":

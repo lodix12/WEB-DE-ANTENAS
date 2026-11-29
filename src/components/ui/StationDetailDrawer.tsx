@@ -486,9 +486,9 @@ export function StationDetailDrawer({
               <span className="detail-kv-label">
                 {antenna.op === 'vodafone'
                   ? 'Declaraciones Fusionadas (< 35 m)'
-                  : antenna.op === 'orange'
-                    ? 'Declaraciones Fusionadas'
-                    : 'Declaraciones Fusionadas (misma coordenada)'}{' '}
+                  : antenna.op === 'movistar'
+                    ? 'Declaraciones Fusionadas (misma coordenada)'
+                    : 'Declaraciones Fusionadas'}{' '}
                 · {antenna.mergedGids.length} expedientes
               </span>
               <div className="merged-gids-wrap">

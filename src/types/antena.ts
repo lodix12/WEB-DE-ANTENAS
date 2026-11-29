@@ -33,7 +33,7 @@ export interface AntennaRecord {
   mun: string;
   /** Provincia oficial normalizada */
   prov: string;
-  /** Gis_IDs originales fusionados cuando se agrupan declaraciones duplicadas (Vodafone < 35 m, Xfera en Orange o mismo operador en la misma coordenada exacta, salvo dos Telefónica con N78) */
+  /** Gis_IDs originales fusionados cuando se agrupan declaraciones duplicadas de una misma operadora en 1 sola entidad (Vodafone < 35 m, Xfera en Orange, mismo operador no-Telefónica < 18 m o mismo operador en la misma coordenada exacta, salvo dos Telefónica con N78) */
   mergedGids?: string[];
   /** Bandas comerciales activas en MHz extraídas de detalleEstacion.do (ej. ["700 MHz", "800 MHz", "1800 MHz", "3500 MHz"]) */
   bandas?: string[];
@@ -72,6 +72,8 @@ export interface CrawlStats {
   xferaFusedIntoOrange?: number;
   /** Declaraciones duplicadas de una misma operadora en la misma coordenada exacta (incluyendo Orange y Telefónica, salvo parejas Telefónica donde cada una tiene N78) fusionadas */
   exactCoordFusedDuplicates?: number;
+  /** Declaraciones duplicadas de una misma operadora no-Telefónica (< 18 m) fusionadas en una única antena */
+  sameOperatorNearbyFusedDuplicates?: number;
   /** Número de antenas del JSON que ya disponen de sus bandas/frecuencias extraídas */
   bandsPopulatedCount?: number;
   /** Peticiones a detalleEstacion.do realizadas en la última sincronización de bandas */
@@ -435,6 +437,30 @@ export function normalizeOtrosOperatorIdentity(opRaw: string): string {
 }
 
 /**
+ * Construye una clave canónica de identidad de operadora para detectar cuándo dos
+ * declaraciones pertenecen a la misma operadora (normalizando Xfera/MásMóvil en `'orange'`
+ * y distinguiendo por razón social normalizada los operadores regionales en `'otros'`).
+ */
+export function buildSameOperatorIdentityKey(
+  ant: Pick<AntennaRecord, 'op' | 'opRaw'>,
+): string {
+  const rawOp = ant.op;
+  if (
+    rawOp === 'movistar' ||
+    rawOp === 'orange' ||
+    rawOp === 'vodafone' ||
+    rawOp === 'digi'
+  ) {
+    return rawOp;
+  }
+  const normalizedOp = normalizeOperatorKeyInput(rawOp, ant.opRaw) ?? rawOp;
+  if (normalizedOp === 'otros') {
+    return `otros::${normalizeOtrosOperatorIdentity(ant.opRaw)}`;
+  }
+  return normalizedOp;
+}
+
+/**
  * Construye la clave exacta `(operadora, lat, lon)` para detectar declaraciones
  * duplicadas de una misma operadora en la misma coordenada exacta WGS84.
  * Devuelve `null` si las coordenadas no son finitas.
@@ -447,20 +473,7 @@ export function buildSameOperatorExactCoordKey(
   }
   const latNorm = ant.lat === 0 ? 0 : ant.lat;
   const lonNorm = ant.lon === 0 ? 0 : ant.lon;
-  const rawOp = ant.op;
-  if (
-    rawOp === 'movistar' ||
-    rawOp === 'orange' ||
-    rawOp === 'vodafone' ||
-    rawOp === 'digi'
-  ) {
-    return `${rawOp}|${latNorm}|${lonNorm}`;
-  }
-  const normalizedOp = normalizeOperatorKeyInput(rawOp, ant.opRaw) ?? rawOp;
-  if (normalizedOp === 'otros') {
-    return `otros::${normalizeOtrosOperatorIdentity(ant.opRaw)}|${latNorm}|${lonNorm}`;
-  }
-  return `${normalizedOp}|${latNorm}|${lonNorm}`;
+  return `${buildSameOperatorIdentityKey(ant)}|${latNorm}|${lonNorm}`;
 }
 
 const N78_FREQ_NUM_TOKEN_RE = /\d+(?:[.,]\d+)?/g;

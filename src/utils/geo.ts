@@ -2,6 +2,7 @@ import type { Feature, Polygon } from 'geojson';
 import {
   OPERATOR_ORDER,
   buildSameOperatorExactCoordKey,
+  buildSameOperatorIdentityKey,
   isXferaLegalEntity,
   normalizeOperatorKeyInput,
   shouldSkipExactCoordSameOperatorFusion,
@@ -314,8 +315,9 @@ interface CandidateMultiOpEdge {
 /**
  * Agrupa antenas de distintos operadores a `< maxDistanceMeters` (`18 m` por defecto) mediante
  * enlace completo (`complete-linkage`) recorriendo las aristas en orden de distancia ascendente:
- * - Las antenas de Telefónica (`movistar`) NUNCA se unen entre sí ni directa ni transitivamente
- *   (`!(hasMovistarA && hasMovistarB)`): ningún icono compartido puede contener más de 1 `movistar`.
+ * - Ningún icono compartido puede contener más de 1 estación de la misma operadora
+ *   (`(opMask[rootA] & opMask[rootB]) === 0`), impidiendo tanto unir antenas de Telefónica
+ *   (`movistar`) entre sí como producir filas duplicadas de una misma operadora.
  * - Para unir dos grupos A y B, todos los miembros de A deben distar `< maxDistanceMeters`
  *   de todos los miembros de B, evitando cadenas transitivas artificiales.
  */
@@ -350,7 +352,7 @@ function clusterMultiOperatorSitesByCompleteLinkage(
           const j = bucket[k];
           const candidate = records[j];
           // Solo generamos aristas entre operadores distintos; dos antenas del mismo operador
-          // (en particular Telefónica/Movistar) jamás se auto-fusionan en esta fase.
+          // jamás se agrupan como miembros separados en esta fase.
           if (rec.op === candidate.op) {
             continue;
           }
@@ -404,10 +406,11 @@ function clusterMultiOperatorSitesByCompleteLinkage(
   });
 
   const parent = new Int32Array(n);
-  const hasMovistar = new Uint8Array(n);
+  const opMask = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     parent[i] = i;
-    hasMovistar[i] = records[i].op === 'movistar' ? 1 : 0;
+    const rank = OPERATOR_RANK[records[i].op] ?? 4;
+    opMask[i] = 1 << rank;
   }
 
   const groupMembers = new Map<number, number[]>();
@@ -427,8 +430,8 @@ function clusterMultiOperatorSitesByCompleteLinkage(
     const rootB = find(edge.v);
     if (rootA === rootB) continue;
 
-    // Regla estricta de Telefónica: nunca unir dos grupos que ya contengan `movistar`
-    if (hasMovistar[rootA] === 1 && hasMovistar[rootB] === 1) {
+    // Nunca reunir 2 registros separados de la misma operadora en un mismo emplazamiento multi-operador
+    if ((opMask[rootA] & opMask[rootB]) !== 0) {
       continue;
     }
 
@@ -483,9 +486,7 @@ function clusterMultiOperatorSitesByCompleteLinkage(
     }
 
     parent[sourceRoot] = targetRoot;
-    if (hasMovistar[sourceRoot] === 1) {
-      hasMovistar[targetRoot] = 1;
-    }
+    opMask[targetRoot] |= opMask[sourceRoot];
 
     let targetList = groupMembers.get(targetRoot);
     if (!targetList) {
@@ -518,6 +519,204 @@ function clusterMultiOperatorSitesByCompleteLinkage(
     }
   }
 
+  return result;
+}
+
+/**
+ * Agrupa declaraciones de una misma operadora (excluyendo Telefónica/`movistar`,
+ * que solo se fusiona en la misma coordenada exacta) situadas a `< maxDistanceMeters`
+ * (`18 m` por defecto) mediante enlace completo (`complete-linkage`) determinista.
+ * Devuelve únicamente los grupos con `>= 2` índices (ordenados ascendentemente).
+ */
+export function clusterSameOperatorNearbyByCompleteLinkage(
+  records: readonly AntennaRecord[],
+  maxDistanceMeters = MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+): number[][] {
+  const n = records.length;
+  if (n <= 1 || maxDistanceMeters <= 0) {
+    return [];
+  }
+
+  const cellDeg = computeSafeSpatialCellDeg(maxDistanceMeters);
+  const maxDistanceKm = maxDistanceMeters / 1000;
+  const maxLatDiffDeg = (maxDistanceMeters / 110_500) * 1.05;
+
+  const identityKeys = new Array<string | null>(n);
+  const edges: CandidateMultiOpEdge[] = [];
+  const grid = new Map<number, number[]>();
+
+  for (let i = 0; i < n; i++) {
+    const rec = records[i];
+    if (!Number.isFinite(rec.lat) || !Number.isFinite(rec.lon)) {
+      identityKeys[i] = null;
+      continue;
+    }
+    const idKey = buildSameOperatorIdentityKey(rec);
+    // Telefónica/Movistar jamás se fusiona por proximidad (> 0 m)
+    if (idKey === 'movistar') {
+      identityKeys[i] = null;
+      continue;
+    }
+    identityKeys[i] = idKey;
+
+    const row = Math.floor((rec.lat + 90) / cellDeg);
+    const col = Math.floor((rec.lon + 180) / cellDeg);
+
+    for (let dRow = -1; dRow <= 1; dRow++) {
+      const neighborRowBase = (row + dRow) * GRID_COL_STRIDE;
+      for (let dCol = -1; dCol <= 1; dCol++) {
+        const bucket = grid.get(neighborRowBase + (col + dCol));
+        if (!bucket) continue;
+        for (let k = 0; k < bucket.length; k++) {
+          const j = bucket[k];
+          if (identityKeys[j] !== idKey) {
+            continue;
+          }
+          const candidate = records[j];
+          if (Math.abs(rec.lat - candidate.lat) > maxLatDiffDeg) {
+            continue;
+          }
+          const distKm = haversineDistanceKm(
+            rec.lat,
+            rec.lon,
+            candidate.lat,
+            candidate.lon,
+          );
+          if (distKm < maxDistanceKm) {
+            edges.push({ u: j, v: i, distKm });
+          }
+        }
+      }
+    }
+
+    const ownKey = row * GRID_COL_STRIDE + col;
+    const ownBucket = grid.get(ownKey);
+    if (ownBucket) {
+      ownBucket.push(i);
+    } else {
+      grid.set(ownKey, [i]);
+    }
+  }
+
+  if (edges.length === 0) {
+    return [];
+  }
+
+  edges.sort((a, b) => {
+    const distDiff = a.distKm - b.distKm;
+    if (distDiff !== 0) return distDiff;
+
+    const aIdU = records[a.u].id;
+    const aIdV = records[a.v].id;
+    const aMinId = aIdU < aIdV ? aIdU : aIdV;
+    const aMaxId = aIdU < aIdV ? aIdV : aIdU;
+
+    const bIdU = records[b.u].id;
+    const bIdV = records[b.v].id;
+    const bMinId = bIdU < bIdV ? bIdU : bIdV;
+    const bMaxId = bIdU < bIdV ? bIdV : bIdU;
+
+    if (aMinId !== bMinId) return aMinId < bMinId ? -1 : 1;
+    if (aMaxId !== bMaxId) return aMaxId < bMaxId ? -1 : 1;
+    if (a.u !== b.u) return a.u - b.u;
+    return a.v - b.v;
+  });
+
+  const parent = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    parent[i] = i;
+  }
+  const groupMembers = new Map<number, number[]>();
+
+  const find = (x: number): number => {
+    let curr = x;
+    while (parent[curr] !== curr) {
+      parent[curr] = parent[parent[curr]];
+      curr = parent[curr];
+    }
+    return curr;
+  };
+
+  for (let e = 0; e < edges.length; e++) {
+    const edge = edges[e];
+    const rootA = find(edge.u);
+    const rootB = find(edge.v);
+    if (rootA === rootB) continue;
+
+    const membersA = groupMembers.get(rootA);
+    const membersB = groupMembers.get(rootB);
+
+    let allWithinThreshold = true;
+    if (membersA !== undefined || membersB !== undefined) {
+      const listA = membersA ?? [rootA];
+      const listB = membersB ?? [rootB];
+
+      for (let ia = 0; ia < listA.length && allWithinThreshold; ia++) {
+        const idxA = listA[ia];
+        const recA = records[idxA];
+        for (let ib = 0; ib < listB.length; ib++) {
+          const idxB = listB[ib];
+          if (
+            (idxA === edge.u && idxB === edge.v) ||
+            (idxA === edge.v && idxB === edge.u)
+          ) {
+            continue;
+          }
+          const recB = records[idxB];
+          if (Math.abs(recA.lat - recB.lat) > maxLatDiffDeg) {
+            allWithinThreshold = false;
+            break;
+          }
+          if (
+            haversineDistanceKm(recA.lat, recA.lon, recB.lat, recB.lon) >=
+            maxDistanceKm
+          ) {
+            allWithinThreshold = false;
+            break;
+          }
+        }
+      }
+    }
+
+    if (!allWithinThreshold) {
+      continue;
+    }
+
+    const lenA = membersA ? membersA.length : 1;
+    const lenB = membersB ? membersB.length : 1;
+
+    let targetRoot = rootA;
+    let sourceRoot = rootB;
+    if (lenA < lenB || (lenA === lenB && rootB < rootA)) {
+      targetRoot = rootB;
+      sourceRoot = rootA;
+    }
+
+    parent[sourceRoot] = targetRoot;
+
+    let targetList = groupMembers.get(targetRoot);
+    if (!targetList) {
+      targetList = [targetRoot];
+      groupMembers.set(targetRoot, targetList);
+    }
+    const sourceList = groupMembers.get(sourceRoot);
+    if (sourceList) {
+      for (let s = 0; s < sourceList.length; s++) {
+        targetList.push(sourceList[s]);
+      }
+      groupMembers.delete(sourceRoot);
+    } else {
+      targetList.push(sourceRoot);
+    }
+  }
+
+  const result: number[][] = [];
+  for (const list of groupMembers.values()) {
+    if (list.length >= 2) {
+      list.sort((a, b) => a - b);
+      result.push(list);
+    }
+  }
   return result;
 }
 
@@ -827,9 +1026,12 @@ function fuseExactCoordSameOperatorGroup(group: AntennaRecord[]): AntennaRecord 
  * - Fusiona de forma defensiva declaraciones duplicadas de cualquier misma operadora
  *   (incluyendo Orange y Telefónica/Movistar) situadas en la MISMA coordenada exacta `(lat, lon)`,
  *   EXCEPTO cuando 2 o más antenas de Telefónica disponen cada una de banda N78 (3500 MHz).
+ * - Fusiona de forma defensiva declaraciones de una misma operadora no-Telefónica situadas
+ *   a `< maxDistanceMeters` (`18 m` por defecto) en 1 sola antena con bandas y expedientes
+ *   unificados (evitando filas duplicadas por operadora).
  * - Agrupa en 1 único `MapSiteEntry` multicolor antenas de `>= 2` operadores distintos situadas
  *   a `< maxDistanceMeters` (`18 m` por defecto, `MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS`) mediante
- *   enlace completo en orden de distancia creciente.
+ *   enlace completo en orden de distancia creciente, con como máximo 1 estación por operadora.
  * - Las antenas de Telefónica (`movistar`) en coordenadas distintas (`> 0 m`), o en la misma
  *   coordenada cuando cada una dispone de banda N78, NUNCA se fusionan entre sí, ni directamente
  *   ni de forma transitiva a través de otro operador.
@@ -973,7 +1175,54 @@ export function groupColocatedAntennasForMap(
     }
   }
 
-  // 2. Agrupación multi-operador a < maxDistanceMeters (18 m por defecto) con enlace completo y restricción estricta de Telefónica.
+  // 1c. Pase defensivo de misma operadora (no-Telefónica) a < maxDistanceMeters (18 m por defecto):
+  //     garantiza que las antenas fusionadas de una misma operadora se traten como 1 sola entidad.
+  if (normalizedRecords.length >= 2 && maxDistanceMeters > 0) {
+    const nearbyGroups = clusterSameOperatorNearbyByCompleteLinkage(
+      normalizedRecords,
+      maxDistanceMeters,
+    );
+    if (nearbyGroups.length > 0) {
+      const replacementAtNormIdx = new Map<number, AntennaRecord>();
+      const skipNormIdx = new Set<number>();
+      if (!extraMergedIdsByPrimaryId) {
+        extraMergedIdsByPrimaryId = new Map<string, string[]>();
+      }
+
+      for (let c = 0; c < nearbyGroups.length; c++) {
+        const indices = nearbyGroups[c];
+        const group = indices.map((idx) => normalizedRecords[idx]);
+        const fused = fuseExactCoordSameOperatorGroup(group);
+        replacementAtNormIdx.set(indices[0], fused);
+
+        const coveredIds: string[] = [];
+        for (let g = 0; g < group.length; g++) {
+          const prevExpanded = extraMergedIdsByPrimaryId.get(group[g].id);
+          if (prevExpanded) {
+            coveredIds.push(...prevExpanded);
+          } else {
+            coveredIds.push(group[g].id);
+          }
+        }
+        extraMergedIdsByPrimaryId.set(fused.id, coveredIds);
+
+        for (let k = 1; k < indices.length; k++) {
+          skipNormIdx.add(indices[k]);
+        }
+      }
+
+      const dedupedRecords: AntennaRecord[] = [];
+      for (let i = 0; i < normalizedRecords.length; i++) {
+        if (skipNormIdx.has(i)) continue;
+        dedupedRecords.push(
+          replacementAtNormIdx.get(i) ?? normalizedRecords[i],
+        );
+      }
+      normalizedRecords = dedupedRecords;
+    }
+  }
+
+  // 2. Agrupación multi-operador a < maxDistanceMeters (18 m por defecto) con enlace completo y máximo 1 estación por operadora.
   const components = clusterMultiOperatorSitesByCompleteLinkage(
     normalizedRecords,
     maxDistanceMeters,

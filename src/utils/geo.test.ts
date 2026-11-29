@@ -811,8 +811,8 @@ describe('groupColocatedAntennasForMap', () => {
     expect(separateVodSites).toHaveLength(2);
   });
 
-  it('fuses same-operator exact-coordinate duplicates (Orange, Telefónica, DIGI, Otros same opRaw) even in multi-op sites while keeping non-exact (< 1 m / 10 m) and distinct Otros separate', () => {
-    // 1) Dos Orange en la misma coordenada exacta + una 3.ª Orange a ~0.33 m (distinta coord)
+  it('fuses same-operator exact-coordinate duplicates (Orange, Telefónica, DIGI, Otros same opRaw) and non-Telefónica < 18 m duplicates into 1 entity while keeping >= 18 m, Telefónica > 0 m, and distinct Otros separate', () => {
+    // 1) Dos Orange en la misma coordenada exacta + una 3.ª Orange a ~0.33 m (< 18 m) + una 4.ª Orange a ~20 m (>= 18 m)
     const oraA: AntennaRecord = {
       id: 'ORANGE ESPAGNE, S.A.U. - GALR0044A',
       gid: 'GALR0044A',
@@ -844,7 +844,7 @@ describe('groupColocatedAntennasForMap', () => {
       gid: 'GALR0044Z',
       op: 'orange',
       opRaw: 'ORANGE ESPAGNE, S.A.U.',
-      lat: 43.353281, // ~0.33 m distinta coordenada
+      lat: 43.353281, // ~0.33 m (< 18 m -> se fusiona con oraA/oraC como 1 sola entidad)
       lon: -8.423861,
       dir: 'CL COPERNICO, 6',
       mun: 'A CORUÑA',
@@ -852,20 +852,54 @@ describe('groupColocatedAntennasForMap', () => {
       bandas: ['1800 MHz'],
       frecuencias: ['1859.90 - 1879.90'],
     };
+    const oraFarDistinct: AntennaRecord = {
+      id: 'ORANGE ESPAGNE, S.A.U. - GALR0044FAR',
+      gid: 'GALR0044FAR',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      lat: 43.35346, // ~20.2 m (>= 18 m -> permanece separada)
+      lon: -8.423861,
+      dir: 'CL COPERNICO, 20',
+      mun: 'A CORUÑA',
+      prov: 'A CORUÑA',
+      bandas: ['2100 MHz'],
+      frecuencias: ['2120.00 - 2140.00'],
+    };
 
-    const orangeSites = groupColocatedAntennasForMap([oraC, oraA, oraNearDistinct]);
+    const orangeSites = groupColocatedAntennasForMap([
+      oraC,
+      oraA,
+      oraNearDistinct,
+      oraFarDistinct,
+    ]);
     expect(orangeSites).toHaveLength(2);
     const fusedOrange = orangeSites.find((s) => s.primary.gid === 'GALR0044A');
     expect(fusedOrange).toBeDefined();
-    expect(fusedOrange?.primary.mergedGids).toEqual(['GALR0044A', 'GALR0044C']);
-    expect(fusedOrange?.primary.bandas).toEqual(['700 MHz', '800 MHz', '900 MHz']);
-    expect(fusedOrange?.memberIds).toEqual([oraC.id, oraA.id]);
-    expect(orangeSites.some((s) => s.primary.gid === 'GALR0044Z')).toBe(true);
+    expect(fusedOrange?.primary.mergedGids).toEqual([
+      'GALR0044A',
+      'GALR0044C',
+      'GALR0044Z',
+    ]);
+    expect(fusedOrange?.primary.bandas).toEqual([
+      '700 MHz',
+      '800 MHz',
+      '900 MHz',
+      '1800 MHz',
+    ]);
+    expect(new Set(fusedOrange?.memberIds)).toEqual(
+      new Set([oraC.id, oraA.id, oraNearDistinct.id]),
+    );
+    expect(orangeSites.some((s) => s.primary.gid === 'GALR0044FAR')).toBe(true);
 
-    // Incluso con maxDistanceMeters = 0 (sin agrupación multioperador), misma coord exacta sigue fusionando
-    const zeroMaxSites = groupColocatedAntennasForMap([oraC, oraA], 0);
-    expect(zeroMaxSites).toHaveLength(1);
-    expect(zeroMaxSites[0].primary.mergedGids).toEqual(['GALR0044A', 'GALR0044C']);
+    // Con maxDistanceMeters = 0 (sin fusión por proximidad), solo fusiona la misma coordenada exacta (oraA + oraC), dejando oraNearDistinct aparte
+    const zeroMaxSites = groupColocatedAntennasForMap(
+      [oraC, oraA, oraNearDistinct],
+      0,
+    );
+    expect(zeroMaxSites).toHaveLength(2);
+    const zeroExact = zeroMaxSites.find((s) => s.primary.gid === 'GALR0044A');
+    expect(zeroExact?.primary.mergedGids).toEqual(['GALR0044A', 'GALR0044C']);
+    expect(zeroMaxSites.some((s) => s.primary.gid === 'GALR0044Z')).toBe(true);
 
     // 2) Emplazamiento mixto: 2 Telefónica exactas a 0 m + 2 Orange exactas a ~2 m + 3.ª Telefónica a ~10 m
     const movA: AntennaRecord = {
@@ -1093,6 +1127,132 @@ describe('groupColocatedAntennasForMap', () => {
     expect(orangeMember?.mergedGids).toEqual(['MAD9999A', 'MAD9999B']);
     expect(singleMovSite?.operators).toEqual(['movistar']);
     expect(singleMovSite?.primary.mergedGids).toBeUndefined();
+  });
+
+  it('treats same-operator < 18 m stations (e.g. Orange ASTR0075A+B / CLMR8321A+B+C and DIGI) as 1 single entity inside multi-operator sites and never puts >= 2 members of the same operator in 1 site', () => {
+    // 1) Caso real ASTR0075A + ASTR0075B (~11.5 m) compartiendo mástil con Movistar y Vodafone
+    const astrB: AntennaRecord = {
+      id: 'ORANGE ESPAGNE, S.A.U. - ASTR0075B',
+      gid: 'ASTR0075B',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      lat: 43.536806,
+      lon: -5.673917,
+      dir: 'CL PRUEBA, 1',
+      mun: 'GIJÓN',
+      prov: 'ASTURIAS',
+      bandas: ['700 MHz', '1800 MHz', '3500 MHz'],
+      frecuencias: ['758.00 - 768.00', '1855.10 - 1879.90', '3600.00 - 3700.00'],
+    };
+    const astrA: AntennaRecord = {
+      id: 'ORANGE ESPAGNE, S.A.U. - ASTR0075A',
+      gid: 'ASTR0075A',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      lat: 43.536706,
+      lon: -5.673956,
+      dir: 'CL PRUEBA, 1',
+      mun: 'GIJÓN',
+      prov: 'ASTURIAS',
+      bandas: ['800 MHz', '900 MHz', '2100 MHz'],
+      frecuencias: ['832.00 - 842.00', '925.10 - 935.10', '2120.00 - 2140.00'],
+    };
+    const movShared: AntennaRecord = {
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 3300089',
+      gid: '3300089',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      lat: 43.536806,
+      lon: -5.673917,
+      dir: 'CL PRUEBA, 1',
+      mun: 'GIJÓN',
+      prov: 'ASTURIAS',
+      bandas: ['700 MHz', '800 MHz', '3500 MHz'],
+    };
+    const vodShared: AntennaRecord = {
+      id: 'VODAFONE ESPAÑA, S.A.U. - 180978',
+      gid: '180978',
+      op: 'vodafone',
+      opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+      lat: 43.536806,
+      lon: -5.673917,
+      dir: 'CL PRUEBA, 1',
+      mun: 'GIJÓN',
+      prov: 'ASTURIAS',
+      bandas: ['800 MHz', '900 MHz'],
+    };
+
+    const astrSites = groupColocatedAntennasForMap([
+      astrB,
+      movShared,
+      vodShared,
+      astrA,
+    ]);
+    expect(astrSites).toHaveLength(1);
+    expect(astrSites[0].isMultiOperator).toBe(true);
+    expect(astrSites[0].operators).toEqual(['movistar', 'orange', 'vodafone']);
+    // Exactamente 1 miembro por operadora (jamás 2 Orange)
+    expect(astrSites[0].members).toHaveLength(3);
+    const orangeMember = astrSites[0].members.find((m) => m.op === 'orange');
+    expect(orangeMember?.gid).toBe('ASTR0075A');
+    expect(orangeMember?.mergedGids).toEqual(['ASTR0075A', 'ASTR0075B']);
+    expect(orangeMember?.bandas).toEqual([
+      '700 MHz',
+      '800 MHz',
+      '900 MHz',
+      '1800 MHz',
+      '2100 MHz',
+      '3500 MHz',
+    ]);
+    expect(new Set(astrSites[0].memberIds)).toEqual(
+      new Set([astrA.id, astrB.id, movShared.id, vodShared.id]),
+    );
+
+    // 2) Dos operadores regionales distintos bajo `otros` a ~5 m con Movistar: nunca se fusionan entre sí ni generan 2 miembros `otros` en el mismo site
+    const otrosA: AntennaRecord = {
+      id: 'RETEVISION MOVIL SA - R10',
+      gid: 'R10',
+      op: 'otros',
+      opRaw: 'RETEVISION MOVIL SA',
+      lat: 41.5,
+      lon: 2.1,
+      dir: 'Torre A',
+      mun: 'Barcelona',
+      prov: 'Barcelona',
+      bandas: ['900 MHz'],
+    };
+    const otrosB: AntennaRecord = {
+      id: 'TELEAST DIGITAL, SL - T10',
+      gid: 'T10',
+      op: 'otros',
+      opRaw: 'TELEAST DIGITAL, SL',
+      lat: 41.50004,
+      lon: 2.1,
+      dir: 'Torre A',
+      mun: 'Barcelona',
+      prov: 'Barcelona',
+      bandas: ['2600 MHz'],
+    };
+    const movOtr: AntennaRecord = {
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 0899001',
+      gid: '0899001',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      lat: 41.50001,
+      lon: 2.1,
+      dir: 'Torre A',
+      mun: 'Barcelona',
+      prov: 'Barcelona',
+      bandas: ['800 MHz'],
+    };
+    const otrosMixed = groupColocatedAntennasForMap([otrosA, otrosB, movOtr]);
+    expect(otrosMixed).toHaveLength(2);
+    for (const site of otrosMixed) {
+      expect(site.members.length).toBe(site.operators.length);
+      expect(site.members.filter((m) => m.op === 'otros').length).toBeLessThanOrEqual(
+        1,
+      );
+    }
   });
 });
 

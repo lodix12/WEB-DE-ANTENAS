@@ -1435,5 +1435,102 @@ describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteC
       { op: 'movistar', color: OPERATOR_META.movistar.color, text: 'N78 B7' },
     ]);
   });
+
+  it('renders strictly 1 combined band row per operator for same-operator < 18 m sites (e.g. Orange CLMR8321A+B+C / ASTR0075A+B) and defensively merges duplicate-operator members passed directly', () => {
+    // 1) Caso real CLMR8321A + CLMR8321B + CLMR8321C (< 18 m) + Vodafone: debe salir 1 sola fila Orange "B3 G9 B20", jamás 3 filas
+    const clmrSites = groupColocatedAntennasForMap([
+      makeAntenna({
+        id: 'ORANGE ESPAGNE, S.A.U. - CLMR8321B',
+        gid: 'CLMR8321B',
+        op: 'orange',
+        opRaw: 'ORANGE ESPAGNE, S.A.U.',
+        lat: 39.609725,
+        lon: -2.282294,
+        bandas: ['1800 MHz'],
+        frecuencias: ['1855.10 - 1879.90'],
+      }),
+      makeAntenna({
+        id: 'ORANGE ESPAGNE, S.A.U. - CLMR8321C',
+        gid: 'CLMR8321C',
+        op: 'orange',
+        opRaw: 'ORANGE ESPAGNE, S.A.U.',
+        lat: 39.60975,
+        lon: -2.282306,
+        bandas: ['800 MHz'],
+        frecuencias: ['832.00 - 842.00'],
+      }),
+      makeAntenna({
+        id: 'ORANGE ESPAGNE, S.A.U. - CLMR8321A',
+        gid: 'CLMR8321A',
+        op: 'orange',
+        opRaw: 'ORANGE ESPAGNE, S.A.U.',
+        lat: 39.609678,
+        lon: -2.282336,
+        bandas: ['900 MHz'],
+        frecuencias: ['925.10 - 935.10'],
+      }),
+      makeAntenna({
+        id: 'VODAFONE ESPAÑA, S.A.U. - 94572',
+        gid: '94572',
+        op: 'vodafone',
+        opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+        lat: 39.609725,
+        lon: -2.282294,
+        bandas: ['800 MHz', '900 MHz', '2100 MHz'],
+      }),
+    ]);
+
+    expect(clmrSites).toHaveLength(1);
+    expect(clmrSites[0].members).toHaveLength(2);
+    expect(buildSiteBandCardRows(clmrSites[0])).toEqual([
+      { op: 'orange', color: OPERATOR_META.orange.color, text: 'B3 G9 B20' },
+      { op: 'vodafone', color: OPERATOR_META.vodafone.color, text: 'B1 G9 B20' },
+    ]);
+
+    // 2) Defensa directa en buildSiteBandCardRows si recibe miembros repetidos de la misma operadora:
+    //    combina bandas sin duplicados (incluyendo N28+ frente a N28, B7+ y boost N78+ con DIGI) en 1 sola fila por operadora
+    const syntheticDuplicateSite = {
+      members: [
+        makeAntenna({
+          id: 'ORA-DUP-1',
+          gid: 'ORA-DUP-1',
+          op: 'orange',
+          bandas: ['700 MHz', '1800 MHz', '3500 MHz'],
+          frecuencias: ['758.00 - 788.00', '1855.10 - 1879.90', '3600.00 - 3700.00'],
+        }),
+        makeAntenna({
+          id: 'ORA-DUP-2',
+          gid: 'ORA-DUP-2',
+          op: 'orange',
+          bandas: ['700 MHz', '800 MHz', '900 MHz', '2600 MHz'],
+          frecuencias: ['758.00 - 768.00', '832.00 - 842.00', '925.10 - 935.10', '2680.00 - 2690.00'],
+        }),
+        makeAntenna({
+          id: 'MOV-DUP-1',
+          gid: 'MOV-DUP-1',
+          op: 'movistar',
+          bandas: ['800 MHz', '1800 MHz'],
+        }),
+        makeAntenna({
+          id: 'MOV-DUP-2',
+          gid: 'MOV-DUP-2',
+          op: 'movistar',
+          bandas: ['3500 MHz'],
+        }),
+        makeAntenna({
+          id: 'DIG-ONE',
+          gid: 'DIG-ONE',
+          op: 'digi',
+          bandas: ['1800 MHz', '2100 MHz'],
+        }),
+      ],
+    };
+    const mergedRows = buildSiteBandCardRows(syntheticDuplicateSite);
+    expect(mergedRows).toEqual([
+      { op: 'movistar', color: OPERATOR_META.movistar.color, text: 'N78+ B3 B20' },
+      { op: 'digi', color: OPERATOR_META.digi.color, text: 'B1 B3' },
+      { op: 'orange', color: OPERATOR_META.orange.color, text: 'N78 B7+ B3 G9 B20 N28+' },
+    ]);
+  });
 });
 

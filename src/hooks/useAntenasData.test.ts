@@ -76,6 +76,7 @@ import {
 import {
   ALL_BAND_CODES_ASC,
   BAND_SEPARATOR_DOT_COLOR,
+  buildSiteBandCardRows,
   extractAntennaBandCodes,
   renderBandCardSprite,
 } from '../utils/bandCard';
@@ -102,6 +103,7 @@ import {
   filterAntenas,
   findAntennasByCode,
   fuseSameOperatorExactCoordsInDataset,
+  fuseSameOperatorNearbyInDataset,
   fuseVodafoneAntennasInDataset,
   fuseXferaIntoOrangeInDataset,
   getCanonicalSpanishProvince,
@@ -7290,8 +7292,8 @@ describe('Unificación total de XFERA MÓVILES, S.A.U. (Yoigo y MásMóvil) dent
           frecuencias: ['2595.00 - 2605.00'],
           concesiones: [{ ref: 'XFE-B38', freq: '2595.00 - 2605.00' }],
         },
-        // 4. Guardia nativa Orange: dos ORANGE ESPAGNE con GID distinto a ~10 m con un Xfera intermedio a ~4 m / ~6 m
-        //    -> ORA-NAT-1 absorbe XFE-BRIDGE, pero ORA-NAT-2 NUNCA se fusiona con ORA-NAT-1
+        // 4. Guardia nativa Orange (18–30 m): dos ORANGE ESPAGNE con GID distinto a ~22.2 m (>= 18 m y < 30 m)
+        //    con un Xfera intermedio a ~10 m / ~12.2 m -> ORA-NAT-1 absorbe XFE-BRIDGE, y ORA-NAT-2 NO se fusiona con ORA-NAT-1
         {
           id: 'ORANGE ESPAGNE, S.A.U. - ORA-NAT-1',
           gid: 'ORA-NAT-1',
@@ -7309,7 +7311,7 @@ describe('Unificación total de XFERA MÓVILES, S.A.U. (Yoigo y MásMóvil) dent
           gid: 'XFE-BRIDGE',
           op: 'masmovil',
           opRaw: 'XFERA MÓVILES, S.A.U.',
-          lat: 40.420035,
+          lat: 40.42009,
           lon: -3.7,
           dir: 'FUENCARRAL 10',
           mun: 'MADRID',
@@ -7321,7 +7323,7 @@ describe('Unificación total de XFERA MÓVILES, S.A.U. (Yoigo y MásMóvil) dent
           gid: 'ORA-NAT-2',
           op: 'orange',
           opRaw: 'ORANGE ESPAGNE, S.A.U.',
-          lat: 40.42009,
+          lat: 40.4202,
           lon: -3.7,
           dir: 'FUENCARRAL 12',
           mun: 'MADRID',
@@ -8573,7 +8575,7 @@ describe('Fusión de declaraciones de la misma operadora en la misma coordenada 
           gid: 'GALR0044Z',
           op: 'orange',
           opRaw: 'ORANGE ESPAGNE, S.A.U.',
-          lat: 43.353281, // ~0.33 m -> NO fusiona
+          lat: 43.35346, // ~20.2 m (>= 18 m) -> NO fusiona
           lon: -8.423861,
           dir: 'CL COPERNICO, 8',
           mun: 'A CORUÑA',
@@ -8962,6 +8964,390 @@ describe('Fusión de declaraciones de la misma operadora en la misma coordenada 
       expect(antennaHasN78Band(a2!)).toBe(true);
     }
   });
+
+  it('trata como 1 sola entidad las antenas fusionadas de una misma operadora (< 18 m no-Telefónica y misma coordenada en Telefónica): filtros completos, 1 sola fila en mapa, facetas exactas y ficha única', async () => {
+    const base = createSampleCustomDataset();
+    // 1) Orange ASTR0075A (B20 G9 B1) + ASTR0075B (N28 B3 N78) a ~11.5 m (< 18 m) junto a Movistar y Vodafone
+    // 2) Telefónica en la MISMA coordenada exacta (una con B20 G9 B3 y otra con N78) -> se fusionan como 1 sola entidad
+    // 3) Telefónica a ~10 m (distinta coordenada) -> NO se fusiona
+    // 4) DIGI pareja a ~8 m (< 18 m, una con B3 y otra con N78) -> se fusionan como 1 sola entidad
+    // 5) Otros distinta razón social a ~5 m -> NO se fusionan
+    const rawDataset: AntenasDataset = {
+      ...base,
+      total: 10,
+      antenas: [
+        {
+          id: 'ORANGE ESPAGNE, S.A.U. - ASTR0075B',
+          gid: 'ASTR0075B',
+          op: 'orange',
+          opRaw: 'ORANGE ESPAGNE, S.A.U.',
+          lat: 43.536806,
+          lon: -5.673917,
+          dir: 'CL GIJON, 1',
+          mun: 'GIJÓN',
+          prov: 'ASTURIAS',
+          bandas: ['700 MHz', '1800 MHz', '3500 MHz'],
+          frecuencias: ['758.00 - 768.00', '1855.10 - 1879.90', '3600.00 - 3700.00'],
+          concesiones: [
+            { ref: 'OR-700', freq: '758.00 - 768.00' },
+            { ref: 'OR-1800', freq: '1855.10 - 1879.90' },
+            { ref: 'OR-3500', freq: '3600.00 - 3700.00' },
+          ],
+          bandsScannedAt: '2026-11-28T10:00:00Z',
+        },
+        {
+          id: 'ORANGE ESPAGNE, S.A.U. - ASTR0075A',
+          gid: 'ASTR0075A',
+          op: 'orange',
+          opRaw: 'ORANGE ESPAGNE, S.A.U.',
+          lat: 43.536706,
+          lon: -5.673956,
+          dir: 'CL GIJON, 1',
+          mun: 'GIJÓN',
+          prov: 'ASTURIAS',
+          bandas: ['800 MHz', '900 MHz', '2100 MHz'],
+          frecuencias: ['832.00 - 842.00', '925.10 - 935.10', '2120.00 - 2140.00'],
+          concesiones: [
+            { ref: 'OR-800', freq: '832.00 - 842.00' },
+            { ref: 'OR-900', freq: '925.10 - 935.10' },
+            { ref: 'OR-2100', freq: '2120.00 - 2140.00' },
+          ],
+          bandsScannedAt: '2026-11-28T12:00:00Z',
+        },
+        {
+          id: 'VODAFONE ESPAÑA, S.A.U. - 180978',
+          gid: '180978',
+          op: 'vodafone',
+          opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+          lat: 43.536806,
+          lon: -5.673917,
+          dir: 'CL GIJON, 1',
+          mun: 'GIJÓN',
+          prov: 'ASTURIAS',
+          bandas: ['800 MHz', '900 MHz'],
+          frecuencias: ['791.00 - 801.00', '935.10 - 949.90'],
+        },
+        {
+          id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 3300089',
+          gid: '3300089',
+          op: 'movistar',
+          opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+          lat: 43.536806,
+          lon: -5.673917,
+          dir: 'CL GIJON, 1',
+          mun: 'GIJÓN',
+          prov: 'ASTURIAS',
+          bandas: ['800 MHz', '900 MHz', '1800 MHz'],
+          frecuencias: ['852.00 - 862.00', '935.10 - 949.90', '1805.10 - 1825.10'],
+        },
+        {
+          id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 3300089B',
+          gid: '3300089B',
+          op: 'movistar',
+          opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+          lat: 43.536806, // Misma coordenada exacta (solo 1 tiene N78 -> SÍ fusiona como 1 sola entidad)
+          lon: -5.673917,
+          dir: 'CL GIJON, 1',
+          mun: 'GIJÓN',
+          prov: 'ASTURIAS',
+          bandas: ['3500 MHz'],
+          frecuencias: ['3460.00 - 3600.00'],
+        },
+        {
+          id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 3300099',
+          gid: '3300099',
+          op: 'movistar',
+          opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+          lat: 43.536896, // ~10 m (distinta coordenada -> Telefónica NUNCA fusiona)
+          lon: -5.673917,
+          dir: 'CL GIJON, 3',
+          mun: 'GIJÓN',
+          prov: 'ASTURIAS',
+          bandas: ['900 MHz'],
+          frecuencias: ['935.10 - 949.90'],
+        },
+        {
+          id: 'DS MOBILE NETWORKS, S.L. - DIGI100A',
+          gid: 'DIGI100A',
+          op: 'digi',
+          opRaw: 'DS MOBILE NETWORKS, S.L.',
+          lat: 40.42,
+          lon: -3.7,
+          dir: 'CL MADRID, 1',
+          mun: 'MADRID',
+          prov: 'MADRID',
+          bandas: ['1800 MHz'],
+          frecuencias: ['1840.00 - 1850.00'],
+        },
+        {
+          id: 'DS MOBILE NETWORKS, S.L. - DIGI100B',
+          gid: 'DIGI100B',
+          op: 'digi',
+          opRaw: 'DS MOBILE NETWORKS, S.L.',
+          lat: 40.42007, // ~7.8 m (< 18 m -> fusiona como 1 sola entidad)
+          lon: -3.7,
+          dir: 'CL MADRID, 1',
+          mun: 'MADRID',
+          prov: 'MADRID',
+          bandas: ['3500 MHz'],
+          frecuencias: ['3500.00 - 3520.00'],
+        },
+        {
+          id: 'RETEVISION MOVIL SA - R50',
+          gid: 'R50',
+          op: 'otros',
+          opRaw: 'RETEVISION MOVIL SA',
+          lat: 41.4,
+          lon: 2.15,
+          dir: 'TORRE',
+          mun: 'BARCELONA',
+          prov: 'BARCELONA',
+          bandas: ['900 MHz'],
+        },
+        {
+          id: 'TELEAST DIGITAL, SL - T50',
+          gid: 'T50',
+          op: 'otros',
+          opRaw: 'TELEAST DIGITAL, SL',
+          lat: 41.40004, // ~4.4 m pero distinta razón social -> NO se fusiona
+          lon: 2.15,
+          dir: 'TORRE',
+          mun: 'BARCELONA',
+          prov: 'BARCELONA',
+          bandas: ['2600 MHz'],
+        },
+      ],
+    };
+
+    const derived = buildDerivedAntenasStructures(rawDataset);
+    // 10 originales -> 1 Orange + 1 Vodafone + 2 Movistar (1 fusionada exacta + 1 a 10 m) + 1 DIGI + 2 Otros = 7
+    expect(derived.dataset.total).toBe(7);
+    expect(derived.operatorCounts.orange).toBe(1);
+    expect(derived.operatorCounts.movistar).toBe(2);
+    expect(derived.operatorCounts.digi).toBe(1);
+    expect(derived.operatorCounts.otros).toBe(2);
+    expect(derived.dataset.crawlStats.exactCoordFusedDuplicates).toBe(1);
+    expect(derived.dataset.crawlStats.sameOperatorNearbyFusedDuplicates).toBe(2);
+    // Idempotencia de fuseSameOperatorNearbyInDataset
+    expect(fuseSameOperatorNearbyInDataset(derived.dataset)).toBe(derived.dataset);
+
+    // 1. Entidad única de Orange con TODAS sus bandas y ambos expedientes en byGid / buscador por código
+    const orangeUnified = derived.byGid.get('ASTR0075A');
+    expect(orangeUnified).toBeDefined();
+    expect(derived.byGid.get('ASTR0075B')).toBe(orangeUnified);
+    expect(orangeUnified?.mergedGids).toEqual(['ASTR0075A', 'ASTR0075B']);
+    expect(orangeUnified?.bandas).toEqual([
+      '700 MHz',
+      '800 MHz',
+      '900 MHz',
+      '1800 MHz',
+      '2100 MHz',
+      '3500 MHz',
+    ]);
+    expect(findAntennasByCode(derived, 'ASTR0075B')[0]?.antenna).toBe(orangeUnified);
+
+    // 2. Entidad única de Telefónica en misma coordenada con TODAS sus bandas
+    const movUnified = derived.byGid.get('3300089');
+    expect(movUnified).toBeDefined();
+    expect(derived.byGid.get('3300089B')).toBe(movUnified);
+    expect(movUnified?.mergedGids).toEqual(['3300089', '3300089B']);
+    expect(movUnified?.bandas).toEqual(['800 MHz', '900 MHz', '1800 MHz', '3500 MHz']);
+
+    // 3. Filtros por banda: filtrar por N78 o por B20 devuelve la entidad completa con TODAS sus bandas (jamás solo la mitad)
+    const filteredN78 = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: 'ASTURIAS',
+      activeOperators: ['movistar', 'orange'],
+      selectedBands: ['N78'],
+    });
+    expect(filteredN78).toHaveLength(2);
+    const filteredOrangeN78 = filteredN78.find((a) => a.op === 'orange');
+    const filteredMovN78 = filteredN78.find((a) => a.op === 'movistar');
+    expect(filteredOrangeN78?.bandas).toEqual([
+      '700 MHz',
+      '800 MHz',
+      '900 MHz',
+      '1800 MHz',
+      '2100 MHz',
+      '3500 MHz',
+    ]);
+    expect(filteredMovN78?.bandas).toEqual([
+      '800 MHz',
+      '900 MHz',
+      '1800 MHz',
+      '3500 MHz',
+    ]);
+
+    // En el mapa tras filtrar por N78: 1 sola fila por operadora con TODAS las bandas de la antena unificada
+    const filteredSitesN78 = groupColocatedAntennasForMap(filteredN78);
+    expect(filteredSitesN78).toHaveLength(1);
+    expect(buildSiteBandCardRows(filteredSitesN78[0])).toEqual([
+      { op: 'movistar', color: OPERATOR_META.movistar.color, text: 'N78 B3 G9 B20' },
+      { op: 'orange', color: OPERATOR_META.orange.color, text: 'N78 B1 B3 G9 B20 N28' },
+    ]);
+
+    // Filtrar solo por Orange mantiene la entidad unificada (no se divide en 2 antenas)
+    const onlyOrange = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: 'ASTURIAS',
+      activeOperators: ['orange'],
+    });
+    expect(onlyOrange).toHaveLength(1);
+    expect(onlyOrange[0]).toBe(orangeUnified);
+
+    // Modo "Exclusivamente": evalúa el conjunto COMPLETO de bandas de la entidad unificada (rechaza subconjuntos parciales)
+    expect(
+      filterAntenas({
+        derived,
+        searchQuery: '',
+        selectedProvince: 'ASTURIAS',
+        activeOperators: ['orange'],
+        selectedBands: ['N78', 'B3', 'N28'],
+        exclusiveBands: true,
+      }),
+    ).toHaveLength(0);
+    expect(
+      filterAntenas({
+        derived,
+        searchQuery: '',
+        selectedProvince: 'ASTURIAS',
+        activeOperators: ['orange'],
+        selectedBands: ['N78', 'B1', 'B3', 'G9', 'B20', 'N28'],
+        exclusiveBands: true,
+      }),
+    ).toEqual([orangeUnified]);
+    expect(
+      filterAntenas({
+        derived,
+        searchQuery: '',
+        selectedProvince: 'ASTURIAS',
+        activeOperators: ['movistar'],
+        selectedBands: ['N78'],
+        exclusiveBands: true,
+      }),
+    ).toHaveLength(0);
+    expect(
+      filterAntenas({
+        derived,
+        searchQuery: '',
+        selectedProvince: 'ASTURIAS',
+        activeOperators: ['movistar'],
+        selectedBands: ['N78', 'B3', 'G9', 'B20'],
+        exclusiveBands: true,
+      }),
+    ).toEqual([movUnified]);
+
+    // Contadores dinámicos (facetas): cada entidad fusionada cuenta exactamente como 1 sola antena
+    const asturiasFacets = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      selectedProvince: 'ASTURIAS',
+      activeOperators: ['orange'],
+    });
+    expect(asturiasFacets.operatorCounts.orange).toBe(1);
+    const facetByBand = Object.fromEntries(
+      asturiasFacets.availableBands.map((b) => [b.band, b.count]),
+    );
+    expect(facetByBand.N78).toBe(1);
+    expect(facetByBand.B20).toBe(1);
+    expect(facetByBand.N28).toBe(1);
+
+    // StationDetailDrawer SSR: 1 sola pestaña por operadora integrada y etiqueta de declaraciones fusionadas
+    const drawerHtml = renderToStaticMarkup(
+      createElement(StationDetailDrawer, {
+        antenna: orangeUnified!,
+        allAntenas: derived.dataset.antenas,
+        onClose: () => {},
+        onSelectAntenna: () => {},
+      }),
+    );
+    expect(drawerHtml).toContain('ASTR0075A');
+    expect(drawerHtml).toContain('ASTR0075B');
+    expect(drawerHtml).toContain('Declaraciones Fusionadas');
+    expect((drawerHtml.match(/role="tab"/g) ?? []).length).toBe(3); // Movistar, Orange, Vodafone (jamás 2 Orange)
+
+    // Live delta: si llega una antena DIGI nueva a < 18 m de una DIGI existente, se fusiona en 1 sola entidad
+    const liveNearby = mergeLiveDeltaIntoAntenasDataset(derived.dataset, {
+      scanId: 'scan-nearby-1',
+      deltaSeq: 1,
+      recordNovedades: false,
+      previousScanAt: '2026-11-28T10:00:00Z',
+      updatedAt: '2026-11-28T13:00:00Z',
+      completedDatasetUpdatedAt: '',
+      newAntennas: [
+        {
+          id: 'DS MOBILE NETWORKS, S.L. - DIGI100C',
+          gid: 'DIGI100C',
+          op: 'digi',
+          opRaw: 'DS MOBILE NETWORKS, S.L.',
+          lat: 40.42003,
+          lon: -3.7,
+          dir: 'CL MADRID, 1',
+          mun: 'MADRID',
+          prov: 'MADRID',
+          bandas: ['2100 MHz'],
+        },
+      ],
+      bandPatchesById: new Map(),
+      bandPatchesByGid: new Map(),
+      novedades: [],
+      removedAntennaIds: new Set(),
+      eliminaciones: [],
+    });
+    expect(liveNearby.operators.digi.count).toBe(1);
+    const digiLive = liveNearby.antenas.find((a) => a.op === 'digi');
+    expect(digiLive?.mergedGids).toEqual(['DIGI100A', 'DIGI100B', 'DIGI100C']);
+    expect(digiLive?.bandas).toEqual(['1800 MHz', '2100 MHz', '3500 MHz']);
+
+    // Verificación integral sobre public/data/antenas.json real:
+    // 0 pares no-Telefónica < 18 m sin fusionar, 0 sitios multioperador con >= 2 miembros de la misma operadora y 0 carteles con filas duplicadas
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const staticDataset = JSON.parse(
+      readFileSync(
+        new URL('../../public/data/antenas.json', import.meta.url),
+        'utf-8',
+      ),
+    ) as AntenasDataset;
+    expect(fuseSameOperatorNearbyInDataset(staticDataset)).toBe(staticDataset);
+    expect(
+      staticDataset.crawlStats.sameOperatorNearbyFusedDuplicates,
+    ).toBeGreaterThan(0);
+
+    const realDerived = buildDerivedAntenasStructures(staticDataset);
+    const realAstr = realDerived.byGid.get('ASTR0075A');
+    expect(realAstr).toBeDefined();
+    expect(realDerived.byGid.get('ASTR0075B')).toBe(realAstr);
+    expect(realAstr?.mergedGids).toContain('ASTR0075A');
+    expect(realAstr?.mergedGids).toContain('ASTR0075B');
+    expect(realAstr?.bandas).toEqual([
+      '700 MHz',
+      '800 MHz',
+      '900 MHz',
+      '1800 MHz',
+      '2100 MHz',
+      '3500 MHz',
+    ]);
+
+    const realClmr = realDerived.byGid.get('CLMR8321A');
+    expect(realClmr).toBeDefined();
+    expect(realDerived.byGid.get('CLMR8321B')).toBe(realClmr);
+    expect(realDerived.byGid.get('CLMR8321C')).toBe(realClmr);
+    expect(realClmr?.bandas).toEqual(['800 MHz', '900 MHz', '1800 MHz']);
+
+    const realSites = groupColocatedAntennasForMap(realDerived.dataset.antenas);
+    for (let i = 0; i < realSites.length; i++) {
+      const site = realSites[i];
+      expect(site.members.length).toBe(site.operators.length);
+      const rows = buildSiteBandCardRows(site);
+      const rowOps = new Set(rows.map((r) => r.op));
+      expect(rowOps.size).toBe(rows.length);
+    }
+  }, 15000);
 });
 
 describe('Mapa — Selector de 4 niveles de clustering (Máximo por defecto) y capas cartográficas en 2 columnas sin descripciones', () => {

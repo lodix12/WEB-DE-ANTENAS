@@ -149,7 +149,7 @@ export function MapaView() {
       }
       if (
         selectedBands.length > 0 &&
-        !matchesAntennaBandsFilter(found.bandas, selectedBands, exclusiveBands)
+        !matchesAntennaBandsFilter(found, selectedBands, exclusiveBands)
       ) {
         clearBands();
         setExclusiveBands(false);

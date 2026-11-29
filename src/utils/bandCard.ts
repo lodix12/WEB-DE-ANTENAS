@@ -469,6 +469,9 @@ export function buildSiteBandCardRows(
   const members = site.members;
   let hasMovistar = false;
   let hasDigi = false;
+  let hasDuplicateOp = false;
+  let seenOpsMask = 0;
+
   for (let i = 0; i < members.length; i++) {
     const op = members[i].op;
     if (op === 'movistar') {
@@ -476,29 +479,90 @@ export function buildSiteBandCardRows(
     } else if (op === 'digi') {
       hasDigi = true;
     }
+    const opBit = 1 << (BAND_CARD_OPERATOR_RANK[op] ?? 4);
+    if ((seenOpsMask & opBit) !== 0) {
+      hasDuplicateOp = true;
+    } else {
+      seenOpsMask |= opBit;
+    }
   }
   const hasMovistarAndDigi = hasMovistar && hasDigi;
 
   const rows: BandCardRow[] = [];
-  for (let i = 0; i < members.length; i++) {
-    const member = members[i];
-    const codes = extractAntennaBandCodes(
-      member.bandas,
-      member.frecuencias,
-      member.concesiones,
-    );
-    if (codes.length === 0) {
-      continue;
+
+  if (!hasDuplicateOp) {
+    for (let i = 0; i < members.length; i++) {
+      const member = members[i];
+      const codes = extractAntennaBandCodes(
+        member.bandas,
+        member.frecuencias,
+        member.concesiones,
+      );
+      if (codes.length === 0) {
+        continue;
+      }
+      const displayCodes =
+        hasMovistarAndDigi && member.op === 'movistar'
+          ? codes.map((code) => (code === 'N78' ? 'N78+' : code))
+          : codes;
+      rows.push({
+        op: member.op,
+        color: OPERATOR_META[member.op]?.color ?? OPERATOR_META.otros.color,
+        text: displayCodes.join(' '),
+      });
     }
-    const displayCodes =
-      hasMovistarAndDigi && member.op === 'movistar'
-        ? codes.map((code) => (code === 'N78' ? 'N78+' : code))
-        : codes;
-    rows.push({
-      op: member.op,
-      color: OPERATOR_META[member.op]?.color ?? OPERATOR_META.otros.color,
-      text: displayCodes.join(' '),
-    });
+  } else {
+    const groupedByOp = new Map<
+      OperatorKey,
+      {
+        bandas: string[];
+        frecuencias: string[];
+        concesiones: Partial<ConcesionBanda>[];
+      }
+    >();
+    for (let i = 0; i < members.length; i++) {
+      const member = members[i];
+      let acc = groupedByOp.get(member.op);
+      if (!acc) {
+        acc = { bandas: [], frecuencias: [], concesiones: [] };
+        groupedByOp.set(member.op, acc);
+      }
+      if (member.bandas) {
+        for (let b = 0; b < member.bandas.length; b++) {
+          acc.bandas.push(member.bandas[b]);
+        }
+      }
+      if (member.frecuencias) {
+        for (let f = 0; f < member.frecuencias.length; f++) {
+          acc.frecuencias.push(member.frecuencias[f]);
+        }
+      }
+      if (member.concesiones) {
+        for (let c = 0; c < member.concesiones.length; c++) {
+          acc.concesiones.push(member.concesiones[c]);
+        }
+      }
+    }
+
+    for (const [op, combined] of groupedByOp.entries()) {
+      const codes = extractAntennaBandCodes(
+        combined.bandas.length > 0 ? combined.bandas : undefined,
+        combined.frecuencias.length > 0 ? combined.frecuencias : undefined,
+        combined.concesiones.length > 0 ? combined.concesiones : undefined,
+      );
+      if (codes.length === 0) {
+        continue;
+      }
+      const displayCodes =
+        hasMovistarAndDigi && op === 'movistar'
+          ? codes.map((code) => (code === 'N78' ? 'N78+' : code))
+          : codes;
+      rows.push({
+        op,
+        color: OPERATOR_META[op]?.color ?? OPERATOR_META.otros.color,
+        text: displayCodes.join(' '),
+      });
+    }
   }
 
   if (rows.length > 1) {

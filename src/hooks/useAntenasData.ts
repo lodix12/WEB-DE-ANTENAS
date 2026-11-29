@@ -19,7 +19,11 @@ import {
   normalizeSearchText,
   parseCoordinateInput,
 } from '../utils/export';
-import { haversineDistanceKm } from '../utils/geo';
+import {
+  MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+  clusterSameOperatorNearbyByCompleteLinkage,
+  haversineDistanceKm,
+} from '../utils/geo';
 import {
   useLiveScanDelta,
   type LiveScanMergedDelta,
@@ -816,9 +820,7 @@ export function parseCustomAntenasJson(raw: unknown): AntenasDataset {
   }
 
   const parsedDataset = raw as unknown as AntenasDataset;
-  const fusedDataset = fuseSameOperatorExactCoordsInDataset(
-    fuseXferaIntoOrangeInDataset(parsedDataset),
-  );
+  const fusedDataset = fuseAllSameOperatorInDataset(parsedDataset);
   if (
     anyAntennaOpNormalized &&
     fusedDataset === parsedDataset &&
@@ -2010,6 +2012,192 @@ export function fuseSameOperatorExactCoordsInDataset(
   };
 }
 
+/**
+ * Fusiona de forma pura e idempotente declaraciones de una misma operadora
+ * (Orange/MasOrange, Vodafone, DIGI y operadores regionales con idéntica razón social)
+ * situadas a `< maxDistanceMeters` (`18 m` por defecto, `MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS`)
+ * mediante enlace completo (`complete-linkage`) en 1 única estación con bandas,
+ * frecuencias, concesiones y `mergedGids` combinados.
+ *
+ * Telefónica (`movistar`) queda estrictamente excluida de este pase: sus estaciones
+ * solo se fusionan entre sí cuando comparten la misma coordenada exacta (`0 m`, en
+ * `fuseSameOperatorExactCoordsInDataset`, salvo parejas donde cada una tiene banda N78).
+ */
+export function fuseSameOperatorNearbyInDataset(
+  dataset: AntenasDataset,
+  maxDistanceMeters = MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+): AntenasDataset {
+  const { antenas } = dataset;
+  if (maxDistanceMeters <= 0 || antenas.length <= 1) {
+    return dataset;
+  }
+
+  const nearbyGroups = clusterSameOperatorNearbyByCompleteLinkage(
+    antenas,
+    maxDistanceMeters,
+  );
+  if (nearbyGroups.length === 0) {
+    return dataset;
+  }
+
+  const replacementByIdx = new Map<number, AntennaRecord>();
+  const skipIdx = new Set<number>();
+  let fusionsCount = 0;
+
+  for (let c = 0; c < nearbyGroups.length; c++) {
+    const indices = nearbyGroups[c];
+    if (indices.length < 2) continue;
+    fusionsCount += indices.length - 1;
+    const members = indices.map((idx) => antenas[idx]);
+    const sortedMembers = [...members].sort(compareExactCoordCanonical);
+    const normalizedOp =
+      normalizeOperatorKeyInput(sortedMembers[0].op, sortedMembers[0].opRaw) ??
+      sortedMembers[0].op;
+    replacementByIdx.set(
+      indices[0],
+      mergeAntennaComponentMembers(sortedMembers, false, normalizedOp),
+    );
+    for (let k = 1; k < indices.length; k++) {
+      skipIdx.add(indices[k]);
+    }
+  }
+
+  if (fusionsCount === 0) {
+    return dataset;
+  }
+
+  const fusedAntenas: AntennaRecord[] = [];
+  for (let i = 0; i < antenas.length; i++) {
+    if (skipIdx.has(i)) continue;
+    fusedAntenas.push(replacementByIdx.get(i) ?? antenas[i]);
+  }
+
+  const opCounts: Record<OperatorKey, number> = {
+    movistar: 0,
+    orange: 0,
+    vodafone: 0,
+    digi: 0,
+    otros: 0,
+  };
+  const opEntities: Record<OperatorKey, Set<string>> = {
+    movistar: new Set<string>(),
+    orange: new Set<string>(),
+    vodafone: new Set<string>(),
+    digi: new Set<string>(),
+    otros: new Set<string>(),
+  };
+  for (let i = 0; i < antenas.length; i++) {
+    const ant = antenas[i];
+    const normOp = normalizeOperatorKeyInput(ant.op, ant.opRaw) ?? ant.op;
+    if (ant.opRaw) {
+      opEntities[normOp].add(ant.opRaw);
+    }
+  }
+
+  const provMap = new Map<
+    string,
+    { count: number; byOperator: Partial<Record<OperatorKey, number>> }
+  >();
+  let fusedBandsPopulated = 0;
+
+  for (let i = 0; i < fusedAntenas.length; i++) {
+    const ant = fusedAntenas[i];
+    opCounts[ant.op] = (opCounts[ant.op] ?? 0) + 1;
+    if (ant.opRaw) {
+      opEntities[ant.op].add(ant.opRaw);
+    }
+    if (Array.isArray(ant.bandas)) {
+      fusedBandsPopulated += 1;
+    }
+    if (ant.prov) {
+      let provEntry = provMap.get(ant.prov);
+      if (!provEntry) {
+        provEntry = { count: 0, byOperator: {} };
+        provMap.set(ant.prov, provEntry);
+      }
+      provEntry.count += 1;
+      provEntry.byOperator[ant.op] = (provEntry.byOperator[ant.op] ?? 0) + 1;
+    }
+  }
+
+  const updatedOperators = {} as Record<OperatorKey, OperatorSummary>;
+  for (const opKey of OPERATOR_ORDER) {
+    const prev = dataset.operators?.[opKey];
+    const entities = Array.from(opEntities[opKey]).sort((a, b) =>
+      a.localeCompare(b, 'es'),
+    );
+    updatedOperators[opKey] = {
+      key: opKey,
+      name: prev?.name ?? OPERATOR_META[opKey].name,
+      count: opCounts[opKey],
+      legalEntities:
+        entities.length > 0
+          ? entities
+          : opCounts[opKey] > 0 && prev?.legalEntities
+            ? prev.legalEntities
+            : [],
+    };
+  }
+
+  const updatedProvinces: ProvinceSummary[] = Array.from(provMap.entries())
+    .map(([provincia, stats]) => {
+      const orderedByOp: Partial<Record<OperatorKey, number>> = {};
+      for (const opKey of OPERATOR_ORDER) {
+        const count = stats.byOperator[opKey] ?? 0;
+        if (count > 0) {
+          orderedByOp[opKey] = count;
+        }
+      }
+      return {
+        provincia,
+        count: stats.count,
+        byOperator: orderedByOp,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.count - a.count || a.provincia.localeCompare(b.provincia, 'es'),
+    );
+
+  return {
+    ...dataset,
+    total: fusedAntenas.length,
+    crawlStats: {
+      ...dataset.crawlStats,
+      sameOperatorNearbyFusedDuplicates:
+        (dataset.crawlStats.sameOperatorNearbyFusedDuplicates ?? 0) +
+        fusionsCount,
+      ...(dataset.crawlStats.bandsPopulatedCount !== undefined ||
+      fusedBandsPopulated > 0
+        ? { bandsPopulatedCount: fusedBandsPopulated }
+        : {}),
+    },
+    operators: updatedOperators,
+    provinces: updatedProvinces,
+    antenas: fusedAntenas,
+  };
+}
+
+const FULLY_FUSED_DATASETS = new WeakMap<
+  AntenasDataset,
+  readonly AntennaRecord[]
+>();
+
+function fuseAllSameOperatorInDataset(
+  dataset: AntenasDataset,
+): AntenasDataset {
+  if (FULLY_FUSED_DATASETS.get(dataset) === dataset.antenas) {
+    return dataset;
+  }
+  const fused = fuseSameOperatorNearbyInDataset(
+    fuseSameOperatorExactCoordsInDataset(
+      fuseVodafoneAntennasInDataset(fuseXferaIntoOrangeInDataset(dataset)),
+    ),
+  );
+  FULLY_FUSED_DATASETS.set(fused, fused.antenas);
+  return fused;
+}
+
 export const ALL_RF_BAND_CODES = [
   'N28',
   'N28+',
@@ -2326,11 +2514,7 @@ function formatRfBandMaskText(codeMask: number): string {
 export function buildDerivedAntenasStructures(
   inputDataset: AntenasDataset,
 ): DerivedAntenasStructures {
-  const fusedDataset = fuseSameOperatorExactCoordsInDataset(
-    fuseVodafoneAntennasInDataset(
-      fuseXferaIntoOrangeInDataset(inputDataset),
-    ),
-  );
+  const fusedDataset = fuseAllSameOperatorInDataset(inputDataset);
   let normalizedAntenas: AntennaRecord[] | null = null;
   for (let i = 0; i < fusedDataset.antenas.length; i++) {
     const candidate = fusedDataset.antenas[i];
@@ -3019,6 +3203,7 @@ export function mergeLiveDeltaIntoAntenasDataset(
   }
   if (addedCount > 0 || normalizedBaseLegacyOp) {
     result = fuseSameOperatorExactCoordsInDataset(result);
+    result = fuseSameOperatorNearbyInDataset(result);
   }
   return result;
 }
@@ -3038,11 +3223,7 @@ export function useAntenasData() {
     () =>
       query.data
         ? mergeLiveDeltaIntoAntenasDataset(
-            fuseSameOperatorExactCoordsInDataset(
-              fuseVodafoneAntennasInDataset(
-                fuseXferaIntoOrangeInDataset(query.data),
-              ),
-            ),
+            fuseAllSameOperatorInDataset(query.data),
             liveDelta,
           )
         : undefined,

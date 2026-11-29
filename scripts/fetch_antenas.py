@@ -710,6 +710,7 @@ EARTH_RADIUS_M = 6_371_008.8
 DEFAULT_VODAFONE_FUSION_M = 35.0
 VODAFONE_DEDUP_DISTANCE_M = DEFAULT_VODAFONE_FUSION_M
 DEFAULT_XFERA_ORANGE_FUSION_M = 30.0
+DEFAULT_SAME_OPERATOR_FUSION_M = 18.0
 
 
 def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -1725,7 +1726,15 @@ class InfoantenasCrawler:
                             max_distance_m=DEFAULT_XFERA_ORANGE_FUSION_M,
                         ):
                             continue
-                    elif gid_str and gid_str in self._provisional_orange_gids:
+                    elif (
+                        gid_str and gid_str in self._provisional_orange_gids
+                    ) or _is_near_vodafone_grid(
+                        lat_f,
+                        lon_f,
+                        self._provisional_orange_grid,
+                        self._provisional_orange_cell_deg,
+                        max_distance_m=DEFAULT_SAME_OPERATOR_FUSION_M,
+                    ):
                         continue
                     cx = math.floor(lat_f / self._provisional_orange_cell_deg)
                     cy = math.floor(lon_f / self._provisional_orange_cell_deg)
@@ -3168,6 +3177,336 @@ def fuse_same_operator_exact_coords(
     return output_records, fused_duplicates
 
 
+def _same_operator_identity_key(rec: dict[str, Any]) -> tuple[str, str]:
+    """
+    Construye la clave determinista `(op, sub_op)` para identificar cuándo dos
+    declaraciones pertenecen a la misma operadora (normalizando Xfera en `'orange'`
+    y distinguiendo por razón social normalizada los operadores regionales en `'otros'`).
+    """
+    eff_op = _normalize_operator_key(rec.get("op"), rec.get("opRaw")) or "otros"
+    sub_op = (
+        _normalize_otros_op_raw(str(rec.get("opRaw") or ""))
+        if eff_op == "otros"
+        else ""
+    )
+    return (eff_op, sub_op)
+
+
+def _needs_same_operator_nearby_fusion(
+    raw_list: list[dict[str, Any]],
+    max_distance_m: float = DEFAULT_SAME_OPERATOR_FUSION_M,
+) -> bool:
+    """
+    Comprueba en tiempo cuasi-lineal si existen declaraciones de una misma operadora
+    no-Telefónica situadas a `< max_distance_m` (`18.0 m` por defecto) pendientes de fusión.
+    """
+    if len(raw_list) <= 1 or max_distance_m <= 0.0:
+        return False
+
+    cell_deg = max(0.0006, (max_distance_m / 111320.0) / 0.65)
+    max_lat_diff_deg = (max_distance_m / 110500.0) * 1.05
+    grid: dict[tuple[int, int], list[tuple[tuple[str, str], float, float]]] = {}
+
+    for rec in raw_list:
+        if not isinstance(rec, dict):
+            continue
+        id_key = _same_operator_identity_key(rec)
+        if id_key[0] == "movistar":
+            continue
+        lat = _parse_float(rec.get("lat"))
+        lon = _parse_float(rec.get("lon"))
+        if lat is None or lon is None:
+            continue
+        row = math.floor((lat + 90.0) / cell_deg)
+        col = math.floor((lon + 180.0) / cell_deg)
+        for d_row in (-1, 0, 1):
+            for d_col in (-1, 0, 1):
+                bucket = grid.get((row + d_row, col + d_col))
+                if not bucket:
+                    continue
+                for other_key, o_lat, o_lon in bucket:
+                    if other_key != id_key:
+                        continue
+                    if abs(lat - o_lat) > max_lat_diff_deg:
+                        continue
+                    if haversine_m(lat, lon, o_lat, o_lon) < max_distance_m:
+                        return True
+        grid.setdefault((row, col), []).append((id_key, lat, lon))
+
+    return False
+
+
+def fuse_same_operator_nearby(
+    records: list[dict[str, Any]],
+    max_distance_m: float = DEFAULT_SAME_OPERATOR_FUSION_M,
+) -> tuple[list[dict[str, Any]], int]:
+    """
+    Fusiona declaraciones de una misma operadora (Orange/MasOrange, Vodafone, DIGI y
+    operadores regionales con idéntica razón social) situadas a `< max_distance_m`
+    (`18.0 m` por defecto) mediante enlace completo (`complete-linkage`) determinista
+    en 1 única entidad con bandas, frecuencias, concesiones y `mergedGids` combinados.
+
+    Telefónica (`movistar`) queda estrictamente excluida de este pase: sus estaciones
+    solo se fusionan en `fuse_same_operator_exact_coords` cuando comparten exactamente
+    la misma coordenada `(lat, lon)` (salvo parejas donde ambas tienen banda N78).
+    Devuelve `(registros_fusionados, duplicados_eliminados)` preservando el orden original.
+    """
+    def _copy_normalized(item: dict[str, Any]) -> dict[str, Any]:
+        copied = dict(item)
+        copied["op"] = _normalize_operator_key(copied.get("op"), copied.get("opRaw"))
+        if isinstance(copied.get("mergedGids"), list):
+            copied["mergedGids"] = list(copied["mergedGids"])
+        if isinstance(copied.get("bandas"), list):
+            copied["bandas"] = normalize_band_labels(copied["bandas"])
+        if isinstance(copied.get("frecuencias"), list):
+            copied["frecuencias"] = list(copied["frecuencias"])
+        if isinstance(copied.get("concesiones"), list):
+            copied["concesiones"] = [
+                dict(c) for c in copied["concesiones"] if isinstance(c, dict)
+            ]
+        return copied
+
+    n = len(records)
+    if n <= 1 or max_distance_m <= 0.0:
+        return [_copy_normalized(r) for r in records], 0
+
+    cell_deg = max(0.0006, (max_distance_m / 111320.0) / 0.65)
+    max_lat_diff_deg = (max_distance_m / 110500.0) * 1.05
+
+    id_keys: list[tuple[str, str] | None] = [None] * n
+    lats: list[float] = [0.0] * n
+    lons: list[float] = [0.0] * n
+    rec_ids: list[str] = [str(r.get("id") or "") for r in records]
+    grid: dict[tuple[int, int], list[int]] = {}
+    edges: list[tuple[float, str, str, int, int]] = []
+
+    for i, rec in enumerate(records):
+        lat = _parse_float(rec.get("lat"))
+        lon = _parse_float(rec.get("lon"))
+        if lat is None or lon is None:
+            continue
+        id_key = _same_operator_identity_key(rec)
+        if id_key[0] == "movistar":
+            continue
+        id_keys[i] = id_key
+        lats[i] = lat
+        lons[i] = lon
+
+        row = math.floor((lat + 90.0) / cell_deg)
+        col = math.floor((lon + 180.0) / cell_deg)
+        for d_row in (-1, 0, 1):
+            for d_col in (-1, 0, 1):
+                bucket = grid.get((row + d_row, col + d_col))
+                if not bucket:
+                    continue
+                for j in bucket:
+                    if id_keys[j] != id_key:
+                        continue
+                    if abs(lat - lats[j]) > max_lat_diff_deg:
+                        continue
+                    dist_m = haversine_m(lat, lon, lats[j], lons[j])
+                    if dist_m < max_distance_m:
+                        id_u = rec_ids[j]
+                        id_v = rec_ids[i]
+                        id_lo, id_hi = (id_u, id_v) if id_u < id_v else (id_v, id_u)
+                        edges.append((dist_m, id_lo, id_hi, j, i))
+        grid.setdefault((row, col), []).append(i)
+
+    if not edges:
+        return [_copy_normalized(r) for r in records], 0
+
+    edges.sort()
+
+    parent = list(range(n))
+    group_members: dict[int, list[int]] = {}
+
+    def find(x: int) -> int:
+        curr = x
+        while parent[curr] != curr:
+            parent[curr] = parent[parent[curr]]
+            curr = parent[curr]
+        return curr
+
+    for _, _, _, u, v in edges:
+        root_a = find(u)
+        root_b = find(v)
+        if root_a == root_b:
+            continue
+
+        members_a = group_members.get(root_a)
+        members_b = group_members.get(root_b)
+
+        all_within = True
+        if members_a is not None or members_b is not None:
+            list_a = members_a if members_a is not None else [root_a]
+            list_b = members_b if members_b is not None else [root_b]
+            for idx_a in list_a:
+                lat_a = lats[idx_a]
+                lon_a = lons[idx_a]
+                for idx_b in list_b:
+                    if (idx_a == u and idx_b == v) or (idx_a == v and idx_b == u):
+                        continue
+                    if abs(lat_a - lats[idx_b]) > max_lat_diff_deg:
+                        all_within = False
+                        break
+                    if haversine_m(lat_a, lon_a, lats[idx_b], lons[idx_b]) >= max_distance_m:
+                        all_within = False
+                        break
+                if not all_within:
+                    break
+
+        if not all_within:
+            continue
+
+        len_a = len(members_a) if members_a is not None else 1
+        len_b = len(members_b) if members_b is not None else 1
+        if len_a < len_b or (len_a == len_b and root_b < root_a):
+            target_root, source_root = root_b, root_a
+        else:
+            target_root, source_root = root_a, root_b
+
+        parent[source_root] = target_root
+        target_list = group_members.get(target_root)
+        if target_list is None:
+            target_list = [target_root]
+            group_members[target_root] = target_list
+        source_list = group_members.pop(source_root, None)
+        if source_list is not None:
+            target_list.extend(source_list)
+        else:
+            target_list.append(source_root)
+
+    if not group_members:
+        return [_copy_normalized(r) for r in records], 0
+
+    replacement_by_idx: dict[int, dict[str, Any]] = {}
+    skip_indices: set[int] = set()
+    fused_duplicates = 0
+
+    for indices in group_members.values():
+        if len(indices) < 2:
+            continue
+        indices.sort()
+        fused_duplicates += len(indices) - 1
+        comp_members = [records[i] for i in indices]
+        sorted_members = sorted(comp_members, key=_exact_coord_canonical_sort_key)
+        merged_rec = _copy_normalized(sorted_members[0])
+        merged_rec["op"] = (
+            _normalize_operator_key(merged_rec.get("op"), merged_rec.get("opRaw"))
+            or "otros"
+        )
+
+        for member in sorted_members[1:]:
+            if not str(merged_rec.get("gid") or "").strip() and str(
+                member.get("gid") or ""
+            ).strip():
+                merged_rec["gid"] = str(member["gid"]).strip()
+            if not str(merged_rec.get("dir") or "").strip() and str(
+                member.get("dir") or ""
+            ).strip():
+                merged_rec["dir"] = member["dir"]
+            if not str(merged_rec.get("mun") or "").strip() and str(
+                member.get("mun") or ""
+            ).strip():
+                merged_rec["mun"] = member["mun"]
+            cur_prov = str(merged_rec.get("prov") or "").strip()
+            cand_prov = str(member.get("prov") or "").strip()
+            if (
+                (not cur_prov or cur_prov == "SIN PROVINCIA")
+                and cand_prov
+                and cand_prov != "SIN PROVINCIA"
+            ):
+                merged_rec["prov"] = member["prov"]
+            elif not cur_prov and cand_prov:
+                merged_rec["prov"] = member["prov"]
+
+        seen_gids: set[str] = set()
+        merged_gids: list[str] = []
+        any_member_had_merged_gids = False
+        for member in sorted_members:
+            mgid = str(member.get("gid") or "").strip()
+            if mgid and mgid not in seen_gids:
+                seen_gids.add(mgid)
+                merged_gids.append(mgid)
+            extra = member.get("mergedGids")
+            if isinstance(extra, list):
+                any_member_had_merged_gids = True
+                for eg in extra:
+                    eg_str = str(eg or "").strip()
+                    if eg_str and eg_str not in seen_gids:
+                        seen_gids.add(eg_str)
+                        merged_gids.append(eg_str)
+
+        if len(merged_gids) > 1 or (any_member_had_merged_gids and merged_gids):
+            merged_rec["mergedGids"] = merged_gids
+        else:
+            merged_rec.pop("mergedGids", None)
+
+        if all(isinstance(m.get("bandas"), list) for m in sorted_members):
+            combined_freqs: list[str] = []
+            for member in sorted_members:
+                for freq_item in member.get("frecuencias") or []:
+                    if isinstance(freq_item, str):
+                        combined_freqs.append(freq_item)
+            bandas_from_freqs, freqs_u = summarize_frequency_ranges(combined_freqs)
+            extra_bands = {
+                str(b).strip()
+                for member in sorted_members
+                for b in (member.get("bandas") or [])
+                if str(b).strip()
+            }
+            merged_rec["bandas"] = normalize_band_labels(
+                set(bandas_from_freqs) | extra_bands
+            )
+            merged_rec["frecuencias"] = freqs_u
+        else:
+            merged_rec.pop("bandas", None)
+            merged_rec.pop("frecuencias", None)
+
+        if all(isinstance(m.get("concesiones"), list) for m in sorted_members):
+            combined_concs: list[dict[str, Any]] = []
+            for member in sorted_members:
+                for conc_item in member.get("concesiones") or []:
+                    if isinstance(conc_item, dict):
+                        combined_concs.append(conc_item)
+            merged_rec["concesiones"] = summarize_concessions(combined_concs)
+        else:
+            merged_rec.pop("concesiones", None)
+
+        has_all_bands = isinstance(merged_rec.get("bandas"), list)
+        has_partial_concs = any(
+            isinstance(m.get("concesiones"), list) for m in sorted_members
+        ) and not isinstance(merged_rec.get("concesiones"), list)
+        if (
+            has_all_bands
+            and not has_partial_concs
+            and all(
+                isinstance(m.get("bandsScannedAt"), str) and m.get("bandsScannedAt")
+                for m in sorted_members
+            )
+        ):
+            merged_rec["bandsScannedAt"] = min(
+                _normalize_iso_utc(str(m["bandsScannedAt"])) for m in sorted_members
+            )
+        else:
+            merged_rec.pop("bandsScannedAt", None)
+
+        replacement_by_idx[indices[0]] = merged_rec
+        for k in indices[1:]:
+            skip_indices.add(k)
+
+    output_records: list[dict[str, Any]] = []
+    for idx, rec in enumerate(records):
+        if idx in skip_indices:
+            continue
+        if idx in replacement_by_idx:
+            output_records.append(replacement_by_idx[idx])
+        else:
+            output_records.append(_copy_normalized(rec))
+
+    return output_records, fused_duplicates
+
+
 def build_detalle_estacion_url(gid: str) -> str:
     """Construye la URL oficial `detalleEstacion.do?emplazamiento=<gid>`."""
     encoded_gid = urllib.parse.quote(str(gid).strip(), safe="")
@@ -3908,6 +4247,8 @@ def _load_records_from_preserve_source(
                 result.append(r)
     if _needs_exact_coord_fusion(result):
         result, _ = fuse_same_operator_exact_coords(result)
+    if _needs_same_operator_nearby_fusion(result):
+        result, _ = fuse_same_operator_nearby(result)
     return result
 
 
@@ -7438,6 +7779,19 @@ class BandEnricher:
                 )
                 topology_changed = True
 
+        if _needs_same_operator_nearby_fusion(antenas):
+            refused_nearby, newly_nearby_fused = fuse_same_operator_nearby(antenas)
+            if newly_nearby_fused > 0:
+                dataset["antenas"] = refused_nearby
+                antenas = refused_nearby
+                prev_nearby_fused = int(
+                    crawl_stats.get("sameOperatorNearbyFusedDuplicates") or 0
+                )
+                crawl_stats["sameOperatorNearbyFusedDuplicates"] = (
+                    prev_nearby_fused + newly_nearby_fused
+                )
+                topology_changed = True
+
         if topology_changed:
             populated_count = _recompute_dataset_aggregates(dataset)
             antenas = dataset["antenas"]
@@ -7646,6 +8000,10 @@ def build_dataset(
         fused_records,
         prior_index=effective_prior_index,
     )
+    fused_records, same_op_nearby_fused_count = fuse_same_operator_nearby(
+        fused_records,
+        max_distance_m=DEFAULT_SAME_OPERATOR_FUSION_M if max_distance_m > 0 else 0.0,
+    )
 
     if preserve_from is not None:
         preserve_bands_in_records(
@@ -7663,6 +8021,16 @@ def build_dataset(
     ):
         crawl_stats_out["exactCoordFusedDuplicates"] = (
             prior_exact_fused + exact_coord_fused_count
+        )
+    prior_same_op_nearby_fused = int(
+        crawl_stats.get("sameOperatorNearbyFusedDuplicates") or 0
+    )
+    if (
+        same_op_nearby_fused_count > 0
+        or "sameOperatorNearbyFusedDuplicates" in crawl_stats
+    ):
+        crawl_stats_out["sameOperatorNearbyFusedDuplicates"] = (
+            prior_same_op_nearby_fused + same_op_nearby_fused_count
         )
 
     sorted_antenas = sorted(
@@ -8395,6 +8763,7 @@ def main(argv: list[str] | None = None) -> int:
                 for r in (dataset.get("antenas") or [])
             )
             or _needs_exact_coord_fusion(dataset.get("antenas") or [])
+            or _needs_same_operator_nearby_fusion(dataset.get("antenas") or [])
         ):
             dataset = build_dataset(
                 dataset.get("antenas") or [],
