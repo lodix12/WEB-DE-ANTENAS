@@ -220,7 +220,7 @@ export function StationDetailDrawer({
       </div>
 
       <div className="drawer-body">
-        {/* Operadores integrados en el mismo icono multicolor (< 15 m) */}
+        {/* Operadores integrados en el mismo icono multicolor (< 18 m) */}
         {integratedSite && (
           <section
             className="integrated-operators-card"

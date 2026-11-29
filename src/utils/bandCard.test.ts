@@ -823,7 +823,7 @@ describe('buildSiteBandCardRows, buildSiteBandCardKey & parseSiteBandCardKey', (
     expect(parseSiteBandCardKey(digiKey)).toEqual(digiRows);
   });
 
-  it('orders multi-operator < 15 m shared sites with DIGI in 2nd row and upgrades Movistar N78 to N78+ when co-located with DIGI', () => {
+  it('orders multi-operator < 18 m shared sites with DIGI in 2nd row and upgrades Movistar N78 to N78+ when co-located with DIGI', () => {
     expect(BAND_CARD_OPERATOR_ORDER).toEqual([
       'movistar',
       'digi',
@@ -832,7 +832,7 @@ describe('buildSiteBandCardRows, buildSiteBandCardKey & parseSiteBandCardKey', (
       'otros',
     ]);
 
-    // Input intentionally unsorted: Vodafone + Movistar + DIGI + Orange within ~5 m (< 15 m)
+    // Input intentionally unsorted: Vodafone + Movistar + DIGI + Orange within ~5 m (< 18 m)
     const rawAntennas: AntennaRecord[] = [
       makeAntenna({
         id: 'VOD-1',

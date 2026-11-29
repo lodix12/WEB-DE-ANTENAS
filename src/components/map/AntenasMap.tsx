@@ -1107,7 +1107,7 @@ export function AntenasMap(props: AntenasMapProps) {
     [styleId],
   );
 
-  // Agrupación espacial en memoria (fusión defensiva Vodafone < 35 m + misma coordenada exacta por operadora + multioperador < 15 m)
+  // Agrupación espacial en memoria (fusión defensiva Vodafone < 35 m + misma coordenada exacta por operadora + multioperador < 18 m)
   // desacoplada del estado UNICO para no recalcular clustering al cargar unico-5g.json
   const {
     groupedSites,

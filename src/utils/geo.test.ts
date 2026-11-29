@@ -257,17 +257,17 @@ describe('groupColocatedAntennasForMap', () => {
   const baseLat = 40.4168;
   const baseLon = -3.7038;
 
-  it('groups antennas of distinct operators within < 15 m (~14 m) by default into 1 multi-operator MapSiteEntry in canonical OPERATOR_ORDER', () => {
-    // ~7 m y ~14 m en latitud (todas las parejas distan < 15 m: 7 m, 7 m y 14 m)
-    const offset7m = 0.000063;
-    const offset14m = 0.000126;
+  it('groups antennas of distinct operators within < 18 m (~16.7 m) by default into 1 multi-operator MapSiteEntry in canonical OPERATOR_ORDER', () => {
+    // ~8.3 m y ~16.7 m en latitud (todas las parejas distan < 18 m: 8.3 m, 8.3 m y 16.7 m)
+    const offset8_3m = 0.000075;
+    const offset16_7m = 0.00015;
 
     const digi: AntennaRecord = {
       id: 'DS MOBILE NETWORKS, S.L. - 2809003',
       gid: '2809003',
       op: 'digi',
       opRaw: 'DS MOBILE NETWORKS, S.L.',
-      lat: baseLat + offset14m,
+      lat: baseLat + offset16_7m,
       lon: baseLon,
       dir: 'Torre Compartida, 1',
       mun: 'Madrid',
@@ -278,7 +278,7 @@ describe('groupColocatedAntennasForMap', () => {
       gid: '2809002',
       op: 'orange',
       opRaw: 'ORANGE ESPAGNE, S.A.U.',
-      lat: baseLat + offset7m,
+      lat: baseLat + offset8_3m,
       lon: baseLon,
       dir: 'Torre Compartida, 1',
       mun: 'Madrid',
@@ -299,10 +299,10 @@ describe('groupColocatedAntennasForMap', () => {
     const maxPairwiseDistMeters =
       haversineDistanceKm(movistar.lat, movistar.lon, digi.lat, digi.lon) *
       1000;
-    expect(maxPairwiseDistMeters).toBeGreaterThan(13);
-    expect(maxPairwiseDistMeters).toBeLessThan(15);
+    expect(maxPairwiseDistMeters).toBeGreaterThan(15);
+    expect(maxPairwiseDistMeters).toBeLessThan(18);
 
-    // Pasamos los registros desordenados y sin umbral explícito para verificar el defecto de 15 m
+    // Pasamos los registros desordenados y sin umbral explícito para verificar el defecto de 18 m
     const sites = groupColocatedAntennasForMap([digi, orange, movistar]);
 
     expect(sites).toHaveLength(1);
@@ -326,11 +326,11 @@ describe('groupColocatedAntennasForMap', () => {
     expect(site.lon).toBeCloseTo(baseLon, 7);
   });
 
-  it('groups distinct operators separated < 15 m (~14.5 m) in longitude at northern latitudes (~43.7° N) accurately', () => {
+  it('groups distinct operators separated < 18 m (~17.3 m) in longitude at northern latitudes (~43.7° N) accurately', () => {
     const northLat = 43.7;
     const northLon = -7.85;
-    // A 43.7° N, 0.00018° de longitud ≈ 14.47 m (< 15 m)
-    const lonOffset = 0.00018;
+    // A 43.7° N, 0.000215° de longitud ≈ 17.28 m (>= 15 m y < 18 m)
+    const lonOffset = 0.000215;
 
     const orange: AntennaRecord = {
       id: 'ORANGE ESPAGNE, S.A.U. - 1500101',
@@ -358,8 +358,8 @@ describe('groupColocatedAntennasForMap', () => {
     const distMeters =
       haversineDistanceKm(orange.lat, orange.lon, vodafone.lat, vodafone.lon) *
       1000;
-    expect(distMeters).toBeGreaterThan(13.5);
-    expect(distMeters).toBeLessThan(15);
+    expect(distMeters).toBeGreaterThan(15);
+    expect(distMeters).toBeLessThan(18);
 
     const sites = groupColocatedAntennasForMap([vodafone, orange]);
     expect(sites).toHaveLength(1);
@@ -367,9 +367,11 @@ describe('groupColocatedAntennasForMap', () => {
     expect(sites[0].operators).toEqual(['orange', 'vodafone']);
   });
 
-  it('keeps antennas of distinct operators at ~16.7 m (>= 15 m and < 30 m) as 2 separate individual entries under the 15 m default', () => {
-    // 0.00015° de latitud ≈ 16.7 m (>= 15 m y < 30 m: antes se habrían unido bajo 30 m)
+  it('fuses distinct operators at ~16.7 m (>= 15 m and < 18 m) and keeps ~19.5 m (>= 18 m and < 30 m) separate under the 18 m default', () => {
+    // 0.00015° de latitud ≈ 16.7 m (>= 15 m y < 18 m: ahora se fusionan bajo 18 m)
     const offset16_7m = 0.00015;
+    // 0.000175° de latitud ≈ 19.5 m (>= 18 m y < 30 m: permanecen separadas bajo 18 m)
+    const offset19_5m = 0.000175;
 
     const movistar: AntennaRecord = {
       id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2809111',
@@ -382,7 +384,7 @@ describe('groupColocatedAntennasForMap', () => {
       mun: 'Madrid',
       prov: 'Madrid',
     };
-    const digi: AntennaRecord = {
+    const digi16_7m: AntennaRecord = {
       id: 'DS MOBILE NETWORKS, S.L. - 2809112',
       gid: '2809112',
       op: 'digi',
@@ -393,16 +395,49 @@ describe('groupColocatedAntennasForMap', () => {
       mun: 'Madrid',
       prov: 'Madrid',
     };
+    const digi19_5m: AntennaRecord = {
+      ...digi16_7m,
+      id: 'DS MOBILE NETWORKS, S.L. - 2809113',
+      gid: '2809113',
+      lat: baseLat + offset19_5m,
+    };
 
-    expect(MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS).toBe(15);
+    expect(MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS).toBe(18);
 
-    const distMeters =
-      haversineDistanceKm(movistar.lat, movistar.lon, digi.lat, digi.lon) *
-      1000;
-    expect(distMeters).toBeGreaterThanOrEqual(15);
-    expect(distMeters).toBeLessThan(30);
+    const dist16_7m =
+      haversineDistanceKm(
+        movistar.lat,
+        movistar.lon,
+        digi16_7m.lat,
+        digi16_7m.lon,
+      ) * 1000;
+    expect(dist16_7m).toBeGreaterThanOrEqual(15);
+    expect(dist16_7m).toBeLessThan(18);
 
-    const sites = groupColocatedAntennasForMap([movistar, digi]);
+    // Con el nuevo umbral de 18 m, ~16.7 m sí se fusiona (con el anterior de 15 m quedaba separado)
+    const fusedUnder18m = groupColocatedAntennasForMap([movistar, digi16_7m]);
+    expect(fusedUnder18m).toHaveLength(1);
+    expect(fusedUnder18m[0].isMultiOperator).toBe(true);
+    expect(fusedUnder18m[0].operators).toEqual(['movistar', 'digi']);
+
+    const legacy15mSites = groupColocatedAntennasForMap(
+      [movistar, digi16_7m],
+      15,
+    );
+    expect(legacy15mSites).toHaveLength(2);
+    expect(legacy15mSites.every((s) => !s.isMultiOperator)).toBe(true);
+
+    const dist19_5m =
+      haversineDistanceKm(
+        movistar.lat,
+        movistar.lon,
+        digi19_5m.lat,
+        digi19_5m.lon,
+      ) * 1000;
+    expect(dist19_5m).toBeGreaterThanOrEqual(18);
+    expect(dist19_5m).toBeLessThan(30);
+
+    const sites = groupColocatedAntennasForMap([movistar, digi19_5m]);
 
     expect(sites).toHaveLength(2);
     expect(sites[0].isMultiOperator).toBe(false);
@@ -413,13 +448,13 @@ describe('groupColocatedAntennasForMap', () => {
     expect(sites[1].iconKey).toBe('single:digi');
 
     // Contraste con la antigua regla de 30 m: bajo maxDistanceMeters = 30 sí se habrían fusionado
-    const legacy30mSites = groupColocatedAntennasForMap([movistar, digi], 30);
+    const legacy30mSites = groupColocatedAntennasForMap([movistar, digi19_5m], 30);
     expect(legacy30mSites).toHaveLength(1);
     expect(legacy30mSites[0].isMultiOperator).toBe(true);
   });
 
-  it('keeps antennas of distinct operators at >= 15 m (~37 m) as separate individual entries', () => {
-    // 0.000333° de latitud ≈ 37.0 m (>= 15 m)
+  it('keeps antennas of distinct operators at >= 18 m (~37 m) as separate individual entries', () => {
+    // 0.000333° de latitud ≈ 37.0 m (>= 18 m)
     const offset37m = 0.000333;
 
     const movistar: AntennaRecord = {
@@ -448,7 +483,7 @@ describe('groupColocatedAntennasForMap', () => {
     const distMeters =
       haversineDistanceKm(movistar.lat, movistar.lon, digi.lat, digi.lon) *
       1000;
-    expect(distMeters).toBeGreaterThanOrEqual(15);
+    expect(distMeters).toBeGreaterThanOrEqual(18);
     expect(distMeters).toBeGreaterThan(35);
     expect(distMeters).toBeLessThan(39);
 
@@ -461,7 +496,7 @@ describe('groupColocatedAntennasForMap', () => {
     expect(sites[1].operators).toEqual(['digi']);
   });
 
-  it('fuses two Telefónica (movistar) antennas at the exact same coordinate (0 m) into 1 entry, while keeping distinct coordinates (~10 m, < 15 m) strictly separate', () => {
+  it('fuses two Telefónica (movistar) antennas at the exact same coordinate (0 m) into 1 entry, while keeping distinct coordinates (~10 m, < 18 m) strictly separate', () => {
     const movSameSpotA: AntennaRecord = {
       id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2809301',
       gid: '2809301',
@@ -513,7 +548,7 @@ describe('groupColocatedAntennasForMap', () => {
       ...movSameSpotB,
       id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2809303',
       gid: '2809303',
-      lat: baseLat + 0.00009, // ~10.0 m (< 15 m, distinta coordenada)
+      lat: baseLat + 0.00009, // ~10.0 m (< 18 m, distinta coordenada)
     };
     const dist10m =
       haversineDistanceKm(
@@ -524,7 +559,7 @@ describe('groupColocatedAntennasForMap', () => {
       ) * 1000;
     expect(dist10m).toBeGreaterThan(9);
     expect(dist10m).toBeLessThan(11);
-    expect(dist10m).toBeLessThan(15);
+    expect(dist10m).toBeLessThan(18);
 
     const tenMeterSites = groupColocatedAntennasForMap([
       movSameSpotA,
@@ -566,7 +601,7 @@ describe('groupColocatedAntennasForMap', () => {
       gid: '2809503',
       op: 'movistar',
       opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
-      lat: baseLat + 0.000018 + 0.00009, // ~10.0 m de Orange #1 y ~12.0 m de Movistar #1 (ambas < 15 m)
+      lat: baseLat + 0.000018 + 0.00009, // ~10.0 m de Orange #1 y ~12.0 m de Movistar #1 (ambas < 18 m)
       lon: baseLon,
       dir: 'Paseo de Recoletos, 14',
       mun: 'Madrid',
@@ -582,7 +617,7 @@ describe('groupColocatedAntennasForMap', () => {
 
     expect(dMov1Orange).toBeCloseTo(2, 0);
     expect(dOrangeMov2).toBeCloseTo(10, 0);
-    expect(dMov1Mov2).toBeLessThan(15);
+    expect(dMov1Mov2).toBeLessThan(18);
 
     // Probamos incluso pasando Movistar #2 primero en el array
     const sitesReverse = groupColocatedAntennasForMap([mov2, orange1, mov1]);
@@ -615,7 +650,7 @@ describe('groupColocatedAntennasForMap', () => {
     }
   });
 
-  it('prevents transitive chaining beyond 15 m via complete-linkage (e.g. 11.1 m + 12.2 m = 23.4 m)', () => {
+  it('prevents transitive chaining beyond 18 m via complete-linkage (e.g. 11.1 m + 12.2 m = 23.4 m)', () => {
     const movistar: AntennaRecord = {
       id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2809601',
       gid: '2809601',
@@ -632,7 +667,7 @@ describe('groupColocatedAntennasForMap', () => {
       gid: '2809602',
       op: 'orange',
       opRaw: 'ORANGE ESPAGNE, S.A.U.',
-      lat: baseLat + 0.0001, // ~11.1 m de Movistar (< 15 m)
+      lat: baseLat + 0.0001, // ~11.1 m de Movistar (< 18 m)
       lon: baseLon,
       dir: 'C/ Serrano, 3',
       mun: 'Madrid',
@@ -643,7 +678,7 @@ describe('groupColocatedAntennasForMap', () => {
       gid: '2809603',
       op: 'digi',
       opRaw: 'DS MOBILE NETWORKS, S.L.',
-      lat: baseLat + 0.00021, // ~23.4 m de Movistar (>= 15 m), pero ~12.2 m de Orange (< 15 m)
+      lat: baseLat + 0.00021, // ~23.4 m de Movistar (>= 18 m), pero ~12.2 m de Orange (< 18 m)
       lon: baseLon,
       dir: 'C/ Serrano, 5',
       mun: 'Madrid',
@@ -659,9 +694,9 @@ describe('groupColocatedAntennasForMap', () => {
       haversineDistanceKm(movistar.lat, movistar.lon, digi.lat, digi.lon) *
       1000;
 
-    expect(dMovOrange).toBeLessThan(15);
-    expect(dOrangeDigi).toBeLessThan(15);
-    expect(dMovDigi).toBeGreaterThanOrEqual(15);
+    expect(dMovOrange).toBeLessThan(18);
+    expect(dOrangeDigi).toBeLessThan(18);
+    expect(dMovDigi).toBeGreaterThanOrEqual(18);
 
     const sites = groupColocatedAntennasForMap([movistar, orange, digi]);
     expect(sites).toHaveLength(2);
@@ -724,7 +759,7 @@ describe('groupColocatedAntennasForMap', () => {
       gid: '2809402',
       op: 'vodafone',
       opRaw: 'VODAFONE ESPAÑA, S.A.U.',
-      lat: 41.387 + 0.000225, // ~25.0 m (>= 15 m y < 35 m)
+      lat: 41.387 + 0.000225, // ~25.0 m (>= 18 m y < 35 m)
       lon: 2.17,
       dir: 'Diagonal, 100',
       mun: 'Barcelona',
@@ -743,16 +778,16 @@ describe('groupColocatedAntennasForMap', () => {
     expect(vodSites[0].primary.mergedGids).toEqual(['2809401', '2809402']);
     expect(vodSites[0].memberIds).toEqual([vodB.id, vodA.id]);
 
-    // Incluso entre 15 m y 35 m (~32.0 m), el pase defensivo de Vodafone sigue fusionando duplicados residuales (< 35 m)
+    // Incluso entre 18 m y 35 m (~32.0 m), el pase defensivo de Vodafone sigue fusionando duplicados residuales (< 35 m)
     const vod32m: AntennaRecord = {
       ...vodB,
       id: 'VODAFONE ESPAÑA, S.A.U. - 2809404',
       gid: '2809404',
-      lat: 41.387 + 0.000288, // ~32.0 m (>= 15 m y < 35 m)
+      lat: 41.387 + 0.000288, // ~32.0 m (>= 18 m y < 35 m)
     };
     const dist32Meters =
       haversineDistanceKm(vodA.lat, vodA.lon, vod32m.lat, vod32m.lon) * 1000;
-    expect(dist32Meters).toBeGreaterThanOrEqual(15);
+    expect(dist32Meters).toBeGreaterThanOrEqual(18);
     expect(dist32Meters).toBeLessThan(35);
 
     const vod32Sites = groupColocatedAntennasForMap([vod32m, vodA]);
@@ -999,7 +1034,7 @@ describe('groupColocatedAntennasForMap', () => {
       ],
     };
 
-    // 1) Sin otros operadores: permanecen como 2 MapSiteEntry independientes (tanto con 15 m como con 0 m)
+    // 1) Sin otros operadores: permanecen como 2 MapSiteEntry independientes (tanto con 18 m como con 0 m)
     const separateDefault = groupColocatedAntennasForMap([movN78A, movN78B]);
     expect(separateDefault).toHaveLength(2);
     expect(separateDefault.map((s) => s.primary.gid).sort()).toEqual([

@@ -5146,7 +5146,7 @@ describe('Conteo exacto hasta la unidad en clústeres del mapa sin redondeo', ()
     expect(clusterCountLayerBlock).not.toMatch(/['"]k['"]/i);
   });
 
-  it('evaluateClusterCountLabel devuelve cadenas enteras exactas hasta la unidad con stationSum (incluyendo emplazamientos < 15 m) y con fallback a point_count', () => {
+  it('evaluateClusterCountLabel devuelve cadenas enteras exactas hasta la unidad con stationSum (incluyendo emplazamientos < 18 m) y con fallback a point_count', () => {
     const exactUnitCounts = [2, 49, 999, 1000, 1247, 5893, 15482, 62238];
 
     for (const exactCount of exactUnitCounts) {
@@ -5167,7 +5167,7 @@ describe('Conteo exacto hasta la unidad en clústeres del mapa sin redondeo', ()
       expect(fallbackPointCount).toBe(String(exactCount));
     }
 
-    // Caso representativo de emplazamientos compartidos (< 15 m) donde stationSum > point_count
+    // Caso representativo de emplazamientos compartidos (< 18 m) donde stationSum > point_count
     expect(
       AntenasMapModule.evaluateClusterCountLabel({
         stationSum: 1247,
@@ -5194,7 +5194,7 @@ describe('Conteo exacto hasta la unidad en clústeres del mapa sin redondeo', ()
     ).toBe('0');
   });
 
-  it('groupColocatedAntennasForMap conserva la suma exacta de antenas hasta la unidad (stationCount) en datasets mixtos con emplazamientos compartidos < 15 m y estaciones individuales', () => {
+  it('groupColocatedAntennasForMap conserva la suma exacta de antenas hasta la unidad (stationCount) en datasets mixtos con emplazamientos compartidos < 18 m y estaciones individuales', () => {
     const makeStation = (
       id: string,
       gid: string,
@@ -5215,7 +5215,7 @@ describe('Conteo exacto hasta la unidad en clústeres del mapa sin redondeo', ()
 
     const mixedAntenas: AntennaRecord[] = [];
 
-    // 1. 120 emplazamientos tri-operador (< 15 m: ~10 m de separación) => 360 antenas reales en 120 puntos GeoJSON
+    // 1. 120 emplazamientos tri-operador (< 18 m: ~10 m de separación) => 360 antenas reales en 120 puntos GeoJSON
     for (let i = 0; i < 120; i++) {
       const baseLat = 40.0 + i * 0.01;
       const baseLon = -3.9 + (i % 10) * 0.01;
@@ -5238,7 +5238,7 @@ describe('Conteo exacto hasta la unidad en clústeres del mapa sin redondeo', ()
       );
     }
 
-    // 2. 24 emplazamientos bi-operador (< 15 m: ~6 m de separación) => 48 antenas reales en 24 puntos GeoJSON
+    // 2. 24 emplazamientos bi-operador (< 18 m: ~6 m de separación) => 48 antenas reales en 24 puntos GeoJSON
     for (let i = 0; i < 24; i++) {
       const baseLat = 41.5 + i * 0.01;
       const baseLon = 2.0 + (i % 8) * 0.01;
@@ -5254,7 +5254,7 @@ describe('Conteo exacto hasta la unidad en clústeres del mapa sin redondeo', ()
       );
     }
 
-    // 3. Pareja de Telefónica/Movistar a < 15 m (~11 m): NUNCA se fusionan entre sí => 2 antenas en 2 puntos
+    // 3. Pareja de Telefónica/Movistar a < 18 m (~11 m): NUNCA se fusionan entre sí => 2 antenas en 2 puntos
     mixedAntenas.push(
       makeStation('MOV-PAIR-A', '460001', 'movistar', 39.4699, -0.3763),
       makeStation('MOV-PAIR-B', '460002', 'movistar', 39.47, -0.3763),
@@ -5784,14 +5784,14 @@ describe('Tabla Novedades compacta, frecuencia inicio/fin en dos líneas, diviso
   });
 });
 
-describe('Rango de fusión multioperador en mapa y StationDetailDrawer (< 15 m)', () => {
-  it('fija MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS en 15 m en AntenasMap y StationDetailDrawer (fusionando a ~12 m y separando a ~18 m)', () => {
-    expect(MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS).toBe(15);
+describe('Rango de fusión multioperador en mapa y StationDetailDrawer (< 18 m)', () => {
+  it('fija MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS en 18 m en AntenasMap y StationDetailDrawer (fusionando a ~16.7 m y separando a ~20 m)', () => {
+    expect(MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS).toBe(18);
     expect(antenasMapRawSource).toMatch(
       /groupColocatedAntennasForMap\(\s*antenas,\s*MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,?\s*\)/,
     );
     expect(antenasMapRawSource).not.toMatch(
-      /groupColocatedAntennasForMap\(\s*antenas,\s*(?:30|35)\b/,
+      /groupColocatedAntennasForMap\(\s*antenas,\s*(?:15|30|35)\b/,
     );
 
     const baseLat = 40.4168;
@@ -5807,57 +5807,60 @@ describe('Rango de fusión multioperador en mapa y StationDetailDrawer (< 15 m)'
       mun: 'Madrid',
       prov: 'Madrid',
     };
-    const orange12m: AntennaRecord = {
+    const orange16_7m: AntennaRecord = {
       id: 'ORANGE ESPAGNE, S.A.U. - 2807702',
       gid: '2807702',
       op: 'orange',
       opRaw: 'ORANGE ESPAGNE, S.A.U.',
-      lat: baseLat + 0.000108, // ~12.0 m (< 15 m)
+      lat: baseLat + 0.00015, // ~16.7 m (>= 15 m y < 18 m)
       lon: baseLon,
       dir: 'C/ Gran Vía, 28',
       mun: 'Madrid',
       prov: 'Madrid',
     };
-    const digi18m: AntennaRecord = {
+    const digi20m: AntennaRecord = {
       id: 'DIGI SPAIN TELECOM, S.L.U. - 2807703',
       gid: '2807703',
       op: 'digi',
       opRaw: 'DIGI SPAIN TELECOM, S.L.U.',
-      lat: baseLat + 0.000162, // ~18.0 m (>= 15 m, antes < 30 m)
+      lat: baseLat + 0.00018, // ~20.0 m (>= 18 m, antes < 30 m)
       lon: baseLon,
       dir: 'C/ Gran Vía, 30',
       mun: 'Madrid',
       prov: 'Madrid',
     };
 
-    const htmlUnder15m = renderToStaticMarkup(
+    const htmlUnder18m = renderToStaticMarkup(
       createElement(StationDetailDrawer, {
         antenna: movistarBase,
-        allAntenas: [movistarBase, orange12m],
+        allAntenas: [movistarBase, orange16_7m],
         onClose: () => {},
         onSelectAntenna: () => {},
       }),
     );
-    expect(htmlUnder15m).toContain('integrated-operators-card');
-    expect(htmlUnder15m).toContain(
+    expect(htmlUnder18m).toContain('integrated-operators-card');
+    expect(htmlUnder18m).toContain(
+      'Operadores integrados en este icono (&lt; 18 m)',
+    );
+    expect(htmlUnder18m).not.toContain(
       'Operadores integrados en este icono (&lt; 15 m)',
     );
-    expect(htmlUnder15m).not.toContain(
+    expect(htmlUnder18m).not.toContain(
       'Operadores integrados en este icono (&lt; 30 m)',
     );
-    expect(htmlUnder15m).not.toContain(
+    expect(htmlUnder18m).not.toContain(
       'Operadores integrados en este icono (&lt; 35 m)',
     );
 
-    const htmlOver15m = renderToStaticMarkup(
+    const htmlOver18m = renderToStaticMarkup(
       createElement(StationDetailDrawer, {
         antenna: movistarBase,
-        allAntenas: [movistarBase, digi18m],
+        allAntenas: [movistarBase, digi20m],
         onClose: () => {},
         onSelectAntenna: () => {},
       }),
     );
-    expect(htmlOver15m).not.toContain('integrated-operators-card');
+    expect(htmlOver18m).not.toContain('integrated-operators-card');
   });
 });
 
@@ -10036,7 +10039,7 @@ describe('Mapa — Buscador específico por código de antena en la misma fila +
     ]);
     expect(directGeo.features[0].properties.label).toBe(`#${targetAnt.gid}`);
 
-    // Cuando pertenece a un emplazamiento compartido (< 15 m), alinea el resaltado al centroide del icono
+    // Cuando pertenece a un emplazamiento compartido (< 18 m), alinea el resaltado al centroide del icono
     const sharedGeo = buildCodeHighlightGeoJson(target, {
       lat: 40.5,
       lon: -3.6,

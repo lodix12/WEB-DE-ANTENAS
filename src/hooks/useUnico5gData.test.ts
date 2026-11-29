@@ -1435,7 +1435,7 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
         lat: 40.0 - 0.002,
         lon: -3.5,
       }),
-      // 3: Expediente Vodafone en el mismo emplazamiento compartido (< 15 m de MV-PRIMARY-5G) -> NO se bloquea por Movistar
+      // 3: Expediente Vodafone en el mismo emplazamiento compartido (< 18 m de MV-PRIMARY-5G) -> NO se bloquea por Movistar
       makeUnicoAntenna({
         id: 'u-map-vf-shared',
         fase: 1,
@@ -1668,7 +1668,7 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     );
     expect(overlaysHtml).toContain('id="map-style-switcher-btn"');
 
-    // 3. FilterPanel + StationDetailDrawer + MapaView con emplazamiento compartido (< 15 m) donde Movistar es UNICO y Vodafone no
+    // 3. FilterPanel + StationDetailDrawer + MapaView con emplazamiento compartido (< 18 m) donde Movistar es UNICO y Vodafone no
     const unicoFixture: UnicoAntennaRecord[] = [
       makeUnicoAntenna({
         id: 'u-ui-mv-1',
@@ -1698,7 +1698,7 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
       gid: '2890002',
       op: 'vodafone',
       opRaw: 'VODAFONE ESPAÑA, S.A.U.',
-      lat: 40.99214, // ~4.4 m de Movistar (< 15 m -> icono multicolor compartido)
+      lat: 40.99214, // ~4.4 m de Movistar (< 18 m -> icono multicolor compartido)
       lon: -3.635,
       mun: 'BUITRAGO DEL LOZOYA',
       prov: 'MADRID',
@@ -2440,7 +2440,7 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
       dupIdRes.declaredRealAntennasById.get('MV-DUP-ID')?.entries[0]?.unicoId,
     ).toBe('u-dup-close');
 
-    // Torre compartida (< 15 m) con AMBAS operadoras (Movistar y Vodafone) declaradas UNICO en StationDetailDrawer SSR
+    // Torre compartida (< 18 m) con AMBAS operadoras (Movistar y Vodafone) declaradas UNICO en StationDetailDrawer SSR
     const dualSharedUnico: UnicoAntennaRecord[] = [
       makeUnicoAntenna({
         id: 'u-dual-mv',

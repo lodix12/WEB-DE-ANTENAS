@@ -172,7 +172,7 @@ export const SPAIN_REGION_PRESETS: RegionPreset[] = [
   { id: 'sevilla', label: 'Sevilla', lon: -5.9845, lat: 37.3891, zoom: 11.8 },
 ];
 
-export const MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS = 15;
+export const MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS = 18;
 const VODAFONE_DEFENSIVE_FUSION_METERS = 35;
 
 export interface MapSiteEntry {
@@ -182,7 +182,7 @@ export interface MapSiteEntry {
   lat: number;
   /** Longitud WGS84 del marcador (centroide en emplazamientos agrupados) */
   lon: number;
-  /** `true` cuando agrupa antenas de >= 2 operadores distintos a < 15 m */
+  /** `true` cuando agrupa antenas de >= 2 operadores distintos a < 18 m */
   isMultiOperator: boolean;
   /** Operadores integrados ordenados canónicamente según `OPERATOR_ORDER` */
   operators: OperatorKey[];
@@ -312,7 +312,7 @@ interface CandidateMultiOpEdge {
 }
 
 /**
- * Agrupa antenas de distintos operadores a `< maxDistanceMeters` (`15 m` por defecto) mediante
+ * Agrupa antenas de distintos operadores a `< maxDistanceMeters` (`18 m` por defecto) mediante
  * enlace completo (`complete-linkage`) recorriendo las aristas en orden de distancia ascendente:
  * - Las antenas de Telefónica (`movistar`) NUNCA se unen entre sí ni directa ni transitivamente
  *   (`!(hasMovistarA && hasMovistarB)`): ningún icono compartido puede contener más de 1 `movistar`.
@@ -828,7 +828,7 @@ function fuseExactCoordSameOperatorGroup(group: AntennaRecord[]): AntennaRecord 
  *   (incluyendo Orange y Telefónica/Movistar) situadas en la MISMA coordenada exacta `(lat, lon)`,
  *   EXCEPTO cuando 2 o más antenas de Telefónica disponen cada una de banda N78 (3500 MHz).
  * - Agrupa en 1 único `MapSiteEntry` multicolor antenas de `>= 2` operadores distintos situadas
- *   a `< maxDistanceMeters` (`15 m` por defecto, `MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS`) mediante
+ *   a `< maxDistanceMeters` (`18 m` por defecto, `MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS`) mediante
  *   enlace completo en orden de distancia creciente.
  * - Las antenas de Telefónica (`movistar`) en coordenadas distintas (`> 0 m`), o en la misma
  *   coordenada cuando cada una dispone de banda N78, NUNCA se fusionan entre sí, ni directamente
@@ -973,7 +973,7 @@ export function groupColocatedAntennasForMap(
     }
   }
 
-  // 2. Agrupación multi-operador a < maxDistanceMeters (15 m por defecto) con enlace completo y restricción estricta de Telefónica.
+  // 2. Agrupación multi-operador a < maxDistanceMeters (18 m por defecto) con enlace completo y restricción estricta de Telefónica.
   const components = clusterMultiOperatorSitesByCompleteLinkage(
     normalizedRecords,
     maxDistanceMeters,
