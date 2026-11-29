@@ -10101,8 +10101,9 @@ describe('Mapa — Buscador específico por código de antena en la misma fila +
 
     expect(antenasMapRawSource).toContain("const CODE_HIGHLIGHT_SOURCE_ID = 'code-highlight-source';");
     expect(antenasMapRawSource).toContain("const LAYER_CODE_HIGHLIGHT_PULSE = 'antenas-code-highlight-pulse';");
-    expect(antenasMapRawSource).toContain('LAYER_CODE_HIGHLIGHT_RING_CASING');
-    expect(antenasMapRawSource).toContain('LAYER_CODE_HIGHLIGHT_RING');
+    expect(antenasMapRawSource).toContain('LAYER_CODE_HIGHLIGHT_PULSE_SECONDARY');
+    expect(antenasMapRawSource).not.toContain('LAYER_CODE_HIGHLIGHT_RING_CASING');
+    expect(antenasMapRawSource).not.toContain('LAYER_CODE_HIGHLIGHT_RING');
     expect(antenasMapRawSource).toContain('LAYER_CODE_HIGHLIGHT_LABEL');
     expect(
       antenasMapRawSource.indexOf('id: LAYER_SELECTED_RING,'),

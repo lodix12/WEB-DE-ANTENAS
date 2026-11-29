@@ -107,8 +107,6 @@ const LAYER_UNCLUSTERED_BANDS = 'antenas-unclustered-bands';
 const LAYER_CODE_HIGHLIGHT_PULSE = 'antenas-code-highlight-pulse';
 const LAYER_CODE_HIGHLIGHT_PULSE_SECONDARY =
   'antenas-code-highlight-pulse-secondary';
-const LAYER_CODE_HIGHLIGHT_RING_CASING = 'antenas-code-highlight-ring-casing';
-const LAYER_CODE_HIGHLIGHT_RING = 'antenas-code-highlight-ring';
 const LAYER_CODE_HIGHLIGHT_LABEL = 'antenas-code-highlight-label';
 
 const UNICO_DECLARED_FILTER: maplibregl.FilterSpecification = [
@@ -219,21 +217,21 @@ const MULTI_SPRITE_BASE_CSS_RADIUS =
   MULTI_SPRITE_RADIUS_PX / MULTI_SPRITE_PIXEL_RATIO;
 
 const CLUSTERED_MULTI_ICON_STOPS: readonly [number, number][] = [
-  [5, 0.34],
-  [8, 0.44],
-  [11, 0.54],
-  [14, 0.68],
-  [17, 0.88],
+  [5, 0.51],
+  [8, 0.66],
+  [11, 0.81],
+  [14, 1.02],
+  [17, 1.32],
 ];
 
 const UNCLUSTERED_MULTI_ICON_STOPS: readonly [number, number][] = [
-  [3, 0.13],
-  [5, 0.19],
-  [7, 0.29],
-  [9, 0.4],
-  [11, 0.53],
-  [14, 0.68],
-  [17, 0.88],
+  [3, 0.195],
+  [5, 0.285],
+  [7, 0.435],
+  [9, 0.6],
+  [11, 0.795],
+  [14, 1.02],
+  [17, 1.32],
 ];
 
 /**
@@ -1665,13 +1663,13 @@ export function AntenasMap(props: AntenasMapProps) {
             ['linear'],
             ['zoom'],
             0,
-            11,
+            16,
             6,
-            15,
+            21,
             12,
-            20,
+            28,
             17,
-            27,
+            36,
           ],
           'circle-color': '#0EA5E9',
           'circle-opacity': 0.22,
@@ -1693,13 +1691,13 @@ export function AntenasMap(props: AntenasMapProps) {
             ['linear'],
             ['zoom'],
             0,
-            7,
+            10.5,
             6,
-            9.5,
+            14,
             12,
-            12.5,
+            18,
             17,
-            17,
+            24.5,
           ],
           'circle-color': 'rgba(14, 165, 233, 0.06)',
           'circle-stroke-width': 3,
@@ -1727,13 +1725,13 @@ export function AntenasMap(props: AntenasMapProps) {
             ['linear'],
             ['zoom'],
             5,
-            ['literal', [0, 5]],
+            ['literal', [0, 7.5]],
             11,
-            ['literal', [0, 8]],
+            ['literal', [0, 12]],
             14,
-            ['literal', [0, 10]],
+            ['literal', [0, 15]],
             17,
-            ['literal', [0, 13]],
+            ['literal', [0, 19.5]],
           ],
           'icon-size': [
             'interpolate',
@@ -1752,7 +1750,7 @@ export function AntenasMap(props: AntenasMapProps) {
       });
     }
 
-    // 1b. Resaltado temporal (10 s) de antena localizada mediante el buscador por código
+    // 1b. Resaltado de antena (temporal 10 s por buscador de código o permanente por pulsación prolongada)
     // Fuente independiente sin clustering para mantenerse visible y alineada a cualquier zoom o cambio de estilo
     if (!map.getSource(CODE_HIGHLIGHT_SOURCE_ID)) {
       map.addSource(CODE_HIGHLIGHT_SOURCE_ID, {
@@ -1761,22 +1759,6 @@ export function AntenasMap(props: AntenasMapProps) {
         cluster: false,
       });
     }
-
-    const highlightRingRadiusExpr: maplibregl.ExpressionSpecification = [
-      'interpolate',
-      ['linear'],
-      ['zoom'],
-      4,
-      10,
-      8,
-      12.5,
-      12,
-      15.5,
-      16,
-      19.5,
-      18,
-      22,
-    ];
 
     if (!map.getLayer(LAYER_CODE_HIGHLIGHT_PULSE)) {
       map.addLayer({
@@ -1807,39 +1789,6 @@ export function AntenasMap(props: AntenasMapProps) {
           'circle-stroke-width': 2,
           'circle-stroke-color': isDark ? '#FACC15' : '#EA580C',
           'circle-stroke-opacity': 0.55,
-          'circle-pitch-scale': 'viewport',
-        },
-      });
-    }
-
-    if (!map.getLayer(LAYER_CODE_HIGHLIGHT_RING_CASING)) {
-      map.addLayer({
-        id: LAYER_CODE_HIGHLIGHT_RING_CASING,
-        type: 'circle',
-        source: CODE_HIGHLIGHT_SOURCE_ID,
-        paint: {
-          'circle-radius': highlightRingRadiusExpr,
-          'circle-color': 'rgba(0, 0, 0, 0)',
-          'circle-stroke-width': 7,
-          'circle-stroke-color': '#0F172A',
-          'circle-stroke-opacity': 0.92,
-          'circle-pitch-scale': 'viewport',
-        },
-      });
-    }
-
-    if (!map.getLayer(LAYER_CODE_HIGHLIGHT_RING)) {
-      map.addLayer({
-        id: LAYER_CODE_HIGHLIGHT_RING,
-        type: 'circle',
-        source: CODE_HIGHLIGHT_SOURCE_ID,
-        paint: {
-          'circle-radius': highlightRingRadiusExpr,
-          'circle-color': isDark ? '#FDE047' : '#FACC15',
-          'circle-opacity': 0.14,
-          'circle-stroke-width': 3.4,
-          'circle-stroke-color': isDark ? '#FDE047' : '#FACC15',
-          'circle-stroke-opacity': 1,
           'circle-pitch-scale': 'viewport',
         },
       });
@@ -2305,12 +2254,6 @@ export function AntenasMap(props: AntenasMapProps) {
       const layers: string[] = [];
       if (map.getLayer(LAYER_CODE_HIGHLIGHT_LABEL)) {
         layers.push(LAYER_CODE_HIGHLIGHT_LABEL);
-      }
-      if (map.getLayer(LAYER_CODE_HIGHLIGHT_RING)) {
-        layers.push(LAYER_CODE_HIGHLIGHT_RING);
-      }
-      if (map.getLayer(LAYER_CODE_HIGHLIGHT_RING_CASING)) {
-        layers.push(LAYER_CODE_HIGHLIGHT_RING_CASING);
       }
       return layers;
     };
@@ -3250,25 +3193,6 @@ export function AntenasMap(props: AntenasMapProps) {
             LAYER_CODE_HIGHLIGHT_PULSE_SECONDARY,
             'circle-stroke-opacity',
             frame.pulse2StrokeOpacity,
-          );
-        }
-        if (activeMap.getLayer(LAYER_CODE_HIGHLIGHT_RING_CASING)) {
-          activeMap.setPaintProperty(
-            LAYER_CODE_HIGHLIGHT_RING_CASING,
-            'circle-stroke-opacity',
-            frame.casingStrokeOpacity,
-          );
-        }
-        if (activeMap.getLayer(LAYER_CODE_HIGHLIGHT_RING)) {
-          activeMap.setPaintProperty(
-            LAYER_CODE_HIGHLIGHT_RING,
-            'circle-opacity',
-            frame.ringFillOpacity,
-          );
-          activeMap.setPaintProperty(
-            LAYER_CODE_HIGHLIGHT_RING,
-            'circle-stroke-opacity',
-            frame.ringStrokeOpacity,
           );
         }
         if (activeMap.getLayer(LAYER_CODE_HIGHLIGHT_LABEL)) {

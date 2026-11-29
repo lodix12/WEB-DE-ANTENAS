@@ -415,6 +415,15 @@ describe('Resaltado permanente — Modelo, animación infinita, colocalización 
     expect(antenasMapSource).toContain('onClearHighlightedAntennaRef.current');
     expect(antenasMapSource).toContain('isPointOnPermanentHighlight');
 
+    // El aro fijo negro y amarillo queda eliminado (tanto en resaltado permanente como en búsqueda por código),
+    // conservando las ondas de pulso radar y la etiqueta #GID
+    expect(antenasMapSource).not.toContain('LAYER_CODE_HIGHLIGHT_RING_CASING');
+    expect(antenasMapSource).not.toContain('LAYER_CODE_HIGHLIGHT_RING');
+    expect(antenasMapSource).not.toContain('antenas-code-highlight-ring');
+    expect(antenasMapSource).toContain('LAYER_CODE_HIGHLIGHT_PULSE');
+    expect(antenasMapSource).toContain('LAYER_CODE_HIGHLIGHT_PULSE_SECONDARY');
+    expect(antenasMapSource).toContain('LAYER_CODE_HIGHLIGHT_LABEL');
+
     expect(workspaceProviderSource).toContain('togglePermanentHighlight');
     expect(workspaceProviderSource).toContain(
       'buildPermanentHighlightHistoryState',
@@ -430,5 +439,36 @@ describe('Resaltado permanente — Modelo, animación infinita, colocalización 
     );
     expect(mapCssSource).toContain('-webkit-touch-callout: none;');
     expect(PERMANENT_HIGHLIGHT_HISTORY_KEY).toBe('__webAntenasPinnedHighlight');
+  });
+
+  it('amplía un 50% los círculos de las antenas en el mapa (individuales y multioperador) sin cambiar el tamaño de los pines lágrima UNICO 5G', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const { UNICO_PROJECT_ICON_STOPS } = await import('./unicoProjectsMap');
+    const antenasMapSource = readFileSync(
+      new URL('../components/map/AntenasMap.tsx', import.meta.url),
+      'utf-8',
+    );
+
+    // 1. Paradas ampliadas exactamente 1,5x (+50%) para círculos de antenas (clusterizado y sin clustering)
+    expect(antenasMapSource).toMatch(
+      /const CLUSTERED_MULTI_ICON_STOPS:\s*readonly \[number, number\]\[\]\s*=\s*\[\s*\[5,\s*0\.51\],\s*\[8,\s*0\.66\],\s*\[11,\s*0\.81\],\s*\[14,\s*1\.02\],\s*\[17,\s*1\.32\],\s*\];/s,
+    );
+    expect(antenasMapSource).toMatch(
+      /const UNCLUSTERED_MULTI_ICON_STOPS:\s*readonly \[number, number\]\[\]\s*=\s*\[\s*\[3,\s*0\.195\],\s*\[5,\s*0\.285\],\s*\[7,\s*0\.435\],\s*\[9,\s*0\.6\],\s*\[11,\s*0\.795\],\s*\[14,\s*1\.02\],\s*\[17,\s*1\.32\],\s*\];/s,
+    );
+
+    // 2. Los pines en formato de lágrima de coordenadas UNICO 5G conservan exactamente su tamaño original
+    expect(UNICO_PROJECT_ICON_STOPS).toEqual([
+      [3, 0.18],
+      [5, 0.26],
+      [7, 0.36],
+      [9, 0.48],
+      [11, 0.62],
+      [14, 0.78],
+      [17, 0.94],
+    ]);
   });
 });
