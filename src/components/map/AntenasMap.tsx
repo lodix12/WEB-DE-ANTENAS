@@ -1856,7 +1856,7 @@ export function AntenasMap(props: AntenasMapProps) {
         id: LAYER_UNCLUSTERED_BANDS,
         type: 'symbol',
         source: ANTENAS_SOURCE_ID,
-        minzoom: 12,
+        minzoom: 8,
         filter: [
           'all',
           ['!', ['has', 'point_count']],
