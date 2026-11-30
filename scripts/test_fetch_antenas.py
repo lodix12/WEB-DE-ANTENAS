@@ -8587,8 +8587,11 @@ class FetchAntenasUnitTests(unittest.TestCase):
             "artifact_id: ${{ steps.upload_pages.outputs.artifact_id }}", build_block
         )
 
-        # deploy-pages: if exacto, permissions completas con actions: write + pages: write + id-token: write, limpieza con if: success() y continue-on-error: true
-        self.assertIn("if: needs.build-and-deploy.result == 'success'", deploy_block)
+        # deploy-pages: if con always() && !cancelled() (evita que un upstream skipped omita el despliegue), permissions completas con actions: write + pages: write + id-token: write, limpieza con if: success() y continue-on-error: true
+        self.assertIn(
+            "if: always() && !cancelled() && needs.build-and-deploy.result == 'success'",
+            deploy_block,
+        )
         self.assertIn("permissions:", deploy_block)
         self.assertIn("actions: write", deploy_block)
         self.assertIn("pages: write", deploy_block)

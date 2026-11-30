@@ -463,7 +463,7 @@ jobs:
   deploy-pages:
     name: Publicar en GitHub Pages
     needs: [build-and-deploy]
-    if: needs.build-and-deploy.result == 'success'
+    if: always() && !cancelled() && needs.build-and-deploy.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       actions: write
