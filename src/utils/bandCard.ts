@@ -71,9 +71,9 @@ const PAD_X = 14;
 const PAD_Y = 8;
 const LINE_HEIGHT = 26;
 const CORNER_RADIUS = 10;
-const SHADOW_PAD_X = 8;
-const SHADOW_PAD_TOP = 4;
-const SHADOW_PAD_BOTTOM = 10;
+const CARD_MARGIN_X = 8;
+const CARD_MARGIN_TOP = 4;
+const CARD_MARGIN_BOTTOM = 10;
 const FALLBACK_CHAR_WIDTH = 12.2;
 const HIGHLIGHT_PILL_PAD_X = 5;
 const HIGHLIGHT_PILL_HEIGHT = 22;
@@ -105,7 +105,88 @@ const BAND_CODE_SORT_MHZ: Record<BandCode, number> = {
   N28: 700,
 };
 
+const RF_BAND_MASK_TABLE_SIZE = 1 << ALL_BAND_CODES_ASC.length;
+const RF_BAND_BITS_MASK = RF_BAND_MASK_TABLE_SIZE - 1;
+const BIT_N78_MASK = 1 << 9;
+
+const BAND_MASK_TEXT_TABLE: readonly string[] = (() => {
+  const table = new Array<string>(RF_BAND_MASK_TABLE_SIZE);
+  table[0] = '';
+  for (let mask = 1; mask < RF_BAND_MASK_TABLE_SIZE; mask++) {
+    const parts: string[] = [];
+    for (let bit = ALL_BAND_CODES_ASC.length - 1; bit >= 0; bit--) {
+      if ((mask & (1 << bit)) !== 0) {
+        parts.push(ALL_BAND_CODES_ASC[bit]);
+      }
+    }
+    table[mask] = parts.join(' ');
+  }
+  return table;
+})();
+
+const BAND_MASK_N78_PLUS_TEXT_TABLE: readonly string[] = (() => {
+  const table = new Array<string>(RF_BAND_MASK_TABLE_SIZE);
+  table[0] = '';
+  for (let mask = 1; mask < RF_BAND_MASK_TABLE_SIZE; mask++) {
+    if ((mask & BIT_N78_MASK) === 0) {
+      table[mask] = BAND_MASK_TEXT_TABLE[mask];
+      continue;
+    }
+    const parts: string[] = [];
+    for (let bit = ALL_BAND_CODES_ASC.length - 1; bit >= 0; bit--) {
+      if ((mask & (1 << bit)) !== 0) {
+        parts.push(bit === 9 ? 'N78+' : ALL_BAND_CODES_ASC[bit]);
+      }
+    }
+    table[mask] = parts.join(' ');
+  }
+  return table;
+})();
+
+export const BAND_CARD_SPRITE_CACHE_MAX_ENTRIES = 512;
+
 const BAND_CARD_SPRITE_CACHE = new Map<string, ImageData>();
+
+let reusableBandCardCanvas: HTMLCanvasElement | null = null;
+let reusableBandCardCtx: CanvasRenderingContext2D | null = null;
+let reusableBandCardDoc: Document | null = null;
+let reusableBandCardCreateElement: Document['createElement'] | null = null;
+
+function resetReusableBandCardCanvas(): void {
+  reusableBandCardCanvas = null;
+  reusableBandCardCtx = null;
+  reusableBandCardDoc = null;
+  reusableBandCardCreateElement = null;
+}
+
+function getReusableBandCardCanvas(): {
+  canvas: HTMLCanvasElement | null;
+  ctx: CanvasRenderingContext2D | null;
+} {
+  if (
+    typeof document === 'undefined' ||
+    typeof document.createElement !== 'function'
+  ) {
+    resetReusableBandCardCanvas();
+    return { canvas: null, ctx: null };
+  }
+
+  if (
+    reusableBandCardCanvas !== null &&
+    reusableBandCardDoc === document &&
+    reusableBandCardCreateElement === document.createElement
+  ) {
+    return { canvas: reusableBandCardCanvas, ctx: reusableBandCardCtx };
+  }
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  reusableBandCardCanvas = canvas;
+  reusableBandCardCtx = ctx;
+  reusableBandCardDoc = document;
+  reusableBandCardCreateElement = document.createElement;
+  return { canvas, ctx };
+}
 
 interface ParsedFrequencySpan {
   loMhz: number;
@@ -464,7 +545,8 @@ export function formatAntennaBandsCompact(
 }
 
 export function buildSiteBandCardRows(
-  site: Pick<MapSiteEntry, 'members'>,
+  site: Pick<MapSiteEntry, 'members'> & Partial<Pick<MapSiteEntry, 'memberIds'>>,
+  bandCodeMasksById?: ReadonlyMap<string, number>,
 ): BandCardRow[] {
   const members = site.members;
   let hasMovistar = false;
@@ -487,28 +569,48 @@ export function buildSiteBandCardRows(
     }
   }
   const hasMovistarAndDigi = hasMovistar && hasDigi;
+  const canUseMaskLookup =
+    bandCodeMasksById !== undefined &&
+    (site.memberIds === undefined || site.memberIds.length === members.length);
 
   const rows: BandCardRow[] = [];
-
   if (!hasDuplicateOp) {
     for (let i = 0; i < members.length; i++) {
       const member = members[i];
-      const codes = extractAntennaBandCodes(
-        member.bandas,
-        member.frecuencias,
-        member.concesiones,
-      );
-      if (codes.length === 0) {
-        continue;
+      let text = '';
+      const cachedMask = canUseMaskLookup
+        ? bandCodeMasksById.get(member.id)
+        : undefined;
+
+      if (cachedMask !== undefined) {
+        const masked = cachedMask & RF_BAND_BITS_MASK;
+        if (masked === 0) {
+          continue;
+        }
+        text =
+          hasMovistarAndDigi && member.op === 'movistar'
+            ? BAND_MASK_N78_PLUS_TEXT_TABLE[masked]
+            : BAND_MASK_TEXT_TABLE[masked];
+      } else {
+        const codes = extractAntennaBandCodes(
+          member.bandas,
+          member.frecuencias,
+          member.concesiones,
+        );
+        if (codes.length === 0) {
+          continue;
+        }
+        const displayCodes =
+          hasMovistarAndDigi && member.op === 'movistar'
+            ? codes.map((code) => (code === 'N78' ? 'N78+' : code))
+            : codes;
+        text = displayCodes.join(' ');
       }
-      const displayCodes =
-        hasMovistarAndDigi && member.op === 'movistar'
-          ? codes.map((code) => (code === 'N78' ? 'N78+' : code))
-          : codes;
+
       rows.push({
         op: member.op,
         color: OPERATOR_META[member.op]?.color ?? OPERATOR_META.otros.color,
-        text: displayCodes.join(' '),
+        text,
       });
     }
   } else {
@@ -577,15 +679,18 @@ export function buildSiteBandCardRows(
 }
 
 export function buildSiteBandCardKey(
-  site: Pick<MapSiteEntry, 'members'>,
+  site: Pick<MapSiteEntry, 'members'> & Partial<Pick<MapSiteEntry, 'memberIds'>>,
+  bandCodeMasksById?: ReadonlyMap<string, number>,
 ): string {
-  const rows = buildSiteBandCardRows(site);
+  const rows = buildSiteBandCardRows(site, bandCodeMasksById);
   if (rows.length === 0) {
     return '';
   }
-  return (
-    BAND_CARD_KEY_PREFIX + rows.map((row) => `${row.op}:${row.text}`).join('|')
-  );
+  let result = `${BAND_CARD_KEY_PREFIX}${rows[0].op}:${rows[0].text}`;
+  for (let i = 1; i < rows.length; i++) {
+    result += `|${rows[i].op}:${rows[i].text}`;
+  }
+  return result;
 }
 
 export function parseSiteBandCardKey(key: string): BandCardRow[] {
@@ -664,9 +769,7 @@ function drawSeparatorDot(
 }
 
 export function renderBandCardSprite(rows: readonly BandCardRow[]): ImageData {
-  const canvas =
-    typeof document !== 'undefined' ? document.createElement('canvas') : null;
-  const ctx = canvas ? canvas.getContext('2d') : null;
+  const { canvas, ctx } = getReusableBandCardCanvas();
 
   if (ctx) {
     ctx.font = BAND_CARD_FONT;
@@ -705,33 +808,33 @@ export function renderBandCardSprite(rows: readonly BandCardRow[]): ImageData {
     });
   }
 
-  const boxX = SHADOW_PAD_X;
-  const boxY = SHADOW_PAD_TOP;
+  const boxX = CARD_MARGIN_X;
+  const boxY = CARD_MARGIN_TOP;
   const boxW = Math.max(1, maxTextWidth + PAD_X * 2);
   const boxH = Math.max(1, rows.length * LINE_HEIGHT + PAD_Y * 2);
-  const canvasWidth = boxW + SHADOW_PAD_X * 2;
-  const canvasHeight = boxH + SHADOW_PAD_TOP + SHADOW_PAD_BOTTOM;
+  const canvasWidth = boxW + CARD_MARGIN_X * 2;
+  const canvasHeight = boxH + CARD_MARGIN_TOP + CARD_MARGIN_BOTTOM;
 
   if (canvas) {
-    canvas.width = canvasWidth;
-    canvas.height = canvasHeight;
+    if (canvas.width !== canvasWidth || canvas.height !== canvasHeight) {
+      canvas.width = canvasWidth;
+      canvas.height = canvasHeight;
+    } else if (ctx) {
+      if (typeof ctx.clearRect === 'function') {
+        ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+      } else {
+        canvas.width = canvasWidth;
+      }
+    }
   }
 
   if (!ctx) {
     return createEmptyImageData(canvasWidth, canvasHeight);
   }
 
-  ctx.save();
   traceRoundedRectPath(ctx, boxX, boxY, boxW, boxH, CORNER_RADIUS);
-  ctx.shadowColor = 'rgba(15, 23, 42, 0.22)';
-  ctx.shadowBlur = 7;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 3;
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
-  ctx.restore();
-
-  traceRoundedRectPath(ctx, boxX, boxY, boxW, boxH, CORNER_RADIUS);
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = 'rgba(15, 23, 42, 0.14)';
   ctx.stroke();
@@ -786,6 +889,8 @@ export function getOrCreateBandCardSprite(key: string): ImageData | null {
   }
   const cached = BAND_CARD_SPRITE_CACHE.get(key);
   if (cached) {
+    BAND_CARD_SPRITE_CACHE.delete(key);
+    BAND_CARD_SPRITE_CACHE.set(key, cached);
     return cached;
   }
   const rows = parseSiteBandCardKey(key);
@@ -793,10 +898,17 @@ export function getOrCreateBandCardSprite(key: string): ImageData | null {
     return null;
   }
   const sprite = renderBandCardSprite(rows);
+  if (BAND_CARD_SPRITE_CACHE.size >= BAND_CARD_SPRITE_CACHE_MAX_ENTRIES) {
+    const oldestKey = BAND_CARD_SPRITE_CACHE.keys().next().value;
+    if (oldestKey !== undefined) {
+      BAND_CARD_SPRITE_CACHE.delete(oldestKey);
+    }
+  }
   BAND_CARD_SPRITE_CACHE.set(key, sprite);
   return sprite;
 }
 
 export function clearBandCardSpriteCache(): void {
   BAND_CARD_SPRITE_CACHE.clear();
+  resetReusableBandCardCanvas();
 }

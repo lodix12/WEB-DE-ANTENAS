@@ -21,8 +21,10 @@ import {
 } from '../utils/export';
 import {
   MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+  buildColocatedSiteIndex,
   clusterSameOperatorNearbyByCompleteLinkage,
   haversineDistanceKm,
+  type ColocatedSiteIndex,
 } from '../utils/geo';
 import {
   useLiveScanDelta,
@@ -75,6 +77,10 @@ export interface DerivedAntenasStructures {
   bandsPopulatedCount: number;
   /** Máscara de 11 bits de bandas RF activas alineada con dataset.antenas */
   bandCodeMasks: Uint16Array;
+  /** Máscara de 11 bits de bandas RF por ID de antena (solo antenas con bandas 100 % canónicas) para consumo O(1) en bandCard.ts */
+  bandCodeMasksById: ReadonlyMap<string, number>;
+  /** Índice espacial perezoso de componentes `< 15 m` para agrupación O(N) en AntenasMap */
+  readonly colocatedSiteIndex: ColocatedSiteIndex;
   /** Centroide medio aproximado por provincia para navegación rápida */
   provinceCentroids: Map<string, { lat: number; lon: number }>;
   /** Búsqueda O(1) por id o Gis_ID (incluyendo mergedGids fusionados) */
@@ -2236,7 +2242,9 @@ const BIT_N258 = 1 << 10;
 const BIT_SAW_2600_RANGE = 1 << 11;
 const BIT_SAW_700_RANGE = 1 << 12;
 const BIT_EXPLICIT_N28_CODE = 1 << 13;
+const BIT_HAS_UNKNOWN_BAND = 1 << 14;
 const RF_BAND_BITS_MASK = 0x7ff;
+const RF_BAND_RAW_BITS_MASK = RF_BAND_BITS_MASK | BIT_HAS_UNKNOWN_BAND;
 const RF_BAND_CACHE_SIZE = 1 << ALL_RF_BAND_CODES.length;
 
 const BAND_CODE_ENTRIES: ReadonlyArray<readonly [bit: number, code: string]> = [
@@ -2350,7 +2358,7 @@ function classifyFrequencyRangeBits(raw: string): number {
   if (lo >= 791 && hi <= 862) {
     return BIT_B20;
   }
-  if (lo >= 698 && hi <= 788) {
+  if (lo >= 698 && hi <= 788.5) {
     if (
       m2 !== null &&
       lo >= 757.5 &&
@@ -2379,14 +2387,15 @@ function classifyCommercialBandLabelBits(
 
   FREQ_NUM_TOKEN_RE.lastIndex = 0;
   const m1 = FREQ_NUM_TOKEN_RE.exec(trimmed);
-  if (!m1) return 0;
+  if (!m1) return BIT_HAS_UNKNOWN_BAND;
   const m2 = FREQ_NUM_TOKEN_RE.exec(trimmed);
   if (m2 !== null) {
-    return classifyFrequencyRangeBits(trimmed);
+    const rangeBits = classifyFrequencyRangeBits(trimmed);
+    return rangeBits !== 0 ? rangeBits : BIT_HAS_UNKNOWN_BAND;
   }
 
   let val = parseDecimalToken(m1[0]);
-  if (!Number.isFinite(val)) return 0;
+  if (!Number.isFinite(val)) return BIT_HAS_UNKNOWN_BAND;
   if (GHZ_UNIT_RE.test(trimmed) && val < 1000) {
     val *= 1000;
   }
@@ -2415,13 +2424,13 @@ function classifyCommercialBandLabelBits(
   if (val >= 791 && val <= 862) {
     return BIT_B20;
   }
-  if (val >= 698 && val <= 788) {
+  if (val >= 698 && val <= 788.5) {
     return saw700Range ? 0 : BIT_N28;
   }
-  return 0;
+  return BIT_HAS_UNKNOWN_BAND;
 }
 
-export function computeAntennaRfBandMask(
+function computeAntennaRfBandMaskRaw(
   ant: Pick<AntennaRecord, 'bandas' | 'frecuencias' | 'concesiones'>,
 ): number {
   const { frecuencias, concesiones, bandas } = ant;
@@ -2468,7 +2477,13 @@ export function computeAntennaRfBandMask(
     }
   }
 
-  return mask & RF_BAND_BITS_MASK;
+  return mask & RF_BAND_RAW_BITS_MASK;
+}
+
+export function computeAntennaRfBandMask(
+  ant: Pick<AntennaRecord, 'bandas' | 'frecuencias' | 'concesiones'>,
+): number {
+  return computeAntennaRfBandMaskRaw(ant) & RF_BAND_BITS_MASK;
 }
 
 export function resolveAntennaRfBandCodes(
@@ -2509,6 +2524,26 @@ function formatRfBandMaskText(codeMask: number): string {
   const joined = parts.join(' ');
   BAND_MASK_TEXT_CACHE[masked] = joined;
   return joined;
+}
+
+const COLOCATED_SITE_INDEX_BY_ANTENAS = new WeakMap<
+  readonly AntennaRecord[],
+  ColocatedSiteIndex
+>();
+
+function getOrBuildColocatedSiteIndex(
+  antenas: readonly AntennaRecord[],
+): ColocatedSiteIndex {
+  const cached = COLOCATED_SITE_INDEX_BY_ANTENAS.get(antenas);
+  if (cached) {
+    return cached;
+  }
+  const built = buildColocatedSiteIndex(
+    antenas,
+    MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+  );
+  COLOCATED_SITE_INDEX_BY_ANTENAS.set(antenas, built);
+  return built;
 }
 
 export function buildDerivedAntenasStructures(
@@ -2552,6 +2587,7 @@ export function buildDerivedAntenasStructures(
     { sumLat: number; sumLon: number; count: number; byOp: Partial<Record<OperatorKey, number>> }
   >();
   const bandCodeMasks = new Uint16Array(antenas.length);
+  const bandCodeMasksById = new Map<string, number>();
   const bandBitCounts = new Uint32Array(ALL_RF_BAND_CODES.length);
   let n28FilterCount = 0;
   let anyBandMaskNonZero = false;
@@ -2589,8 +2625,14 @@ export function buildDerivedAntenasStructures(
       bandsPopulatedCount += 1;
     }
 
-    const antMask = computeAntennaRfBandMask(ant);
+    const antMaskRaw = computeAntennaRfBandMaskRaw(ant);
+    const antMask = antMaskRaw & RF_BAND_BITS_MASK;
     bandCodeMasks[i] = antMask;
+    if ((antMaskRaw & BIT_HAS_UNKNOWN_BAND) === 0) {
+      bandCodeMasksById.set(ant.id, antMask);
+    } else {
+      bandCodeMasksById.delete(ant.id);
+    }
     if (antMask !== 0) {
       anyBandMaskNonZero = true;
       if ((antMask & (BIT_N28 | BIT_N28_PLUS)) !== 0) {
@@ -2772,6 +2814,8 @@ export function buildDerivedAntenasStructures(
     }
   }
 
+  let cachedColocatedSiteIndex: ColocatedSiteIndex | null = null;
+
   return {
     dataset,
     comunidadesByAlpha,
@@ -2785,6 +2829,13 @@ export function buildDerivedAntenasStructures(
     availableBands,
     bandsPopulatedCount,
     bandCodeMasks,
+    bandCodeMasksById,
+    get colocatedSiteIndex(): ColocatedSiteIndex {
+      if (cachedColocatedSiteIndex === null) {
+        cachedColocatedSiteIndex = getOrBuildColocatedSiteIndex(antenas);
+      }
+      return cachedColocatedSiteIndex;
+    },
     provinceCentroids,
     byId,
     byGid,

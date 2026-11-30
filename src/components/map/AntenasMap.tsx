@@ -131,22 +131,12 @@ const NONE_SELECTED_SENTINEL = '__none_selected__';
 const MULTI_SPRITE_CACHE = new Map<string, ImageData>();
 
 interface AntennaFeatureProperties {
-  idx: number;
   id: string;
-  primaryId: string;
-  gid: string;
   op: OperatorKey;
-  opRaw: string;
-  dir: string;
-  mun: string;
-  prov: string;
-  lat: number;
-  lon: number;
   isMultiOp: boolean;
   isUnicoDeclared: boolean;
   iconKey: string;
   bandCardKey: string;
-  operatorsCsv: string;
   stationCount: number;
   memberIdsPipe: string;
 }
@@ -891,6 +881,15 @@ const EMPTY_UNICO_PROJECTS_GEOJSON: FeatureCollection<
   type: 'FeatureCollection',
   features: [],
 };
+const EMPTY_ANTENAS_GEOJSON: FeatureCollection<
+  Point,
+  AntennaFeatureProperties
+> = {
+  type: 'FeatureCollection',
+  features: [],
+};
+const UNICO_COALESCE_FALLBACK_MS = 300;
+const CODE_HIGHLIGHT_FADEOUT_WINDOW_MS = 1000;
 
 export function AntenasMap(props: AntenasMapProps) {
   const {
@@ -921,6 +920,9 @@ export function AntenasMap(props: AntenasMapProps) {
     highlightedAntenna,
     onTogglePermanentHighlight,
     onClearHighlightedAntenna,
+    bandCodeMasksById,
+    colocatedSiteIndex,
+    isUnicoDeclaredPending = false,
   } = props;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -930,9 +932,16 @@ export function AntenasMap(props: AntenasMapProps) {
   const isUnicoPopupPinnedRef = useRef<boolean>(false);
   const isPointerOverUnicoPopupRef = useRef<boolean>(false);
   const unicoHoverCloseTimerRef = useRef<number | null>(null);
+  const unicoCopyResetTimerRef = useRef<number | null>(null);
   const appliedStyleIdRef = useRef<AntenasMapProps['styleId']>(styleId);
   const lastFlyTokenRef = useRef<number | string | null>(null);
   const hasLoadedOnceRef = useRef(false);
+  const styleLoadedRef = useRef(false);
+  const lastCursorRef = useRef<string>('');
+  const isUnicoDeclaredPendingRef = useRef<boolean>(isUnicoDeclaredPending);
+  const hasAppliedInitialAntenasRef = useRef(false);
+  const unicoCoalesceExpiredRef = useRef(false);
+  const unicoCoalesceTimerRef = useRef<number | null>(null);
   const lastAppliedGeoJsonRef = useRef<FeatureCollection<
     Point,
     AntennaFeatureProperties
@@ -941,6 +950,31 @@ export function AntenasMap(props: AntenasMapProps) {
     Point,
     UnicoProjectFeatureProperties
   > | null>(null);
+
+  const setCanvasCursor = useCallback(
+    (map: maplibregl.Map, nextCursor: string) => {
+      if (lastCursorRef.current === nextCursor) {
+        return;
+      }
+      lastCursorRef.current = nextCursor;
+      map.getCanvas().style.cursor = nextCursor;
+    },
+    [],
+  );
+
+  const cancelUnicoCoalesceTimer = useCallback(() => {
+    if (unicoCoalesceTimerRef.current !== null) {
+      window.clearTimeout(unicoCoalesceTimerRef.current);
+      unicoCoalesceTimerRef.current = null;
+    }
+  }, []);
+
+  const clearUnicoCopyTimer = useCallback(() => {
+    if (unicoCopyResetTimerRef.current !== null) {
+      window.clearTimeout(unicoCopyResetTimerRef.current);
+      unicoCopyResetTimerRef.current = null;
+    }
+  }, []);
 
   const cancelUnicoHoverCloseTimer = useCallback(() => {
     if (unicoHoverCloseTimerRef.current !== null) {
@@ -951,6 +985,7 @@ export function AntenasMap(props: AntenasMapProps) {
 
   const clearPinnedUnicoPopup = useCallback(() => {
     cancelUnicoHoverCloseTimer();
+    clearUnicoCopyTimer();
     isPointerOverUnicoPopupRef.current = false;
     if (pinnedUnicoPopupRef.current) {
       pinnedUnicoPopupRef.current.remove();
@@ -958,7 +993,7 @@ export function AntenasMap(props: AntenasMapProps) {
     }
     pinnedUnicoCoordKeyRef.current = null;
     isUnicoPopupPinnedRef.current = false;
-  }, [cancelUnicoHoverCloseTimer]);
+  }, [cancelUnicoHoverCloseTimer, clearUnicoCopyTimer]);
 
   const scheduleUnicoHoverClose = useCallback(() => {
     if (
@@ -1111,7 +1146,6 @@ export function AntenasMap(props: AntenasMapProps) {
   // desacoplada del estado UNICO para no recalcular clustering al cargar unico-5g.json
   const {
     groupedSites,
-    siteBandCardKeys,
     antenasById,
     sitesById,
     siteByMemberId,
@@ -1128,11 +1162,11 @@ export function AntenasMap(props: AntenasMapProps) {
     const sites = groupColocatedAntennasForMap(
       antenas,
       MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+      colocatedSiteIndex,
     );
     const bySiteId = new Map<string, MapSiteEntry>();
     const byMemberId = new Map<string, MapSiteEntry>();
     const iconKeys = new Set<string>();
-    const bandCardKeys = new Array<string>(sites.length);
 
     for (let i = 0; i < sites.length; i++) {
       const site = sites[i];
@@ -1143,18 +1177,28 @@ export function AntenasMap(props: AntenasMapProps) {
       if (site.isMultiOperator) {
         iconKeys.add(site.iconKey);
       }
-      bandCardKeys[i] = buildSiteBandCardKey(site);
     }
 
     return {
       groupedSites: sites,
-      siteBandCardKeys: bandCardKeys,
       antenasById: byId,
       sitesById: bySiteId,
       siteByMemberId: byMemberId,
       multiIconKeys: Array.from(iconKeys),
     };
-  }, [antenas]);
+  }, [antenas, colocatedSiteIndex]);
+
+  // Cálculo perezoso de claves de tarjetas de bandas (0 ms mientras "Ver bandas" está desactivado; O(1) por máscara al activarse)
+  const siteBandCardKeys = useMemo<string[] | null>(() => {
+    if (!effectiveShowBandsOnMap) {
+      return null;
+    }
+    const keys = new Array<string>(groupedSites.length);
+    for (let i = 0; i < groupedSites.length; i++) {
+      keys[i] = buildSiteBandCardKey(groupedSites[i], bandCodeMasksById);
+    }
+    return keys;
+  }, [groupedSites, effectiveShowBandsOnMap, bandCodeMasksById]);
 
   // Construcción ligera de geometrías puntuales para el motor WebGL de MapLibre GL JS
   const antenasGeoJson = useMemo<
@@ -1170,18 +1214,10 @@ export function AntenasMap(props: AntenasMapProps) {
 
       let isUnicoDeclared = false;
       if (hasUnicoLookup && unicoDeclaredById) {
-        for (let m = 0; m < site.members.length; m++) {
-          if (unicoDeclaredById.has(site.members[m].id)) {
+        for (let m = 0; m < site.memberIds.length; m++) {
+          if (unicoDeclaredById.has(site.memberIds[m])) {
             isUnicoDeclared = true;
             break;
-          }
-        }
-        if (!isUnicoDeclared) {
-          for (let m = 0; m < site.memberIds.length; m++) {
-            if (unicoDeclaredById.has(site.memberIds[m])) {
-              isUnicoDeclared = true;
-              break;
-            }
           }
         }
       }
@@ -1194,22 +1230,12 @@ export function AntenasMap(props: AntenasMapProps) {
           coordinates: [site.lon, site.lat],
         },
         properties: {
-          idx: i,
           id: site.siteId,
-          primaryId: primary.id,
-          gid: primary.gid,
           op: primary.op,
-          opRaw: primary.opRaw,
-          dir: primary.dir,
-          mun: primary.mun,
-          prov: primary.prov,
-          lat: site.lat,
-          lon: site.lon,
           isMultiOp: site.isMultiOperator,
           isUnicoDeclared,
           iconKey: site.iconKey,
-          bandCardKey: siteBandCardKeys[i],
-          operatorsCsv: site.operators.join('|'),
+          bandCardKey: siteBandCardKeys ? siteBandCardKeys[i] : '',
           stationCount: site.members.length,
           memberIdsPipe: `|${site.memberIds.join('|')}|`,
         },
@@ -1284,6 +1310,52 @@ export function AntenasMap(props: AntenasMapProps) {
   const flyToTargetRef = useRef(flyToTarget);
   const isDarkStyleRef = useRef(currentStyleOption.isDark);
 
+  const shouldDeferInitialAntenasUpload = useCallback((): boolean => {
+    return (
+      !hasAppliedInitialAntenasRef.current &&
+      !unicoCoalesceExpiredRef.current &&
+      isUnicoDeclaredPendingRef.current &&
+      antenasGeoJsonRef.current.features.length > 0
+    );
+  }, []);
+
+  const flushDeferredAntenasUpload = useCallback(() => {
+    const map = mapRef.current;
+    if (!map || !styleLoadedRef.current) {
+      return;
+    }
+    const activeIconKeys = multiIconKeysRef.current;
+    for (let i = 0; i < activeIconKeys.length; i++) {
+      registerMultiOperatorSprite(map, activeIconKeys[i]);
+    }
+    const source = map.getSource(ANTENAS_SOURCE_ID) as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    const nextGeoJson = antenasGeoJsonRef.current;
+    if (source && lastAppliedGeoJsonRef.current !== nextGeoJson) {
+      source.setData(nextGeoJson);
+      lastAppliedGeoJsonRef.current = nextGeoJson;
+      if (nextGeoJson.features.length > 0) {
+        hasAppliedInitialAntenasRef.current = true;
+      }
+    }
+  }, []);
+
+  const scheduleUnicoCoalesceFallback = useCallback(() => {
+    if (
+      unicoCoalesceTimerRef.current !== null ||
+      unicoCoalesceExpiredRef.current ||
+      typeof window === 'undefined'
+    ) {
+      return;
+    }
+    unicoCoalesceTimerRef.current = window.setTimeout(() => {
+      unicoCoalesceTimerRef.current = null;
+      unicoCoalesceExpiredRef.current = true;
+      flushDeferredAntenasUpload();
+    }, UNICO_COALESCE_FALLBACK_MS);
+  }, [flushDeferredAntenasUpload]);
+
   useEffect(() => {
     antenasGeoJsonRef.current = antenasGeoJson;
     antenasByIdRef.current = antenasById;
@@ -1291,6 +1363,10 @@ export function AntenasMap(props: AntenasMapProps) {
     siteByMemberIdRef.current = siteByMemberId;
     multiIconKeysRef.current = multiIconKeys;
   }, [antenasGeoJson, antenasById, sitesById, siteByMemberId, multiIconKeys]);
+
+  useEffect(() => {
+    isUnicoDeclaredPendingRef.current = isUnicoDeclaredPending;
+  }, [isUnicoDeclaredPending]);
 
   useEffect(() => {
     unicoProjectsGeoJsonRef.current = unicoProjectsGeoJson;
@@ -1399,7 +1475,7 @@ export function AntenasMap(props: AntenasMapProps) {
     if (!map) {
       return;
     }
-    if (effectiveShowUnicoProjects && map.getStyle()) {
+    if (effectiveShowUnicoProjects && styleLoadedRef.current) {
       registerAllUnicoProjectSprites(map);
     }
     if (map.getLayer(LAYER_UNICO_PROJECTS)) {
@@ -1484,7 +1560,7 @@ export function AntenasMap(props: AntenasMapProps) {
 
   // Registro idempotente de fuentes y capas tras carga inicial o cambio de estilo OpenFreeMap
   const ensureCustomSourcesAndLayers = useCallback((map: maplibregl.Map) => {
-    if (!map.getStyle()) {
+    if (!styleLoadedRef.current) {
       return;
     }
 
@@ -1501,13 +1577,19 @@ export function AntenasMap(props: AntenasMapProps) {
     for (let i = 0; i < activeIconKeys.length; i++) {
       registerMultiOperatorSprite(map, activeIconKeys[i]);
     }
-    registerAllUnicoProjectSprites(map);
+    if (showUnicoProjectsActive) {
+      registerAllUnicoProjectSprites(map);
+    }
 
     // 1. Fuente principal clusterizada con suma exacta de estaciones integradas (`stationSum`)
     if (!map.getSource(ANTENAS_SOURCE_ID)) {
+      const deferInitialUpload = shouldDeferInitialAntenasUpload();
+      const initialData = deferInitialUpload
+        ? EMPTY_ANTENAS_GEOJSON
+        : antenasGeoJsonRef.current;
       map.addSource(ANTENAS_SOURCE_ID, {
         type: 'geojson',
-        data: antenasGeoJsonRef.current,
+        data: initialData,
         cluster: clusterOptions.cluster,
         clusterMaxZoom: clusterOptions.clusterMaxZoom,
         clusterRadius: clusterOptions.clusterRadius,
@@ -1515,7 +1597,14 @@ export function AntenasMap(props: AntenasMapProps) {
           stationSum: ['+', ['get', 'stationCount']],
         },
       });
-      lastAppliedGeoJsonRef.current = antenasGeoJsonRef.current;
+      if (deferInitialUpload) {
+        scheduleUnicoCoalesceFallback();
+      } else {
+        lastAppliedGeoJsonRef.current = initialData;
+        if (initialData.features.length > 0) {
+          hasAppliedInitialAntenasRef.current = true;
+        }
+      }
     }
 
     // Resaltado concéntrico esmeralda (halo + collar de contraste y aro verde) bajo el marcador
@@ -1767,6 +1856,7 @@ export function AntenasMap(props: AntenasMapProps) {
         id: LAYER_UNCLUSTERED_BANDS,
         type: 'symbol',
         source: ANTENAS_SOURCE_ID,
+        minzoom: 12,
         filter: [
           'all',
           ['!', ['has', 'point_count']],
@@ -2016,7 +2106,7 @@ export function AntenasMap(props: AntenasMapProps) {
         err,
       );
     }
-  }, []);
+  }, [shouldDeferInitialAntenasUpload, scheduleUnicoCoalesceFallback]);
 
   // Inicialización única del lienzo WebGL MapLibre GL
   useEffect(() => {
@@ -2102,14 +2192,11 @@ export function AntenasMap(props: AntenasMapProps) {
       }
     };
 
-    const handleStyleImageMissing = (event: { id: string }) => {
-      resolveMissingStyleImage(event.id);
-    };
-
     map.setMissingStyleImageResolver(resolveMissingStyleImage);
 
     const handleStyleLoad = () => {
       hasLoadedOnceRef.current = true;
+      styleLoadedRef.current = true;
       map.setMinZoom(0);
       applyPitchLock(map, lock3dPitchRef.current);
       ensureCustomSourcesAndLayers(map);
@@ -2174,10 +2261,14 @@ export function AntenasMap(props: AntenasMapProps) {
       syncClusteringVisualLayers(map, !targetClusterOptions.cluster);
       if (
         antSource &&
+        !shouldDeferInitialAntenasUpload() &&
         lastAppliedGeoJsonRef.current !== antenasGeoJsonRef.current
       ) {
         antSource.setData(antenasGeoJsonRef.current);
         lastAppliedGeoJsonRef.current = antenasGeoJsonRef.current;
+        if (antenasGeoJsonRef.current.features.length > 0) {
+          hasAppliedInitialAntenasRef.current = true;
+        }
       }
       const highlightSource = map.getSource(CODE_HIGHLIGHT_SOURCE_ID) as
         | maplibregl.GeoJSONSource
@@ -2201,7 +2292,7 @@ export function AntenasMap(props: AntenasMapProps) {
     };
 
     const handleStyleData = () => {
-      if (map.isStyleLoaded()) {
+      if (styleLoadedRef.current && !map.getSource(ANTENAS_SOURCE_ID)) {
         ensureCustomSourcesAndLayers(map);
       }
     };
@@ -2231,37 +2322,19 @@ export function AntenasMap(props: AntenasMapProps) {
 
     const resolveStationFromFeature = (
       feature: maplibregl.MapGeoJSONFeature,
-      fallbackLngLat: maplibregl.LngLat,
     ): AntennaRecord | null => {
-      const rawProps = feature.properties as Record<string, unknown>;
-      const featureId = String(rawProps.id ?? '');
-      const matchedSite = sitesByIdRef.current.get(featureId);
-      if (matchedSite) {
-        return matchedSite.primary;
-      }
-      const primaryId = String(rawProps.primaryId ?? featureId);
-      const matchedRecord = antenasByIdRef.current.get(primaryId);
-      if (matchedRecord) {
-        return matchedRecord;
-      }
-      if (!primaryId) {
+      const rawProps = feature.properties as
+        | Record<string, unknown>
+        | undefined;
+      const featureId = String(rawProps?.id ?? '');
+      if (!featureId) {
         return null;
       }
-      const fallbackGeometry =
-        feature.geometry.type === 'Point'
-          ? feature.geometry.coordinates
-          : [fallbackLngLat.lng, fallbackLngLat.lat];
-      return {
-        id: primaryId,
-        gid: String(rawProps.gid ?? ''),
-        op: isValidOperatorKey(rawProps.op) ? rawProps.op : 'otros',
-        opRaw: String(rawProps.opRaw ?? ''),
-        lat: Number(rawProps.lat ?? fallbackGeometry[1]),
-        lon: Number(rawProps.lon ?? fallbackGeometry[0]),
-        dir: String(rawProps.dir ?? ''),
-        mun: String(rawProps.mun ?? ''),
-        prov: String(rawProps.prov ?? ''),
-      };
+      return (
+        sitesByIdRef.current.get(featureId)?.primary ??
+        antenasByIdRef.current.get(featureId) ??
+        null
+      );
     };
 
     const resolveSiteMemberIdsFromFeature = (
@@ -2271,6 +2344,16 @@ export function AntenasMap(props: AntenasMapProps) {
       const featureId = String(rawProps.id ?? '');
       return sitesByIdRef.current.get(featureId)?.memberIds;
     };
+
+    const coarsePointerMedia =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(pointer: coarse)')
+        : null;
+    let isCoarsePointer = Boolean(coarsePointerMedia?.matches);
+    const handleCoarsePointerChange = (event: MediaQueryListEvent) => {
+      isCoarsePointer = event.matches;
+    };
+    coarsePointerMedia?.addEventListener?.('change', handleCoarsePointerChange);
 
     const queryFeaturesWithTouchFallback = (
       point: maplibregl.Point,
@@ -2286,10 +2369,9 @@ export function AntenasMap(props: AntenasMapProps) {
       }
       if (
         forceTouchPad ||
-        (typeof window !== 'undefined' &&
-          (window.matchMedia?.('(pointer: coarse)').matches ||
-            document.documentElement.getAttribute('data-view-mode') ===
-              'mobile'))
+        isCoarsePointer ||
+        (typeof document !== 'undefined' &&
+          document.documentElement.getAttribute('data-view-mode') === 'mobile')
       ) {
         const pad = 10;
         return map.queryRenderedFeatures(
@@ -2342,10 +2424,9 @@ export function AntenasMap(props: AntenasMapProps) {
       const dy = projected.y - point.y;
       const isCoarse =
         forceTouchPad ||
-        (typeof window !== 'undefined' &&
-          (window.matchMedia?.('(pointer: coarse)').matches ||
-            document.documentElement.getAttribute('data-view-mode') ===
-              'mobile'));
+        isCoarsePointer ||
+        (typeof document !== 'undefined' &&
+          document.documentElement.getAttribute('data-view-mode') === 'mobile');
       const hitRadius = isCoarse ? 26 : 22;
       return dx * dx + dy * dy <= hitRadius * hitRadius;
     };
@@ -2374,6 +2455,88 @@ export function AntenasMap(props: AntenasMapProps) {
         }
       }
       return null;
+    };
+
+    const bindUnicoPopupInnerControls = (
+      popup: maplibregl.Popup,
+      first: UnicoProjectFeatureProperties,
+      canFocusMatched: boolean,
+      matchedAntennaId: string | null,
+      matchedAntenna: AntennaRecord | null,
+      fallbackStation: AntennaRecord | null,
+    ) => {
+      const popupEl = popup.getElement();
+      if (!popupEl) {
+        return;
+      }
+
+      const closeBtn = popupEl.querySelector<HTMLButtonElement>(
+        '.maplibregl-popup-close-button',
+      );
+      if (closeBtn) {
+        closeBtn.setAttribute('aria-label', 'Cerrar ventana de coordenadas');
+        closeBtn.setAttribute('title', 'Cerrar');
+      }
+
+      const coordsText = `${first.lat.toFixed(6)}, ${first.lon.toFixed(6)}`;
+      const copyBtn = popupEl.querySelector<HTMLButtonElement>(
+        '[data-unico-action="copy"]',
+      );
+      copyBtn?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        void (async () => {
+          try {
+            if (!navigator.clipboard?.writeText) {
+              return;
+            }
+            await navigator.clipboard.writeText(coordsText);
+            if (!copyBtn.isConnected) {
+              return;
+            }
+            clearUnicoCopyTimer();
+            copyBtn.textContent = '¡Copiado!';
+            copyBtn.classList.add('is-copied');
+            unicoCopyResetTimerRef.current = window.setTimeout(() => {
+              unicoCopyResetTimerRef.current = null;
+              if (copyBtn.isConnected) {
+                copyBtn.textContent = 'Copiar coords';
+                copyBtn.classList.remove('is-copied');
+              }
+            }, 1800);
+          } catch {
+            // Ignorar si el portapapeles está restringido
+          }
+        })();
+      });
+
+      const focusMatchedBtn = popupEl.querySelector<HTMLButtonElement>(
+        '[data-unico-action="focus-matched"]',
+      );
+      if (focusMatchedBtn && canFocusMatched) {
+        const targetId = matchedAntennaId;
+        const targetAnt = matchedAntenna;
+        focusMatchedBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          clearPinnedUnicoPopup();
+          if (targetId && onFocusUnicoMatchedAntennaRef.current) {
+            onFocusUnicoMatchedAntennaRef.current(targetId);
+          } else if (targetAnt) {
+            onSelectAntennaRef.current(targetAnt);
+          }
+        });
+      }
+
+      const focusFallbackBtn = popupEl.querySelector<HTMLButtonElement>(
+        '[data-unico-action="focus-fallback"]',
+      );
+      if (focusFallbackBtn && fallbackStation) {
+        const targetAnt = fallbackStation;
+        focusFallbackBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          clearPinnedUnicoPopup();
+          onSelectAntennaRef.current(targetAnt);
+        });
+      }
     };
 
     const openPinnedUnicoPopup = (
@@ -2432,6 +2595,35 @@ export function AntenasMap(props: AntenasMapProps) {
           ? `${OPERATOR_META[fallbackStation.op]?.shortName ?? 'Estación'} #${fallbackStation.gid}`
           : null;
 
+      const popupHtml = buildUnicoProjectsPopupHtml(projects, {
+        interactive: true,
+        hasMatchedAntenna: canFocusMatched,
+        fallbackStationLabel: fallbackLabel,
+      });
+
+      const existingPopup = pinnedUnicoPopupRef.current;
+      if (
+        !shouldPin &&
+        existingPopup !== null &&
+        !isUnicoPopupPinnedRef.current &&
+        existingPopup.isOpen()
+      ) {
+        cancelUnicoHoverCloseTimer();
+        clearUnicoCopyTimer();
+        isPointerOverUnicoPopupRef.current = false;
+        existingPopup.setLngLat([first.lon, first.lat]).setHTML(popupHtml);
+        pinnedUnicoCoordKeyRef.current = coordKey;
+        bindUnicoPopupInnerControls(
+          existingPopup,
+          first,
+          canFocusMatched,
+          matchedAntennaId,
+          matchedAntenna,
+          fallbackStation,
+        );
+        return;
+      }
+
       clearPinnedUnicoPopup();
 
       const pinned = new maplibregl.Popup({
@@ -2442,29 +2634,15 @@ export function AntenasMap(props: AntenasMapProps) {
         className: 'antenas-map-popup antenas-map-popup-interactive',
       })
         .setLngLat([first.lon, first.lat])
-        .setHTML(
-          buildUnicoProjectsPopupHtml(projects, {
-            interactive: true,
-            hasMatchedAntenna: canFocusMatched,
-            fallbackStationLabel: fallbackLabel,
-          }),
-        )
+        .setHTML(popupHtml)
         .addTo(map);
 
       pinnedUnicoPopupRef.current = pinned;
       pinnedUnicoCoordKeyRef.current = coordKey;
       isUnicoPopupPinnedRef.current = shouldPin;
 
-      let copyResetTimer: number | null = null;
-      const clearCopyTimer = () => {
-        if (copyResetTimer !== null) {
-          window.clearTimeout(copyResetTimer);
-          copyResetTimer = null;
-        }
-      };
-
       pinned.on('close', () => {
-        clearCopyTimer();
+        clearUnicoCopyTimer();
         if (pinnedUnicoPopupRef.current === pinned) {
           cancelUnicoHoverCloseTimer();
           isPointerOverUnicoPopupRef.current = false;
@@ -2484,75 +2662,26 @@ export function AntenasMap(props: AntenasMapProps) {
           isPointerOverUnicoPopupRef.current = false;
           scheduleUnicoHoverClose();
         });
-
-        const closeBtn = popupEl.querySelector<HTMLButtonElement>(
-          '.maplibregl-popup-close-button',
-        );
-        if (closeBtn) {
-          closeBtn.setAttribute('aria-label', 'Cerrar ventana de coordenadas');
-          closeBtn.setAttribute('title', 'Cerrar');
-        }
-
-        const coordsText = `${first.lat.toFixed(6)}, ${first.lon.toFixed(6)}`;
-        const copyBtn = popupEl.querySelector<HTMLButtonElement>(
-          '[data-unico-action="copy"]',
-        );
-        copyBtn?.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          void (async () => {
-            try {
-              if (!navigator.clipboard?.writeText) {
-                return;
-              }
-              await navigator.clipboard.writeText(coordsText);
-              if (!copyBtn.isConnected) {
-                return;
-              }
-              clearCopyTimer();
-              copyBtn.textContent = '¡Copiado!';
-              copyBtn.classList.add('is-copied');
-              copyResetTimer = window.setTimeout(() => {
-                copyResetTimer = null;
-                if (copyBtn.isConnected) {
-                  copyBtn.textContent = 'Copiar coords';
-                  copyBtn.classList.remove('is-copied');
-                }
-              }, 1800);
-            } catch {
-              // Ignorar si el portapapeles está restringido
-            }
-          })();
-        });
-
-        const focusMatchedBtn = popupEl.querySelector<HTMLButtonElement>(
-          '[data-unico-action="focus-matched"]',
-        );
-        if (focusMatchedBtn && canFocusMatched) {
-          const targetId = matchedAntennaId;
-          const targetAnt = matchedAntenna;
-          focusMatchedBtn.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            clearPinnedUnicoPopup();
-            if (targetId && onFocusUnicoMatchedAntennaRef.current) {
-              onFocusUnicoMatchedAntennaRef.current(targetId);
-            } else if (targetAnt) {
-              onSelectAntennaRef.current(targetAnt);
-            }
-          });
-        }
-
-        const focusFallbackBtn = popupEl.querySelector<HTMLButtonElement>(
-          '[data-unico-action="focus-fallback"]',
-        );
-        if (focusFallbackBtn && fallbackStation) {
-          const targetAnt = fallbackStation;
-          focusFallbackBtn.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            clearPinnedUnicoPopup();
-            onSelectAntennaRef.current(targetAnt);
-          });
-        }
       }
+
+      bindUnicoPopupInnerControls(
+        pinned,
+        first,
+        canFocusMatched,
+        matchedAntennaId,
+        matchedAntenna,
+        fallbackStation,
+      );
+    };
+
+    let pendingMouseMoveRafId: number | null = null;
+    let pendingMousePoint: maplibregl.Point | null = null;
+    const cancelPendingMouseMove = () => {
+      if (pendingMouseMoveRafId !== null && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(pendingMouseMoveRafId);
+        pendingMouseMoveRafId = null;
+      }
+      pendingMousePoint = null;
     };
 
     const resolveLongPressAntennaAtPoint = (
@@ -2594,10 +2723,7 @@ export function AntenasMap(props: AntenasMapProps) {
                 f.layer.id !== LAYER_CLUSTERS,
             );
             if (stationFeature) {
-              const resolvedStation = resolveStationFromFeature(
-                stationFeature,
-                map.unproject(point),
-              );
+              const resolvedStation = resolveStationFromFeature(stationFeature);
               if (resolvedStation) {
                 return {
                   antenna: resolvedStation,
@@ -2710,6 +2836,7 @@ export function AntenasMap(props: AntenasMapProps) {
         return;
       }
 
+      cancelPendingMouseMove();
       const unclusteredLayers = getActiveUnclusteredLayers();
       const hasUnicoProjectsLayer =
         showUnicoProjectsRef.current &&
@@ -2816,10 +2943,7 @@ export function AntenasMap(props: AntenasMapProps) {
 
       if (hasPermanentHighlight && activeHighlight) {
         if (stationFeature) {
-          const resolvedStation = resolveStationFromFeature(
-            stationFeature,
-            event.lngLat,
-          );
+          const resolvedStation = resolveStationFromFeature(stationFeature);
           const featureMemberIds =
             resolveSiteMemberIdsFromFeature(stationFeature);
           if (
@@ -2860,6 +2984,7 @@ export function AntenasMap(props: AntenasMapProps) {
               .getClusterExpansionZoom(clusterId)
               .then((expansionZoom) => {
                 if (
+                  mapRef.current !== map ||
                   clusteringLevelRef.current === 'none' ||
                   typeof expansionZoom !== 'number' ||
                   !Number.isFinite(expansionZoom)
@@ -2891,10 +3016,7 @@ export function AntenasMap(props: AntenasMapProps) {
                 f.layer.id !== LAYER_CLUSTERS,
             );
             const fallbackStation = underlyingStationFeature
-              ? resolveStationFromFeature(
-                  underlyingStationFeature,
-                  event.lngLat,
-                )
+              ? resolveStationFromFeature(underlyingStationFeature)
               : null;
             openPinnedUnicoPopup(projectsAtCoord, fallbackStation);
             return;
@@ -2903,10 +3025,7 @@ export function AntenasMap(props: AntenasMapProps) {
 
         if (stationFeature) {
           clearPinnedUnicoPopup();
-          const resolvedStation = resolveStationFromFeature(
-            stationFeature,
-            event.lngLat,
-          );
+          const resolvedStation = resolveStationFromFeature(stationFeature);
           if (resolvedStation) {
             onSelectAntennaRef.current(resolvedStation);
             return;
@@ -2922,7 +3041,17 @@ export function AntenasMap(props: AntenasMapProps) {
       }
     };
 
-    const handleMouseMove = (event: maplibregl.MapMouseEvent) => {
+    const processMouseMove = (point: maplibregl.Point) => {
+      if (
+        mapRef.current !== map ||
+        !styleLoadedRef.current ||
+        map.isMoving() ||
+        map.isZooming() ||
+        map.isRotating()
+      ) {
+        return;
+      }
+
       const isCrosshairActive =
         measureModeActiveRef.current &&
         measurePointsRef.current.length < MAX_MEASURE_POINTS;
@@ -2942,31 +3071,33 @@ export function AntenasMap(props: AntenasMapProps) {
 
       const hits =
         interactiveLayers.length > 0
-          ? map.queryRenderedFeatures(event.point, {
+          ? map.queryRenderedFeatures(point, {
               layers: interactiveLayers,
             })
           : [];
 
       const priorityUnicoHit =
-        hits.length > 0 ? findPriorityUnicoHit(hits, event.point) : null;
+        hits.length > 0 ? findPriorityUnicoHit(hits, point) : null;
       const topNonUnicoHit = hits.find(
         (f) => f.layer.id !== LAYER_UNICO_PROJECTS,
       );
       const isOverPermanentHighlight =
-        !measureModeActiveRef.current &&
-        isPointOnPermanentHighlight(event.point);
+        !measureModeActiveRef.current && isPointOnPermanentHighlight(point);
 
       if (!priorityUnicoHit && !topNonUnicoHit && !isOverPermanentHighlight) {
-        map.getCanvas().style.cursor = isCrosshairActive ? 'crosshair' : '';
+        setCanvasCursor(map, isCrosshairActive ? 'crosshair' : '');
         scheduleUnicoHoverClose();
         return;
       }
 
-      map.getCanvas().style.cursor = measureModeActiveRef.current
-        ? isCrosshairActive
-          ? 'crosshair'
-          : ''
-        : 'pointer';
+      setCanvasCursor(
+        map,
+        measureModeActiveRef.current
+          ? isCrosshairActive
+            ? 'crosshair'
+            : ''
+          : 'pointer',
+      );
 
       // Mientras haya una tarjeta fijada por clic de UNICO abierta, no sustituirla al pasar el ratón por otro punto
       if (
@@ -2988,7 +3119,7 @@ export function AntenasMap(props: AntenasMapProps) {
               f.layer.id !== LAYER_CLUSTERS,
           );
           const fallbackStation = underlyingStationFeature
-            ? resolveStationFromFeature(underlyingStationFeature, event.lngLat)
+            ? resolveStationFromFeature(underlyingStationFeature)
             : null;
           openPinnedUnicoPopup(projectsAtCoord, fallbackStation, {
             pinned: false,
@@ -3000,7 +3131,38 @@ export function AntenasMap(props: AntenasMapProps) {
       scheduleUnicoHoverClose();
     };
 
+    const handleMouseMove = (event: maplibregl.MapMouseEvent) => {
+      if (map.isMoving() || map.isZooming() || map.isRotating()) {
+        cancelPendingMouseMove();
+        return;
+      }
+      pendingMousePoint = event.point;
+      if (pendingMouseMoveRafId !== null) {
+        return;
+      }
+      if (
+        typeof window === 'undefined' ||
+        typeof window.requestAnimationFrame !== 'function'
+      ) {
+        const point = pendingMousePoint;
+        pendingMousePoint = null;
+        if (point) {
+          processMouseMove(point);
+        }
+        return;
+      }
+      pendingMouseMoveRafId = window.requestAnimationFrame(() => {
+        pendingMouseMoveRafId = null;
+        const point = pendingMousePoint;
+        pendingMousePoint = null;
+        if (point) {
+          processMouseMove(point);
+        }
+      });
+    };
+
     const handleCanvasLeave = (event: MouseEvent) => {
+      cancelPendingMouseMove();
       const popupEl = pinnedUnicoPopupRef.current?.getElement();
       if (
         popupEl &&
@@ -3023,8 +3185,6 @@ export function AntenasMap(props: AntenasMapProps) {
     resizeObserver?.observe(container);
 
     const canvas = map.getCanvas();
-    map.on('styleimagemissing', handleStyleImageMissing);
-    map.on('load', handleStyleLoad);
     map.on('style.load', handleStyleLoad);
     map.on('styledata', handleStyleData);
     map.on('click', handleMapClick);
@@ -3046,6 +3206,12 @@ export function AntenasMap(props: AntenasMapProps) {
 
     return () => {
       longPressTracker.destroy();
+      cancelPendingMouseMove();
+      cancelUnicoCoalesceTimer();
+      coarsePointerMedia?.removeEventListener?.(
+        'change',
+        handleCoarsePointerChange,
+      );
       resizeObserver?.disconnect();
       canvas.removeEventListener('pointerdown', handleCanvasPointerDown);
       canvas.removeEventListener('contextmenu', handleCanvasContextMenu);
@@ -3059,6 +3225,10 @@ export function AntenasMap(props: AntenasMapProps) {
       map.remove();
       mapRef.current = null;
       hasLoadedOnceRef.current = false;
+      styleLoadedRef.current = false;
+      lastCursorRef.current = '';
+      hasAppliedInitialAntenasRef.current = false;
+      unicoCoalesceExpiredRef.current = false;
       lastAppliedGeoJsonRef.current = null;
       lastAppliedUnicoGeoJsonRef.current = null;
       lastFlyTokenRef.current = null;
@@ -3068,6 +3238,10 @@ export function AntenasMap(props: AntenasMapProps) {
     clearPinnedUnicoPopup,
     cancelUnicoHoverCloseTimer,
     scheduleUnicoHoverClose,
+    setCanvasCursor,
+    clearUnicoCopyTimer,
+    cancelUnicoCoalesceTimer,
+    shouldDeferInitialAntenasUpload,
   ]);
 
   // Cambio resiliente de estilo OpenFreeMap / OSM Retina / Google Maps preservando todas las fuentes y capas
@@ -3079,6 +3253,7 @@ export function AntenasMap(props: AntenasMapProps) {
     }
 
     appliedStyleIdRef.current = styleId;
+    styleLoadedRef.current = false;
     lastAppliedGeoJsonRef.current = null;
     lastAppliedUnicoGeoJsonRef.current = null;
     clearPinnedUnicoPopup();
@@ -3089,11 +3264,17 @@ export function AntenasMap(props: AntenasMapProps) {
   // Sincronización reactiva en memoria del dataset filtrado de antenas y sprites multicolor hacia WebGL
   useEffect(() => {
     antenasGeoJsonRef.current = antenasGeoJson;
+    isUnicoDeclaredPendingRef.current = isUnicoDeclaredPending;
     const map = mapRef.current;
     if (!map) {
       return;
     }
-    if (map.getStyle()) {
+    if (shouldDeferInitialAntenasUpload()) {
+      scheduleUnicoCoalesceFallback();
+      return;
+    }
+    cancelUnicoCoalesceTimer();
+    if (styleLoadedRef.current) {
       for (let i = 0; i < multiIconKeys.length; i++) {
         registerMultiOperatorSprite(map, multiIconKeys[i]);
       }
@@ -3104,8 +3285,18 @@ export function AntenasMap(props: AntenasMapProps) {
     if (source && lastAppliedGeoJsonRef.current !== antenasGeoJson) {
       source.setData(antenasGeoJson);
       lastAppliedGeoJsonRef.current = antenasGeoJson;
+      if (antenasGeoJson.features.length > 0) {
+        hasAppliedInitialAntenasRef.current = true;
+      }
     }
-  }, [antenasGeoJson, multiIconKeys]);
+  }, [
+    antenasGeoJson,
+    multiIconKeys,
+    isUnicoDeclaredPending,
+    shouldDeferInitialAntenasUpload,
+    scheduleUnicoCoalesceFallback,
+    cancelUnicoCoalesceTimer,
+  ]);
 
   // Sincronización reactiva de las 9.291 coordenadas oficiales exactas de proyectos UNICO 5G hacia WebGL
   useEffect(() => {
@@ -3114,7 +3305,7 @@ export function AntenasMap(props: AntenasMapProps) {
     if (!map) {
       return;
     }
-    if (effectiveShowUnicoProjects && map.getStyle()) {
+    if (effectiveShowUnicoProjects && styleLoadedRef.current) {
       registerAllUnicoProjectSprites(map);
     }
     const source = map.getSource(UNICO_PROJECTS_SOURCE_ID) as
@@ -3195,6 +3386,7 @@ export function AntenasMap(props: AntenasMapProps) {
         ? Number.POSITIVE_INFINITY
         : Math.max(1, expiresAt - highlightedAntenna.startedAt);
     let rafId: number | null = null;
+    let fadeTimeoutId: number | null = null;
     let cancelled = false;
 
     const applyFrame = () => {
@@ -3207,6 +3399,20 @@ export function AntenasMap(props: AntenasMapProps) {
       }
 
       const now = Date.now();
+      const remainingMs =
+        isPermanent || expiresAt === null
+          ? Number.POSITIVE_INFINITY
+          : expiresAt - now;
+
+      if (!styleLoadedRef.current) {
+        if (remainingMs > 0) {
+          rafId = window.requestAnimationFrame(applyFrame);
+        } else {
+          rafId = null;
+        }
+        return;
+      }
+
       const elapsedMs = now - highlightedAntenna.startedAt;
       const frame = computeCodeHighlightAnimationFrame(
         elapsedMs,
@@ -3215,49 +3421,47 @@ export function AntenasMap(props: AntenasMapProps) {
       );
 
       let appliedLayers = false;
-      if (activeMap.getStyle()) {
-        if (activeMap.getLayer(LAYER_CODE_HIGHLIGHT_PULSE)) {
-          appliedLayers = true;
-          activeMap.setPaintProperty(
-            LAYER_CODE_HIGHLIGHT_PULSE,
-            'circle-radius',
-            frame.pulse1Radius,
-          );
-          activeMap.setPaintProperty(
-            LAYER_CODE_HIGHLIGHT_PULSE,
-            'circle-opacity',
-            frame.pulse1FillOpacity,
-          );
-          activeMap.setPaintProperty(
-            LAYER_CODE_HIGHLIGHT_PULSE,
-            'circle-stroke-opacity',
-            frame.pulse1StrokeOpacity,
-          );
-        }
-        if (activeMap.getLayer(LAYER_CODE_HIGHLIGHT_PULSE_SECONDARY)) {
-          activeMap.setPaintProperty(
-            LAYER_CODE_HIGHLIGHT_PULSE_SECONDARY,
-            'circle-radius',
-            frame.pulse2Radius,
-          );
-          activeMap.setPaintProperty(
-            LAYER_CODE_HIGHLIGHT_PULSE_SECONDARY,
-            'circle-opacity',
-            frame.pulse2FillOpacity,
-          );
-          activeMap.setPaintProperty(
-            LAYER_CODE_HIGHLIGHT_PULSE_SECONDARY,
-            'circle-stroke-opacity',
-            frame.pulse2StrokeOpacity,
-          );
-        }
-        if (activeMap.getLayer(LAYER_CODE_HIGHLIGHT_LABEL)) {
-          activeMap.setPaintProperty(
-            LAYER_CODE_HIGHLIGHT_LABEL,
-            'text-opacity',
-            frame.labelOpacity,
-          );
-        }
+      if (activeMap.getLayer(LAYER_CODE_HIGHLIGHT_PULSE)) {
+        appliedLayers = true;
+        activeMap.setPaintProperty(
+          LAYER_CODE_HIGHLIGHT_PULSE,
+          'circle-radius',
+          frame.pulse1Radius,
+        );
+        activeMap.setPaintProperty(
+          LAYER_CODE_HIGHLIGHT_PULSE,
+          'circle-opacity',
+          frame.pulse1FillOpacity,
+        );
+        activeMap.setPaintProperty(
+          LAYER_CODE_HIGHLIGHT_PULSE,
+          'circle-stroke-opacity',
+          frame.pulse1StrokeOpacity,
+        );
+      }
+      if (activeMap.getLayer(LAYER_CODE_HIGHLIGHT_PULSE_SECONDARY)) {
+        activeMap.setPaintProperty(
+          LAYER_CODE_HIGHLIGHT_PULSE_SECONDARY,
+          'circle-radius',
+          frame.pulse2Radius,
+        );
+        activeMap.setPaintProperty(
+          LAYER_CODE_HIGHLIGHT_PULSE_SECONDARY,
+          'circle-opacity',
+          frame.pulse2FillOpacity,
+        );
+        activeMap.setPaintProperty(
+          LAYER_CODE_HIGHLIGHT_PULSE_SECONDARY,
+          'circle-stroke-opacity',
+          frame.pulse2StrokeOpacity,
+        );
+      }
+      if (activeMap.getLayer(LAYER_CODE_HIGHLIGHT_LABEL)) {
+        activeMap.setPaintProperty(
+          LAYER_CODE_HIGHLIGHT_LABEL,
+          'text-opacity',
+          frame.labelOpacity,
+        );
       }
 
       if (isPermanent || expiresAt === null) {
@@ -3266,11 +3470,34 @@ export function AntenasMap(props: AntenasMapProps) {
         } else {
           rafId = null;
         }
-      } else if (now < expiresAt) {
-        rafId = window.requestAnimationFrame(applyFrame);
-      } else {
-        rafId = null;
+        return;
       }
+
+      if (remainingMs <= 0) {
+        rafId = null;
+        return;
+      }
+
+      if (
+        reducedMotion &&
+        appliedLayers &&
+        remainingMs > CODE_HIGHLIGHT_FADEOUT_WINDOW_MS
+      ) {
+        rafId = null;
+        const waitMs = Math.max(
+          16,
+          remainingMs - CODE_HIGHLIGHT_FADEOUT_WINDOW_MS,
+        );
+        fadeTimeoutId = window.setTimeout(() => {
+          fadeTimeoutId = null;
+          if (!cancelled) {
+            rafId = window.requestAnimationFrame(applyFrame);
+          }
+        }, waitMs);
+        return;
+      }
+
+      rafId = window.requestAnimationFrame(applyFrame);
     };
 
     rafId = window.requestAnimationFrame(applyFrame);
@@ -3278,6 +3505,9 @@ export function AntenasMap(props: AntenasMapProps) {
       cancelled = true;
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
+      }
+      if (fadeTimeoutId !== null) {
+        window.clearTimeout(fadeTimeoutId);
       }
     };
   }, [highlightedAntenna, styleId]);
@@ -3292,8 +3522,8 @@ export function AntenasMap(props: AntenasMapProps) {
     if (!map) {
       return;
     }
-    map.getCanvas().style.cursor = canAddMoreMeasurePoints ? 'crosshair' : '';
-  }, [canAddMoreMeasurePoints]);
+    setCanvasCursor(map, canAddMoreMeasurePoints ? 'crosshair' : '');
+  }, [canAddMoreMeasurePoints, setCanvasCursor]);
 
   // Desplazamiento de cámara cuando cambia `flyToTarget.token` (incluidos enlaces directos `#/?gid=...`)
   useEffect(() => {
@@ -3313,11 +3543,29 @@ export function AntenasMap(props: AntenasMapProps) {
     lastFlyTokenRef.current = flyToTarget.token;
     clearPinnedUnicoPopup();
 
-    // Sincronizar tamaño real del lienzo por si acaba de montarse el panel lateral de detalle (`StationDetailDrawer`)
-    map.resize();
+    // Sincronizar tamaño real del lienzo solo si difiere del contenedor (p. ej. si acaba de montarse `StationDetailDrawer`)
+    const container = containerRef.current;
+    const canvas = map.getCanvas();
+    if (container && canvas) {
+      const targetWidth = container.clientWidth;
+      const targetHeight = container.clientHeight;
+      const dpr = map.getPixelRatio();
+      if (
+        Math.abs(canvas.clientWidth - targetWidth) > 1 ||
+        Math.abs(canvas.clientHeight - targetHeight) > 1 ||
+        Math.abs(canvas.width - Math.round(targetWidth * dpr)) > 2 ||
+        Math.abs(canvas.height - Math.round(targetHeight * dpr)) > 2
+      ) {
+        map.resize();
+      }
+    }
 
-    if (!hasLoadedOnceRef.current) {
-      // Si el enlace profundo se resuelve durante la carga inicial del mapa, colocamos la cámara directamente
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+    if (!hasLoadedOnceRef.current || prefersReducedMotion) {
+      // Si el enlace profundo se resuelve durante la carga inicial del mapa o el usuario prefiere movimiento reducido, colocamos la cámara directamente
       map.jumpTo({
         center: [flyToTarget.lon, flyToTarget.lat],
         zoom: flyToTarget.zoom ?? 15,
@@ -3340,6 +3588,16 @@ export function AntenasMap(props: AntenasMapProps) {
         return;
       }
       clearPinnedUnicoPopup();
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+      if (prefersReducedMotion) {
+        map.jumpTo({
+          center: [lon, lat],
+          zoom,
+        });
+        return;
+      }
       map.flyTo({
         center: [lon, lat],
         zoom,

@@ -7,6 +7,7 @@ import type {
   UnicoAntennaRecord,
   UnicoDeclaredRealAntennaMatch,
 } from './unico5g';
+import type { ColocatedSiteIndex } from '../utils/geo';
 
 export interface FlyToTarget {
   lat: number;
@@ -185,4 +186,10 @@ export interface AntenasMapProps {
   ) => void;
   /** Quitar el resaltado activo (por ejemplo, al volver a pulsar una antena resaltada permanentemente) */
   onClearHighlightedAntenna?: () => void;
+  /** Mapa O(1) de máscaras de 11 bits de bandas RF por ID de antena */
+  bandCodeMasksById?: ReadonlyMap<string, number>;
+  /** Índice precomputado de componentes conectados `< 18 m` del dataset base */
+  colocatedSiteIndex?: ColocatedSiteIndex;
+  /** Si `unico-5g.json` sigue cargando sin emparejamientos resueltos (coalescencia del primer `setData`) */
+  isUnicoDeclaredPending?: boolean;
 }

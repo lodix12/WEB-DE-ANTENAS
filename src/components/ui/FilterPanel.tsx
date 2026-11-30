@@ -51,6 +51,9 @@ const EU_FLAG_STARS_PATH =
   'M7.50,4.25L7.76,5.04L8.59,5.04L7.92,5.54L8.17,6.33L7.50,5.85L6.82,6.33L7.07,5.54L6.40,5.04L7.23,5.04Z ' +
   'M9.40,2.35L9.66,3.13L10.49,3.14L9.83,3.64L10.08,4.43L9.40,3.95L8.72,4.43L8.97,3.64L8.31,3.14L9.14,3.13Z';
 
+const SEARCH_DEBOUNCE_MS = 175;
+const CODE_SEARCH_DEBOUNCE_MS = 120;
+
 export interface FilterPanelProps {
   derived: DerivedAntenasStructures | null;
   filteredAntenas: AntennaRecord[];
@@ -125,7 +128,14 @@ export function FilterPanel({
   highlightedAntenna = null,
   onClearHighlightedAntenna,
 }: FilterPanelProps) {
+  const [localSearchInput, setLocalSearchInput] = useState(searchQuery);
+  const lastEmittedSearchRef = useRef(searchQuery);
+  const onSearchChangeRef = useRef(onSearchChange);
+  const searchDebounceTimerRef = useRef<number | null>(null);
+
   const [codeQuery, setCodeQuery] = useState('');
+  const [debouncedCodeQuery, setDebouncedCodeQuery] = useState('');
+  const codeDebounceTimerRef = useRef<number | null>(null);
   const [codeDropdownOpen, setCodeDropdownOpen] = useState(false);
   const [activeCodeMatchIdx, setActiveCodeMatchIdx] = useState(0);
   const [notFoundCode, setNotFoundCode] = useState<string | null>(null);
@@ -134,9 +144,38 @@ export function FilterPanel({
   >(null);
   const codeSearchSectionRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    onSearchChangeRef.current = onSearchChange;
+  }, [onSearchChange]);
+
+  useEffect(() => {
+    if (searchQuery === lastEmittedSearchRef.current) {
+      return;
+    }
+    if (searchDebounceTimerRef.current !== null) {
+      window.clearTimeout(searchDebounceTimerRef.current);
+      searchDebounceTimerRef.current = null;
+    }
+    lastEmittedSearchRef.current = searchQuery;
+    setLocalSearchInput(searchQuery);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    return () => {
+      if (searchDebounceTimerRef.current !== null) {
+        window.clearTimeout(searchDebounceTimerRef.current);
+        searchDebounceTimerRef.current = null;
+      }
+      if (codeDebounceTimerRef.current !== null) {
+        window.clearTimeout(codeDebounceTimerRef.current);
+        codeDebounceTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const parsedCoords = useMemo(
-    () => parseCoordinateInput(searchQuery),
-    [searchQuery],
+    () => parseCoordinateInput(localSearchInput),
+    [localSearchInput],
   );
 
   const normalizedCodeQuery = useMemo(
@@ -144,8 +183,16 @@ export function FilterPanel({
     [codeQuery],
   );
 
+  const normalizedDebouncedCodeQuery = useMemo(
+    () => normalizeAntennaCodeInput(debouncedCodeQuery),
+    [debouncedCodeQuery],
+  );
+
+  const isCodeSearchPending = codeQuery !== debouncedCodeQuery;
+  const hasCodeQuery = normalizedCodeQuery.length > 0;
+
   const preferredVisibleIds = useMemo<ReadonlySet<string> | undefined>(() => {
-    if (!derived || !normalizedCodeQuery) {
+    if (!derived || !hasCodeQuery) {
       return undefined;
     }
     if (filteredAntenas.length >= derived.dataset.antenas.length) {
@@ -156,15 +203,15 @@ export function FilterPanel({
       ids.add(filteredAntenas[i].id);
     }
     return ids;
-  }, [derived, normalizedCodeQuery, filteredAntenas]);
+  }, [derived, hasCodeQuery, filteredAntenas]);
 
   const codeMatches = useMemo(
     () =>
-      findAntennasByCode(derived, codeQuery, {
+      findAntennasByCode(derived, debouncedCodeQuery, {
         limit: 6,
         preferredIds: preferredVisibleIds,
       }),
-    [derived, codeQuery, preferredVisibleIds],
+    [derived, debouncedCodeQuery, preferredVisibleIds],
   );
 
   const safeActiveCodeIdx =
@@ -181,7 +228,8 @@ export function FilterPanel({
     (notFoundCode !== null ||
       (codeDropdownOpen &&
         derived !== null &&
-        normalizedCodeQuery.length >= 3 &&
+        !isCodeSearchPending &&
+        normalizedDebouncedCodeQuery.length >= 3 &&
         codeMatches.length === 0));
   const notFoundDisplayCode =
     notFoundCode ?? (normalizedCodeQuery || codeQuery.trim());
@@ -249,8 +297,31 @@ export function FilterPanel({
           )
       : 0;
 
+  function cancelSearchDebounce() {
+    if (searchDebounceTimerRef.current !== null) {
+      window.clearTimeout(searchDebounceTimerRef.current);
+      searchDebounceTimerRef.current = null;
+    }
+  }
+
+  function cancelCodeDebounce() {
+    if (codeDebounceTimerRef.current !== null) {
+      window.clearTimeout(codeDebounceTimerRef.current);
+      codeDebounceTimerRef.current = null;
+    }
+  }
+
+  function handleClearGeneralSearch() {
+    cancelSearchDebounce();
+    setLocalSearchInput('');
+    lastEmittedSearchRef.current = '';
+    onSearchChange('');
+  }
+
   function locateCodeMatch(match: AntennaCodeMatch) {
+    cancelCodeDebounce();
     setCodeQuery(match.matchedCode);
+    setDebouncedCodeQuery(match.matchedCode);
     setCodeDropdownOpen(false);
     setNotFoundCode(null);
     setActiveCodeMatchIdx(0);
@@ -267,8 +338,19 @@ export function FilterPanel({
     if (!trimmed) {
       return;
     }
-    if (codeMatches.length > 0) {
-      locateCodeMatch(codeMatches[safeActiveCodeIdx] ?? codeMatches[0]);
+    let effectiveMatches = codeMatches;
+    let effectiveIdx = safeActiveCodeIdx;
+    if (codeQuery !== debouncedCodeQuery) {
+      cancelCodeDebounce();
+      setDebouncedCodeQuery(codeQuery);
+      effectiveMatches = findAntennasByCode(derived, codeQuery, {
+        limit: 6,
+        preferredIds: preferredVisibleIds,
+      });
+      effectiveIdx = 0;
+    }
+    if (effectiveMatches.length > 0) {
+      locateCodeMatch(effectiveMatches[effectiveIdx] ?? effectiveMatches[0]);
       return;
     }
     setCodeDropdownOpen(false);
@@ -276,7 +358,9 @@ export function FilterPanel({
   }
 
   function handleClearCodeSearch() {
+    cancelCodeDebounce();
     setCodeQuery('');
+    setDebouncedCodeQuery('');
     setCodeDropdownOpen(false);
     setNotFoundCode(null);
     setActiveCodeMatchIdx(0);
@@ -416,6 +500,9 @@ export function FilterPanel({
   }
 
   function handleResetAll() {
+    cancelSearchDebounce();
+    setLocalSearchInput('');
+    lastEmittedSearchRef.current = '';
     handleClearCodeSearch();
     onClearHighlightedAntenna?.();
     onResetFilters();
@@ -622,24 +709,41 @@ export function FilterPanel({
                   id="map-search-input"
                   type="search"
                   className="search-input search-input-compact"
-                  value={searchQuery}
-                  onChange={(e) => onSearchChange(e.target.value)}
+                  value={localSearchInput}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setLocalSearchInput(nextVal);
+                    cancelSearchDebounce();
+                    searchDebounceTimerRef.current = window.setTimeout(() => {
+                      searchDebounceTimerRef.current = null;
+                      lastEmittedSearchRef.current = nextVal;
+                      onSearchChangeRef.current(nextVal);
+                    }, SEARCH_DEBOUNCE_MS);
+                  }}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && parsedCoords) {
-                      e.preventDefault();
-                      onFlyTo(parsedCoords.lat, parsedCoords.lon, 15);
-                      onCloseMobile();
+                    if (e.key === 'Enter') {
+                      const immediateCoords =
+                        parsedCoords ?? parseCoordinateInput(localSearchInput);
+                      if (immediateCoords) {
+                        e.preventDefault();
+                        onFlyTo(immediateCoords.lat, immediateCoords.lon, 15);
+                        onCloseMobile();
+                      } else if (searchDebounceTimerRef.current !== null) {
+                        cancelSearchDebounce();
+                        lastEmittedSearchRef.current = localSearchInput;
+                        onSearchChange(localSearchInput);
+                      }
                     }
                   }}
                   placeholder="Municipio, calle…"
                   title="Filtrar por municipio, calle, banda o saltar a coordenadas WGS84"
                   autoComplete="off"
                 />
-                {searchQuery && (
+                {localSearchInput && (
                   <button
                     type="button"
                     className="search-clear-btn"
-                    onClick={() => onSearchChange('')}
+                    onClick={handleClearGeneralSearch}
                     aria-label="Limpiar búsqueda"
                   >
                     <X size={13} />
@@ -677,6 +781,15 @@ export function FilterPanel({
                     setNotFoundCode(null);
                     setActiveCodeMatchIdx(0);
                     setCodeDropdownOpen(nextVal.trim().length > 0);
+                    cancelCodeDebounce();
+                    if (nextVal.trim().length === 0) {
+                      setDebouncedCodeQuery('');
+                    } else {
+                      codeDebounceTimerRef.current = window.setTimeout(() => {
+                        codeDebounceTimerRef.current = null;
+                        setDebouncedCodeQuery(nextVal);
+                      }, CODE_SEARCH_DEBOUNCE_MS);
+                    }
                   }}
                   onFocus={() => {
                     if (codeQuery.trim().length > 0) {

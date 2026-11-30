@@ -1655,19 +1655,28 @@ code {
 }
 
 .filter-sidebar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
   width: var(--sidebar-width);
   height: 100%;
   background: var(--bg-surface);
   border-right: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  z-index: 20;
-  transition: margin-left 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  z-index: 24;
+  transform: translateX(0);
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
 }
 
 .filter-sidebar.is-collapsed {
-  margin-left: calc(-1 * var(--sidebar-width));
+  transform: translateX(-100%);
+  pointer-events: none;
+  box-shadow: none;
 }
 
 .sidebar-header {
@@ -2061,6 +2070,12 @@ code {
   align-items: center;
   gap: 6px;
   pointer-events: none;
+  transform: translateX(0);
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.desktop-floating-controls.is-sidebar-open {
+  transform: translateX(var(--sidebar-width));
 }
 
 .antenas-map-root .map-overlay-top-stack,
@@ -4208,6 +4223,22 @@ code {
    Diseño Responsivo (Portátil Compacto, Tablet y Móvil)
    ========================================================================== */
 
+@media (min-width: 861px) {
+  @container map-canvas (max-width: 988px) {
+    .filter-sidebar:not(.is-collapsed) ~ .map-stage .map-tool-btn-label {
+      display: none;
+    }
+
+    .filter-sidebar:not(.is-collapsed) ~ .map-stage .map-tool-btn,
+    .filter-sidebar:not(.is-collapsed)
+      ~ .map-stage
+      .map-tool-btn.map-style-switcher-btn {
+      padding: 0 8.5px;
+      gap: 0;
+    }
+  }
+}
+
 @media (max-width: 1360px) {
   :root,
   [data-theme='light'],
@@ -4264,17 +4295,22 @@ code {
     border-right: none;
     border-radius: 0;
     transform: translateX(-102%);
+    pointer-events: none;
     transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
     box-shadow: none;
     z-index: 80;
   }
 
-  .filter-sidebar.is-mobile-open {
-    transform: translateX(0);
-  }
-
   .filter-sidebar.is-collapsed {
     margin-left: 0;
+    transform: translateX(-102%);
+    pointer-events: none;
+  }
+
+  .filter-sidebar.is-mobile-open,
+  .filter-sidebar.is-collapsed.is-mobile-open {
+    transform: translateX(0);
+    pointer-events: auto;
   }
 
   .sections-drawer {
@@ -4784,12 +4820,16 @@ html[data-view-mode='mobile'] .filter-sidebar {
   z-index: 80;
 }
 
-html[data-view-mode='mobile'] .filter-sidebar.is-mobile-open {
-  transform: translateX(0);
+html[data-view-mode='mobile'] .filter-sidebar.is-collapsed {
+  transform: translateX(-104%);
+  pointer-events: none;
+  margin-left: 0;
 }
 
-html[data-view-mode='mobile'] .filter-sidebar.is-collapsed {
-  margin-left: 0;
+html[data-view-mode='mobile'] .filter-sidebar.is-mobile-open,
+html[data-view-mode='mobile'] .filter-sidebar.is-collapsed.is-mobile-open {
+  transform: translateX(0);
+  pointer-events: auto;
 }
 
 @media (max-width: 860px) {
@@ -5055,22 +5095,28 @@ html[data-view-mode='desktop'] .mobile-backdrop {
 }
 
 html[data-view-mode='desktop'] .filter-sidebar {
-  position: relative;
-  inset: auto;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: auto;
   width: var(--sidebar-width);
   max-width: var(--sidebar-width);
   height: 100%;
   margin-left: 0;
   border-right: 1px solid var(--border-subtle);
   border-radius: 0;
-  transform: none;
-  transition: margin-left 0.22s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: none;
-  z-index: 20;
+  transform: translateX(0);
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: var(--shadow-lg);
+  pointer-events: auto;
+  z-index: 24;
 }
 
 html[data-view-mode='desktop'] .filter-sidebar.is-collapsed {
-  margin-left: calc(-1 * var(--sidebar-width));
+  transform: translateX(-100%);
+  pointer-events: none;
+  box-shadow: none;
 }
 
 html[data-view-mode='desktop'] .filter-sidebar .sidebar-header.filter-sidebar-header {
@@ -5320,4 +5366,16 @@ html[data-view-mode='desktop'] .novedades-page-ellipsis {
 html[data-view-mode='desktop'] .novedades-page-jump {
   padding-left: 14px;
   border-left: 1px solid var(--border-subtle);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filter-sidebar,
+  .desktop-floating-controls {
+    transition: none;
+  }
+
+  html[data-view-mode='mobile'] .filter-sidebar,
+  html[data-view-mode='desktop'] .filter-sidebar {
+    transition: none;
+  }
 }

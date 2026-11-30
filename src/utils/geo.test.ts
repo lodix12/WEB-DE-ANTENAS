@@ -4,6 +4,7 @@ import {
   MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
   SPAIN_REGION_PRESETS,
   bearingToCardinal,
+  buildColocatedSiteIndex,
   calculateBearingDeg,
   createCirclePolygonGeoJSON,
   findNearestAntennas,
@@ -1255,5 +1256,253 @@ describe('groupColocatedAntennasForMap', () => {
     }
   });
 });
+
+describe('buildColocatedSiteIndex & groupColocatedAntennasForMap (precomputedIndex)', () => {
+  function makeTestAntenna(
+    id: string,
+    op: AntennaRecord['op'],
+    lat: number,
+    lon: number,
+    extra: Partial<AntennaRecord> = {},
+  ): AntennaRecord {
+    return {
+      id,
+      gid: extra.gid ?? id,
+      op,
+      opRaw: extra.opRaw ?? op.toUpperCase(),
+      lat,
+      lon,
+      dir: extra.dir ?? 'C/ Test, 1',
+      mun: extra.mun ?? 'MADRID',
+      prov: extra.prov ?? 'MADRID',
+      ...extra,
+    };
+  }
+
+  it('matches unindexed grouping bit-for-bit on full array, shallow copy, reversed order, and clique subsets', () => {
+    const baseLat = 40.4168;
+    const baseLon = -3.7038;
+    // Distinct-operator complete clique (all pairs < 8 m) + isolated singleton
+    const mov = makeTestAntenna('MOV-1', 'movistar', baseLat, baseLon);
+    const ora = makeTestAntenna('ORA-1', 'orange', baseLat + 0.00003, baseLon);
+    const dig = makeTestAntenna('DIG-1', 'digi', baseLat, baseLon + 0.00003);
+    const vodFar = makeTestAntenna('VOD-FAR', 'vodafone', 41.387, 2.17);
+
+    const base = [mov, ora, dig, vodFar];
+    const index = buildColocatedSiteIndex(base, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS);
+
+    expect(index.hasSubsetDefensiveFusionRisk).toBe(false);
+    expect(index.multiCompCount).toBe(1);
+    expect(index.multiCompIsDistinctOpClique[0]).toBe(1);
+
+    // Exact ref fast path
+    expect(
+      groupColocatedAntennasForMap(base, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS, index),
+    ).toEqual(groupColocatedAntennasForMap(base, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS));
+
+    // Shallow copy
+    const copy = base.slice();
+    expect(
+      groupColocatedAntennasForMap(copy, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS, index),
+    ).toEqual(groupColocatedAntennasForMap(copy, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS));
+
+    // Reversed order (verifies anchor ordering matches unindexed)
+    const reversed = base.slice().reverse();
+    expect(
+      groupColocatedAntennasForMap(reversed, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS, index),
+    ).toEqual(groupColocatedAntennasForMap(reversed, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS));
+
+    // 2-of-3 clique subset
+    const pairSubset = [vodFar, dig, mov];
+    expect(
+      groupColocatedAntennasForMap(pairSubset, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS, index),
+    ).toEqual(groupColocatedAntennasForMap(pairSubset, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS));
+
+    // 1-of-3 clique subset (surviving singleton from multi-member component)
+    const singleSubset = [ora, vodFar];
+    expect(
+      groupColocatedAntennasForMap(singleSubset, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS, index),
+    ).toEqual(groupColocatedAntennasForMap(singleSubset, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS));
+  });
+
+  it('matches unindexed grouping on non-clique transitive chains, Movistar split-cliques, and same-operator non-fusible chains (>= 18 m apart)', () => {
+    const baseLat = 40.4168;
+    const baseLon = -3.7038;
+    // Transitive chain: Mov - ~11.1m - Ora - ~12.2m - Dig (end-to-end ~23.4m >= 18m)
+    const chainMov = makeTestAntenna('CHAIN-MOV', 'movistar', baseLat, baseLon);
+    const chainOra = makeTestAntenna('CHAIN-ORA', 'orange', baseLat + 0.0001, baseLon);
+    const chainDig = makeTestAntenna('CHAIN-DIG', 'digi', baseLat + 0.00021, baseLon);
+
+    // Movistar split-clique: Mov1 - ~2.2m - Ora1 - ~10m - Mov2
+    const splitLat = 40.5;
+    const mov1 = makeTestAntenna('SPLIT-MOV-1', 'movistar', splitLat, baseLon);
+    const ora1 = makeTestAntenna('SPLIT-ORA-1', 'orange', splitLat + 0.00002, baseLon);
+    const mov2 = makeTestAntenna('SPLIT-MOV-2', 'movistar', splitLat + 0.00011, baseLon);
+
+    // Same-operator non-fusible chain: OraA - ~10m - MovA - ~10m - OraB (OraA-OraB ~20m >= 18m)
+    const dupLat = 40.6;
+    const oraA = makeTestAntenna('DUP-ORA-A', 'orange', dupLat, baseLon);
+    const movA = makeTestAntenna('DUP-MOV-A', 'movistar', dupLat + 0.00009, baseLon);
+    const oraB = makeTestAntenna('DUP-ORA-B', 'orange', dupLat + 0.00018, baseLon);
+
+    const base = [
+      chainMov,
+      chainOra,
+      chainDig,
+      mov1,
+      ora1,
+      mov2,
+      oraA,
+      oraB,
+      movA,
+    ];
+    const index = buildColocatedSiteIndex(base, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS);
+    expect(index.hasSubsetDefensiveFusionRisk).toBe(false);
+
+    const subsets: AntennaRecord[][] = [
+      base,
+      base.slice().reverse(),
+      [chainOra, chainDig],
+      [chainMov, chainDig],
+      [ora1, mov2],
+      [mov1, mov2],
+      [oraA, oraB],
+      [oraB, movA, oraA],
+      [mov2, chainDig, oraB, ora1, chainOra],
+    ];
+
+    for (const subset of subsets) {
+      expect(
+        groupColocatedAntennasForMap(subset, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS, index),
+      ).toEqual(
+        groupColocatedAntennasForMap(subset, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS),
+      );
+    }
+  });
+
+  it('detects subset defensive-fusion risk for unfused Vodafone < 35m, unfused non-Movistar < 18m, exact-coord duplicates, and adversarial 3-Movistar exact-coord groups (2 N78 + 1 non-N78)', () => {
+    const baseLat = 40.42;
+    const baseLon = -3.7;
+
+    // 1) Unfused Vodafone < 35m
+    const vodA = makeTestAntenna('VOD-A', 'vodafone', baseLat, baseLon);
+    const vodB = makeTestAntenna('VOD-B', 'vodafone', baseLat + 0.0002, baseLon); // ~22m < 35m
+    const oraNear = makeTestAntenna('ORA-N', 'orange', baseLat + 0.00005, baseLon);
+    const vodBase = [vodA, vodB, oraNear];
+    const vodIdx = buildColocatedSiteIndex(vodBase, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS);
+    expect(vodIdx.hasSubsetDefensiveFusionRisk).toBe(true);
+    expect(
+      groupColocatedAntennasForMap([vodA, vodB], MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS, vodIdx),
+    ).toEqual(
+      groupColocatedAntennasForMap([vodA, vodB], MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS),
+    );
+
+    // 2) Unfused non-Movistar same-operator < 18m (step 1c)
+    const oraDupA = makeTestAntenna('ORA-DUP-A', 'orange', baseLat + 0.1, baseLon);
+    const oraDupB = makeTestAntenna('ORA-DUP-B', 'orange', baseLat + 0.10004, baseLon); // ~4.4m < 18m
+    const movDupNear = makeTestAntenna('MOV-DUP-N', 'movistar', baseLat + 0.10002, baseLon);
+    const sameOpBase = [oraDupA, oraDupB, movDupNear];
+    const sameOpIdx = buildColocatedSiteIndex(sameOpBase, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS);
+    expect(sameOpIdx.hasSubsetDefensiveFusionRisk).toBe(true);
+    expect(
+      groupColocatedAntennasForMap([oraDupB, movDupNear, oraDupA], MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS, sameOpIdx),
+    ).toEqual(
+      groupColocatedAntennasForMap([oraDupB, movDupNear, oraDupA], MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS),
+    );
+
+    // 3) Adversarial 3-Movistar exact-coord group: 2 with N78 + 1 without N78.
+    // On full base, n78Count === 2 >= 2 so fusion is skipped, but subset [movN78A, movNoN78] has n78Count === 1 < 2 and MUST fuse!
+    const movN78A = makeTestAntenna('MOV-N78-A', 'movistar', baseLat, baseLon, {
+      bandas: ['3500 MHz'],
+      frecuencias: ['3460.00 - 3600.00'],
+    });
+    const movN78B = makeTestAntenna('MOV-N78-B', 'movistar', baseLat, baseLon, {
+      bandas: ['3500 MHz'],
+      frecuencias: ['3460.00 - 3600.00'],
+    });
+    const movNoN78 = makeTestAntenna('MOV-NO-N78', 'movistar', baseLat, baseLon, {
+      bandas: ['1800 MHz'],
+      frecuencias: ['1805.10 - 1825.10'],
+    });
+
+    const adversarialBase = [movN78A, movN78B, movNoN78];
+    const adversarialIdx = buildColocatedSiteIndex(
+      adversarialBase,
+      MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+    );
+    expect(adversarialIdx.hasSubsetDefensiveFusionRisk).toBe(true);
+
+    const fusedSubset = [movN78A, movNoN78];
+    const indexedResult = groupColocatedAntennasForMap(
+      fusedSubset,
+      MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+      adversarialIdx,
+    );
+    const unindexedResult = groupColocatedAntennasForMap(
+      fusedSubset,
+      MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+    );
+    expect(indexedResult).toEqual(unindexedResult);
+    expect(indexedResult).toHaveLength(1);
+    expect(indexedResult[0].memberIds).toEqual(['MOV-N78-A', 'MOV-NO-N78']);
+  });
+
+  it('falls back safely on maxDistanceMeters mismatch, cloned/unknown records, duplicate object references, and NaN coordinates', () => {
+    const mov = makeTestAntenna('M1', 'movistar', 40.4168, -3.7038);
+    const ora = makeTestAntenna('O1', 'orange', 40.41682, -3.7038);
+    const invalidCoord = makeTestAntenna('BAD', 'digi', Number.NaN, -3.7038);
+    const base = [mov, ora, invalidCoord];
+    const index = buildColocatedSiteIndex(base, MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS);
+
+    // Distance mismatch (30 m vs 15 m index)
+    expect(groupColocatedAntennasForMap([mov, ora], 30, index)).toEqual(
+      groupColocatedAntennasForMap([mov, ora], 30),
+    );
+
+    // Cloned record (different object identity)
+    const clonedOra = { ...ora };
+    expect(
+      groupColocatedAntennasForMap(
+        [mov, clonedOra],
+        MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+        index,
+      ),
+    ).toEqual(
+      groupColocatedAntennasForMap(
+        [mov, clonedOra],
+        MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+      ),
+    );
+
+    // Duplicate object reference [mov, mov]
+    expect(
+      groupColocatedAntennasForMap(
+        [mov, mov],
+        MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+        index,
+      ),
+    ).toEqual(
+      groupColocatedAntennasForMap(
+        [mov, mov],
+        MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+      ),
+    );
+
+    // Non-finite coordinate entry in subset
+    expect(
+      groupColocatedAntennasForMap(
+        [invalidCoord, mov],
+        MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+        index,
+      ),
+    ).toEqual(
+      groupColocatedAntennasForMap(
+        [invalidCoord, mov],
+        MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+      ),
+    );
+  });
+});
+
 
 

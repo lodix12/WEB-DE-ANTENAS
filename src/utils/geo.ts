@@ -1,6 +1,7 @@
 import type { Feature, Polygon } from 'geojson';
 import {
   OPERATOR_ORDER,
+  antennaHasN78Band,
   buildSameOperatorExactCoordKey,
   buildSameOperatorIdentityKey,
   isXferaLegalEntity,
@@ -197,6 +198,21 @@ export interface MapSiteEntry {
   iconKey: string;
 }
 
+export interface ColocatedSiteIndex {
+  readonly baseAntenas: readonly AntennaRecord[];
+  readonly maxDistanceMeters: number;
+  readonly hasSubsetDefensiveFusionRisk: boolean;
+  readonly fullSites: readonly MapSiteEntry[];
+  readonly baseValidCount: number;
+  readonly indexByRecord: ReadonlyMap<AntennaRecord, number>;
+  readonly multiCompIdByBaseIdx: Int32Array;
+  readonly singleSiteByBaseIdx: readonly (MapSiteEntry | undefined)[];
+  readonly multiCompCount: number;
+  readonly multiCompSizes: Uint32Array;
+  readonly multiCompIsDistinctOpClique: Uint8Array;
+  readonly multiCompFullSite: readonly (MapSiteEntry | null)[];
+}
+
 const OPERATOR_RANK: Record<OperatorKey, number> = (() => {
   const rankMap = {} as Record<OperatorKey, number>;
   for (let i = 0; i < OPERATOR_ORDER.length; i++) {
@@ -331,53 +347,80 @@ function clusterMultiOperatorSitesByCompleteLinkage(
     return records.map((_, idx) => [idx]);
   }
 
-  const cellDeg = computeSafeSpatialCellDeg(maxDistanceMeters);
   const maxDistanceKm = maxDistanceMeters / 1000;
   const maxLatDiffDeg = (maxDistanceMeters / 110_500) * 1.05;
 
   const edges: CandidateMultiOpEdge[] = [];
-  const grid = new Map<number, number[]>();
 
-  for (let i = 0; i < n; i++) {
-    const rec = records[i];
-    const row = Math.floor((rec.lat + 90) / cellDeg);
-    const col = Math.floor((rec.lon + 180) / cellDeg);
-
-    for (let dRow = -1; dRow <= 1; dRow++) {
-      const neighborRowBase = (row + dRow) * GRID_COL_STRIDE;
-      for (let dCol = -1; dCol <= 1; dCol++) {
-        const bucket = grid.get(neighborRowBase + (col + dCol));
-        if (!bucket) continue;
-        for (let k = 0; k < bucket.length; k++) {
-          const j = bucket[k];
-          const candidate = records[j];
-          // Solo generamos aristas entre operadores distintos; dos antenas del mismo operador
-          // jamás se agrupan como miembros separados en esta fase.
-          if (rec.op === candidate.op) {
-            continue;
-          }
-          if (Math.abs(rec.lat - candidate.lat) > maxLatDiffDeg) {
-            continue;
-          }
-          const distKm = haversineDistanceKm(
-            rec.lat,
-            rec.lon,
-            candidate.lat,
-            candidate.lon,
-          );
-          if (distKm < maxDistanceKm) {
-            edges.push({ u: j, v: i, distKm });
-          }
+  if (n <= 16) {
+    for (let i = 1; i < n; i++) {
+      const rec = records[i];
+      for (let j = 0; j < i; j++) {
+        const candidate = records[j];
+        // Solo generamos aristas entre operadores distintos; dos antenas del mismo operador
+        // jamás se agrupan como miembros separados en esta fase.
+        if (rec.op === candidate.op) {
+          continue;
+        }
+        if (Math.abs(rec.lat - candidate.lat) > maxLatDiffDeg) {
+          continue;
+        }
+        const distKm = haversineDistanceKm(
+          rec.lat,
+          rec.lon,
+          candidate.lat,
+          candidate.lon,
+        );
+        if (distKm < maxDistanceKm) {
+          edges.push({ u: j, v: i, distKm });
         }
       }
     }
+  } else {
+    const cellDeg = computeSafeSpatialCellDeg(maxDistanceMeters);
+    const grid = new Map<number, number[]>();
 
-    const ownKey = row * GRID_COL_STRIDE + col;
-    const ownBucket = grid.get(ownKey);
-    if (ownBucket) {
-      ownBucket.push(i);
-    } else {
-      grid.set(ownKey, [i]);
+    for (let i = 0; i < n; i++) {
+      const rec = records[i];
+      const row = Math.floor((rec.lat + 90) / cellDeg);
+      const col = Math.floor((rec.lon + 180) / cellDeg);
+
+      for (let dRow = -1; dRow <= 1; dRow++) {
+        const neighborRowBase = (row + dRow) * GRID_COL_STRIDE;
+        for (let dCol = -1; dCol <= 1; dCol++) {
+          const bucket = grid.get(neighborRowBase + (col + dCol));
+          if (!bucket) continue;
+          for (let k = 0; k < bucket.length; k++) {
+            const j = bucket[k];
+            const candidate = records[j];
+            // Solo generamos aristas entre operadores distintos; dos antenas del mismo operador
+            // (en particular Telefónica/Movistar) jamás se auto-fusionan en esta fase.
+            if (rec.op === candidate.op) {
+              continue;
+            }
+            if (Math.abs(rec.lat - candidate.lat) > maxLatDiffDeg) {
+              continue;
+            }
+            const distKm = haversineDistanceKm(
+              rec.lat,
+              rec.lon,
+              candidate.lat,
+              candidate.lon,
+            );
+            if (distKm < maxDistanceKm) {
+              edges.push({ u: j, v: i, distKm });
+            }
+          }
+        }
+      }
+
+      const ownKey = row * GRID_COL_STRIDE + col;
+      const ownBucket = grid.get(ownKey);
+      if (ownBucket) {
+        ownBucket.push(i);
+      } else {
+        grid.set(ownKey, [i]);
+      }
     }
   }
 
@@ -1019,35 +1062,92 @@ function fuseExactCoordSameOperatorGroup(group: AntennaRecord[]): AntennaRecord 
   return fused;
 }
 
-/**
- * Agrupa las antenas colocalizadas para su representación en MapLibre:
- * - Fusiona de forma defensiva registros residuales de Vodafone a `< 35 m`
- *   (`Math.max(maxDistanceMeters, VODAFONE_DEFENSIVE_FUSION_METERS)` cuando `maxDistanceMeters > 0`).
- * - Fusiona de forma defensiva declaraciones duplicadas de cualquier misma operadora
- *   (incluyendo Orange y Telefónica/Movistar) situadas en la MISMA coordenada exacta `(lat, lon)`,
- *   EXCEPTO cuando 2 o más antenas de Telefónica disponen cada una de banda N78 (3500 MHz).
- * - Fusiona de forma defensiva declaraciones de una misma operadora no-Telefónica situadas
- *   a `< maxDistanceMeters` (`18 m` por defecto) en 1 sola antena con bandas y expedientes
- *   unificados (evitando filas duplicadas por operadora).
- * - Agrupa en 1 único `MapSiteEntry` multicolor antenas de `>= 2` operadores distintos situadas
- *   a `< maxDistanceMeters` (`18 m` por defecto, `MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS`) mediante
- *   enlace completo en orden de distancia creciente, con como máximo 1 estación por operadora.
- * - Las antenas de Telefónica (`movistar`) en coordenadas distintas (`> 0 m`), o en la misma
- *   coordenada cuando cada una dispone de banda N78, NUNCA se fusionan entre sí, ni directamente
- *   ni de forma transitiva a través de otro operador.
- */
-export function groupColocatedAntennasForMap(
-  antenas: AntennaRecord[],
-  maxDistanceMeters = MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
-): MapSiteEntry[] {
-  const valid: AntennaRecord[] = [];
-  for (let i = 0; i < antenas.length; i++) {
-    const ant = antenas[i];
-    if (Number.isFinite(ant.lat) && Number.isFinite(ant.lon)) {
-      valid.push(ant);
+function buildSingleMapSite(
+  ant: AntennaRecord,
+  memberIds?: string[],
+): MapSiteEntry {
+  return {
+    siteId: ant.id,
+    lat: ant.lat,
+    lon: ant.lon,
+    isMultiOperator: false,
+    operators: [ant.op],
+    members: [ant],
+    memberIds: memberIds ?? [ant.id],
+    primary: ant,
+    iconKey: `single:${ant.op}`,
+  };
+}
+
+function sortSiteMembersCanonical(members: AntennaRecord[]): void {
+  members.sort((a, b) => {
+    const opDiff = OPERATOR_RANK[a.op] - OPERATOR_RANK[b.op];
+    if (opDiff !== 0) return opDiff;
+    const gidDiff = a.gid.localeCompare(b.gid, 'es');
+    if (gidDiff !== 0) return gidDiff;
+    return a.id.localeCompare(b.id, 'es');
+  });
+}
+
+function buildMultiMapSite(
+  members: AntennaRecord[],
+  extraMergedIdsByPrimaryId: Map<string, string[]> | null,
+): MapSiteEntry {
+  sortSiteMembersCanonical(members);
+
+  const operators: OperatorKey[] = [];
+  let sumLat = 0;
+  let sumLon = 0;
+  const memberIds: string[] = [];
+
+  for (let k = 0; k < members.length; k++) {
+    const m = members[k];
+    const op = m.op;
+    if (operators.length === 0 || operators[operators.length - 1] !== op) {
+      operators.push(op);
+    }
+    sumLat += m.lat;
+    sumLon += m.lon;
+    const expanded = extraMergedIdsByPrimaryId?.get(m.id);
+    if (expanded) {
+      for (let e = 0; e < expanded.length; e++) {
+        memberIds.push(expanded[e]);
+      }
+    } else {
+      memberIds.push(m.id);
     }
   }
 
+  const primary = members[0];
+  return {
+    siteId: `site:${members.map((m) => m.id).join('||')}`,
+    lat: sumLat / members.length,
+    lon: sumLon / members.length,
+    isMultiOperator: true,
+    operators,
+    members,
+    memberIds,
+    primary,
+    iconKey: `multi:${operators.join('|')}`,
+  };
+}
+
+function hasAllUniqueIds(records: readonly AntennaRecord[]): boolean {
+  if (records.length <= 1) return true;
+  if (records.length === 2) return records[0].id !== records[1].id;
+  const seen = new Set<string>();
+  for (let i = 0; i < records.length; i++) {
+    const id = records[i].id;
+    if (seen.has(id)) return false;
+    seen.add(id);
+  }
+  return true;
+}
+
+function groupColocatedAntennasForMapUnindexed(
+  valid: AntennaRecord[],
+  maxDistanceMeters: number,
+): MapSiteEntry[] {
   if (valid.length === 0) {
     return [];
   }
@@ -1234,29 +1334,13 @@ export function groupColocatedAntennasForMap(
 
     if (compIndices.length === 1) {
       const ant = normalizedRecords[compIndices[0]];
-      const memberIds = extraMergedIdsByPrimaryId?.get(ant.id) ?? [ant.id];
-      sites.push({
-        siteId: ant.id,
-        lat: ant.lat,
-        lon: ant.lon,
-        isMultiOperator: false,
-        operators: [ant.op],
-        members: [ant],
-        memberIds,
-        primary: ant,
-        iconKey: `single:${ant.op}`,
-      });
+      const memberIds = extraMergedIdsByPrimaryId?.get(ant.id);
+      sites.push(buildSingleMapSite(ant, memberIds));
       continue;
     }
 
     const members = compIndices.map((idx) => normalizedRecords[idx]);
-    members.sort((a, b) => {
-      const opDiff = OPERATOR_RANK[a.op] - OPERATOR_RANK[b.op];
-      if (opDiff !== 0) return opDiff;
-      const gidDiff = a.gid.localeCompare(b.gid, 'es');
-      if (gidDiff !== 0) return gidDiff;
-      return a.id.localeCompare(b.id, 'es');
-    });
+    sortSiteMembersCanonical(members);
 
     const operators: OperatorKey[] = [];
     for (let k = 0; k < members.length; k++) {
@@ -1322,21 +1406,572 @@ export function groupColocatedAntennasForMap(
     } else {
       for (let k = 0; k < compIndices.length; k++) {
         const ant = normalizedRecords[compIndices[k]];
-        sites.push({
-          siteId: ant.id,
-          lat: ant.lat,
-          lon: ant.lon,
-          isMultiOperator: false,
-          operators: [ant.op],
-          members: [ant],
-          memberIds: [ant.id],
-          primary: ant,
-          iconKey: `single:${ant.op}`,
-        });
+        sites.push(buildSingleMapSite(ant));
       }
     }
   }
 
   return sites;
 }
+
+/**
+ * Precalcula un índice espacial de componentes conectados inter-operador `< maxDistanceMeters`
+ * para acelerar `groupColocatedAntennasForMap` en subconjuntos filtrados del mismo dataset base
+ * produciendo una salida bit a bit idéntica a la agrupación completa.
+ */
+export function buildColocatedSiteIndex(
+  antenas: readonly AntennaRecord[],
+  maxDistanceMeters = MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+): ColocatedSiteIndex {
+  const baseValid: AntennaRecord[] = [];
+  const indexByRecord = new Map<AntennaRecord, number>();
+  let hasDuplicateBaseRefs = false;
+  const vodafoneRecords: AntennaRecord[] = [];
+
+  for (let i = 0; i < antenas.length; i++) {
+    const ant = antenas[i];
+    if (!Number.isFinite(ant.lat) || !Number.isFinite(ant.lon)) {
+      continue;
+    }
+    const baseIdx = baseValid.length;
+    baseValid.push(ant);
+    if (indexByRecord.has(ant)) {
+      hasDuplicateBaseRefs = true;
+    } else {
+      indexByRecord.set(ant, baseIdx);
+    }
+    if (ant.op === 'vodafone') {
+      vodafoneRecords.push(ant);
+    }
+  }
+
+  const baseValidCount = baseValid.length;
+
+  let hasBaseVodafoneDuplicates = false;
+  if (
+    !hasDuplicateBaseRefs &&
+    maxDistanceMeters > 0 &&
+    vodafoneRecords.length >= 2
+  ) {
+    const vodafoneComponents = clusterConnectedIndicesByDistance(
+      vodafoneRecords,
+      Math.max(maxDistanceMeters, VODAFONE_DEFENSIVE_FUSION_METERS),
+    );
+    hasBaseVodafoneDuplicates = vodafoneComponents.some(
+      (comp) => comp.length >= 2,
+    );
+  }
+
+  let hasAnyFusibleExactCoordGroup = false;
+  if (
+    !hasDuplicateBaseRefs &&
+    !hasBaseVodafoneDuplicates &&
+    baseValidCount >= 2
+  ) {
+    const firstIdxByKey = new Map<string, number>();
+    let duplicateGroups: Map<string, number[]> | null = null;
+    for (let i = 0; i < baseValidCount; i++) {
+      const key = buildSameOperatorExactCoordKey(baseValid[i]);
+      if (key === null) continue;
+      const firstIdx = firstIdxByKey.get(key);
+      if (firstIdx !== undefined) {
+        if (duplicateGroups === null) {
+          duplicateGroups = new Map<string, number[]>();
+        }
+        let bucket = duplicateGroups.get(key);
+        if (!bucket) {
+          bucket = [firstIdx, i];
+          duplicateGroups.set(key, bucket);
+        } else {
+          bucket.push(i);
+        }
+      } else {
+        firstIdxByKey.set(key, i);
+      }
+    }
+
+    if (duplicateGroups !== null) {
+      for (const indices of duplicateGroups.values()) {
+        const first = baseValid[indices[0]];
+        const firstOp =
+          normalizeOperatorKeyInput(first.op, first.opRaw) ?? first.op;
+        if (firstOp !== 'movistar') {
+          hasAnyFusibleExactCoordGroup = true;
+          break;
+        }
+        let allHaveN78 = true;
+        for (let k = 0; k < indices.length; k++) {
+          if (!antennaHasN78Band(baseValid[indices[k]])) {
+            allHaveN78 = false;
+            break;
+          }
+        }
+        if (!allHaveN78) {
+          hasAnyFusibleExactCoordGroup = true;
+          break;
+        }
+      }
+    }
+  }
+
+  let hasAnySameOperatorNearbyGroup = false;
+  if (
+    !hasDuplicateBaseRefs &&
+    !hasBaseVodafoneDuplicates &&
+    !hasAnyFusibleExactCoordGroup &&
+    maxDistanceMeters > 0 &&
+    baseValidCount >= 2
+  ) {
+    hasAnySameOperatorNearbyGroup =
+      clusterSameOperatorNearbyByCompleteLinkage(baseValid, maxDistanceMeters)
+        .length > 0;
+  }
+
+  if (
+    hasDuplicateBaseRefs ||
+    hasBaseVodafoneDuplicates ||
+    hasAnyFusibleExactCoordGroup ||
+    hasAnySameOperatorNearbyGroup
+  ) {
+    const fullSites = groupColocatedAntennasForMapUnindexed(
+      baseValid,
+      maxDistanceMeters,
+    );
+    return {
+      baseAntenas: antenas,
+      maxDistanceMeters,
+      hasSubsetDefensiveFusionRisk: true,
+      fullSites,
+      baseValidCount,
+      indexByRecord,
+      multiCompIdByBaseIdx: new Int32Array(0),
+      singleSiteByBaseIdx: [],
+      multiCompCount: 0,
+      multiCompSizes: new Uint32Array(0),
+      multiCompIsDistinctOpClique: new Uint8Array(0),
+      multiCompFullSite: [],
+    };
+  }
+
+  const multiCompIdByBaseIdx = new Int32Array(baseValidCount);
+  multiCompIdByBaseIdx.fill(-1);
+  const singleSiteByBaseIdx = new Array<MapSiteEntry | undefined>(
+    baseValidCount,
+  );
+
+  if (baseValidCount <= 1 || maxDistanceMeters <= 0) {
+    const fullSites: MapSiteEntry[] = new Array<MapSiteEntry>(baseValidCount);
+    for (let i = 0; i < baseValidCount; i++) {
+      const site = buildSingleMapSite(baseValid[i]);
+      singleSiteByBaseIdx[i] = site;
+      fullSites[i] = site;
+    }
+    return {
+      baseAntenas: antenas,
+      maxDistanceMeters,
+      hasSubsetDefensiveFusionRisk: false,
+      fullSites,
+      baseValidCount,
+      indexByRecord,
+      multiCompIdByBaseIdx,
+      singleSiteByBaseIdx,
+      multiCompCount: 0,
+      multiCompSizes: new Uint32Array(0),
+      multiCompIsDistinctOpClique: new Uint8Array(0),
+      multiCompFullSite: [],
+    };
+  }
+
+  // Construimos componentes conectados exclusivamente por aristas inter-operador < maxDistanceMeters.
+  const cellDeg = computeSafeSpatialCellDeg(maxDistanceMeters);
+  const maxDistanceKm = maxDistanceMeters / 1000;
+  const maxLatDiffDeg = (maxDistanceMeters / 110_500) * 1.05;
+
+  const parent = new Int32Array(baseValidCount);
+  const ufRank = new Uint8Array(baseValidCount);
+  for (let i = 0; i < baseValidCount; i++) {
+    parent[i] = i;
+  }
+
+  const find = (x: number): number => {
+    let curr = x;
+    while (parent[curr] !== curr) {
+      parent[curr] = parent[parent[curr]];
+      curr = parent[curr];
+    }
+    return curr;
+  };
+
+  const union = (a: number, b: number): void => {
+    const rootA = find(a);
+    const rootB = find(b);
+    if (rootA === rootB) return;
+    if (ufRank[rootA] < ufRank[rootB]) {
+      parent[rootA] = rootB;
+    } else if (ufRank[rootA] > ufRank[rootB]) {
+      parent[rootB] = rootA;
+    } else {
+      parent[rootB] = rootA;
+      ufRank[rootA]++;
+    }
+  };
+
+  const grid = new Map<number, number[]>();
+  for (let i = 0; i < baseValidCount; i++) {
+    const rec = baseValid[i];
+    const row = Math.floor((rec.lat + 90) / cellDeg);
+    const col = Math.floor((rec.lon + 180) / cellDeg);
+
+    for (let dRow = -1; dRow <= 1; dRow++) {
+      const neighborRowBase = (row + dRow) * GRID_COL_STRIDE;
+      for (let dCol = -1; dCol <= 1; dCol++) {
+        const bucket = grid.get(neighborRowBase + (col + dCol));
+        if (!bucket) continue;
+        for (let k = 0; k < bucket.length; k++) {
+          const j = bucket[k];
+          const candidate = baseValid[j];
+          if (rec.op === candidate.op) {
+            continue;
+          }
+          if (Math.abs(rec.lat - candidate.lat) > maxLatDiffDeg) {
+            continue;
+          }
+          if (
+            haversineDistanceKm(rec.lat, rec.lon, candidate.lat, candidate.lon) <
+            maxDistanceKm
+          ) {
+            union(i, j);
+          }
+        }
+      }
+    }
+
+    const ownKey = row * GRID_COL_STRIDE + col;
+    const ownBucket = grid.get(ownKey);
+    if (ownBucket) {
+      ownBucket.push(i);
+    } else {
+      grid.set(ownKey, [i]);
+    }
+  }
+
+  const membersByRoot = new Map<number, number[]>();
+  for (let i = 0; i < baseValidCount; i++) {
+    const root = find(i);
+    const list = membersByRoot.get(root);
+    if (list) {
+      list.push(i);
+    } else {
+      membersByRoot.set(root, [i]);
+    }
+  }
+
+  const multiCompLists: number[][] = [];
+  const fullSitesAtAnchor = new Array<MapSiteEntry | undefined>(baseValidCount);
+
+  for (const membersIdx of membersByRoot.values()) {
+    if (membersIdx.length === 1) {
+      const idx = membersIdx[0];
+      const site = buildSingleMapSite(baseValid[idx]);
+      singleSiteByBaseIdx[idx] = site;
+      fullSitesAtAnchor[idx] = site;
+    } else {
+      const mcid = multiCompLists.length;
+      multiCompLists.push(membersIdx);
+      for (let k = 0; k < membersIdx.length; k++) {
+        multiCompIdByBaseIdx[membersIdx[k]] = mcid;
+      }
+    }
+  }
+
+  const multiCompCount = multiCompLists.length;
+  const multiCompSizes = new Uint32Array(multiCompCount);
+  const multiCompIsDistinctOpClique = new Uint8Array(multiCompCount);
+  const multiCompFullSite = new Array<MapSiteEntry | null>(multiCompCount);
+
+  for (let mcid = 0; mcid < multiCompCount; mcid++) {
+    const membersIdx = multiCompLists[mcid];
+    const compLen = membersIdx.length;
+    multiCompSizes[mcid] = compLen;
+
+    const localRecs = new Array<AntennaRecord>(compLen);
+    for (let k = 0; k < compLen; k++) {
+      localRecs[k] = baseValid[membersIdx[k]];
+    }
+
+    let isDistinctOpClique = true;
+    for (let a = 0; a < compLen && isDistinctOpClique; a++) {
+      const recA = localRecs[a];
+      for (let b = a + 1; b < compLen; b++) {
+        const recB = localRecs[b];
+        if (
+          recA.op === recB.op ||
+          Math.abs(recA.lat - recB.lat) > maxLatDiffDeg ||
+          haversineDistanceKm(recA.lat, recA.lon, recB.lat, recB.lon) >=
+            maxDistanceKm
+        ) {
+          isDistinctOpClique = false;
+          break;
+        }
+      }
+    }
+
+    if (isDistinctOpClique) {
+      multiCompIsDistinctOpClique[mcid] = 1;
+      const site = buildMultiMapSite(localRecs.slice(), null);
+      multiCompFullSite[mcid] = site;
+      fullSitesAtAnchor[membersIdx[0]] = site;
+    } else {
+      const localClusters = clusterMultiOperatorSitesByCompleteLinkage(
+        localRecs,
+        maxDistanceMeters,
+      );
+      if (localClusters.length === 1) {
+        const site = buildMultiMapSite(localRecs.slice(), null);
+        multiCompFullSite[mcid] = hasAllUniqueIds(localRecs) ? site : null;
+        fullSitesAtAnchor[membersIdx[0]] = site;
+      } else {
+        multiCompFullSite[mcid] = null;
+        for (let c = 0; c < localClusters.length; c++) {
+          const lc = localClusters[c];
+          const anchorBaseIdx = membersIdx[lc[0]];
+          if (lc.length === 1) {
+            fullSitesAtAnchor[anchorBaseIdx] = buildSingleMapSite(
+              localRecs[lc[0]],
+            );
+          } else {
+            const clusterMembers = new Array<AntennaRecord>(lc.length);
+            for (let k = 0; k < lc.length; k++) {
+              clusterMembers[k] = localRecs[lc[k]];
+            }
+            fullSitesAtAnchor[anchorBaseIdx] = buildMultiMapSite(
+              clusterMembers,
+              null,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  const fullSites: MapSiteEntry[] = [];
+  for (let i = 0; i < baseValidCount; i++) {
+    const site = fullSitesAtAnchor[i];
+    if (site !== undefined) {
+      fullSites.push(site);
+    }
+  }
+
+  return {
+    baseAntenas: antenas,
+    maxDistanceMeters,
+    hasSubsetDefensiveFusionRisk: false,
+    fullSites,
+    baseValidCount,
+    indexByRecord,
+    multiCompIdByBaseIdx,
+    singleSiteByBaseIdx,
+    multiCompCount,
+    multiCompSizes,
+    multiCompIsDistinctOpClique,
+    multiCompFullSite,
+  };
+}
+
+/**
+ * Agrupa las antenas colocalizadas para su representación en MapLibre:
+ * - Fusiona de forma defensiva registros residuales de Vodafone a `< 35 m`
+ *   (`Math.max(maxDistanceMeters, VODAFONE_DEFENSIVE_FUSION_METERS)` cuando `maxDistanceMeters > 0`).
+ * - Fusiona de forma defensiva declaraciones duplicadas de cualquier misma operadora
+ *   (incluyendo Orange y Telefónica/Movistar) situadas en la MISMA coordenada exacta `(lat, lon)`,
+ *   EXCEPTO cuando 2 o más antenas de Telefónica disponen cada una de banda N78 (3500 MHz).
+ * - Agrupa en 1 único `MapSiteEntry` multicolor antenas de `>= 2` operadores distintos situadas
+ *   a `< maxDistanceMeters` (`15 m` por defecto, `MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS`) mediante
+ *   enlace completo en orden de distancia creciente.
+ * - Las antenas de Telefónica (`movistar`) en coordenadas distintas (`> 0 m`), o en la misma
+ *   coordenada cuando cada una dispone de banda N78, NUNCA se fusionan entre sí, ni directamente
+ *   ni de forma transitiva a través de otro operador.
+ */
+export function groupColocatedAntennasForMap(
+  antenas: readonly AntennaRecord[],
+  maxDistanceMeters = MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+  precomputedIndex?: ColocatedSiteIndex,
+): MapSiteEntry[] {
+  if (
+    precomputedIndex &&
+    precomputedIndex.maxDistanceMeters === maxDistanceMeters &&
+    antenas === precomputedIndex.baseAntenas
+  ) {
+    return precomputedIndex.fullSites.slice();
+  }
+
+  const valid: AntennaRecord[] = [];
+  for (let i = 0; i < antenas.length; i++) {
+    const ant = antenas[i];
+    if (Number.isFinite(ant.lat) && Number.isFinite(ant.lon)) {
+      valid.push(ant);
+    }
+  }
+
+  if (valid.length === 0) {
+    return [];
+  }
+
+  if (
+    precomputedIndex &&
+    precomputedIndex.maxDistanceMeters === maxDistanceMeters &&
+    !precomputedIndex.hasSubsetDefensiveFusionRisk
+  ) {
+    const {
+      baseValidCount,
+      indexByRecord,
+      multiCompIdByBaseIdx,
+      singleSiteByBaseIdx,
+      multiCompCount,
+      multiCompSizes,
+      multiCompIsDistinctOpClique,
+      multiCompFullSite,
+    } = precomputedIndex;
+
+    const validCount = valid.length;
+    const useDenseBuffers = validCount >= 4096;
+    const seenDense = useDenseBuffers ? new Uint8Array(baseValidCount) : null;
+    const seenSparse = useDenseBuffers ? null : new Set<number>();
+    const firstSubIdxDense =
+      useDenseBuffers && multiCompCount > 0
+        ? new Int32Array(multiCompCount)
+        : null;
+    const firstSubIdxSparse =
+      !useDenseBuffers && multiCompCount > 0 ? new Map<number, number>() : null;
+
+    const siteAtAnchor = new Array<MapSiteEntry | undefined>(validCount);
+    let multiActiveByComp: Map<number, number[]> | null = null;
+    let canUseIndex = true;
+
+    for (let i = 0; i < validCount; i++) {
+      const ant = valid[i];
+      const baseIdx = indexByRecord.get(ant);
+      if (baseIdx === undefined) {
+        canUseIndex = false;
+        break;
+      }
+
+      if (seenDense !== null) {
+        if (seenDense[baseIdx] === 1) {
+          canUseIndex = false;
+          break;
+        }
+        seenDense[baseIdx] = 1;
+      } else {
+        if (seenSparse!.has(baseIdx)) {
+          canUseIndex = false;
+          break;
+        }
+        seenSparse!.add(baseIdx);
+      }
+
+      const mcid = multiCompIdByBaseIdx[baseIdx];
+      if (mcid === -1) {
+        siteAtAnchor[i] = singleSiteByBaseIdx[baseIdx];
+      } else if (firstSubIdxDense !== null) {
+        const prevPlusOne = firstSubIdxDense[mcid];
+        if (prevPlusOne === 0) {
+          firstSubIdxDense[mcid] = i + 1;
+        } else {
+          if (multiActiveByComp === null) {
+            multiActiveByComp = new Map<number, number[]>();
+          }
+          const existing = multiActiveByComp.get(mcid);
+          if (existing) {
+            existing.push(i);
+          } else {
+            multiActiveByComp.set(mcid, [prevPlusOne - 1, i]);
+          }
+        }
+      } else if (firstSubIdxSparse !== null) {
+        const prev = firstSubIdxSparse.get(mcid);
+        if (prev === undefined) {
+          firstSubIdxSparse.set(mcid, i);
+        } else {
+          if (multiActiveByComp === null) {
+            multiActiveByComp = new Map<number, number[]>();
+          }
+          const existing = multiActiveByComp.get(mcid);
+          if (existing) {
+            existing.push(i);
+          } else {
+            multiActiveByComp.set(mcid, [prev, i]);
+          }
+        }
+      }
+    }
+
+    if (canUseIndex) {
+      const handledSubIdx = new Uint8Array(validCount);
+
+      if (multiActiveByComp !== null) {
+        for (const [mcid, subIndices] of multiActiveByComp.entries()) {
+          const activeLen = subIndices.length;
+          for (let k = 0; k < activeLen; k++) {
+            handledSubIdx[subIndices[k]] = 1;
+          }
+
+          const prebuiltFullSite = multiCompFullSite[mcid];
+          if (prebuiltFullSite !== null && activeLen === multiCompSizes[mcid]) {
+            siteAtAnchor[subIndices[0]] = prebuiltFullSite;
+            continue;
+          }
+
+          if (multiCompIsDistinctOpClique[mcid] === 1) {
+            const members = new Array<AntennaRecord>(activeLen);
+            for (let k = 0; k < activeLen; k++) {
+              members[k] = valid[subIndices[k]];
+            }
+            siteAtAnchor[subIndices[0]] = buildMultiMapSite(members, null);
+            continue;
+          }
+
+          const localRecs = new Array<AntennaRecord>(activeLen);
+          for (let k = 0; k < activeLen; k++) {
+            localRecs[k] = valid[subIndices[k]];
+          }
+          const localClusters = clusterMultiOperatorSitesByCompleteLinkage(
+            localRecs,
+            maxDistanceMeters,
+          );
+          for (let c = 0; c < localClusters.length; c++) {
+            const lc = localClusters[c];
+            const anchorSubIdx = subIndices[lc[0]];
+            if (lc.length === 1) {
+              siteAtAnchor[anchorSubIdx] = buildSingleMapSite(localRecs[lc[0]]);
+            } else {
+              const clusterMembers = new Array<AntennaRecord>(lc.length);
+              for (let k = 0; k < lc.length; k++) {
+                clusterMembers[k] = localRecs[lc[k]];
+              }
+              siteAtAnchor[anchorSubIdx] = buildMultiMapSite(
+                clusterMembers,
+                null,
+              );
+            }
+          }
+        }
+      }
+
+      const sites: MapSiteEntry[] = [];
+      for (let i = 0; i < validCount; i++) {
+        const site = siteAtAnchor[i];
+        if (site !== undefined) {
+          sites.push(site);
+        } else if (handledSubIdx[i] === 0) {
+          sites.push(buildSingleMapSite(valid[i]));
+        }
+      }
+      return sites;
+    }
+  }
+
+  return groupColocatedAntennasForMapUnindexed(valid, maxDistanceMeters);
+}
+
 

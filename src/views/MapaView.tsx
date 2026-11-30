@@ -209,6 +209,12 @@ export function MapaView() {
       ? 'loading'
       : 'ready';
 
+  const isUnicoDeclaredPending =
+    !unicoDataset &&
+    isUnicoLoading &&
+    !isUnicoError &&
+    declaredRealAntennasById.size === 0;
+
   const { filteredAntenas, unicoDeclaredInBaseCount } = useMemo(() => {
     if (!unicoDataset && isUnicoLoading) {
       return {
@@ -447,7 +453,9 @@ export function MapaView() {
 
       <div className="map-stage">
         {/* Botones flotantes inferiores izquierdos en escritorio: Filtros a la derecha de Secciones */}
-        <div className="desktop-floating-controls">
+        <div
+          className={`desktop-floating-controls${sidebarCollapsed ? '' : ' is-sidebar-open'}`}
+        >
           <button
             type="button"
             id="desktop-open-sections-btn"
@@ -533,6 +541,9 @@ export function MapaView() {
             highlightedAntenna={highlightedAntenna}
             onTogglePermanentHighlight={togglePermanentHighlight}
             onClearHighlightedAntenna={clearHighlightedAntenna}
+            bandCodeMasksById={derived?.bandCodeMasksById}
+            colocatedSiteIndex={derived?.colocatedSiteIndex}
+            isUnicoDeclaredPending={isUnicoDeclaredPending}
             measurePoints={measurePoints}
             onMeasurePointsChange={(pts) => {
               setMeasurePoints(pts);

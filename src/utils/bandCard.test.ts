@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { computeAntennaRfBandMask } from '../hooks/useAntenasData';
 import { OPERATOR_META, type AntennaRecord } from '../types/antena';
 import {
   ALL_BAND_CODES_ASC,
   BAND_CARD_KEY_PREFIX,
   BAND_CARD_OPERATOR_ORDER,
   BAND_CARD_PIXEL_RATIO,
+  BAND_CARD_SPRITE_CACHE_MAX_ENTRIES,
   BAND_N78_PLUS_BG_COLOR,
   BAND_SEPARATOR_DOT_COLOR,
   BAND_SEPARATOR_DOT_RADIUS,
@@ -301,6 +303,12 @@ function createMockCanvasEnvironment(options?: {
     );
   }
 
+  const getContext = vi.fn((..._args: unknown[]) =>
+    options?.nullContext
+      ? null
+      : (mockCtx as unknown as CanvasRenderingContext2D),
+  );
+
   const createElement = vi.fn((tagName: string) => {
     if (tagName !== 'canvas') {
       throw new Error(`Unexpected tag: ${tagName}`);
@@ -321,11 +329,7 @@ function createMockCanvasEnvironment(options?: {
         canvasHeight = value;
         state = defaultState();
       },
-      getContext: vi.fn(() =>
-        options?.nullContext
-          ? null
-          : (mockCtx as unknown as CanvasRenderingContext2D),
-      ),
+      getContext,
     };
   });
 
@@ -333,6 +337,7 @@ function createMockCanvasEnvironment(options?: {
 
   return {
     createElement,
+    getContext,
     mockCtx,
     fills,
     strokes,
@@ -1099,7 +1104,7 @@ describe('buildSiteBandCardRows, buildSiteBandCardKey & parseSiteBandCardKey', (
 });
 
 describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteCache', () => {
-  it('renders High-DPI card with drop shadow, #FFFFFF fill, crisp border, operator-colored band tokens, and discreet #1E293B mini-dot separators', () => {
+  it('renders High-DPI card without drop shadow, with #FFFFFF fill, crisp border, operator-colored band tokens, and discreet #1E293B mini-dot separators', () => {
     expect(BAND_CARD_PIXEL_RATIO).toBe(2);
     expect(BAND_SEPARATOR_DOT_COLOR).toBe('#1E293B');
     expect(BAND_SEPARATOR_DOT_RADIUS).toBe(2.2);
@@ -1129,15 +1134,15 @@ describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteC
     expect(env.pathOps).toContain('arc');
     expect(env.pathOps).toContain('closePath');
 
-    // Card background fill with soft drop shadow inside save/restore, followed by 7 discreet #1E293B separator dots
-    expect(env.mockCtx.save).toHaveBeenCalledTimes(1);
-    expect(env.mockCtx.restore).toHaveBeenCalledTimes(1);
+    // Card background fill without drop shadow or save/restore, followed by 7 discreet #1E293B separator dots
+    expect(env.mockCtx.save).not.toHaveBeenCalled();
+    expect(env.mockCtx.restore).not.toHaveBeenCalled();
     expect(env.fills[0]).toEqual({
       fillStyle: '#FFFFFF',
-      shadowColor: 'rgba(15, 23, 42, 0.22)',
-      shadowBlur: 7,
+      shadowColor: 'rgba(0, 0, 0, 0)',
+      shadowBlur: 0,
       shadowOffsetX: 0,
-      shadowOffsetY: 3,
+      shadowOffsetY: 0,
     });
     expect(env.fills).toHaveLength(1 + 7);
     for (let d = 1; d < env.fills.length; d++) {
@@ -1533,4 +1538,182 @@ describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteC
     ]);
   });
 });
+
+describe('bandCard O(1) bitmask lookup, reusable willReadFrequently canvas, LRU 512 cache & shadowless rendering', () => {
+  it('matches extractAntennaBandCodes identically via bandCodeMasksById across all 11 bands, 788.5 MHz boundary, Movistar+DIGI N78+, empty bands, missing IDs, unknown bands, and defensively-fused sites', () => {
+    const movFull = makeAntenna({
+      id: 'MOV-FULL',
+      gid: 'MOV-FULL',
+      op: 'movistar',
+      bandas: [
+        '700 MHz',
+        '800 MHz',
+        '900 MHz',
+        '1800 MHz',
+        '2100 MHz',
+        '2600 MHz',
+        '3500 MHz',
+        '26 GHz',
+      ],
+      frecuencias: [
+        '758.00 - 788.40',
+        '852.00 - 862.00',
+        '925.10 - 935.10',
+        '1805.10 - 1825.10',
+        '2110.30 - 2125.10',
+        '2575.00 - 2595.00',
+        '2620.00 - 2640.00',
+        '2680.00 - 2690.00',
+        '3460.00 - 3600.00',
+        '26500.00 - 27500.00',
+      ],
+    });
+    const digiEmpty = makeAntenna({
+      id: 'DIGI-EMPTY',
+      gid: 'DIGI-EMPTY',
+      op: 'digi',
+      bandas: [],
+      frecuencias: [],
+    });
+    const orangeMissingMask = makeAntenna({
+      id: 'ORA-MISSING-MASK',
+      gid: 'ORA-MISSING-MASK',
+      op: 'orange',
+      bandas: ['1800 MHz', '3500 MHz'],
+      frecuencias: ['1805.10 - 1825.10', '3600.00 - 3700.00'],
+    });
+    const vodUnknownBand = makeAntenna({
+      id: 'VOD-UNKNOWN',
+      gid: 'VOD-UNKNOWN',
+      op: 'vodafone',
+      bandas: ['1500 MHz', '800 MHz'],
+      frecuencias: ['801.00 - 811.00'],
+    });
+
+    const bandCodeMasksById = new Map<string, number>([
+      [movFull.id, computeAntennaRfBandMask(movFull)],
+      [digiEmpty.id, computeAntennaRfBandMask(digiEmpty)],
+      // orangeMissingMask intentionally omitted (missing ID fallback)
+      // vodUnknownBand intentionally omitted as in DerivedAntenasStructures (unknown band fallback)
+    ]);
+
+    const multiSite = {
+      members: [movFull, digiEmpty, orangeMissingMask, vodUnknownBand],
+      memberIds: [
+        movFull.id,
+        digiEmpty.id,
+        orangeMissingMask.id,
+        vodUnknownBand.id,
+      ],
+    };
+
+    const rowsFast = buildSiteBandCardRows(multiSite, bandCodeMasksById);
+    const rowsFallback = buildSiteBandCardRows(multiSite);
+    expect(rowsFast).toEqual(rowsFallback);
+    expect(buildSiteBandCardKey(multiSite, bandCodeMasksById)).toBe(
+      buildSiteBandCardKey(multiSite),
+    );
+    // Movistar N78 promoted to N78+ even when DIGI has empty bands, and 758.00 - 788.40 classified as N28+
+    expect(rowsFast[0]).toEqual({
+      op: 'movistar',
+      color: OPERATOR_META.movistar.color,
+      text: 'N258 N78+ B7+ B7 B38 B1 B3 G9 B20 N28+',
+    });
+    // Unknown 1500 MHz band preserved via fallback
+    expect(rowsFast.find((r) => r.op === 'vodafone')?.text).toBe('1500 B20');
+
+    // Defensively-fused site (memberIds.length > members.length) MUST bypass pre-fusion mask lookup
+    const fusedMember = makeAntenna({
+      id: 'VOD-FUSED',
+      gid: 'VOD-FUSED',
+      op: 'vodafone',
+      bandas: ['800 MHz', '3500 MHz'],
+      frecuencias: ['801.00 - 811.00', '3600.00 - 3700.00'],
+    });
+    const stalePreFusionMasks = new Map<string, number>([
+      // Stale mask containing only B20 (missing N78 from the merged duplicate)
+      [fusedMember.id, computeAntennaRfBandMask({ bandas: ['800 MHz'] })],
+    ]);
+    const defensivelyFusedSite = {
+      members: [fusedMember],
+      memberIds: ['VOD-FUSED', 'VOD-MERGED-DUP'],
+    };
+    expect(
+      buildSiteBandCardRows(defensivelyFusedSite, stalePreFusionMasks),
+    ).toEqual(buildSiteBandCardRows(defensivelyFusedSite));
+    expect(
+      buildSiteBandCardKey(defensivelyFusedSite, stalePreFusionMasks),
+    ).toBe('bandcard:vodafone:N78 B20');
+  });
+
+  it('reuses a single <canvas> with { willReadFrequently: true } across renders and resets it in clearBandCardSpriteCache()', () => {
+    const env = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+
+    const s1 = getOrCreateBandCardSprite('bandcard:movistar:N78 B3');
+    const s2 = getOrCreateBandCardSprite('bandcard:orange:N78 B20');
+    const s3 = getOrCreateBandCardSprite('bandcard:vodafone:B7 B3 B20 N28');
+
+    expect(s1).not.toBeNull();
+    expect(s2).not.toBeNull();
+    expect(s3).not.toBeNull();
+    expect(env.createElement).toHaveBeenCalledTimes(1);
+    expect(env.getContext).toHaveBeenCalledTimes(1);
+    expect(env.getContext).toHaveBeenCalledWith('2d', {
+      willReadFrequently: true,
+    });
+
+    // Zero drop-shadow or save/restore operations across all rendered sprites
+    expect(env.mockCtx.save).not.toHaveBeenCalled();
+    expect(env.mockCtx.restore).not.toHaveBeenCalled();
+    for (const fill of env.fills) {
+      expect(fill.shadowBlur).toBe(0);
+      expect(fill.shadowOffsetX).toBe(0);
+      expect(fill.shadowOffsetY).toBe(0);
+    }
+    for (const stroke of env.strokes) {
+      expect(stroke.shadowBlur).toBe(0);
+    }
+    for (const textOp of env.fillTexts) {
+      expect(textOp.shadowBlur).toBe(0);
+    }
+
+    clearBandCardSpriteCache();
+
+    const s1Again = getOrCreateBandCardSprite('bandcard:movistar:N78 B3');
+    expect(s1Again).not.toBeNull();
+    expect(s1Again).not.toBe(s1);
+    expect(env.createElement).toHaveBeenCalledTimes(2);
+    expect(env.getContext).toHaveBeenCalledTimes(2);
+  });
+
+  it('evicts the least-recently-used sprite once cache size exceeds BAND_CARD_SPRITE_CACHE_MAX_ENTRIES (512)', () => {
+    expect(BAND_CARD_SPRITE_CACHE_MAX_ENTRIES).toBe(512);
+    createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+
+    const makeKey = (i: number) => `bandcard:movistar:B${i}`;
+    const firstSprites: Array<ImageData | null> = [];
+    for (let i = 0; i < BAND_CARD_SPRITE_CACHE_MAX_ENTRIES; i++) {
+      firstSprites.push(getOrCreateBandCardSprite(makeKey(i)));
+    }
+
+    // Access key 0 so it becomes MRU; key 1 is now the LRU entry
+    const key0Hit = getOrCreateBandCardSprite(makeKey(0));
+    expect(key0Hit).toBe(firstSprites[0]);
+
+    // Insert entry #512 -> evicts key 1 (LRU), preserving key 0
+    const sprite512 = getOrCreateBandCardSprite(
+      makeKey(BAND_CARD_SPRITE_CACHE_MAX_ENTRIES),
+    );
+    expect(sprite512).not.toBeNull();
+
+    // Key 0 is still cached (exact same ImageData reference)
+    expect(getOrCreateBandCardSprite(makeKey(0))).toBe(firstSprites[0]);
+
+    // Key 1 was evicted and must be re-rendered (new ImageData reference)
+    const key1Rerendered = getOrCreateBandCardSprite(makeKey(1));
+    expect(key1Rerendered).not.toBeNull();
+    expect(key1Rerendered).not.toBe(firstSprites[1]);
+  });
+});
+
 

@@ -5790,7 +5790,7 @@ describe('Rango de fusión multioperador en mapa y StationDetailDrawer (< 18 m)'
   it('fija MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS en 18 m en AntenasMap y StationDetailDrawer (fusionando a ~16.7 m y separando a ~20 m)', () => {
     expect(MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS).toBe(18);
     expect(antenasMapRawSource).toMatch(
-      /groupColocatedAntennasForMap\(\s*antenas,\s*MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,?\s*\)/,
+      /groupColocatedAntennasForMap\(\s*antenas,\s*MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS(?:\s*,\s*colocatedSiteIndex)?,?\s*\)/,
     );
     expect(antenasMapRawSource).not.toMatch(
       /groupColocatedAntennasForMap\(\s*antenas,\s*(?:15|30|35)\b/,
@@ -11546,6 +11546,204 @@ describe('Mapa — FilterPanel: eliminación de títulos "Búsqueda o Coordenada
     );
     expect(indexCssSource).toMatch(
       /\.sub-field-label\s*\{[^}]*text-decoration:\s*underline;/s,
+    );
+  });
+});
+
+describe('Paquetes C y D — Máscaras RF (788.5 MHz + bandCodeMasksById), colocatedSiteIndex perezoso e invariantes MapLibre', () => {
+  it('clasifica 758.00 - 788.40 como N28+ y 788.40 MHz como N28 en computeAntennaRfBandMask', () => {
+    expect(
+      resolveAntennaRfBandCodes({ frecuencias: ['758.00 - 788.40'] }),
+    ).toEqual(['N28+']);
+    expect(
+      resolveAntennaRfBandCodes({ bandas: ['788.40 MHz'] }),
+    ).toEqual(['N28']);
+    expect(
+      computeAntennaRfBandMask({ frecuencias: ['758.00 - 788.40'] }),
+    ).toBe(1 << ALL_RF_BAND_CODES.indexOf('N28+'));
+  });
+
+  it('expone bandCodeMasksById alineado con bandCodeMasks omitiendo bandas comerciales desconocidas y construye colocatedSiteIndex perezoso que se invalida con liveDelta', () => {
+    const canonicalAnt: AntennaRecord = {
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2890001',
+      gid: '2890001',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      lat: 40.4168,
+      lon: -3.7038,
+      dir: 'C/ Alcalá, 1',
+      mun: 'MADRID',
+      prov: 'MADRID',
+      bandas: ['700 MHz', '3500 MHz'],
+      frecuencias: ['758.00 - 788.40', '3460.00 - 3600.00'],
+    };
+    const unknownBandAnt: AntennaRecord = {
+      id: 'ORANGE ESPAGNE, S.A.U. - 2890002',
+      gid: '2890002',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      lat: 40.41682,
+      lon: -3.7038,
+      dir: 'C/ Alcalá, 3',
+      mun: 'MADRID',
+      prov: 'MADRID',
+      bandas: ['1500 MHz', '1800 MHz'],
+      frecuencias: ['1805.10 - 1825.10'],
+    };
+
+    const baseDataset: AntenasDataset = {
+      updatedAt: '2026-04-01T00:00:00Z',
+      sourceUrl: 'https://geoportal.minetur.gob.es/VCTEL/vcne.do',
+      total: 2,
+      crawlStats: {
+        requestsCount: 1,
+        durationSeconds: 1,
+        gridBoxesVisited: 1,
+        subdividedBoxes: 0,
+        zoomParam: 10,
+        delaySeconds: 0,
+      },
+      operators: {
+        movistar: { key: 'movistar', name: 'Movistar', count: 1, legalEntities: [] },
+        orange: { key: 'orange', name: 'Orange', count: 1, legalEntities: [] },
+        vodafone: { key: 'vodafone', name: 'Vodafone', count: 0, legalEntities: [] },
+        digi: { key: 'digi', name: 'DIGI', count: 0, legalEntities: [] },
+        otros: { key: 'otros', name: 'Otros', count: 0, legalEntities: [] },
+      },
+      provinces: [],
+      antenas: [canonicalAnt, unknownBandAnt],
+    };
+
+    const derived = buildDerivedAntenasStructures(baseDataset);
+    expect(derived.bandCodeMasksById.get(canonicalAnt.id)).toBe(
+      derived.bandCodeMasks[0],
+    );
+    expect(derived.bandCodeMasksById.has(unknownBandAnt.id)).toBe(false);
+
+    // Acceso perezoso y memoizado para la misma referencia de dataset.antenas
+    const idx1 = derived.colocatedSiteIndex;
+    const idx2 = derived.colocatedSiteIndex;
+    expect(idx1).toBe(idx2);
+    expect(idx1.baseAntenas).toBe(derived.dataset.antenas);
+    expect(
+      groupColocatedAntennasForMap(
+        derived.dataset.antenas,
+        MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+        idx1,
+      ),
+    ).toEqual(
+      groupColocatedAntennasForMap(
+        derived.dataset.antenas,
+        MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+      ),
+    );
+
+    // Invalidación automática al recibir un liveDelta que modifica dataset.antenas
+    const bandPatch = {
+      id: canonicalAnt.id,
+      gid: canonicalAnt.gid,
+      bandas: ['700 MHz', '1800 MHz', '3500 MHz'],
+      frecuencias: [
+        '758.00 - 788.40',
+        '1805.10 - 1825.10',
+        '3460.00 - 3600.00',
+      ],
+      concesiones: [],
+      bandsScannedAt: '2026-04-02T00:00:00Z',
+    };
+    const mergedWithDelta = mergeLiveDeltaIntoAntenasDataset(baseDataset, {
+      scanId: 'scan-test-1',
+      deltaSeq: 1,
+      recordNovedades: false,
+      previousScanAt: '2026-04-01T00:00:00Z',
+      updatedAt: '2026-04-02T00:00:00Z',
+      completedDatasetUpdatedAt: '',
+      newAntennas: [],
+      bandPatchesById: new Map([[canonicalAnt.id, bandPatch]]),
+      bandPatchesByGid: new Map([[canonicalAnt.gid, bandPatch]]),
+      novedades: [],
+      removedAntennaIds: new Set<string>(),
+      eliminaciones: [],
+    });
+    const derivedAfterDelta = buildDerivedAntenasStructures(mergedWithDelta);
+    expect(derivedAfterDelta.colocatedSiteIndex).not.toBe(idx1);
+    expect(derivedAfterDelta.colocatedSiteIndex.baseAntenas).toBe(
+      derivedAfterDelta.dataset.antenas,
+    );
+    expect(derivedAfterDelta.bandCodeMasksById.get(canonicalAnt.id)).toBe(
+      derivedAfterDelta.bandCodeMasks[0],
+    );
+    expect(derivedAfterDelta.bandCodeMasksById.get(canonicalAnt.id)).not.toBe(
+      derived.bandCodeMasksById.get(canonicalAnt.id),
+    );
+  });
+
+  it('mantiene las garantías estáticas de Paquete D en AntenasMap.tsx (sin getStyle/isStyleLoaded/styleimagemissing/load duplicado, minzoom 12 en bandas, sin clustering en UNICO y selección con memberIdsPipe)', () => {
+    expect(antenasMapRawSource).not.toMatch(/\bgetStyle\(/);
+    expect(antenasMapRawSource).not.toMatch(/\bisStyleLoaded\(/);
+    expect(antenasMapRawSource).not.toContain('styleimagemissing');
+    expect(antenasMapRawSource).not.toMatch(/map\.on\(\s*['"]load['"]/);
+    expect(antenasMapRawSource).toMatch(
+      /id:\s*LAYER_UNCLUSTERED_BANDS,[\s\S]*?minzoom:\s*12,/,
+    );
+    expect(antenasMapRawSource).toMatch(
+      /map\.addSource\(UNICO_PROJECTS_SOURCE_ID,\s*\{[\s\S]*?cluster:\s*false,/,
+    );
+    expect(antenasMapRawSource).toContain('memberIdsPipe');
+  });
+
+  it('coloca @media (prefers-reduced-motion: reduce) para .filter-sidebar y .desktop-floating-controls estrictamente después de todas sus reglas transition en src/styles/index.css', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const indexCssSource = readFileSync(
+      new URL('../styles/index.css', import.meta.url),
+      'utf-8',
+    );
+
+    const reducedMotionMatches = Array.from(
+      indexCssSource.matchAll(
+        /@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{(?:[^{}]|\{[^{}]*\})*\.filter-sidebar\s*,\s*\.desktop-floating-controls\s*\{[^{}]*transition:\s*none;[^{}]*\}(?:[^{}]|\{[^{}]*\})*\}/g,
+      ),
+    );
+    expect(reducedMotionMatches.length).toBeGreaterThanOrEqual(1);
+    const lastReducedMotionMatch =
+      reducedMotionMatches[reducedMotionMatches.length - 1];
+    const reducedMotionIndex = lastReducedMotionMatch.index ?? -1;
+    expect(reducedMotionIndex).toBeGreaterThan(0);
+
+    const sidebarTransitionMatches = Array.from(
+      indexCssSource.matchAll(
+        /(?:^|[}\s,])\.filter-sidebar(?:[.:][^{,\s]+)*\s*\{[^{}]*transition:(?!\s*none\b)[^;]+;/g,
+      ),
+    );
+    const floatingControlsTransitionMatches = Array.from(
+      indexCssSource.matchAll(
+        /(?:^|[}\s,])\.desktop-floating-controls(?:[.:][^{,\s]+)*\s*\{[^{}]*transition:(?!\s*none\b)[^;]+;/g,
+      ),
+    );
+
+    expect(sidebarTransitionMatches.length).toBeGreaterThanOrEqual(2);
+    expect(floatingControlsTransitionMatches.length).toBeGreaterThanOrEqual(1);
+
+    const lastSidebarTransitionIndex =
+      sidebarTransitionMatches[sidebarTransitionMatches.length - 1].index ?? -1;
+    const lastFloatingControlsTransitionIndex =
+      floatingControlsTransitionMatches[
+        floatingControlsTransitionMatches.length - 1
+      ].index ?? -1;
+
+    expect(reducedMotionIndex).toBeGreaterThan(lastSidebarTransitionIndex);
+    expect(reducedMotionIndex).toBeGreaterThan(
+      lastFloatingControlsTransitionIndex,
+    );
+
+    const cssAfterReducedMotion = indexCssSource.slice(
+      reducedMotionIndex + lastReducedMotionMatch[0].length,
+    );
+    expect(cssAfterReducedMotion).not.toMatch(
+      /\.(?:filter-sidebar|desktop-floating-controls)\b[^{]*\{[^{}]*transition:/,
     );
   });
 });
