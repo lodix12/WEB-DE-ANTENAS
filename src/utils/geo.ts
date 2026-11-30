@@ -1419,10 +1419,18 @@ function groupColocatedAntennasForMapUnindexed(
  * para acelerar `groupColocatedAntennasForMap` en subconjuntos filtrados del mismo dataset base
  * produciendo una salida bit a bit idéntica a la agrupación completa.
  */
+export interface BuildColocatedSiteIndexOptions {
+  assumeSubsetDefensiveFusionFree?: boolean;
+}
+
 export function buildColocatedSiteIndex(
   antenas: readonly AntennaRecord[],
   maxDistanceMeters = MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+  options?: BuildColocatedSiteIndexOptions,
 ): ColocatedSiteIndex {
+  const skipDefensiveScans =
+    options?.assumeSubsetDefensiveFusionFree === true &&
+    maxDistanceMeters <= MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS;
   const baseValid: AntennaRecord[] = [];
   const indexByRecord = new Map<AntennaRecord, number>();
   let hasDuplicateBaseRefs = false;
@@ -1440,7 +1448,7 @@ export function buildColocatedSiteIndex(
     } else {
       indexByRecord.set(ant, baseIdx);
     }
-    if (ant.op === 'vodafone') {
+    if (!skipDefensiveScans && ant.op === 'vodafone') {
       vodafoneRecords.push(ant);
     }
   }
@@ -1449,6 +1457,7 @@ export function buildColocatedSiteIndex(
 
   let hasBaseVodafoneDuplicates = false;
   if (
+    !skipDefensiveScans &&
     !hasDuplicateBaseRefs &&
     maxDistanceMeters > 0 &&
     vodafoneRecords.length >= 2
@@ -1464,6 +1473,7 @@ export function buildColocatedSiteIndex(
 
   let hasAnyFusibleExactCoordGroup = false;
   if (
+    !skipDefensiveScans &&
     !hasDuplicateBaseRefs &&
     !hasBaseVodafoneDuplicates &&
     baseValidCount >= 2
@@ -1516,6 +1526,7 @@ export function buildColocatedSiteIndex(
 
   let hasAnySameOperatorNearbyGroup = false;
   if (
+    !skipDefensiveScans &&
     !hasDuplicateBaseRefs &&
     !hasBaseVodafoneDuplicates &&
     !hasAnyFusibleExactCoordGroup &&

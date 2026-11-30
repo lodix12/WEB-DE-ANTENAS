@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation } from '@tanstack/react-router';
 import {
   BarChart3,
@@ -15,32 +14,44 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useAntenasData } from '../../hooks/useAntenasData';
-import { CNMC_ANNUAL_QUERY_KEY } from '../../hooks/useCnmcData';
 import {
-  computeLatestScanEliminacionesCounts,
-  useEliminacionesData,
-} from '../../hooks/useEliminacionesData';
-import {
-  computeLatestScanNovedadesCounts,
-  useNovedadesData,
-} from '../../hooks/useNovedadesData';
+  computeLatestScanRowsTotal,
+  useDatasetMeta,
+  usePassiveQueryData,
+} from '../../hooks/useDatasetMeta';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
-import { formatUnicoInt, useUnico5gData } from '../../hooks/useUnico5gData';
 import { useWorkspace } from '../../hooks/useWorkspace';
-import type { CnmcDatasetPayload } from '../../types/cnmc';
-import { readCnmcCachedPeriodSummary } from '../../utils/cnmcApi';
+import type {
+  AntenasDataset,
+  EliminacionesDataset,
+  NovedadesDataset,
+} from '../../types/antena';
+import type { UnicoDataset } from '../../types/unico5g';
 import {
   formatDateTimeEs,
+  formatEsInt,
   formatRelativeDateEs,
-} from '../../utils/export';
+} from '../../utils/formatters';
+
+const ANTENAS_DATASET_QUERY_KEY = ['antenas-dataset'] as const;
+const NOVEDADES_DATASET_QUERY_KEY = ['novedades-dataset'] as const;
+const ELIMINACIONES_DATASET_QUERY_KEY = ['eliminaciones-dataset'] as const;
+const UNICO_5G_DATASET_QUERY_KEY = ['unico-5g-dataset'] as const;
 
 export function AppHeader() {
-  const queryClient = useQueryClient();
-  const { derived, isLoading } = useAntenasData();
-  const { data: novedadesData } = useNovedadesData();
-  const { data: eliminacionesData } = useEliminacionesData();
-  const { dataset: unicoDataset } = useUnico5gData();
+  const { data: datasetMeta } = useDatasetMeta();
+  const cachedAntenas = usePassiveQueryData<AntenasDataset>(
+    ANTENAS_DATASET_QUERY_KEY,
+  );
+  const cachedNovedades = usePassiveQueryData<NovedadesDataset>(
+    NOVEDADES_DATASET_QUERY_KEY,
+  );
+  const cachedEliminaciones = usePassiveQueryData<EliminacionesDataset>(
+    ELIMINACIONES_DATASET_QUERY_KEY,
+  );
+  const cachedUnico = usePassiveQueryData<UnicoDataset>(
+    UNICO_5G_DATASET_QUERY_KEY,
+  );
   const {
     theme,
     toggleTheme,
@@ -82,34 +93,23 @@ export function AppHeader() {
     };
   }, [sectionsMenuOpen, setSectionsMenuOpen]);
 
-  const totalFormatted = derived
-    ? derived.dataset.total.toLocaleString('es-ES')
-    : null;
-  const latestNovedadesCounts = computeLatestScanNovedadesCounts(novedadesData);
-  const novedadesCount = latestNovedadesCounts.total;
-  const latestEliminacionesCounts =
-    computeLatestScanEliminacionesCounts(eliminacionesData);
-  const eliminacionesCount = latestEliminacionesCounts.total;
-  const unicoCount = unicoDataset?.total ?? 0;
-  const cachedCnmcQuery = queryClient.getQueryData<CnmcDatasetPayload>(
-    CNMC_ANNUAL_QUERY_KEY,
-  );
-  const cnmcCachedSummary = cachedCnmcQuery
-    ? null
-    : readCnmcCachedPeriodSummary();
-  const cnmcLatestYear = cachedCnmcQuery
-    ? cachedCnmcQuery.records.reduce(
-        (acc, rec) => (rec.anno > acc ? rec.anno : acc),
-        0,
-      )
-    : (cnmcCachedSummary?.maxYear ?? 0);
-  const cnmcBadgeLabel = cnmcLatestYear > 0 ? String(cnmcLatestYear) : 'API';
-  const relativeDate = derived
-    ? formatRelativeDateEs(derived.dataset.updatedAt)
+  const antenasTotal =
+    cachedAntenas?.total ?? datasetMeta?.antenas.total ?? null;
+  const antenasUpdatedAt =
+    cachedAntenas?.updatedAt ?? datasetMeta?.antenas.updatedAt ?? '';
+  const totalFormatted =
+    antenasTotal !== null ? antenasTotal.toLocaleString('es-ES') : null;
+  const novedadesCount = cachedNovedades
+    ? computeLatestScanRowsTotal(cachedNovedades, 'novedades')
+    : (datasetMeta?.novedades.latestScanCount ?? 0);
+  const eliminacionesCount = cachedEliminaciones
+    ? computeLatestScanRowsTotal(cachedEliminaciones, 'eliminaciones')
+    : (datasetMeta?.eliminaciones.latestScanCount ?? 0);
+  const unicoCount = cachedUnico?.total ?? datasetMeta?.unico5g.total ?? 0;
+  const relativeDate = antenasUpdatedAt
+    ? formatRelativeDateEs(antenasUpdatedAt)
     : '';
-  const exactDate = derived
-    ? formatDateTimeEs(derived.dataset.updatedAt)
-    : '';
+  const exactDate = antenasUpdatedAt ? formatDateTimeEs(antenasUpdatedAt) : '';
 
   return (
     <>
@@ -244,9 +244,9 @@ export function AppHeader() {
                     {unicoCount > 0 && (
                       <span
                         className="nav-tab-badge mono"
-                        title={`${formatUnicoInt(unicoCount)} antenas subvencionadas en Fase 1 y Fase 2`}
+                        title={`${formatEsInt(unicoCount)} antenas subvencionadas en Fase 1 y Fase 2`}
                       >
-                        {formatUnicoInt(unicoCount)}
+                        {formatEsInt(unicoCount)}
                       </span>
                     )}
                   </span>
@@ -270,13 +270,9 @@ export function AppHeader() {
                     <span className="sections-nav-title">CNMC</span>
                     <span
                       className="nav-tab-badge mono"
-                      title={
-                        cnmcLatestYear > 0
-                          ? `Datos anuales CNMC hasta ${cnmcLatestYear}`
-                          : 'Datos anuales CNMC en directo desde la API CKAN'
-                      }
+                      title="Datos anuales CNMC en directo desde la API CKAN"
                     >
-                      {cnmcBadgeLabel}
+                      API
                     </span>
                   </span>
                   <span className="sections-nav-sub">
@@ -434,13 +430,13 @@ export function AppHeader() {
               }
             >
               <span className="dataset-live-dot" aria-hidden="true" />
-              {isLoading || !totalFormatted ? (
+              {!totalFormatted ? (
                 <span className="dataset-live-date">Sincronizando censo…</span>
               ) : (
                 <div className="sections-dataset-copy">
                   <span className="dataset-live-count">
                     {totalFormatted}{' '}
-                    {derived?.dataset.total === 1
+                    {antenasTotal === 1
                       ? 'estación registrada'
                       : 'estaciones registradas'}
                   </span>

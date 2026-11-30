@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   OPERATOR_META,
   OPERATOR_ORDER,
+  antennaHasN78Band,
   buildSameOperatorExactCoordKey,
   inferOperatorKeyFromAntennaId,
   isXferaLegalEntity,
@@ -15,10 +16,8 @@ import {
   type OperatorSummary,
   type ProvinceSummary,
 } from '../types/antena';
-import {
-  normalizeSearchText,
-  parseCoordinateInput,
-} from '../utils/export';
+import { parseCoordinateInput } from '../utils/export';
+import { normalizeSearchText } from '../utils/formatters';
 import {
   MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
   buildColocatedSiteIndex,
@@ -27,14 +26,58 @@ import {
   type ColocatedSiteIndex,
 } from '../utils/geo';
 import {
+  ALL_RF_BAND_CODES,
+  BIT_HAS_UNKNOWN_BAND,
+  BIT_N258,
+  BIT_N28,
+  BIT_N28_PLUS,
+  RF_BAND_BITS_MASK,
+  buildSelectedRfBandsMask,
+  computeAntennaRfBandMask,
+  computeAntennaRfBandMaskRaw,
+  computeNextActiveOperators,
+  formatRfBandMaskText,
+  matchesAntennaBandsFilter,
+  matchesRfBandMask,
+  normalizeCommercialBandLabel,
+  resolveAntennaRfBandCodes,
+  type AntennaBandsFilterTarget,
+  type RfBandCode,
+} from '../utils/rfBands';
+import {
+  ALL_SPANISH_COMUNIDADES,
+  CANONICAL_COMUNIDAD_PROVINCES,
+  CANONICAL_PROVINCE_ALIASES,
+  getCanonicalProvincesByComunidad,
+  getCanonicalSpanishProvince,
+  getComunidadAutonomaByProvince,
+} from '../utils/spanishProvinces';
+import {
   useLiveScanDelta,
   type LiveScanMergedDelta,
 } from './useScanProgress';
 
 export {
+  ALL_RF_BAND_CODES,
+  ALL_SPANISH_COMUNIDADES,
+  CANONICAL_COMUNIDAD_PROVINCES,
+  CANONICAL_PROVINCE_ALIASES,
+  buildSelectedRfBandsMask,
+  computeAntennaRfBandMask,
+  computeAntennaRfBandMaskRaw,
+  computeNextActiveOperators,
+  getCanonicalProvincesByComunidad,
+  getCanonicalSpanishProvince,
+  getComunidadAutonomaByProvince,
   inferOperatorKeyFromAntennaId,
   isXferaLegalEntity,
+  matchesAntennaBandsFilter,
+  matchesRfBandMask,
+  normalizeCommercialBandLabel,
   normalizeOperatorKeyInput,
+  resolveAntennaRfBandCodes,
+  type AntennaBandsFilterTarget,
+  type RfBandCode,
 };
 
 export interface MunicipalityOption {
@@ -88,452 +131,12 @@ export interface DerivedAntenasStructures {
   byGid: Map<string, AntennaRecord>;
   /** Búsqueda O(1) case-insensitive por código de antena (soporta códigos compartidos entre operadores y mergedGids) */
   byNormalizedGid: Map<string, AntennaRecord | AntennaRecord[]>;
-  /** Índice pre-normalizado sin tildes alineado con dataset.antenas */
-  searchIndex: string[];
-}
-
-export const CANONICAL_COMUNIDAD_PROVINCES: ReadonlyArray<
-  readonly [comunidad: string, canonicalProvinces: readonly string[]]
-> = [
-  [
-    'Andalucía',
-    [
-      'ALMERÍA',
-      'CÁDIZ',
-      'CÓRDOBA',
-      'GRANADA',
-      'HUELVA',
-      'JAÉN',
-      'MÁLAGA',
-      'SEVILLA',
-    ],
-  ],
-  ['Aragón', ['HUESCA', 'TERUEL', 'ZARAGOZA']],
-  ['Principado de Asturias', ['ASTURIAS']],
-  ['Illes Balears', ['ILLES BALEARS']],
-  ['Canarias', ['LAS PALMAS', 'SANTA CRUZ DE TENERIFE']],
-  ['Cantabria', ['CANTABRIA']],
-  [
-    'Castilla-La Mancha',
-    ['ALBACETE', 'CIUDAD REAL', 'CUENCA', 'GUADALAJARA', 'TOLEDO'],
-  ],
-  [
-    'Castilla y León',
-    [
-      'ÁVILA',
-      'BURGOS',
-      'LEÓN',
-      'PALENCIA',
-      'SALAMANCA',
-      'SEGOVIA',
-      'SORIA',
-      'VALLADOLID',
-      'ZAMORA',
-    ],
-  ],
-  ['Cataluña', ['BARCELONA', 'GIRONA', 'LLEIDA', 'TARRAGONA']],
-  ['Comunidad Valenciana', ['ALICANTE', 'CASTELLÓN', 'VALENCIA']],
-  ['Extremadura', ['BADAJOZ', 'CÁCERES']],
-  ['Galicia', ['A CORUÑA', 'LUGO', 'OURENSE', 'PONTEVEDRA']],
-  ['Comunidad de Madrid', ['MADRID']],
-  ['Región de Murcia', ['MURCIA']],
-  ['Comunidad Foral de Navarra', ['NAVARRA']],
-  ['País Vasco', ['ÁLAVA', 'BIZKAIA', 'GIPUZKOA']],
-  ['La Rioja', ['LA RIOJA']],
-  ['Ceuta', ['CEUTA']],
-  ['Melilla', ['MELILLA']],
-];
-
-const CANONICAL_PROVINCE_ALIASES: ReadonlyArray<
-  readonly [canonicalProvince: string, aliases: readonly string[]]
-> = [
-  ['ALMERÍA', ['ALMERIA']],
-  ['CÁDIZ', ['CADIZ']],
-  ['CÓRDOBA', ['CORDOBA']],
-  ['JAÉN', ['JAEN']],
-  ['MÁLAGA', ['MALAGA']],
-  ['ASTURIAS', ['PRINCIPADO DE ASTURIAS', 'OVIEDO']],
-  [
-    'ILLES BALEARS',
-    [
-      'BALEARS, ILLES',
-      'ISLAS BALEARES',
-      'BALEARES',
-      'BALEARS',
-      'ILLES BALEARS/ISLAS BALEARES',
-      'ISLAS BALEARES/ILLES BALEARS',
-    ],
-  ],
-  [
-    'LAS PALMAS',
-    ['PALMAS, LAS'],
-  ],
-  [
-    'SANTA CRUZ DE TENERIFE',
-    ['TENERIFE', 'S.C. DE TENERIFE', 'S/C DE TENERIFE', 'STA. CRUZ DE TENERIFE'],
-  ],
-  ['CANTABRIA', ['SANTANDER']],
-  ['ÁVILA', ['AVILA']],
-  ['LEÓN', ['LEON']],
-  ['GIRONA', ['GERONA', 'GIRONA/GERONA', 'GERONA/GIRONA']],
-  ['LLEIDA', ['LÉRIDA', 'LERIDA', 'LLEIDA/LÉRIDA', 'LÉRIDA/LLEIDA']],
-  ['ALICANTE', ['ALACANT', 'ALICANTE/ALACANT', 'ALACANT/ALICANTE']],
-  [
-    'CASTELLÓN',
-    [
-      'CASTELLON',
-      'CASTELLÓ',
-      'CASTELLO',
-      'CASTELLÓN/CASTELLÓ',
-      'CASTELLÓ/CASTELLÓN',
-      'CASTELLÓN DE LA PLANA',
-      'CASTELLO DE LA PLANA',
-      'CASTELLÓ DE LA PLANA',
-    ],
-  ],
-  ['VALENCIA', ['VALÈNCIA', 'VALENCIA/VALÈNCIA', 'VALÈNCIA/VALENCIA']],
-  ['CÁCERES', ['CACERES']],
-  [
-    'A CORUÑA',
-    [
-      'CORUÑA, A',
-      'CORUNA, A',
-      'A CORUNA',
-      'LA CORUÑA',
-      'LA CORUNA',
-      'CORUÑA',
-      'CORUNA',
-      'A CORUÑA/LA CORUÑA',
-      'LA CORUÑA/A CORUÑA',
-    ],
-  ],
-  ['OURENSE', ['OURENSE/ORENSE', 'ORENSE/OURENSE', 'ORENSE']],
-  ['MADRID', ['COMUNIDAD DE MADRID']],
-  ['MURCIA', ['REGIÓN DE MURCIA', 'REGION DE MURCIA']],
-  [
-    'NAVARRA',
-    [
-      'NAFARROA',
-      'NAVARRA/NAFARROA',
-      'NAFARROA/NAVARRA',
-      'COMUNIDAD FORAL DE NAVARRA',
-    ],
-  ],
-  [
-    'ÁLAVA',
-    [
-      'ALAVA',
-      'ARABA',
-      'ARABA/ÁLAVA',
-      'ÁLAVA/ARABA',
-      'ARABA/ALAVA',
-      'ALAVA/ARABA',
-    ],
-  ],
-  ['BIZKAIA', ['VIZCAYA', 'BIZKAIA/VIZCAYA', 'VIZCAYA/BIZKAIA']],
-  [
-    'GIPUZKOA',
-    [
-      'GUIPÚZCOA',
-      'GUIPUZCOA',
-      'GIPUZKOA/GUIPÚZCOA',
-      'GUIPÚZCOA/GIPUZKOA',
-    ],
-  ],
-  ['LA RIOJA', ['RIOJA, LA', 'RIOJA', 'LOGROÑO', 'LOGRONO']],
-  ['CEUTA', ['CIUDAD AUTÓNOMA DE CEUTA', 'CIUDAD AUTONOMA DE CEUTA']],
-  ['MELILLA', ['CIUDAD AUTÓNOMA DE MELILLA', 'CIUDAD AUTONOMA DE MELILLA']],
-];
-
-const COMUNIDAD_PROVINCE_VARIANTS: ReadonlyArray<
-  readonly [comunidad: string, provinces: readonly string[]]
-> = [
-  [
-    'Andalucía',
-    [
-      'ALMERÍA',
-      'ALMERIA',
-      'CÁDIZ',
-      'CADIZ',
-      'CÓRDOBA',
-      'CORDOBA',
-      'GRANADA',
-      'HUELVA',
-      'JAÉN',
-      'JAEN',
-      'MÁLAGA',
-      'MALAGA',
-      'SEVILLA',
-    ],
-  ],
-  ['Aragón', ['HUESCA', 'TERUEL', 'ZARAGOZA']],
-  ['Principado de Asturias', ['ASTURIAS', 'PRINCIPADO DE ASTURIAS', 'OVIEDO']],
-  [
-    'Illes Balears',
-    ['ILLES BALEARS', 'ISLAS BALEARES', 'BALEARES', 'BALEARS'],
-  ],
-  ['Canarias', ['LAS PALMAS', 'SANTA CRUZ DE TENERIFE', 'TENERIFE']],
-  ['Cantabria', ['CANTABRIA', 'SANTANDER']],
-  [
-    'Castilla-La Mancha',
-    ['ALBACETE', 'CIUDAD REAL', 'CUENCA', 'GUADALAJARA', 'TOLEDO'],
-  ],
-  [
-    'Castilla y León',
-    [
-      'ÁVILA',
-      'AVILA',
-      'BURGOS',
-      'LEÓN',
-      'LEON',
-      'PALENCIA',
-      'SALAMANCA',
-      'SEGOVIA',
-      'SORIA',
-      'VALLADOLID',
-      'ZAMORA',
-    ],
-  ],
-  [
-    'Cataluña',
-    [
-      'BARCELONA',
-      'GIRONA',
-      'GERONA',
-      'LLEIDA',
-      'LÉRIDA',
-      'LERIDA',
-      'TARRAGONA',
-    ],
-  ],
-  [
-    'Comunidad Valenciana',
-    [
-      'ALICANTE',
-      'ALACANT',
-      'ALICANTE/ALACANT',
-      'ALACANT/ALICANTE',
-      'CASTELLÓN',
-      'CASTELLON',
-      'CASTELLÓ',
-      'CASTELLO',
-      'CASTELLÓN/CASTELLÓ',
-      'CASTELLÓ/CASTELLÓN',
-      'CASTELLÓN DE LA PLANA',
-      'CASTELLO DE LA PLANA',
-      'VALENCIA',
-      'VALÈNCIA',
-      'VALENCIA/VALÈNCIA',
-      'VALÈNCIA/VALENCIA',
-    ],
-  ],
-  ['Extremadura', ['BADAJOZ', 'CÁCERES', 'CACERES']],
-  [
-    'Galicia',
-    [
-      'A CORUÑA',
-      'A CORUNA',
-      'LA CORUÑA',
-      'LA CORUNA',
-      'CORUÑA',
-      'CORUNA',
-      'LUGO',
-      'OURENSE',
-      'ORENSE',
-      'PONTEVEDRA',
-    ],
-  ],
-  ['Comunidad de Madrid', ['MADRID', 'COMUNIDAD DE MADRID']],
-  ['Región de Murcia', ['MURCIA', 'REGIÓN DE MURCIA', 'REGION DE MURCIA']],
-  [
-    'Comunidad Foral de Navarra',
-    ['NAVARRA', 'NAFARROA', 'COMUNIDAD FORAL DE NAVARRA'],
-  ],
-  [
-    'País Vasco',
-    [
-      'ÁLAVA',
-      'ALAVA',
-      'ARABA',
-      'ARABA/ÁLAVA',
-      'ÁLAVA/ARABA',
-      'ARABA/ALAVA',
-      'ALAVA/ARABA',
-      'BIZKAIA',
-      'VIZCAYA',
-      'BIZKAIA/VIZCAYA',
-      'VIZCAYA/BIZKAIA',
-      'GIPUZKOA',
-      'GUIPÚZCOA',
-      'GUIPUZCOA',
-      'GIPUZKOA/GUIPÚZCOA',
-      'GUIPÚZCOA/GIPUZKOA',
-    ],
-  ],
-  ['La Rioja', ['LA RIOJA', 'RIOJA', 'LOGROÑO', 'LOGRONO']],
-  ['Ceuta', ['CEUTA', 'CIUDAD AUTÓNOMA DE CEUTA', 'CIUDAD AUTONOMA DE CEUTA']],
-  [
-    'Melilla',
-    ['MELILLA', 'CIUDAD AUTÓNOMA DE MELILLA', 'CIUDAD AUTONOMA DE MELILLA'],
-  ],
-];
-
-function normalizeProvinceLookupKey(prov: string): string {
-  return normalizeSearchText(prov)
-    .replace(/\s*\/\s*/g, '/')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-const PROVINCE_TO_COMUNIDAD_RAW = new Map<string, string>();
-const PROVINCE_TO_COMUNIDAD_NORM = new Map<string, string>();
-const PROVINCE_TO_CANONICAL_RAW = new Map<string, string>();
-const PROVINCE_TO_CANONICAL_NORM = new Map<string, string>();
-const CANONICAL_PROVINCES_BY_COMUNIDAD_RAW = new Map<
-  string,
-  readonly string[]
->();
-const CANONICAL_PROVINCES_BY_COMUNIDAD_NORM = new Map<
-  string,
-  readonly string[]
->();
-
-for (let i = 0; i < CANONICAL_COMUNIDAD_PROVINCES.length; i++) {
-  const [comunidad, canonicalProvinces] = CANONICAL_COMUNIDAD_PROVINCES[i];
-  const sortedProvinces = Object.freeze(
-    [...canonicalProvinces].sort((a, b) => a.localeCompare(b, 'es')),
-  );
-  CANONICAL_PROVINCES_BY_COMUNIDAD_RAW.set(comunidad, sortedProvinces);
-  const normComunidad = normalizeSearchText(comunidad);
-  if (normComunidad) {
-    CANONICAL_PROVINCES_BY_COMUNIDAD_NORM.set(normComunidad, sortedProvinces);
-  }
-  for (let j = 0; j < canonicalProvinces.length; j++) {
-    const canonical = canonicalProvinces[j];
-    PROVINCE_TO_CANONICAL_RAW.set(canonical, canonical);
-    PROVINCE_TO_COMUNIDAD_RAW.set(canonical, comunidad);
-    const normCanonical = normalizeProvinceLookupKey(canonical);
-    if (normCanonical) {
-      PROVINCE_TO_CANONICAL_NORM.set(normCanonical, canonical);
-      PROVINCE_TO_COMUNIDAD_NORM.set(normCanonical, comunidad);
-    }
-  }
-}
-
-for (let i = 0; i < CANONICAL_PROVINCE_ALIASES.length; i++) {
-  const [canonical, aliases] = CANONICAL_PROVINCE_ALIASES[i];
-  const comunidad = PROVINCE_TO_COMUNIDAD_RAW.get(canonical);
-  for (let j = 0; j < aliases.length; j++) {
-    const alias = aliases[j];
-    PROVINCE_TO_CANONICAL_RAW.set(alias, canonical);
-    if (comunidad) {
-      PROVINCE_TO_COMUNIDAD_RAW.set(alias, comunidad);
-    }
-    const normAlias = normalizeProvinceLookupKey(alias);
-    if (normAlias) {
-      PROVINCE_TO_CANONICAL_NORM.set(normAlias, canonical);
-      if (comunidad) {
-        PROVINCE_TO_COMUNIDAD_NORM.set(normAlias, comunidad);
-      }
-    }
-  }
-}
-
-for (let i = 0; i < COMUNIDAD_PROVINCE_VARIANTS.length; i++) {
-  const [comunidad, variants] = COMUNIDAD_PROVINCE_VARIANTS[i];
-  for (let j = 0; j < variants.length; j++) {
-    const rawVariant = variants[j];
-    PROVINCE_TO_COMUNIDAD_RAW.set(rawVariant, comunidad);
-    const normalized = normalizeProvinceLookupKey(rawVariant);
-    if (normalized) {
-      PROVINCE_TO_COMUNIDAD_NORM.set(normalized, comunidad);
-    }
-  }
-}
-
-export const ALL_SPANISH_COMUNIDADES: readonly string[] = Object.freeze(
-  CANONICAL_COMUNIDAD_PROVINCES.map(([comunidad]) => comunidad).sort((a, b) =>
-    a.localeCompare(b, 'es'),
-  ),
-);
-
-const ALL_CANONICAL_SPANISH_PROVINCES: readonly string[] = Object.freeze(
-  CANONICAL_COMUNIDAD_PROVINCES.flatMap(([, provinces]) => provinces).sort(
-    (a, b) => a.localeCompare(b, 'es'),
-  ),
-);
-
-/**
- * Resuelve cualquier variante de provincia española (cooficial, histórica o sin tildes)
- * a su nombre canónico oficial en mayúsculas del censo, o `""` si no corresponde a una provincia española.
- */
-export function getCanonicalSpanishProvince(prov: string): string {
-  if (!prov) return '';
-  const direct = PROVINCE_TO_CANONICAL_RAW.get(prov);
-  if (direct !== undefined) return direct;
-  const key = normalizeProvinceLookupKey(prov);
-  if (!key) return '';
-  return PROVINCE_TO_CANONICAL_NORM.get(key) ?? '';
-}
-
-/**
- * Devuelve las provincias españolas canónicas ordenadas alfabéticamente (`es`):
- * - Si `!comunidad || comunidad === 'all'`, devuelve las 52 provincias oficiales.
- * - En caso contrario, devuelve las provincias canónicas de esa Comunidad Autónoma.
- */
-export function getCanonicalProvincesByComunidad(comunidad?: string): string[] {
-  const trimmed = comunidad?.trim() ?? '';
-  if (!trimmed || trimmed === 'all') {
-    return [...ALL_CANONICAL_SPANISH_PROVINCES];
-  }
-  const direct = CANONICAL_PROVINCES_BY_COMUNIDAD_RAW.get(trimmed);
-  if (direct !== undefined) {
-    return [...direct];
-  }
-  const norm = normalizeSearchText(trimmed);
-  const byNorm = norm
-    ? CANONICAL_PROVINCES_BY_COMUNIDAD_NORM.get(norm)
-    : undefined;
-  return byNorm ? [...byNorm] : [];
-}
-
-/**
- * Resuelve de forma determinista el nombre oficial de la Comunidad o Ciudad Autónoma
- * española a partir del nombre de provincia (con o sin tildes, mayúsculas o variantes cooficiales).
- */
-export function getComunidadAutonomaByProvince(prov: string): string {
-  if (!prov) return '';
-  const direct = PROVINCE_TO_COMUNIDAD_RAW.get(prov);
-  if (direct !== undefined) return direct;
-  const key = normalizeProvinceLookupKey(prov);
-  if (!key) return '';
-  return PROVINCE_TO_COMUNIDAD_NORM.get(key) ?? '';
+  /** Índice pre-normalizado sin tildes alineado con dataset.antenas (construcción estrictamente perezosa) */
+  readonly searchIndex: string[];
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/**
- * Normaliza cualquier etiqueta comercial de banda móvil a su formato canónico,
- * unificando las etiquetas heredadas de MINETUR "26MHz"/"27MHz" ("26 MHz"/"27 MHz")
- * y variantes GHz ("26GHz"/"27GHz") en la banda única "26 GHz".
- */
-export function normalizeCommercialBandLabel(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  if (/^2[67](?:[.,]\d+)?\s*[mg]hz$/i.test(trimmed)) {
-    return '26 GHz';
-  }
-  const mhzMatch = /^(\d+(?:[.,]\d+)?)\s*mhz$/i.exec(trimmed);
-  if (mhzMatch) {
-    return `${mhzMatch[1]} MHz`;
-  }
-  const ghzMatch = /^(\d+(?:[.,]\d+)?)\s*ghz$/i.exec(trimmed);
-  if (ghzMatch) {
-    return `${ghzMatch[1]} GHz`;
-  }
-  return trimmed;
 }
 
 /**
@@ -550,8 +153,9 @@ export function parseBandMhzSortValue(label: string): number {
 }
 
 export function compareBandLabels(a: string, b: string): number {
-  const diff = parseBandMhzSortValue(a) - parseBandMhzSortValue(b);
-  if (diff !== 0) return diff;
+  const valA = parseBandMhzSortValue(a);
+  const valB = parseBandMhzSortValue(b);
+  if (valA !== valB) return valA - valB;
   return a.localeCompare(b, 'es', { numeric: true });
 }
 
@@ -827,18 +431,27 @@ export function parseCustomAntenasJson(raw: unknown): AntenasDataset {
 
   const parsedDataset = raw as unknown as AntenasDataset;
   const fusedDataset = fuseAllSameOperatorInDataset(parsedDataset);
+  let finalDataset = fusedDataset;
   if (
     anyAntennaOpNormalized &&
     fusedDataset === parsedDataset &&
     parsedDataset.antenas.length > 0
   ) {
-    return rebuildDatasetSummariesWithAntenas(
+    finalDataset = rebuildDatasetSummariesWithAntenas(
       parsedDataset,
       parsedDataset.antenas,
       parsedDataset.updatedAt,
     );
+    const fusedMeta = getCanonicalFusionMeta(fusedDataset);
+    if (fusedMeta) {
+      CANONICALLY_FUSED_DATASETS.set(finalDataset, {
+        ...fusedMeta,
+        antenas: finalDataset.antenas,
+      });
+    }
   }
-  return fusedDataset;
+  BANDS_NORMALIZED_DATASETS.set(finalDataset, finalDataset.antenas);
+  return finalDataset;
 }
 
 /**
@@ -860,8 +473,6 @@ export async function importAntenasJsonDataset(): Promise<AntenasDataset> {
   const raw: unknown = await response.json();
   return parseCustomAntenasJson(raw);
 }
-
-export const fetchAntenasDataset = importAntenasJsonDataset;
 
 function countRedundantLeadingZeros(gid: string): number {
   if (gid.length <= 1) return 0;
@@ -1078,6 +689,10 @@ export function fuseXferaIntoOrangeInDataset(
   dataset: AntenasDataset,
   maxDistanceMeters = 30,
 ): AntenasDataset {
+  const canonicalMeta = getCanonicalFusionMeta(dataset);
+  if (canonicalMeta?.xferaClean && maxDistanceMeters <= 30) {
+    return dataset;
+  }
   const { antenas } = dataset;
 
   const rawOpsRecord = dataset.operators as unknown as
@@ -1548,6 +1163,10 @@ export function fuseVodafoneAntennasInDataset(
   dataset: AntenasDataset,
   maxDistanceMeters = 35,
 ): AntenasDataset {
+  const canonicalMeta = getCanonicalFusionMeta(dataset);
+  if (canonicalMeta?.vodafoneClean && maxDistanceMeters <= 35) {
+    return dataset;
+  }
   const { antenas } = dataset;
   if (maxDistanceMeters <= 0 || antenas.length <= 1) {
     return dataset;
@@ -1827,12 +1446,20 @@ function compareExactCoordCanonical(
  * Las estaciones de Telefónica, Orange nativo, DIGI u otros en coordenadas distintas
  * (aunque disten pocos metros) jamás se fusionan en este pase.
  */
-export function fuseSameOperatorExactCoordsInDataset(
-  dataset: AntenasDataset,
-): AntenasDataset {
+function fuseSameOperatorExactCoordsWithMeta(dataset: AntenasDataset): {
+  dataset: AntenasDataset;
+  subsetSafe: boolean;
+} {
+  const canonicalMeta = getCanonicalFusionMeta(dataset);
+  if (canonicalMeta?.exactCoordClean) {
+    return {
+      dataset,
+      subsetSafe: canonicalMeta.subsetDefensiveFusionFree,
+    };
+  }
   const { antenas } = dataset;
   if (antenas.length <= 1) {
-    return dataset;
+    return { dataset, subsetSafe: true };
   }
 
   const firstIdxByKey = new Map<string, number>();
@@ -1868,15 +1495,24 @@ export function fuseSameOperatorExactCoordsInDataset(
   }
 
   if (duplicateGroups === null || keyByIdx === null) {
-    return dataset;
+    return { dataset, subsetSafe: true };
   }
 
   const mergedByKey = new Map<string, AntennaRecord>();
   let fusionsCount = 0;
+  let subsetSafe = true;
 
   for (const [key, indices] of duplicateGroups.entries()) {
     const members = indices.map((idx) => antenas[idx]);
     if (shouldSkipExactCoordSameOperatorFusion(members)) {
+      if (subsetSafe) {
+        for (let m = 0; m < members.length; m++) {
+          if (!antennaHasN78Band(members[m])) {
+            subsetSafe = false;
+            break;
+          }
+        }
+      }
       continue;
     }
     fusionsCount += indices.length - 1;
@@ -1891,7 +1527,7 @@ export function fuseSameOperatorExactCoordsInDataset(
   }
 
   if (fusionsCount === 0) {
-    return dataset;
+    return { dataset, subsetSafe };
   }
 
   const emittedKeys = new Set<string>();
@@ -2001,21 +1637,30 @@ export function fuseSameOperatorExactCoordsInDataset(
     );
 
   return {
-    ...dataset,
-    total: fusedAntenas.length,
-    crawlStats: {
-      ...dataset.crawlStats,
-      exactCoordFusedDuplicates:
-        (dataset.crawlStats.exactCoordFusedDuplicates ?? 0) + fusionsCount,
-      ...(dataset.crawlStats.bandsPopulatedCount !== undefined ||
-      fusedBandsPopulated > 0
-        ? { bandsPopulatedCount: fusedBandsPopulated }
-        : {}),
+    dataset: {
+      ...dataset,
+      total: fusedAntenas.length,
+      crawlStats: {
+        ...dataset.crawlStats,
+        exactCoordFusedDuplicates:
+          (dataset.crawlStats.exactCoordFusedDuplicates ?? 0) + fusionsCount,
+        ...(dataset.crawlStats.bandsPopulatedCount !== undefined ||
+        fusedBandsPopulated > 0
+          ? { bandsPopulatedCount: fusedBandsPopulated }
+          : {}),
+      },
+      operators: updatedOperators,
+      provinces: updatedProvinces,
+      antenas: fusedAntenas,
     },
-    operators: updatedOperators,
-    provinces: updatedProvinces,
-    antenas: fusedAntenas,
+    subsetSafe,
   };
+}
+
+export function fuseSameOperatorExactCoordsInDataset(
+  dataset: AntenasDataset,
+): AntenasDataset {
+  return fuseSameOperatorExactCoordsWithMeta(dataset).dataset;
 }
 
 /**
@@ -2033,6 +1678,13 @@ export function fuseSameOperatorNearbyInDataset(
   dataset: AntenasDataset,
   maxDistanceMeters = MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
 ): AntenasDataset {
+  const canonicalMeta = getCanonicalFusionMeta(dataset);
+  if (
+    canonicalMeta?.nearbyClean &&
+    maxDistanceMeters <= MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS
+  ) {
+    return dataset;
+  }
   const { antenas } = dataset;
   if (maxDistanceMeters <= 0 || antenas.length <= 1) {
     return dataset;
@@ -2184,41 +1836,65 @@ export function fuseSameOperatorNearbyInDataset(
   };
 }
 
-const FULLY_FUSED_DATASETS = new WeakMap<
+interface CanonicalFusionMeta {
+  antenas: readonly AntennaRecord[];
+  xferaClean: boolean;
+  vodafoneClean: boolean;
+  exactCoordClean: boolean;
+  nearbyClean: boolean;
+  subsetDefensiveFusionFree: boolean;
+}
+
+const CANONICALLY_FUSED_DATASETS = new WeakMap<
+  AntenasDataset,
+  CanonicalFusionMeta
+>();
+
+const BANDS_NORMALIZED_DATASETS = new WeakMap<
   AntenasDataset,
   readonly AntennaRecord[]
 >();
 
+function getCanonicalFusionMeta(
+  dataset: AntenasDataset,
+): CanonicalFusionMeta | undefined {
+  const meta = CANONICALLY_FUSED_DATASETS.get(dataset);
+  return meta && meta.antenas === dataset.antenas ? meta : undefined;
+}
+
 function fuseAllSameOperatorInDataset(
   dataset: AntenasDataset,
 ): AntenasDataset {
-  if (FULLY_FUSED_DATASETS.get(dataset) === dataset.antenas) {
+  if (getCanonicalFusionMeta(dataset)) {
     return dataset;
   }
-  const fused = fuseSameOperatorNearbyInDataset(
-    fuseSameOperatorExactCoordsInDataset(
-      fuseVodafoneAntennasInDataset(fuseXferaIntoOrangeInDataset(dataset)),
-    ),
-  );
-  FULLY_FUSED_DATASETS.set(fused, fused.antenas);
-  return fused;
+  const afterXfera = fuseXferaIntoOrangeInDataset(dataset);
+  const xferaHadNoOp = afterXfera === dataset;
+  const afterVodafone = fuseVodafoneAntennasInDataset(afterXfera);
+  const exactResult = fuseSameOperatorExactCoordsWithMeta(afterVodafone);
+  const afterExact = exactResult.dataset;
+  const afterNearby = fuseSameOperatorNearbyInDataset(afterExact);
+  const nearbyClean = afterNearby === afterExact;
+  const subsetDefensiveFusionFree = exactResult.subsetSafe && nearbyClean;
+  const xferaClean =
+    xferaHadNoOp && afterExact === afterVodafone && nearbyClean;
+
+  CANONICALLY_FUSED_DATASETS.set(afterNearby, {
+    antenas: afterNearby.antenas,
+    xferaClean,
+    vodafoneClean: true,
+    exactCoordClean: true,
+    nearbyClean,
+    subsetDefensiveFusionFree,
+  });
+  if (
+    afterNearby !== dataset &&
+    BANDS_NORMALIZED_DATASETS.get(dataset) === dataset.antenas
+  ) {
+    BANDS_NORMALIZED_DATASETS.set(afterNearby, afterNearby.antenas);
+  }
+  return afterNearby;
 }
-
-export const ALL_RF_BAND_CODES = [
-  'N28',
-  'N28+',
-  'B20',
-  'G9',
-  'B3',
-  'B1',
-  'B38',
-  'B7',
-  'B7+',
-  'N78',
-  'N258',
-] as const;
-
-export type RfBandCode = (typeof ALL_RF_BAND_CODES)[number];
 
 export function bandCodeToDomId(band: string): string {
   return `filter-band-${band
@@ -2228,304 +1904,6 @@ export function bandCodeToDomId(band: string): string {
     .replace(/\s+/g, '-')}`;
 }
 
-const BIT_N28 = 1 << 0;
-const BIT_N28_PLUS = 1 << 1;
-const BIT_B20 = 1 << 2;
-const BIT_G9 = 1 << 3;
-const BIT_B3 = 1 << 4;
-const BIT_B1 = 1 << 5;
-const BIT_B38 = 1 << 6;
-const BIT_B7 = 1 << 7;
-const BIT_B7_PLUS = 1 << 8;
-const BIT_N78 = 1 << 9;
-const BIT_N258 = 1 << 10;
-const BIT_SAW_2600_RANGE = 1 << 11;
-const BIT_SAW_700_RANGE = 1 << 12;
-const BIT_EXPLICIT_N28_CODE = 1 << 13;
-const BIT_HAS_UNKNOWN_BAND = 1 << 14;
-const RF_BAND_BITS_MASK = 0x7ff;
-const RF_BAND_RAW_BITS_MASK = RF_BAND_BITS_MASK | BIT_HAS_UNKNOWN_BAND;
-const RF_BAND_CACHE_SIZE = 1 << ALL_RF_BAND_CODES.length;
-
-const BAND_CODE_ENTRIES: ReadonlyArray<readonly [bit: number, code: string]> = [
-  [BIT_N258, 'n258'],
-  [BIT_N78, 'n78'],
-  [BIT_B7_PLUS, 'b7+'],
-  [BIT_B7, 'b7'],
-  [BIT_B38, 'b38'],
-  [BIT_B1, 'b1'],
-  [BIT_B3, 'b3'],
-  [BIT_G9, 'g9'],
-  [BIT_B20, 'b20'],
-  [BIT_N28_PLUS, 'n28+'],
-  [BIT_N28, 'n28'],
-];
-
-const BAND_MASK_TEXT_CACHE = new Array<string | undefined>(RF_BAND_CACHE_SIZE);
-BAND_MASK_TEXT_CACHE[0] = '';
-
-const BAND_MASK_CODES_CACHE = new Array<readonly RfBandCode[] | undefined>(
-  RF_BAND_CACHE_SIZE,
-);
-BAND_MASK_CODES_CACHE[0] = [];
-
-const FREQ_NUM_TOKEN_RE = /\d+(?:[.,]\d+)?/g;
-const GHZ_UNIT_RE = /ghz/i;
-const DIRECT_BAND_CODE_BITS = new Map<string, number>([
-  ['n258', BIT_N258],
-  ['n78', BIT_N78],
-  ['b7+', BIT_B7_PLUS],
-  ['b7', BIT_B7],
-  ['b38', BIT_B38],
-  ['b1', BIT_B1],
-  ['b3', BIT_B3],
-  ['g9', BIT_G9],
-  ['b20', BIT_B20],
-  ['n28+', BIT_N28_PLUS],
-  ['n28', BIT_N28 | BIT_EXPLICIT_N28_CODE],
-]);
-
-function lookupDirectBandCodeBits(trimmed: string): number | undefined {
-  const lower = trimmed.toLowerCase();
-  const direct = DIRECT_BAND_CODE_BITS.get(lower);
-  if (direct !== undefined) return direct;
-  if (lower.includes('+')) {
-    return DIRECT_BAND_CODE_BITS.get(lower.replace(/\s*\+\s*/g, '+'));
-  }
-  return undefined;
-}
-
-function parseDecimalToken(token: string): number {
-  return token.includes(',') ? Number(token.replace(',', '.')) : Number(token);
-}
-
-function classifyFrequencyRangeBits(raw: string): number {
-  const trimmed = raw.trim();
-  if (!trimmed) return 0;
-  const directBit = lookupDirectBandCodeBits(trimmed);
-  if (directBit !== undefined) {
-    return directBit;
-  }
-
-  FREQ_NUM_TOKEN_RE.lastIndex = 0;
-  const m1 = FREQ_NUM_TOKEN_RE.exec(trimmed);
-  if (!m1) return 0;
-  const m2 = FREQ_NUM_TOKEN_RE.exec(trimmed);
-  const a = parseDecimalToken(m1[0]);
-  const b = m2 ? parseDecimalToken(m2[0]) : a;
-  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
-
-  let lo = a <= b ? a : b;
-  let hi = a <= b ? b : a;
-  if (GHZ_UNIT_RE.test(trimmed) && hi < 1000) {
-    lo *= 1000;
-    hi *= 1000;
-  }
-
-  if ((lo >= 24 && hi <= 29.5) || (lo >= 24000 && hi <= 29500)) {
-    return BIT_N258;
-  }
-  if (lo >= 3300 && hi <= 3900) {
-    return BIT_N78;
-  }
-  if (lo >= 2490 && hi <= 2700) {
-    if (
-      m2 !== null &&
-      lo >= 2679.5 &&
-      lo <= 2680.5 &&
-      hi >= 2689.5 &&
-      hi <= 2690.5
-    ) {
-      return BIT_B7_PLUS | BIT_SAW_2600_RANGE;
-    }
-    if (
-      (m2 !== null && lo >= 2570 && hi <= 2620) ||
-      (m2 === null && lo > 2570 && hi < 2620 && lo !== 2600)
-    ) {
-      return BIT_B38 | BIT_SAW_2600_RANGE;
-    }
-    return BIT_B7 | BIT_SAW_2600_RANGE;
-  }
-  if (lo >= 1900 && hi <= 2170) {
-    return BIT_B1;
-  }
-  if (lo >= 1710 && hi <= 1880) {
-    return BIT_B3;
-  }
-  if (lo >= 880 && hi <= 960) {
-    return BIT_G9;
-  }
-  if (lo >= 791 && hi <= 862) {
-    return BIT_B20;
-  }
-  if (lo >= 698 && hi <= 788.5) {
-    if (
-      m2 !== null &&
-      lo >= 757.5 &&
-      lo <= 758.5 &&
-      hi >= 787.5 &&
-      hi <= 788.5
-    ) {
-      return BIT_N28_PLUS | BIT_SAW_700_RANGE;
-    }
-    return BIT_N28 | BIT_SAW_700_RANGE;
-  }
-  return 0;
-}
-
-function classifyCommercialBandLabelBits(
-  rawLabel: string,
-  saw2600Range: boolean,
-  saw700Range: boolean,
-): number {
-  const trimmed = rawLabel.trim();
-  if (!trimmed) return 0;
-  const directBit = lookupDirectBandCodeBits(trimmed);
-  if (directBit !== undefined) {
-    return directBit;
-  }
-
-  FREQ_NUM_TOKEN_RE.lastIndex = 0;
-  const m1 = FREQ_NUM_TOKEN_RE.exec(trimmed);
-  if (!m1) return BIT_HAS_UNKNOWN_BAND;
-  const m2 = FREQ_NUM_TOKEN_RE.exec(trimmed);
-  if (m2 !== null) {
-    const rangeBits = classifyFrequencyRangeBits(trimmed);
-    return rangeBits !== 0 ? rangeBits : BIT_HAS_UNKNOWN_BAND;
-  }
-
-  let val = parseDecimalToken(m1[0]);
-  if (!Number.isFinite(val)) return BIT_HAS_UNKNOWN_BAND;
-  if (GHZ_UNIT_RE.test(trimmed) && val < 1000) {
-    val *= 1000;
-  }
-
-  if ((val >= 24 && val <= 29.5) || (val >= 24000 && val <= 29500)) {
-    return BIT_N258;
-  }
-  if (val >= 3300 && val <= 3900) {
-    return BIT_N78;
-  }
-  if (val >= 2490 && val <= 2700) {
-    if (val > 2570 && val < 2620 && val !== 2600) {
-      return BIT_B38;
-    }
-    return saw2600Range ? 0 : BIT_B7;
-  }
-  if (val >= 1900 && val <= 2170) {
-    return BIT_B1;
-  }
-  if (val >= 1710 && val <= 1880) {
-    return BIT_B3;
-  }
-  if (val >= 880 && val <= 960) {
-    return BIT_G9;
-  }
-  if (val >= 791 && val <= 862) {
-    return BIT_B20;
-  }
-  if (val >= 698 && val <= 788.5) {
-    return saw700Range ? 0 : BIT_N28;
-  }
-  return BIT_HAS_UNKNOWN_BAND;
-}
-
-function computeAntennaRfBandMaskRaw(
-  ant: Pick<AntennaRecord, 'bandas' | 'frecuencias' | 'concesiones'>,
-): number {
-  const { frecuencias, concesiones, bandas } = ant;
-  if (
-    (!frecuencias || frecuencias.length === 0) &&
-    (!concesiones || concesiones.length === 0) &&
-    (!bandas || bandas.length === 0)
-  ) {
-    return 0;
-  }
-
-  let mask = 0;
-  if (frecuencias) {
-    for (let i = 0; i < frecuencias.length; i++) {
-      mask |= classifyFrequencyRangeBits(frecuencias[i]);
-    }
-  }
-  if (concesiones) {
-    for (let i = 0; i < concesiones.length; i++) {
-      mask |= classifyFrequencyRangeBits(concesiones[i].freq);
-    }
-  }
-  if (
-    (mask & BIT_N28_PLUS) !== 0 &&
-    (mask & BIT_EXPLICIT_N28_CODE) === 0
-  ) {
-    mask &= ~BIT_N28;
-  }
-  if (bandas) {
-    const saw2600Range = (mask & BIT_SAW_2600_RANGE) !== 0;
-    const saw700Range = (mask & BIT_SAW_700_RANGE) !== 0;
-    for (let i = 0; i < bandas.length; i++) {
-      mask |= classifyCommercialBandLabelBits(
-        bandas[i],
-        saw2600Range,
-        saw700Range,
-      );
-    }
-    if (
-      (mask & BIT_N28_PLUS) !== 0 &&
-      (mask & BIT_EXPLICIT_N28_CODE) === 0
-    ) {
-      mask &= ~BIT_N28;
-    }
-  }
-
-  return mask & RF_BAND_RAW_BITS_MASK;
-}
-
-export function computeAntennaRfBandMask(
-  ant: Pick<AntennaRecord, 'bandas' | 'frecuencias' | 'concesiones'>,
-): number {
-  return computeAntennaRfBandMaskRaw(ant) & RF_BAND_BITS_MASK;
-}
-
-export function resolveAntennaRfBandCodes(
-  ant: Pick<AntennaRecord, 'bandas' | 'frecuencias' | 'concesiones'>,
-): RfBandCode[] {
-  const codeMask = computeAntennaRfBandMask(ant);
-  if (codeMask === 0) {
-    return [];
-  }
-  let cached = BAND_MASK_CODES_CACHE[codeMask];
-  if (cached === undefined) {
-    const codes: RfBandCode[] = [];
-    for (let b = 0; b < ALL_RF_BAND_CODES.length; b++) {
-      if ((codeMask & (1 << b)) !== 0) {
-        codes.push(ALL_RF_BAND_CODES[b]);
-      }
-    }
-    cached = codes;
-    BAND_MASK_CODES_CACHE[codeMask] = cached;
-  }
-  return cached.slice();
-}
-
-function formatRfBandMaskText(codeMask: number): string {
-  const masked = codeMask & RF_BAND_BITS_MASK;
-  const cached = BAND_MASK_TEXT_CACHE[masked];
-  if (cached !== undefined) {
-    return cached;
-  }
-
-  const parts: string[] = [];
-  for (let i = 0; i < BAND_CODE_ENTRIES.length; i++) {
-    const [bit, code] = BAND_CODE_ENTRIES[i];
-    if ((masked & bit) !== 0) {
-      parts.push(code);
-    }
-  }
-  const joined = parts.join(' ');
-  BAND_MASK_TEXT_CACHE[masked] = joined;
-  return joined;
-}
-
 const COLOCATED_SITE_INDEX_BY_ANTENAS = new WeakMap<
   readonly AntennaRecord[],
   ColocatedSiteIndex
@@ -2533,6 +1911,7 @@ const COLOCATED_SITE_INDEX_BY_ANTENAS = new WeakMap<
 
 function getOrBuildColocatedSiteIndex(
   antenas: readonly AntennaRecord[],
+  assumeSubsetDefensiveFusionFree = false,
 ): ColocatedSiteIndex {
   const cached = COLOCATED_SITE_INDEX_BY_ANTENAS.get(antenas);
   if (cached) {
@@ -2541,35 +1920,85 @@ function getOrBuildColocatedSiteIndex(
   const built = buildColocatedSiteIndex(
     antenas,
     MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+    assumeSubsetDefensiveFusionFree
+      ? { assumeSubsetDefensiveFusionFree: true }
+      : undefined,
   );
   COLOCATED_SITE_INDEX_BY_ANTENAS.set(antenas, built);
   return built;
+}
+
+function buildAntenasSearchIndex(
+  antenas: readonly AntennaRecord[],
+  bandCodeMasks: Uint16Array,
+): string[] {
+  const searchIndex = new Array<string>(antenas.length);
+  for (let i = 0; i < antenas.length; i++) {
+    const ant = antenas[i];
+    const antMask = bandCodeMasks[i];
+    const extraGids =
+      ant.mergedGids && ant.mergedGids.length > 0
+        ? ant.mergedGids.join(' ')
+        : '';
+    const bandCodesText = formatRfBandMaskText(antMask);
+    const antBandsArr = Array.isArray(ant.bandas) ? ant.bandas : [];
+    const has26GhzBand = antBandsArr.includes('26 GHz');
+    const hasN258Code = (antMask & BIT_N258) !== 0;
+    const bandsText = has26GhzBand
+      ? `${antBandsArr.join(' ')} 26ghz`
+      : hasN258Code
+        ? `${antBandsArr.join(' ')} 26 ghz 26ghz`.trim()
+        : antBandsArr.join(' ');
+    const freqsText = (ant.frecuencias ?? []).join(' ');
+    const concesionesText =
+      ant.concesiones && ant.concesiones.length > 0
+        ? ant.concesiones.map((c) => `${c.ref} ${c.freq}`).join(' ')
+        : '';
+    searchIndex[i] = normalizeSearchText(
+      bandCodesText
+        ? `${ant.gid} ${extraGids} ${ant.mun} ${ant.prov} ${ant.dir} ${ant.opRaw} ${ant.op} ${bandsText} ${freqsText} ${concesionesText} ${bandCodesText}`
+        : `${ant.gid} ${extraGids} ${ant.mun} ${ant.prov} ${ant.dir} ${ant.opRaw} ${ant.op} ${bandsText} ${freqsText} ${concesionesText}`,
+    );
+  }
+  return searchIndex;
 }
 
 export function buildDerivedAntenasStructures(
   inputDataset: AntenasDataset,
 ): DerivedAntenasStructures {
   const fusedDataset = fuseAllSameOperatorInDataset(inputDataset);
+  const fusedCanonicalMeta = getCanonicalFusionMeta(fusedDataset);
   let normalizedAntenas: AntennaRecord[] | null = null;
-  for (let i = 0; i < fusedDataset.antenas.length; i++) {
-    const candidate = fusedDataset.antenas[i];
-    if (
-      Array.isArray(candidate.bandas) &&
-      !isNormalizedBandsArray(candidate.bandas)
-    ) {
-      if (normalizedAntenas === null) {
-        normalizedAntenas = fusedDataset.antenas.slice();
+  if (BANDS_NORMALIZED_DATASETS.get(fusedDataset) !== fusedDataset.antenas) {
+    for (let i = 0; i < fusedDataset.antenas.length; i++) {
+      const candidate = fusedDataset.antenas[i];
+      if (
+        Array.isArray(candidate.bandas) &&
+        !isNormalizedBandsArray(candidate.bandas)
+      ) {
+        if (normalizedAntenas === null) {
+          normalizedAntenas = fusedDataset.antenas.slice();
+        }
+        normalizedAntenas[i] = {
+          ...candidate,
+          bandas: normalizeAntennaBandsList(candidate.bandas),
+        };
       }
-      normalizedAntenas[i] = {
-        ...candidate,
-        bandas: normalizeAntennaBandsList(candidate.bandas),
-      };
     }
   }
   const dataset: AntenasDataset =
     normalizedAntenas !== null
       ? { ...fusedDataset, antenas: normalizedAntenas }
       : fusedDataset;
+  BANDS_NORMALIZED_DATASETS.set(dataset, dataset.antenas);
+  if (normalizedAntenas !== null && fusedCanonicalMeta) {
+    CANONICALLY_FUSED_DATASETS.set(dataset, {
+      ...fusedCanonicalMeta,
+      antenas: dataset.antenas,
+    });
+  }
+  const assumeSubsetDefensiveFusionFree =
+    fusedCanonicalMeta?.subsetDefensiveFusionFree === true;
   const { antenas } = dataset;
 
   const operatorCounts: Record<OperatorKey, number> = {
@@ -2595,7 +2024,6 @@ export function buildDerivedAntenasStructures(
   const byId = new Map<string, AntennaRecord>();
   const byGid = new Map<string, AntennaRecord>();
   const byNormalizedGid = new Map<string, AntennaRecord | AntennaRecord[]>();
-  const searchIndex = new Array<string>(antenas.length);
 
   for (let i = 0; i < antenas.length; i++) {
     const ant = antenas[i];
@@ -2618,7 +2046,7 @@ export function buildDerivedAntenasStructures(
     }
 
     const normalizedAntBands = Array.isArray(ant.bandas)
-      ? normalizeAntennaBandsList(ant.bandas)
+      ? ant.bandas
       : undefined;
 
     if (normalizedAntBands !== undefined) {
@@ -2667,30 +2095,6 @@ export function buildDerivedAntenasStructures(
         munsInProv.set(ant.mun, (munsInProv.get(ant.mun) ?? 0) + 1);
       }
     }
-
-    const extraGids =
-      ant.mergedGids && ant.mergedGids.length > 0
-        ? ant.mergedGids.join(' ')
-        : '';
-    const bandCodesText = formatRfBandMaskText(antMask);
-    const antBandsArr = normalizedAntBands ?? [];
-    const has26GhzBand = antBandsArr.includes('26 GHz');
-    const hasN258Code = (antMask & BIT_N258) !== 0;
-    const bandsText = has26GhzBand
-      ? `${antBandsArr.join(' ')} 26ghz`
-      : hasN258Code
-        ? `${antBandsArr.join(' ')} 26 ghz 26ghz`.trim()
-        : antBandsArr.join(' ');
-    const freqsText = (ant.frecuencias ?? []).join(' ');
-    const concesionesText =
-      ant.concesiones && ant.concesiones.length > 0
-        ? ant.concesiones.map((c) => `${c.ref} ${c.freq}`).join(' ')
-        : '';
-    searchIndex[i] = normalizeSearchText(
-      bandCodesText
-        ? `${ant.gid} ${extraGids} ${ant.mun} ${ant.prov} ${ant.dir} ${ant.opRaw} ${ant.op} ${bandsText} ${freqsText} ${concesionesText} ${bandCodesText}`
-        : `${ant.gid} ${extraGids} ${ant.mun} ${ant.prov} ${ant.dir} ${ant.opRaw} ${ant.op} ${bandsText} ${freqsText} ${concesionesText}`,
-    );
   }
 
   for (let i = 0; i < antenas.length; i++) {
@@ -2815,6 +2219,7 @@ export function buildDerivedAntenasStructures(
   }
 
   let cachedColocatedSiteIndex: ColocatedSiteIndex | null = null;
+  let cachedSearchIndex: string[] | null = null;
 
   return {
     dataset,
@@ -2832,7 +2237,10 @@ export function buildDerivedAntenasStructures(
     bandCodeMasksById,
     get colocatedSiteIndex(): ColocatedSiteIndex {
       if (cachedColocatedSiteIndex === null) {
-        cachedColocatedSiteIndex = getOrBuildColocatedSiteIndex(antenas);
+        cachedColocatedSiteIndex = getOrBuildColocatedSiteIndex(
+          antenas,
+          assumeSubsetDefensiveFusionFree,
+        );
       }
       return cachedColocatedSiteIndex;
     },
@@ -2840,7 +2248,12 @@ export function buildDerivedAntenasStructures(
     byId,
     byGid,
     byNormalizedGid,
-    searchIndex,
+    get searchIndex(): string[] {
+      if (cachedSearchIndex === null) {
+        cachedSearchIndex = buildAntenasSearchIndex(antenas, bandCodeMasks);
+      }
+      return cachedSearchIndex;
+    },
   };
 }
 
@@ -3000,6 +2413,9 @@ export function mergeLiveDeltaIntoAntenasDataset(
     return baseDataset;
   }
 
+  const baseBandsNormalized =
+    BANDS_NORMALIZED_DATASETS.get(baseDataset) === baseDataset.antenas;
+  const baseCanonicalMeta = getCanonicalFusionMeta(baseDataset);
   const baseAntenas = baseDataset.antenas;
   const mergedAntenas: AntennaRecord[] = [];
   const existingIndexById = new Map<string, number>();
@@ -3007,6 +2423,29 @@ export function mergeLiveDeltaIntoAntenasDataset(
   let anyChanged = false;
   let normalizedBaseLegacyOp = false;
   let removedCount = 0;
+  let orangeMergedGidsChanged = false;
+  let movistarN78Changed = false;
+  let movistarN78Removed = false;
+
+  const trackPatchedFusionImpact = (
+    prev: AntennaRecord,
+    next: AntennaRecord,
+  ): void => {
+    if (!baseCanonicalMeta) return;
+    if (prev.op === 'orange' && prev.mergedGids !== next.mergedGids) {
+      orangeMergedGidsChanged = true;
+    }
+    if (prev.op === 'movistar') {
+      const prevN78 = antennaHasN78Band(prev);
+      const nextN78 = antennaHasN78Band(next);
+      if (prevN78 !== nextN78) {
+        movistarN78Changed = true;
+        if (prevN78 && !nextN78) {
+          movistarN78Removed = true;
+        }
+      }
+    }
+  };
 
   for (let i = 0; i < baseAntenas.length; i++) {
     const rawBaseAnt = baseAntenas[i];
@@ -3070,6 +2509,7 @@ export function mergeLiveDeltaIntoAntenasDataset(
       } else {
         delete updatedRec.mergedGids;
       }
+      trackPatchedFusionImpact(ant, updatedRec);
       mergedAntenas.push(updatedRec);
       anyChanged = true;
     } else {
@@ -3168,7 +2608,7 @@ export function mergeLiveDeltaIntoAntenasDataset(
         isPatchNewerOrEqual(candidate.bandsScannedAt, current.bandsScannedAt)
       ) {
         const mergedGids = candidate.mergedGids ?? current.mergedGids;
-        mergedAntenas[existingIdx] = {
+        const updatedExisting: AntennaRecord = {
           ...current,
           ...(mergedGids !== undefined ? { mergedGids } : {}),
           bandas: candidate.bandas,
@@ -3182,6 +2622,8 @@ export function mergeLiveDeltaIntoAntenasDataset(
             ? { bandsScannedAt: candidate.bandsScannedAt }
             : {}),
         };
+        trackPatchedFusionImpact(current, updatedExisting);
+        mergedAntenas[existingIdx] = updatedExisting;
         anyChanged = true;
       }
       continue;
@@ -3229,7 +2671,7 @@ export function mergeLiveDeltaIntoAntenasDataset(
         bandsPopulatedCount += 1;
       }
     }
-    return {
+    const patchedDataset: AntenasDataset = {
       ...baseDataset,
       updatedAt: nextUpdatedAt,
       total: mergedAntenas.length,
@@ -3239,6 +2681,18 @@ export function mergeLiveDeltaIntoAntenasDataset(
       },
       antenas: mergedAntenas,
     };
+    if (baseBandsNormalized) {
+      BANDS_NORMALIZED_DATASETS.set(patchedDataset, patchedDataset.antenas);
+    }
+    if (baseCanonicalMeta && !orangeMergedGidsChanged && !movistarN78Removed) {
+      CANONICALLY_FUSED_DATASETS.set(patchedDataset, {
+        ...baseCanonicalMeta,
+        antenas: patchedDataset.antenas,
+        subsetDefensiveFusionFree:
+          baseCanonicalMeta.subsetDefensiveFusionFree && !movistarN78Changed,
+      });
+    }
+    return patchedDataset;
   }
 
   let result = rebuildDatasetSummariesWithAntenas(
@@ -3256,40 +2710,147 @@ export function mergeLiveDeltaIntoAntenasDataset(
     result = fuseSameOperatorExactCoordsInDataset(result);
     result = fuseSameOperatorNearbyInDataset(result);
   }
+  if (baseBandsNormalized) {
+    BANDS_NORMALIZED_DATASETS.set(result, result.antenas);
+  }
+  if (baseCanonicalMeta) {
+    if (addedCount === 0 && removedCount > 0 && !normalizedBaseLegacyOp) {
+      if (
+        baseCanonicalMeta.subsetDefensiveFusionFree &&
+        !orangeMergedGidsChanged &&
+        !movistarN78Removed
+      ) {
+        CANONICALLY_FUSED_DATASETS.set(result, {
+          ...baseCanonicalMeta,
+          antenas: result.antenas,
+          subsetDefensiveFusionFree: !movistarN78Changed,
+        });
+      }
+    } else if (
+      (addedCount > 0 || normalizedBaseLegacyOp) &&
+      (!orangeMergedGidsChanged || addedOrange || normalizedBaseLegacyOp)
+    ) {
+      CANONICALLY_FUSED_DATASETS.set(result, {
+        antenas: result.antenas,
+        xferaClean: false,
+        vodafoneClean: baseCanonicalMeta.vodafoneClean,
+        exactCoordClean: true,
+        nearbyClean: false,
+        subsetDefensiveFusionFree: false,
+      });
+    }
+  }
   return result;
 }
 
-export function useAntenasData() {
+export interface UseAntenasDataOptions {
+  enabled?: boolean;
+  enableLiveScanPolling?: boolean;
+}
+
+export interface SharedAntenasDerivedEntry {
+  baseAntenasRef: readonly AntennaRecord[];
+  mergedData: AntenasDataset;
+  derived: DerivedAntenasStructures;
+}
+
+const DERIVED_NO_DELTA_CACHE = new WeakMap<
+  AntenasDataset,
+  SharedAntenasDerivedEntry
+>();
+
+const DERIVED_WITH_DELTA_CACHE = new WeakMap<
+  AntenasDataset,
+  WeakMap<LiveScanMergedDelta, SharedAntenasDerivedEntry>
+>();
+
+function getOrBuildNoDeltaEntry(
+  baseData: AntenasDataset,
+  precomputedFusedBase?: AntenasDataset,
+): SharedAntenasDerivedEntry {
+  const cached = DERIVED_NO_DELTA_CACHE.get(baseData);
+  if (cached && cached.baseAntenasRef === baseData.antenas) {
+    return cached;
+  }
+  const fusedBase = precomputedFusedBase ?? fuseAllSameOperatorInDataset(baseData);
+  const derived = buildDerivedAntenasStructures(fusedBase);
+  const entry: SharedAntenasDerivedEntry = {
+    baseAntenasRef: baseData.antenas,
+    mergedData: fusedBase,
+    derived,
+  };
+  DERIVED_NO_DELTA_CACHE.set(baseData, entry);
+  return entry;
+}
+
+export function getSharedMergedAndDerivedForBaseAndDelta(
+  baseData: AntenasDataset,
+  liveDelta: LiveScanMergedDelta | null | undefined,
+): SharedAntenasDerivedEntry {
+  if (!liveDelta) {
+    return getOrBuildNoDeltaEntry(baseData);
+  }
+
+  let byDelta = DERIVED_WITH_DELTA_CACHE.get(baseData);
+  if (byDelta) {
+    const cached = byDelta.get(liveDelta);
+    if (cached && cached.baseAntenasRef === baseData.antenas) {
+      return cached;
+    }
+  }
+
+  const fusedBase = fuseAllSameOperatorInDataset(baseData);
+  const merged = mergeLiveDeltaIntoAntenasDataset(fusedBase, liveDelta);
+  let entry: SharedAntenasDerivedEntry;
+  if (merged === fusedBase) {
+    entry = getOrBuildNoDeltaEntry(baseData, fusedBase);
+  } else {
+    const derived = buildDerivedAntenasStructures(merged);
+    entry = {
+      baseAntenasRef: baseData.antenas,
+      mergedData: merged,
+      derived,
+    };
+  }
+
+  if (!byDelta) {
+    byDelta = new WeakMap<LiveScanMergedDelta, SharedAntenasDerivedEntry>();
+    DERIVED_WITH_DELTA_CACHE.set(baseData, byDelta);
+  }
+  byDelta.set(liveDelta, entry);
+  return entry;
+}
+
+export function useAntenasData(options?: UseAntenasDataOptions) {
+  const enabled = options?.enabled ?? true;
+  const enableLiveScanPolling = options?.enableLiveScanPolling ?? false;
   const query = useQuery({
     queryKey: ['antenas-dataset'],
     queryFn: importAntenasJsonDataset,
+    enabled,
     staleTime: Infinity,
     gcTime: Infinity,
     retry: 2,
   });
 
-  const liveDelta = useLiveScanDelta();
+  const activeBaseData = enabled ? query.data : undefined;
+  const liveDelta = useLiveScanDelta({
+    enabled: enableLiveScanPolling,
+    referenceUpdatedAt: activeBaseData?.updatedAt ?? null,
+  });
 
-  const mergedData = useMemo(
+  const shared = useMemo(
     () =>
-      query.data
-        ? mergeLiveDeltaIntoAntenasDataset(
-            fuseAllSameOperatorInDataset(query.data),
-            liveDelta,
-          )
-        : undefined,
-    [query.data, liveDelta],
-  );
-
-  const derived = useMemo(
-    () => (mergedData ? buildDerivedAntenasStructures(mergedData) : null),
-    [mergedData],
+      activeBaseData
+        ? getSharedMergedAndDerivedForBaseAndDelta(activeBaseData, liveDelta)
+        : null,
+    [activeBaseData, liveDelta],
   );
 
   return {
     ...query,
-    data: mergedData,
-    derived,
+    data: shared?.mergedData,
+    derived: shared?.derived ?? null,
   };
 }
 
@@ -3347,93 +2908,6 @@ export function resolveLiveSelectedAntenna(
   }
 
   return null;
-}
-
-const BIT_UNMATCHABLE_BAND = 1 << 14;
-
-function buildSelectedRfBandsMask(bands: readonly string[]): number {
-  let mask = 0;
-  for (let i = 0; i < bands.length; i++) {
-    const trimmed = bands[i].trim();
-    if (!trimmed) continue;
-    const bit = classifyFrequencyRangeBits(trimmed) & RF_BAND_BITS_MASK;
-    mask |= bit !== 0 ? bit : BIT_UNMATCHABLE_BAND;
-  }
-  return mask;
-}
-
-function matchesRfBandMask(
-  antMask: number,
-  selectedMask: number,
-  exclusiveBands: boolean,
-): boolean {
-  if (selectedMask === 0) {
-    return true;
-  }
-  if (antMask === 0) {
-    return false;
-  }
-  const hasN28Filter = (selectedMask & BIT_N28) !== 0;
-  if (!exclusiveBands) {
-    const effectiveSelectedMask = hasN28Filter
-      ? selectedMask | BIT_N28_PLUS
-      : selectedMask;
-    return (antMask & effectiveSelectedMask) !== 0;
-  }
-  if (!hasN28Filter) {
-    return antMask === selectedMask;
-  }
-  const hasN28PlusFilter = (selectedMask & BIT_N28_PLUS) !== 0;
-  if (!hasN28PlusFilter) {
-    // En modo "Exclusivamente" con N28 marcado (sin N28+ aparte), N28+ satisface N28
-    const normalizedAntMask =
-      (antMask & BIT_N28_PLUS) !== 0
-        ? (antMask & ~BIT_N28_PLUS) | BIT_N28
-        : antMask;
-    return normalizedAntMask === selectedMask;
-  }
-  // Con N28 y N28+ marcados juntos en "Exclusivamente", N28+ satisface ambos
-  return (
-    (antMask & BIT_N28_PLUS) !== 0 &&
-    (antMask | BIT_N28) === selectedMask
-  );
-}
-
-export type AntennaBandsFilterTarget =
-  | readonly string[]
-  | Pick<AntennaRecord, 'bandas' | 'frecuencias' | 'concesiones'>
-  | undefined;
-
-/**
- * Evalúa si las bandas RF de una antena cumplen el filtro multibanda:
- * - Modo por defecto (`exclusiveBands = false`): unión (OR), basta con tener al menos 1 de las bandas seleccionadas.
- * - Modo `"Exclusivamente"` (`exclusiveBands = true`): coincidencia exacta de conjunto ("ni más ni menos").
- */
-export function matchesAntennaBandsFilter(
-  antOrBands: AntennaBandsFilterTarget,
-  selectedBands: readonly string[],
-  exclusiveBands: boolean,
-): boolean {
-  const selectedMask = buildSelectedRfBandsMask(selectedBands);
-  if (selectedMask === 0) {
-    return true;
-  }
-  if (antOrBands === undefined) {
-    return false;
-  }
-  if (Array.isArray(antOrBands)) {
-    if (antOrBands.length === 0) {
-      return false;
-    }
-    const antMask = computeAntennaRfBandMask({ bandas: antOrBands });
-    return matchesRfBandMask(antMask, selectedMask, exclusiveBands);
-  }
-  const target = antOrBands as Pick<
-    AntennaRecord,
-    'bandas' | 'frecuencias' | 'concesiones'
-  >;
-  const antMask = computeAntennaRfBandMask(target);
-  return matchesRfBandMask(antMask, selectedMask, exclusiveBands);
 }
 
 export interface AntenasFilterInput {
@@ -3507,7 +2981,6 @@ export function filterAntenas({
 }: AntenasFilterInput): AntennaRecord[] {
   if (!derived) return [];
   const { antenas } = derived.dataset;
-  const { searchIndex } = derived;
 
   if (activeOperators.length === 0) return [];
 
@@ -3544,6 +3017,7 @@ export function filterAntenas({
     derived.bandCodeMasks && derived.bandCodeMasks.length === antenas.length
       ? derived.bandCodeMasks
       : null;
+  const searchIndex = matchers.length > 0 ? derived.searchIndex : null;
 
   const result: AntennaRecord[] = [];
   for (let i = 0; i < antenas.length; i++) {
@@ -3567,7 +3041,7 @@ export function filterAntenas({
       }
     }
 
-    if (matchers.length > 0) {
+    if (searchIndex !== null) {
       const hay = searchIndex[i];
       let paddedHay: string | null = null;
       let matchesAll = true;
@@ -3631,34 +3105,6 @@ export function useFilteredAntenas({
   );
 }
 
-/**
- * Calcula el siguiente conjunto de operadoras activas al pulsar una píldora de operadora:
- * - Por defecto (todas las operadoras activas), marcar 1 operadora la selecciona en exclusiva
- *   eliminando todas las demás.
- * - Si ya hay un subconjunto activo, pulsar una operadora inactiva la añade; pulsar una activa
- *   la quita, y si era la última seleccionada se restauran todas las operadoras.
- */
-export function computeNextActiveOperators(
-  prev: readonly OperatorKey[],
-  op: OperatorKey,
-): OperatorKey[] {
-  const allActive =
-    prev.length === OPERATOR_ORDER.length &&
-    OPERATOR_ORDER.every((key) => prev.includes(key));
-
-  if (allActive) {
-    return [op];
-  }
-
-  if (prev.includes(op)) {
-    const next = prev.filter((item) => item !== op);
-    return next.length === 0 ? [...OPERATOR_ORDER] : next;
-  }
-
-  const nextSet = new Set<OperatorKey>([...prev, op]);
-  return OPERATOR_ORDER.filter((key) => nextSet.has(key));
-}
-
 export interface MapFilterFacetCountsInput extends AntenasFilterInput {
   onlyUnicoDeclared?: boolean;
   /**
@@ -3719,7 +3165,6 @@ export function computeMapFilterFacetCounts({
   }
 
   const { antenas } = derived.dataset;
-  const { searchIndex } = derived;
   const hasAnyBands = derived.availableBands.length > 0;
 
   const allOpsSelected =
@@ -3833,6 +3278,7 @@ export function computeMapFilterFacetCounts({
       : null;
 
   const needAntMask = selectedBandsMask !== 0 || bandBitCounts !== null;
+  const searchIndex = matchers.length > 0 ? derived.searchIndex : null;
 
   for (let i = 0; i < antenas.length; i++) {
     const ant = antenas[i];
@@ -3840,7 +3286,7 @@ export function computeMapFilterFacetCounts({
     if (applyUnicoFilter && !unicoDeclaredIds.has(ant.id)) continue;
     if (selectedMunicipality && ant.mun !== selectedMunicipality) continue;
 
-    if (matchers.length > 0) {
+    if (searchIndex !== null) {
       const hay = searchIndex[i];
       let paddedHay: string | null = null;
       let matchesAll = true;

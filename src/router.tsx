@@ -3,22 +3,18 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
 } from '@tanstack/react-router';
 import { NotFoundView, RootLayout } from './components/ui/RootLayout';
-import { validateCnmcSearch } from './hooks/useCnmcData';
-import { validateEliminacionesSearch } from './hooks/useEliminacionesData';
-import {
-  validateNovedadesSearch,
-  type NovedadesRouteSearch,
-} from './hooks/useNovedadesData';
-import { validateUnico5gSearch } from './hooks/useUnico5gData';
 import type { CnmcRouteSearch } from './types/cnmc';
 import type { UnicoRouteSearch } from './types/unico5g';
-import { CnmcView } from './views/CnmcView';
-import { EliminacionesView } from './views/EliminacionesView';
-import { MapaView } from './views/MapaView';
-import { NovedadesView } from './views/NovedadesView';
-import { Unico5gView } from './views/Unico5gView';
+import { validateCnmcSearch } from './utils/cnmcSearch';
+import {
+  validateEliminacionesSearch,
+  validateNovedadesSearch,
+  validateUnico5gSearch,
+  type NovedadesRouteSearch,
+} from './utils/routeSearchValidators';
 
 export type { CnmcRouteSearch, NovedadesRouteSearch, UnicoRouteSearch };
 
@@ -43,6 +39,17 @@ function parseFiniteCoord(raw: unknown, min: number, max: number): number | unde
     return num;
   }
   return undefined;
+}
+
+function renderRoutePendingFallback() {
+  return (
+    <div className="state-center-box" style={{ minHeight: '50vh' }}>
+      <div className="spinner-ring" aria-hidden="true" />
+      <p style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+        Cargando sección…
+      </p>
+    </div>
+  );
 }
 
 const rootRoute = createRootRoute({
@@ -84,35 +91,44 @@ const mapaRoute = createRoute({
     }
     return parsed;
   },
-  component: MapaView,
+  component: lazyRouteComponent(() => import('./views/MapaView'), 'MapaView'),
 });
 
 const novedadesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/novedades',
   validateSearch: validateNovedadesSearch,
-  component: NovedadesView,
+  component: lazyRouteComponent(
+    () => import('./views/NovedadesView'),
+    'NovedadesView',
+  ),
 });
 
 const eliminacionesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/eliminaciones',
   validateSearch: validateEliminacionesSearch,
-  component: EliminacionesView,
+  component: lazyRouteComponent(
+    () => import('./views/EliminacionesView'),
+    'EliminacionesView',
+  ),
 });
 
 const unico5gRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/unico-5g',
   validateSearch: validateUnico5gSearch,
-  component: Unico5gView,
+  component: lazyRouteComponent(
+    () => import('./views/Unico5gView'),
+    'Unico5gView',
+  ),
 });
 
 const cnmcRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/cnmc',
   validateSearch: validateCnmcSearch,
-  component: CnmcView,
+  component: lazyRouteComponent(() => import('./views/CnmcView'), 'CnmcView'),
 });
 
 const routeTree = rootRoute.addChildren([
@@ -127,6 +143,8 @@ export const router = createRouter({
   routeTree,
   history: createHashHistory(),
   defaultPreload: 'intent',
+  defaultPendingComponent: renderRoutePendingFallback,
+  defaultPendingMs: 180,
   scrollRestoration: true,
 });
 

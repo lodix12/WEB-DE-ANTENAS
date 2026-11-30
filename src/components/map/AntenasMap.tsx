@@ -2857,7 +2857,6 @@ export function AntenasMap(props: AntenasMapProps) {
 
         let targetLat = Number(event.lngLat.lat.toFixed(6));
         let targetLon = Number(event.lngLat.lng.toFixed(6));
-        let targetLabel: string | undefined;
 
         if (clickablePointLayers.length > 0) {
           const snappedFeatures = queryFeaturesWithTouchFallback(
@@ -2872,7 +2871,6 @@ export function AntenasMap(props: AntenasMapProps) {
             if (parsedUnico) {
               targetLat = Number(parsedUnico.lat.toFixed(6));
               targetLon = Number(parsedUnico.lon.toFixed(6));
-              targetLabel = `UNICO F${parsedUnico.fase} · ${parsedUnico.mun}`;
             } else {
               const topSnap = snappedFeatures.find(
                 (f) => f.layer.id !== LAYER_UNICO_PROJECTS,
@@ -2884,11 +2882,6 @@ export function AntenasMap(props: AntenasMapProps) {
                 if (snapSite) {
                   targetLat = Number(snapSite.lat.toFixed(6));
                   targetLon = Number(snapSite.lon.toFixed(6));
-                  const opShort =
-                    OPERATOR_META[snapSite.primary.op]?.shortName ?? 'Estación';
-                  targetLabel = snapSite.isMultiOperator
-                    ? `Mástil compartido (${snapSite.operators.length} oper.)`
-                    : `${opShort} #${snapSite.primary.gid}`;
                 } else if (topSnap.geometry.type === 'Point') {
                   targetLon = Number(topSnap.geometry.coordinates[0].toFixed(6));
                   targetLat = Number(topSnap.geometry.coordinates[1].toFixed(6));
@@ -2901,7 +2894,6 @@ export function AntenasMap(props: AntenasMapProps) {
         const newPoint: MeasurePoint = {
           lat: targetLat,
           lon: targetLon,
-          label: targetLabel,
         };
 
         const nextPts = appendMeasurePointWithLimit(

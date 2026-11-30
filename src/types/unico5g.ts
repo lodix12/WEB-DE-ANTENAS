@@ -103,14 +103,11 @@ export interface UnicoDeclaredSummary {
 }
 
 export interface UnicoDataset {
-  schemaVersion: number;
-  program: string;
   updatedAt: string;
   declaredUpdatedAt?: string;
   total: number;
   fase1Total: number;
   fase2Total: number;
-  fase2ProjectsTotal: number;
   operators: Record<UnicoOperatorKey, UnicoOperatorDatasetSummary>;
   antenas: UnicoAntennaRecord[];
   declaredMasks?: number[];

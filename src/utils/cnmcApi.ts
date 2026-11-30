@@ -565,24 +565,6 @@ export function readCnmcDatasetFromCache(
   }
 }
 
-export function readCnmcCachedPeriodSummary(
-  storage: Storage | null = getStorage(),
-): { periodo: string; maxYear: number | null } | null {
-  const cached = readCnmcDatasetFromCache(storage);
-  if (!cached) return null;
-  let maxYear: number | null = null;
-  for (let i = 0; i < cached.records.length; i++) {
-    const y = cached.records[i].anno;
-    if (maxYear === null || y > maxYear) {
-      maxYear = y;
-    }
-  }
-  return {
-    periodo: cached.metadata.periodo,
-    maxYear,
-  };
-}
-
 function payloadRecencyScore(payload: CnmcDatasetPayload): string {
   return (
     payload.metadata.metadataModified ||

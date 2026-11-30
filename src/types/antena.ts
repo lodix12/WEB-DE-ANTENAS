@@ -180,6 +180,8 @@ export interface EliminacionRecord {
   scannedAt: string;
   /** Fecha formateada en Dia/Mes/Año y hora exacta (Europe/Madrid): "DD/MM/YYYY HH:MM:SS" */
   fecha: string;
+  /** Indica si la antena aún existe en el censo oficial vigente (precalculado en eliminaciones.json) */
+  stillExistsInCensus?: boolean;
 }
 
 export interface EliminacionesDataset {
@@ -355,6 +357,9 @@ const XFERA_LEGAL_ENTITY_TOKENS = [
   'TELECABLE',
 ] as const;
 
+const XFERA_LEGAL_ENTITY_CACHE = new Map<string, boolean>();
+const XFERA_LEGAL_ENTITY_CACHE_MAX_SIZE = 512;
+
 const VALID_OPERATOR_KEYS = new Set<string>(OPERATOR_ORDER);
 
 /**
@@ -363,16 +368,26 @@ const VALID_OPERATOR_KEYS = new Set<string>(OPERATOR_ORDER);
  */
 export function isXferaLegalEntity(opRaw: string): boolean {
   if (typeof opRaw !== 'string' || !opRaw) return false;
+  const cached = XFERA_LEGAL_ENTITY_CACHE.get(opRaw);
+  if (cached !== undefined) {
+    return cached;
+  }
   const upperAscii = opRaw
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toUpperCase();
+  let matched = false;
   for (let i = 0; i < XFERA_LEGAL_ENTITY_TOKENS.length; i++) {
     if (upperAscii.includes(XFERA_LEGAL_ENTITY_TOKENS[i])) {
-      return true;
+      matched = true;
+      break;
     }
   }
-  return false;
+  if (XFERA_LEGAL_ENTITY_CACHE.size >= XFERA_LEGAL_ENTITY_CACHE_MAX_SIZE) {
+    XFERA_LEGAL_ENTITY_CACHE.clear();
+  }
+  XFERA_LEGAL_ENTITY_CACHE.set(opRaw, matched);
+  return matched;
 }
 
 /**
@@ -919,11 +934,4 @@ export function getDetalleEstacionUrl(
     emplazamiento: antena.gid,
   });
   return `${base}?${params.toString()}`;
-}
-
-export function getFullAddress(
-  antena: Pick<AntennaRecord, 'dir' | 'mun' | 'prov'>,
-): string {
-  const parts = [antena.dir, [antena.mun, antena.prov].filter(Boolean).join(', ')].filter(Boolean);
-  return parts.join(' · ');
 }

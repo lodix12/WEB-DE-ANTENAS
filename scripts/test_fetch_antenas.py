@@ -7436,8 +7436,1029 @@ class FetchAntenasUnitTests(unittest.TestCase):
                 real_doc["crawlStats"].get("sameOperatorNearbyFusedDuplicates", 0), 0
             )
 
+    def test_package_a1_dead_symbols_removed_from_fetch_antenas(self) -> None:
+        self.assertFalse(hasattr(fa, "VODAFONE_DEDUP_DISTANCE_M"))
+        self.assertFalse(hasattr(fa, "_extract_record_ranges_for_gid"))
+        self.assertFalse(hasattr(fa, "_novedad_sort_key"))
+
+    def test_still_exists_in_census_by_id_gid_merged_gids_and_merge_refresh(self) -> None:
+        census_antenas = [
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - 1001",
+                "gid": "1001",
+                "mergedGids": ["1001", "1001_MERGED"],
+            },
+            {
+                "id": "VODAFONE ESPAÑA, S.A.U. - 2002",
+                "gid": "2002",
+            },
+        ]
+        by_id, by_gid = fa._build_census_id_and_gid_sets(census_antenas)
+        self.assertEqual(
+            by_id,
+            {"ORANGE ESPAGNE, S.A.U. - 1001", "VODAFONE ESPAÑA, S.A.U. - 2002"},
+        )
+        self.assertEqual(by_gid, {"1001", "1001_MERGED", "2002"})
+        # Acepta también el dict completo de AntenasDataset
+        self.assertEqual(
+            fa._build_census_id_and_gid_sets({"antenas": census_antenas}),
+            (by_id, by_gid),
+        )
+
+        rows = [
+            {
+                "id": "del-1-by-id",
+                "tipo": "frecuencia",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "codigo": "NO_MATCH_GID",
+                "antennaId": "ORANGE ESPAGNE, S.A.U. - 1001",
+                "scannedAt": "2026-11-29T10:00:00Z",
+                "fecha": "29/11/2026 11:00:00",
+                "scanId": "scan-2",
+            },
+            {
+                "id": "del-2-by-gid",
+                "tipo": "frecuencia",
+                "op": "vodafone",
+                "opRaw": "VODAFONE ESPAÑA, S.A.U.",
+                "codigo": "2002",
+                "antennaId": "OLD_ID_CHANGED",
+                "scannedAt": "2026-11-29T10:00:00Z",
+                "fecha": "29/11/2026 11:00:00",
+                "scanId": "scan-2",
+            },
+            {
+                "id": "del-3-by-merged-gid",
+                "tipo": "frecuencia",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "codigo": "1001_MERGED",
+                "antennaId": "OLD_PRE_FUSION_ID",
+                "scannedAt": "2026-11-29T10:00:00Z",
+                "fecha": "29/11/2026 11:00:00",
+                "scanId": "scan-2",
+            },
+            {
+                "id": "del-4-absent",
+                "tipo": "antena",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "codigo": "9999",
+                "antennaId": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 9999",
+                "scannedAt": "2026-11-29T10:00:00Z",
+                "fecha": "29/11/2026 11:00:00",
+                "scanId": "scan-2",
+            },
+        ]
+
+        # Retrocompatibilidad: sin census_antenas no añade stillExistsInCensus
+        legacy_doc = fa.build_eliminaciones_dataset(rows, scan_id="scan-2")
+        for row in legacy_doc["eliminaciones"]:
+            self.assertNotIn("stillExistsInCensus", row)
+
+        # Con census_antenas calcula exacto id / gid / mergedGids / ausente
+        annotated_doc = fa.build_eliminaciones_dataset(
+            rows, scan_id="scan-2", census_antenas=census_antenas
+        )
+        flags = {
+            r["id"]: r["stillExistsInCensus"] for r in annotated_doc["eliminaciones"]
+        }
+        self.assertEqual(
+            flags,
+            {
+                "del-1-by-id": True,
+                "del-2-by-gid": True,
+                "del-3-by-merged-gid": True,
+                "del-4-absent": False,
+            },
+        )
+        # No muta los dicts de entrada
+        self.assertTrue(all("stillExistsInCensus" not in r for r in rows))
+
+        # annotate_eliminaciones_census_presence actualiza si cambia el censo
+        shrunk_census = [census_antenas[0]]  # desaparece 2002
+        refreshed = fa.annotate_eliminaciones_census_presence(annotated_doc, shrunk_census)
+        refreshed_flags = {
+            r["id"]: r["stillExistsInCensus"] for r in refreshed["eliminaciones"]
+        }
+        self.assertEqual(
+            refreshed_flags,
+            {
+                "del-1-by-id": True,
+                "del-2-by-gid": False,
+                "del-3-by-merged-gid": True,
+                "del-4-absent": False,
+            },
+        )
+
+        # merge_eliminaciones_files refresca stillExistsInCensus incluso con archivos idénticos
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            target_path = tmp / "eliminaciones.json"
+            incoming_path = tmp / "incoming_eliminaciones.json"
+            antenas_path = tmp / "antenas.json"
+            fa.write_eliminaciones_dataset(legacy_doc, target_path)
+            fa.write_eliminaciones_dataset(legacy_doc, incoming_path)
+            self.assertEqual(target_path.read_bytes(), incoming_path.read_bytes())
+            antenas_path.write_text(
+                json.dumps({"updatedAt": "2026-11-29T12:00:00Z", "total": 1, "antenas": shrunk_census}),
+                encoding="utf-8",
+            )
+
+            # Vía CLI --merge-eliminaciones-from + --output explícito
+            rc = fa.main(
+                [
+                    "--merge-eliminaciones-from",
+                    str(incoming_path),
+                    "--eliminaciones-output",
+                    str(target_path),
+                    "--output",
+                    str(antenas_path),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            merged_reloaded = json.loads(target_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                {r["id"]: r["stillExistsInCensus"] for r in merged_reloaded["eliminaciones"]},
+                {
+                    "del-1-by-id": True,
+                    "del-2-by-gid": False,
+                    "del-3-by-merged-gid": True,
+                    "del-4-absent": False,
+                },
+            )
+
+    def test_compute_latest_scan_count_ts_parity_edge_cases(self) -> None:
+        # 1) None / baseline siempre devuelve 0
+        self.assertEqual(fa._compute_latest_scan_count(None, "novedades"), 0)
+        self.assertEqual(
+            fa._compute_latest_scan_count(
+                {
+                    "isBaselineScan": True,
+                    "total": 12,
+                    "scanId": "scan-1",
+                    "novedades": [
+                        {"id": "n1", "tipo": "antena", "scanId": "scan-1"},
+                    ],
+                },
+                "novedades",
+            ),
+            0,
+        )
+
+        # 2) Filas vacías con isBaselineScan=False recurren a max(0, total)
+        self.assertEqual(
+            fa._compute_latest_scan_count(
+                {"isBaselineScan": False, "total": 7, "novedades": []},
+                "novedades",
+            ),
+            7,
+        )
+        self.assertEqual(
+            fa._compute_latest_scan_count(
+                {"isBaselineScan": False, "total": -3, "eliminaciones": []},
+                "eliminaciones",
+            ),
+            0,
+        )
+
+        # 3) scanId coincidente (latestScanCount > 0 vs == 0)
+        doc_with_latest = {
+            "isBaselineScan": False,
+            "scanId": "scan-2",
+            "previousScanAt": "2026-11-28T23:50:19Z",
+            "total": 4,
+            "novedades": [
+                {"id": "a", "tipo": "antena", "scanId": "scan-2", "scannedAt": "2026-11-29T23:49:28Z"},
+                {"id": "b", "tipo": "frecuencia", "scanId": "scan-2", "scannedAt": "2026-11-29T23:49:28Z"},
+                {"id": "c", "tipo": "antena", "scanId": "scan-1", "scannedAt": "2026-11-29T23:49:28Z"},
+                {"id": "d", "tipo": "otro_invalido", "scanId": "scan-2", "scannedAt": "2026-11-29T23:49:28Z"},
+            ],
+        }
+        self.assertEqual(fa._compute_latest_scan_count(doc_with_latest, "novedades"), 2)
+
+        doc_zero_latest = {
+            "isBaselineScan": False,
+            "scanId": "scan-3",
+            "previousScanAt": "2026-11-28T23:50:19Z",
+            "total": 2,
+            "eliminaciones": [
+                {"id": "e1", "tipo": "antena", "scanId": "scan-1", "scannedAt": "2026-11-27T10:00:00Z"},
+                {"id": "e2", "tipo": "frecuencia", "scanId": "scan-2", "scannedAt": "2026-11-28T10:00:00Z"},
+            ],
+        }
+        self.assertEqual(fa._compute_latest_scan_count(doc_zero_latest, "eliminaciones"), 0)
+
+        # 4) Fallback por scannedAt vs previousScanAt cuando la fila no trae scanId
+        doc_ts_fallback = {
+            "isBaselineScan": False,
+            "scanId": "scan-2",
+            "previousScanAt": "2026-11-28T12:00:00Z",
+            "total": 3,
+            "eliminaciones": [
+                {"id": "e1", "tipo": "antena", "scannedAt": "2026-11-28T12:00:01Z"},
+                {"id": "e2", "tipo": "frecuencia", "scannedAt": "2026-11-28T12:00:00Z"},
+                {"id": "e3", "tipo": "frecuencia", "scannedAt": "2026-11-28T11:59:59Z"},
+            ],
+        }
+        self.assertEqual(fa._compute_latest_scan_count(doc_ts_fallback, "eliminaciones"), 1)
+
+        # 5) Sin scanId ni marcas temporales válidas -> True (paridad TS)
+        doc_no_markers = {
+            "isBaselineScan": False,
+            "scanId": "",
+            "previousScanAt": None,
+            "total": 2,
+            "novedades": [
+                {"id": "x1", "tipo": "antena"},
+                {"id": "x2", "tipo": "frecuencia"},
+            ],
+        }
+        self.assertEqual(fa._compute_latest_scan_count(doc_no_markers, "novedades"), 2)
+
+    def test_build_and_write_dataset_meta_and_cli_build_meta(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            antenas_path = tmp / "antenas.json"
+            novedades_path = tmp / "novedades.json"
+            eliminaciones_path = tmp / "eliminaciones.json"
+            unico_path = tmp / "unico-5g.json"
+            meta_path = tmp / "meta.json"
+
+            antenas_doc = {
+                "updatedAt": "2026-11-29T23:49:28Z",
+                "total": 2,
+                "antenas": [
+                    {"id": "OP - 101", "gid": "101", "mergedGids": ["101", "101B"]},
+                    {"id": "OP - 102", "gid": "102"},
+                ],
+            }
+            novedades_doc = {
+                "updatedAt": "2026-11-29T23:49:28Z",
+                "scanId": "scan-99",
+                "previousScanAt": "2026-11-28T23:00:00Z",
+                "isBaselineScan": False,
+                "total": 3,
+                "novedades": [
+                    {"id": "n1", "tipo": "antena", "scanId": "scan-99"},
+                    {"id": "n2", "tipo": "frecuencia", "scanId": "scan-99"},
+                    {"id": "n3", "tipo": "antena", "scanId": "scan-98"},
+                ],
+            }
+            eliminaciones_doc = {
+                "updatedAt": "2026-11-29T23:49:28Z",
+                "scanId": "scan-99",
+                "previousScanAt": "2026-11-28T23:00:00Z",
+                "isBaselineScan": False,
+                "total": 2,
+                "antenasEliminadas": 1,
+                "frecuenciasEliminadas": 1,
+                "eliminaciones": [
+                    {
+                        "id": "e1",
+                        "tipo": "frecuencia",
+                        "op": "orange",
+                        "opRaw": "ORANGE",
+                        "codigo": "101B",
+                        "antennaId": "OLD",
+                        "scanId": "scan-99",
+                    },
+                    {
+                        "id": "e2",
+                        "tipo": "antena",
+                        "op": "vodafone",
+                        "opRaw": "VODAFONE",
+                        "codigo": "999",
+                        "antennaId": "VF - 999",
+                        "scanId": "scan-98",
+                    },
+                ],
+            }
+            unico_doc = {
+                "total": 9291,
+                "declaredUpdatedAt": "2026-11-29T23:49:28Z",
+                "antenas": [],
+            }
+
+            antenas_path.write_text(json.dumps(antenas_doc), encoding="utf-8")
+            novedades_path.write_text(json.dumps(novedades_doc), encoding="utf-8")
+            eliminaciones_path.write_text(json.dumps(eliminaciones_doc), encoding="utf-8")
+            unico_path.write_text(json.dumps(unico_doc), encoding="utf-8")
+
+            # 1) Llamada directa a build_and_write_dataset_meta
+            written = fa.build_and_write_dataset_meta(
+                meta_path,
+                antenas_path=antenas_path,
+                novedades_path=novedades_path,
+                eliminaciones_path=eliminaciones_path,
+                unico_path=unico_path,
+                generated_at="2026-11-30T10:00:00Z",
+            )
+            self.assertFalse(meta_path.with_name(meta_path.name + ".tmp").exists())
+            raw_text = meta_path.read_text(encoding="utf-8")
+            self.assertNotIn("\n", raw_text)
+            self.assertEqual(
+                written,
+                {
+                    "schemaVersion": 1,
+                    "generatedAt": "2026-11-30T10:00:00Z",
+                    "antenas": {"total": 2, "updatedAt": "2026-11-29T23:49:28Z"},
+                    "novedades": {"latestScanCount": 2, "updatedAt": "2026-11-29T23:49:28Z"},
+                    "eliminaciones": {"latestScanCount": 1, "updatedAt": "2026-11-29T23:49:28Z"},
+                    "unico5g": {"total": 9291, "declaredUpdatedAt": "2026-11-29T23:49:28Z"},
+                },
+            )
+            self.assertEqual(json.loads(raw_text), written)
+
+            # 1b) Idempotencia: re-ejecutar sin cambios preserva generatedAt y bytes exactos
+            idempotent = fa.build_and_write_dataset_meta(
+                meta_path,
+                antenas_path=antenas_path,
+                novedades_path=novedades_path,
+                eliminaciones_path=eliminaciones_path,
+                unico_path=unico_path,
+            )
+            self.assertEqual(idempotent, written)
+            self.assertEqual(meta_path.read_text(encoding="utf-8"), raw_text)
+
+            # 2) Preservación de bloques existentes al actualizar parcialmente
+            partial = fa.build_and_write_dataset_meta(
+                meta_path,
+                unico_doc={"total": 50, "declaredUpdatedAt": None},
+                generated_at="2026-11-30T11:00:00Z",
+            )
+            self.assertEqual(partial["antenas"], written["antenas"])
+            self.assertEqual(partial["novedades"], written["novedades"])
+            self.assertEqual(partial["eliminaciones"], written["eliminaciones"])
+            self.assertEqual(partial["unico5g"], {"total": 50, "declaredUpdatedAt": None})
+
+            # 3) Modo CLI --build-meta + --refresh-eliminaciones-census
+            rc = fa.main(
+                [
+                    "--build-meta",
+                    "--refresh-eliminaciones-census",
+                    "--output",
+                    str(antenas_path),
+                    "--novedades-output",
+                    str(novedades_path),
+                    "--eliminaciones-output",
+                    str(eliminaciones_path),
+                    "--unico-output",
+                    str(unico_path),
+                    "--meta-output",
+                    str(meta_path),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            reloaded_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            self.assertEqual(reloaded_meta["schemaVersion"], 1)
+            self.assertEqual(reloaded_meta["antenas"]["total"], 2)
+            self.assertEqual(reloaded_meta["novedades"]["latestScanCount"], 2)
+            self.assertEqual(reloaded_meta["eliminaciones"]["latestScanCount"], 1)
+            self.assertEqual(reloaded_meta["unico5g"]["total"], 9291)
+            self.assertEqual(
+                reloaded_meta["unico5g"]["declaredUpdatedAt"],
+                "2026-11-29T23:49:28Z",
+            )
+
+            reloaded_elim = json.loads(eliminaciones_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                {r["id"]: r["stillExistsInCensus"] for r in reloaded_elim["eliminaciones"]},
+                {"e1": True, "e2": False},
+            )
+
+            # 4) --meta-output durante ejecución de escaneo completo (sample mockeado)
+            meta_crawl_path = tmp / "meta_crawl.json"
+            sample_crawl_doc = {
+                "updatedAt": "2026-11-30T12:00:00Z",
+                "sourceUrl": fa.PORTAL_SOURCE_URL,
+                "total": 2,
+                "crawlStats": {
+                    "requestsCount": 1,
+                    "durationSeconds": 0.1,
+                    "gridBoxesVisited": 1,
+                    "subdividedBoxes": 0,
+                    "zoomParam": 7,
+                    "delaySeconds": 0.0,
+                    "isPartialSeed": True,
+                    "bandsPopulatedCount": 0,
+                },
+                "operators": {},
+                "provinces": {},
+                "antenas": antenas_doc["antenas"],
+            }
+            with mock.patch.object(
+                fa.InfoantenasCrawler, "crawl", return_value=sample_crawl_doc
+            ):
+                rc_crawl = fa.main(
+                    [
+                        "--region",
+                        "sample",
+                        "--output",
+                        str(antenas_path),
+                        "--novedades-output",
+                        str(novedades_path),
+                        "--eliminaciones-output",
+                        str(eliminaciones_path),
+                        "--unico-output",
+                        str(unico_path),
+                        "--skip-unico-sync",
+                        "--meta-output",
+                        str(meta_crawl_path),
+                        "--delay",
+                        "0",
+                    ]
+                )
+            self.assertEqual(rc_crawl, 0)
+            self.assertTrue(meta_crawl_path.exists())
+            crawl_meta = json.loads(meta_crawl_path.read_text(encoding="utf-8"))
+            self.assertEqual(crawl_meta["antenas"]["total"], 2)
+            self.assertEqual(crawl_meta["antenas"]["updatedAt"], "2026-11-30T12:00:00Z")
+
+            # 5) --enrich-bands-only con --meta-output escribe meta.json y anota stillExistsInCensus
+            meta_enrich_path = tmp / "meta_enrich.json"
+            with mock.patch.object(fa.BandEnricher, "enrich_dataset", return_value=None):
+                rc_enrich = fa.main(
+                    [
+                        "--enrich-bands-only",
+                        "--input",
+                        str(antenas_path),
+                        "--output",
+                        str(antenas_path),
+                        "--novedades-output",
+                        str(novedades_path),
+                        "--eliminaciones-output",
+                        str(eliminaciones_path),
+                        "--unico-output",
+                        str(unico_path),
+                        "--skip-unico-sync",
+                        "--meta-output",
+                        str(meta_enrich_path),
+                        "--delay",
+                        "0",
+                    ]
+                )
+            self.assertEqual(rc_enrich, 0)
+            self.assertTrue(meta_enrich_path.exists())
+            enrich_meta = json.loads(meta_enrich_path.read_text(encoding="utf-8"))
+            self.assertEqual(enrich_meta["schemaVersion"], 1)
+            self.assertEqual(enrich_meta["antenas"]["total"], 2)
+            reloaded_after_enrich = json.loads(eliminaciones_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                {r["id"]: r["stillExistsInCensus"] for r in reloaded_after_enrich["eliminaciones"]},
+                {"e1": True, "e2": False},
+            )
+
+    def test_ci_workflow_updates_meta_and_eliminaciones_census_in_both_parts(self) -> None:
+        workflow_path = (
+            Path(__file__).resolve().parent.parent
+            / ".github"
+            / "workflows"
+            / "update-and-deploy.yml"
+        )
+        if not workflow_path.exists():
+            self.skipTest("Workflow CI no disponible")
+        src = workflow_path.read_text(encoding="utf-8")
+        p1_start = src.index("  scan-part-1:")
+        p2_start = src.index("  scan-part-2:")
+        deploy_start = src.index("  build-and-deploy:")
+        for block_name, block in (
+            ("scan-part-1", src[p1_start:p2_start]),
+            ("scan-part-2", src[p2_start:deploy_start]),
+        ):
+            with self.subTest(job=block_name):
+                self.assertIn("--meta-output public/data/meta.json", block)
+                self.assertRegex(
+                    block,
+                    r"--merge-eliminaciones-from(?:[^\n]|\\\n)*--output public/data/antenas\.json",
+                )
+                self.assertRegex(
+                    block,
+                    r"scripts/build_unico_5g\.py(?:[^\n]|\\\n)*--sync-antenas",
+                )
+                self.assertRegex(
+                    block,
+                    r"scripts/fetch_antenas\.py(?:[^\n]|\\\n)*--build-meta(?:[^\n]|\\\n)*--meta-output public/data/meta\.json",
+                )
+                self.assertRegex(
+                    block,
+                    r"git\s+checkout\s+--(?:[^\n]|\\\n)*public/data/meta\.json",
+                )
+                self.assertRegex(
+                    block,
+                    r"git\s+add\b(?:[^\n]|\\\n)*public/data/unico-5g\.json",
+                )
+                self.assertRegex(
+                    block,
+                    r"git\s+add\b(?:[^\n]|\\\n)*public/data/meta\.json",
+                )
+
+    def test_public_meta_and_eliminaciones_census_consistency(self) -> None:
+        data_dir = Path(__file__).resolve().parent.parent / "public" / "data"
+        meta_path = data_dir / "meta.json"
+        antenas_path = data_dir / "antenas.json"
+        novedades_path = data_dir / "novedades.json"
+        eliminaciones_path = data_dir / "eliminaciones.json"
+        unico_path = data_dir / "unico-5g.json"
+        if not all(
+            p.exists()
+            for p in (meta_path, antenas_path, novedades_path, eliminaciones_path, unico_path)
+        ):
+            self.skipTest("Datasets públicos no disponibles en disco")
+
+        meta_raw = meta_path.read_bytes()
+        self.assertLess(len(meta_raw), 1024)
+        meta = json.loads(meta_raw.decode("utf-8"))
+        antenas = json.loads(antenas_path.read_text(encoding="utf-8"))
+        novedades = json.loads(novedades_path.read_text(encoding="utf-8"))
+        eliminaciones = json.loads(eliminaciones_path.read_text(encoding="utf-8"))
+        unico = json.loads(unico_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(meta.get("schemaVersion"), 1)
+        self.assertTrue(isinstance(meta.get("generatedAt"), str) and meta["generatedAt"])
+        self.assertEqual(
+            meta.get("antenas"),
+            {"total": antenas["total"], "updatedAt": antenas["updatedAt"]},
+        )
+        self.assertEqual(
+            meta.get("novedades"),
+            {
+                "latestScanCount": fa._compute_latest_scan_count(novedades, "novedades"),
+                "updatedAt": novedades["updatedAt"],
+            },
+        )
+        self.assertEqual(
+            meta.get("eliminaciones"),
+            {
+                "latestScanCount": fa._compute_latest_scan_count(
+                    eliminaciones, "eliminaciones"
+                ),
+                "updatedAt": eliminaciones["updatedAt"],
+            },
+        )
+        self.assertEqual(
+            meta.get("unico5g"),
+            {
+                "total": unico["total"],
+                "declaredUpdatedAt": unico.get("declaredUpdatedAt"),
+            },
+        )
+
+        # Verificar que cada fila de eliminaciones.json tiene stillExistsInCensus exacto
+        by_id, by_gid = fa._build_census_id_and_gid_sets(antenas)
+        for row in eliminaciones["eliminaciones"]:
+            self.assertIn("stillExistsInCensus", row)
+            self.assertIsInstance(row["stillExistsInCensus"], bool)
+            expected_exists = bool(
+                (str(row.get("antennaId") or "").strip() in by_id)
+                or (str(row.get("codigo") or "").strip() in by_gid)
+            )
+            self.assertEqual(
+                row["stillExistsInCensus"],
+                expected_exists,
+                msg=f"Discrepancia stillExistsInCensus en {row.get('id')}",
+            )
+
+    def test_prepare_eliminaciones_writer_and_main_reflect_band_enricher_topology_mutations(
+        self,
+    ) -> None:
+        # 1) Prueba unitaria directa de _prepare_eliminaciones_writer(..., census_antenas=dataset):
+        #    comprueba que el closure lee dataset["antenas"] dinámicamente tras:
+        #    (a) split Movistar N78 (rec.pop("mergedGids", None) in-place + reasignación de dataset["antenas"])
+        #    (b) re-fusión que absorbe una estación y elimina su antennaId del censo final
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            elim_path = tmp / "eliminaciones.json"
+
+            split_rec_before = {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2891001",
+                "gid": "2891001",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "mergedGids": ["2891001", "2891002"],
+            }
+            refuse_primary = {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2892001",
+                "gid": "2892001",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+            }
+            refuse_absorbed = {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2892002",
+                "gid": "2892002",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+            }
+            dataset: dict[str, object] = {
+                "updatedAt": "2026-11-30T10:00:00Z",
+                "total": 3,
+                "antenas": [split_rec_before, refuse_primary, refuse_absorbed],
+            }
+
+            initial_elim_doc = fa.build_eliminaciones_dataset(
+                [
+                    {
+                        "id": "e-split-sibling",
+                        "tipo": "frecuencia",
+                        "op": "movistar",
+                        "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                        "codigo": "2891002",
+                        "antennaId": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2891002",
+                        "scannedAt": "2026-11-29T10:00:00Z",
+                        "fecha": "29/11/2026 11:00:00",
+                        "scanId": "scan-prev",
+                    },
+                    {
+                        "id": "e-absorbed-id-only",
+                        "tipo": "frecuencia",
+                        "op": "movistar",
+                        "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                        "codigo": "NO-MATCH-GID",
+                        "antennaId": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2892002",
+                        "scannedAt": "2026-11-29T10:00:00Z",
+                        "fecha": "29/11/2026 11:00:00",
+                        "scanId": "scan-prev",
+                    },
+                    {
+                        "id": "e-absorbed-by-gid",
+                        "tipo": "frecuencia",
+                        "op": "movistar",
+                        "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                        "codigo": "2892002",
+                        "antennaId": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2892002",
+                        "scannedAt": "2026-11-29T10:00:00Z",
+                        "fecha": "29/11/2026 11:00:00",
+                        "scanId": "scan-prev",
+                    },
+                ],
+                scan_id="scan-prev",
+                updated_at="2026-11-29T10:05:00Z",
+            )
+            fa.write_eliminaciones_dataset(initial_elim_doc, elim_path)
+
+            elim_writer = fa._prepare_eliminaciones_writer(
+                eliminaciones_output=elim_path,
+                eliminaciones_mode="append",
+                skip_novedades=False,
+                scan_id="scan-topo",
+                previous_scan_at="2026-11-29T10:05:00Z",
+                census_antenas=dataset,
+            )
+            self.assertIsNotNone(elim_writer)
+            assert elim_writer is not None
+
+            # Antes de la mutación, los 3 existen (2891002 en mergedGids; 2892002 por id y gid)
+            pre_flags = {
+                r["id"]: r["stillExistsInCensus"]
+                for r in json.loads(elim_path.read_text(encoding="utf-8"))["eliminaciones"]
+            }
+            self.assertEqual(
+                pre_flags,
+                {
+                    "e-split-sibling": True,
+                    "e-absorbed-id-only": True,
+                    "e-absorbed-by-gid": True,
+                },
+            )
+
+            # Simular mutación exacta de BandEnricher:
+            # 1) rec.pop("mergedGids", None) in-place sobre el registro de la lista antigua
+            # 2) reasignación de dataset["antenas"] con hermano dividido + estación absorbida
+            split_rec_before.pop("mergedGids", None)
+            rebuilt_antenas = [
+                dict(split_rec_before),
+                {
+                    "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2891002",
+                    "gid": "2891002",
+                    "op": "movistar",
+                    "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                },
+                {
+                    **refuse_primary,
+                    "mergedGids": ["2892001", "2892002"],
+                },
+            ]
+            dataset["antenas"] = rebuilt_antenas
+
+            elim_writer([])
+            post_flags = {
+                r["id"]: r["stillExistsInCensus"]
+                for r in json.loads(elim_path.read_text(encoding="utf-8"))["eliminaciones"]
+            }
+            self.assertEqual(
+                post_flags,
+                {
+                    "e-split-sibling": True,
+                    "e-absorbed-id-only": False,
+                    "e-absorbed-by-gid": True,
+                },
+            )
+
+        # 2) Integración real end-to-end vía main() en AMBOS caminos (--enrich-bands-only y crawl --fetch-bands)
+        #    con BandEnricher ejecutando split Movistar N78 real y re-fusión post-enriquecimiento real.
+        class _FakeResp:
+            def __init__(self, body: bytes) -> None:
+                self._body = body
+
+            def read(self) -> bytes:
+                return self._body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_: object) -> None:
+                return None
+
+        html_by_gid = {
+            "2891001": (
+                "<html><body><h2>CARACTERISTICAS TECNICAS</h2><table>"
+                "<tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>"
+                "<tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>M1</td><td>778.00 - 788.00</td></tr>"
+                "<tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>M2</td><td>3460.00 - 3600.00</td></tr>"
+                "</table></body></html>"
+            ),
+            "2891002": (
+                "<html><body><h2>CARACTERISTICAS TECNICAS</h2><table>"
+                "<tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>"
+                "<tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>M3</td><td>3460.00 - 3600.00</td></tr>"
+                "</table></body></html>"
+            ),
+            "2892001": (
+                "<html><body><h2>CARACTERISTICAS TECNICAS</h2><table>"
+                "<tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>"
+                "<tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>M4</td><td>3460.00 - 3600.00</td></tr>"
+                "</table></body></html>"
+            ),
+            "2892002": (
+                "<html><body><h2>CARACTERISTICAS TECNICAS</h2><table>"
+                "<tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>"
+                "<tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>M5</td><td>935.10 - 949.90</td></tr>"
+                "</table></body></html>"
+            ),
+        }
+
+        def _fake_urlopen(req: object, timeout: float = 30.0) -> _FakeResp:
+            url = getattr(req, "full_url", str(req))
+            for gid, html in html_by_gid.items():
+                if f"emplazamiento={gid}" in url:
+                    return _FakeResp(html.encode("iso-8859-1"))
+            raise AssertionError(f"URL inesperada en prueba de topología: {url}")
+
+        def _make_topology_dataset() -> dict[str, object]:
+            return {
+                "updatedAt": "2026-11-30T10:00:00Z",
+                "sourceUrl": fa.PORTAL_SOURCE_URL,
+                "total": 3,
+                "crawlStats": {
+                    "requestsCount": 1,
+                    "durationSeconds": 0.1,
+                    "gridBoxesVisited": 1,
+                    "subdividedBoxes": 0,
+                    "zoomParam": 7,
+                    "delaySeconds": 0.0,
+                    "isPartialSeed": True,
+                    "exactCoordFusedDuplicates": 1,
+                    "bandsPopulatedCount": 3,
+                },
+                "operators": {},
+                "provinces": {},
+                "antenas": [
+                    {
+                        "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2891001",
+                        "gid": "2891001",
+                        "op": "movistar",
+                        "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                        "lat": 40.460000,
+                        "lon": -3.680000,
+                        "dir": "CL SERRANO 50",
+                        "mun": "MADRID",
+                        "prov": "MADRID",
+                        "mergedGids": ["2891001", "2891002"],
+                        "bandas": ["700 MHz", "3500 MHz"],
+                        "frecuencias": ["778.00 - 788.00", "3460.00 - 3600.00"],
+                        "concesiones": [
+                            {"ref": "M1", "freq": "778.00 - 788.00"},
+                            {"ref": "M3", "freq": "3460.00 - 3600.00"},
+                        ],
+                        "bandsScannedAt": "2026-11-29T08:00:00Z",
+                    },
+                    {
+                        "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2892001",
+                        "gid": "2892001",
+                        "op": "movistar",
+                        "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                        "lat": 40.470000,
+                        "lon": -3.690000,
+                        "dir": "CL VELAZQUEZ 10",
+                        "mun": "MADRID",
+                        "prov": "MADRID",
+                        "bandas": ["3500 MHz"],
+                        "frecuencias": ["3460.00 - 3600.00"],
+                        "concesiones": [{"ref": "M4", "freq": "3460.00 - 3600.00"}],
+                        "bandsScannedAt": "2026-11-29T08:00:00Z",
+                    },
+                    {
+                        "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2892002",
+                        "gid": "2892002",
+                        "op": "movistar",
+                        "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                        "lat": 40.470000,
+                        "lon": -3.690000,
+                        "dir": "CL VELAZQUEZ 10",
+                        "mun": "MADRID",
+                        "prov": "MADRID",
+                        "bandas": ["900 MHz", "3500 MHz"],
+                        "frecuencias": ["935.10 - 949.90", "3460.00 - 3600.00"],
+                        "concesiones": [
+                            {"ref": "M5", "freq": "935.10 - 949.90"},
+                            {"ref": "M6", "freq": "3460.00 - 3600.00"},
+                        ],
+                        "bandsScannedAt": "2026-11-29T08:00:00Z",
+                    },
+                ],
+            }
+
+        for mode_name in ("enrich_bands_only", "full_crawl_fetch_bands"):
+            with self.subTest(mode=mode_name), tempfile.TemporaryDirectory() as tmpdir:
+                tmp = Path(tmpdir)
+                ant_path = tmp / "antenas.json"
+                nov_path = tmp / "novedades.json"
+                elim_path = tmp / "eliminaciones.json"
+
+                initial_ds = _make_topology_dataset()
+                ant_path.write_text(
+                    json.dumps(initial_ds, ensure_ascii=False), encoding="utf-8"
+                )
+                fa.write_eliminaciones_dataset(initial_elim_doc, elim_path)
+
+                with (
+                    mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen),
+                    mock.patch("time.sleep", return_value=None),
+                ):
+                    if mode_name == "enrich_bands_only":
+                        rc = fa.main(
+                            [
+                                "--enrich-bands-only",
+                                "--input",
+                                str(ant_path),
+                                "--output",
+                                str(ant_path),
+                                "--novedades-output",
+                                str(nov_path),
+                                "--eliminaciones-output",
+                                str(elim_path),
+                                "--skip-unico-sync",
+                                "--rescan-since",
+                                "2099-01-01T00:00:00Z",
+                                "--workers",
+                                "1",
+                                "--delay",
+                                "0",
+                                "--scan-id",
+                                "scan-e2e-topo",
+                            ]
+                        )
+                    else:
+                        with mock.patch.object(
+                            fa.InfoantenasCrawler,
+                            "crawl",
+                            return_value=_make_topology_dataset(),
+                        ):
+                            rc = fa.main(
+                                [
+                                    "--region",
+                                    "sample",
+                                    "--output",
+                                    str(ant_path),
+                                    "--preserve-from",
+                                    str(ant_path),
+                                    "--fetch-bands",
+                                    "--novedades-output",
+                                    str(nov_path),
+                                    "--eliminaciones-output",
+                                    str(elim_path),
+                                    "--skip-unico-sync",
+                                    "--rescan-since",
+                                    "2099-01-01T00:00:00Z",
+                                    "--workers",
+                                    "1",
+                                    "--census-workers",
+                                    "1",
+                                    "--delay",
+                                    "0",
+                                    "--scan-id",
+                                    "scan-e2e-topo",
+                                ]
+                            )
+
+                self.assertEqual(rc, 0)
+                final_antenas = json.loads(ant_path.read_text(encoding="utf-8"))["antenas"]
+                final_ids = {a["id"] for a in final_antenas}
+                self.assertIn("TELEFONICA MOVILES ESPAÑA, S.A.U. - 2891001", final_ids)
+                self.assertIn("TELEFONICA MOVILES ESPAÑA, S.A.U. - 2891002", final_ids)
+                self.assertIn("TELEFONICA MOVILES ESPAÑA, S.A.U. - 2892001", final_ids)
+                self.assertNotIn("TELEFONICA MOVILES ESPAÑA, S.A.U. - 2892002", final_ids)
+
+                final_elim = json.loads(elim_path.read_text(encoding="utf-8"))
+                flags_by_id = {
+                    r["id"]: r["stillExistsInCensus"] for r in final_elim["eliminaciones"]
+                }
+                self.assertTrue(flags_by_id["e-split-sibling"])
+                self.assertFalse(flags_by_id["e-absorbed-id-only"])
+                self.assertTrue(flags_by_id["e-absorbed-by-gid"])
+                # También la baja de frecuencia recién emitida en 2892002 sigue existiendo vía mergedGids
+                freq_elims = [
+                    r
+                    for r in final_elim["eliminaciones"]
+                    if r.get("scanId") == "scan-e2e-topo" and r.get("codigo") == "2892002"
+                ]
+                self.assertEqual(len(freq_elims), 1)
+                self.assertTrue(freq_elims[0]["stillExistsInCensus"])
+
+    def test_safe_meta_nonneg_int_and_corrupt_meta_sanitization(self) -> None:
+        # 1) Guardas estrictas en _safe_meta_nonneg_int (bool, +/-inf, nan, negativos, cadenas)
+        for invalid in (True, False, float("inf"), float("-inf"), float("nan"), None, "abc", {}):
+            res_default = fa._safe_meta_nonneg_int(invalid)
+            self.assertEqual(res_default, 0, msg=f"Falló default para {invalid!r}")
+            self.assertIs(type(res_default), int)
+            res_custom = fa._safe_meta_nonneg_int(invalid, fallback=7)
+            self.assertEqual(res_custom, 7, msg=f"Falló fallback para {invalid!r}")
+            self.assertIs(type(res_custom), int)
+
+        self.assertEqual(fa._safe_meta_nonneg_int(0, fallback=7), 0)
+        self.assertEqual(fa._safe_meta_nonneg_int(42, fallback=7), 42)
+        self.assertEqual(fa._safe_meta_nonneg_int(-5, fallback=7), 0)
+        self.assertEqual(fa._safe_meta_nonneg_int("12", fallback=7), 12)
+        self.assertEqual(fa._safe_meta_nonneg_int("-3", fallback=7), 0)
+
+        # _compute_latest_scan_count con filas vacías hereda la sanitización frente a bool/inf/nan
+        for bad_total in (True, False, float("inf"), float("-inf"), float("nan")):
+            count = fa._compute_latest_scan_count(
+                {"isBaselineScan": False, "total": bad_total, "novedades": []},
+                "novedades",
+            )
+            self.assertEqual(count, 0)
+            self.assertIs(type(count), int)
+
+        # 2) existing_meta corrupto en disco con JSON Infinity / -Infinity / NaN, conteos booleanos,
+        #    updatedAt numérico y schemaVersion booleano (True == 1 en Python no debe preservar generatedAt)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            meta_path = tmp / "meta.json"
+            corrupt_json = (
+                '{"schemaVersion":true,"generatedAt":"2020-01-01T00:00:00Z",'
+                '"antenas":{"total":Infinity,"updatedAt":123},'
+                '"novedades":{"latestScanCount":true,"updatedAt":456},'
+                '"eliminaciones":{"latestScanCount":-Infinity,"updatedAt":true},'
+                '"unico5g":{"total":NaN,"declaredUpdatedAt":789}}'
+            )
+            meta_path.write_text(corrupt_json, encoding="utf-8")
+
+            repaired = fa.build_and_write_dataset_meta(meta_path)
+            self.assertIs(type(repaired["schemaVersion"]), int)
+            self.assertEqual(repaired["schemaVersion"], 1)
+            self.assertNotEqual(repaired["generatedAt"], "2020-01-01T00:00:00Z")
+            self.assertEqual(repaired["antenas"], {"total": 0, "updatedAt": ""})
+            self.assertEqual(repaired["novedades"], {"latestScanCount": 0, "updatedAt": ""})
+            self.assertEqual(repaired["eliminaciones"], {"latestScanCount": 0, "updatedAt": ""})
+            self.assertEqual(repaired["unico5g"], {"total": 0, "declaredUpdatedAt": None})
+            for count_val in (
+                repaired["antenas"]["total"],
+                repaired["novedades"]["latestScanCount"],
+                repaired["eliminaciones"]["latestScanCount"],
+                repaired["unico5g"]["total"],
+            ):
+                self.assertIs(type(count_val), int)
+
+            # 3) También si existing_meta tiene schemaVersion=1 (int) pero conteos booleanos False
+            #    (que en Python cumplen False == 0), debe refrescar generatedAt al reparar tipos
+            bool_false_meta = {
+                "schemaVersion": 1,
+                "generatedAt": "2020-02-02T00:00:00Z",
+                "antenas": {"total": False, "updatedAt": ""},
+                "novedades": {"latestScanCount": False, "updatedAt": ""},
+                "eliminaciones": {"latestScanCount": False, "updatedAt": ""},
+                "unico5g": {"total": False, "declaredUpdatedAt": None},
+            }
+            repaired_bool = fa.build_dataset_meta(existing_meta=bool_false_meta)
+            self.assertNotEqual(repaired_bool["generatedAt"], "2020-02-02T00:00:00Z")
+            self.assertIs(type(repaired_bool["antenas"]["total"]), int)
+            self.assertEqual(repaired_bool["antenas"]["total"], 0)
+
+            # 4) updatedAt no-string en documentos de entrada cae a "" (nunca "123" / "True")
+            sanitized_docs = fa.build_dataset_meta(
+                antenas_doc={"total": 5, "updatedAt": 123},
+                novedades_doc={"isBaselineScan": False, "total": 2, "novedades": [], "updatedAt": True},
+                eliminaciones_doc={"isBaselineScan": False, "total": 1, "eliminaciones": [], "updatedAt": ["2026"]},
+                unico_doc={"total": 3, "declaredUpdatedAt": 999},
+                generated_at="2026-11-30T14:00:00Z",
+            )
+            self.assertEqual(sanitized_docs["antenas"], {"total": 5, "updatedAt": ""})
+            self.assertEqual(sanitized_docs["novedades"], {"latestScanCount": 2, "updatedAt": ""})
+            self.assertEqual(sanitized_docs["eliminaciones"], {"latestScanCount": 1, "updatedAt": ""})
+            self.assertEqual(sanitized_docs["unico5g"], {"total": 3, "declaredUpdatedAt": None})
+
 
 if __name__ == "__main__":
     unittest.main()
-
-

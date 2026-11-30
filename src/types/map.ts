@@ -1,7 +1,6 @@
 import type {
   AntennaRecord,
   OpenFreeMapStyleOption,
-  OperatorKey,
 } from './antena';
 import type {
   UnicoAntennaRecord,
@@ -129,14 +128,6 @@ export interface AntenasMapProps {
   onStyleChange: (styleId: OpenFreeMapStyleOption['id']) => void;
   /** Coordenadas a las que desplazar la cámara cuando cambia `token` */
   flyToTarget?: FlyToTarget | null;
-  /** Ubicación GPS o punto de radar de cercanía */
-  radarPoint?: RadarPoint | null;
-  /** Actualizar o borrar el punto de radar en el mapa */
-  onRadarPointChange?: (point: RadarPoint | null) => void;
-  /** Si está activo el modo de radar por clic (legado/opcional) */
-  radarModeActive?: boolean;
-  /** Activar/desactivar modo radar */
-  onToggleRadarMode?: () => void;
   /** Puntos seleccionados (0..10 puntos, hasta `MAX_MEASURE_POINTS`) para medir distancia en el mapa */
   measurePoints?: MeasurePoint[];
   /** Actualizar o limpiar los puntos de medición (`0..10` puntos) */
@@ -145,10 +136,6 @@ export interface AntenasMapProps {
   measureModeActive?: boolean;
   /** Activar/desactivar el modo "Medir en mapa" */
   onToggleMeasureMode?: () => void;
-  /** Operadores actualmente visibles */
-  activeOperators: OperatorKey[];
-  /** Alternar visibilidad de un operador desde la leyenda */
-  onToggleOperator?: (op: OperatorKey) => void;
   /** Si el movimiento 3D / inclinación vertical del mapa está bloqueado (por defecto true al cargar) */
   lock3dPitch?: boolean;
   /** Alternar bloqueo de movimiento 3D / inclinación vertical del mapa */

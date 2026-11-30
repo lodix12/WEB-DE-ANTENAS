@@ -23,16 +23,24 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: false,
     chunkSizeWarningLimit: 1500,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          // Mantener el chunk principal de MapLibre separado sin absorber jamás el entry del worker
-          if (id.includes('maplibre-gl') && !id.includes('worker')) {
-            return 'maplibre'
-          }
-          if (id.includes('@tanstack/')) {
-            return 'tanstack'
-          }
+        codeSplitting: {
+          groups: [
+            {
+              // Mantener el chunk principal de MapLibre separado sin absorber jamás el entry del worker
+              name: 'maplibre',
+              test(id) {
+                return id.includes('maplibre-gl') && !id.includes('worker')
+              },
+              priority: 20,
+            },
+            {
+              name: 'tanstack',
+              test: /node_modules[\\/]@tanstack[\\/]/,
+              priority: 10,
+            },
+          ],
         },
       },
     },

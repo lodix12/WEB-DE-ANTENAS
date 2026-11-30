@@ -740,6 +740,241 @@ class TestBuildUnico5g(unittest.TestCase):
             compute_declared_summary(unico_data["antenas"], declared_masks),
         )
 
+    def test_update_dataset_meta_unico_and_cli_meta_file_behavior(self) -> None:
+        unico_doc = _sample_unico_dataset()
+        antenas_doc = {
+            "updatedAt": "2026-11-29T23:49:28Z",
+            "total": 2,
+            "antenas": [
+                {
+                    "id": "T-1",
+                    "gid": "1",
+                    "op": "movistar",
+                    "opRaw": "TELEFONICA",
+                    "lat": 40.4170,
+                    "lon": -3.7038,
+                    "frecuencias": ["758.00 - 768.00", "3600.00 - 3700.00"],
+                },
+                {
+                    "id": "A-1",
+                    "gid": "2",
+                    "op": "otros",
+                    "opRaw": "AVATEL TELECOM",
+                    "lat": 40.4820,
+                    "lon": -3.3635,
+                    "frecuencias": ["758.00 - 788.00"],
+                },
+            ],
+        }
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            unico_file = tmp_path / "unico-5g.json"
+            antenas_file = tmp_path / "antenas.json"
+            sibling_meta = tmp_path / "meta.json"
+            explicit_meta = tmp_path / "custom" / "meta.json"
+            unico_file.write_text(json.dumps(unico_doc), encoding="utf-8")
+            antenas_file.write_text(json.dumps(antenas_doc), encoding="utf-8")
+
+            # 1) Sin sibling meta.json ni --meta-file, --sync-antenas NO crea meta.json
+            bu.main(
+                [
+                    "--sync-antenas",
+                    str(antenas_file),
+                    "--unico-file",
+                    str(unico_file),
+                ]
+            )
+            self.assertFalse(sibling_meta.exists())
+
+            # 2) update_dataset_meta_unico preserva novedades y eliminaciones existentes
+            initial_meta = {
+                "schemaVersion": 1,
+                "generatedAt": "2026-11-28T00:00:00Z",
+                "antenas": {"total": 100, "updatedAt": "2026-11-28T00:00:00Z"},
+                "novedades": {"latestScanCount": 42, "updatedAt": "2026-11-28T00:00:00Z"},
+                "eliminaciones": {"latestScanCount": 5, "updatedAt": "2026-11-28T00:00:00Z"},
+                "unico5g": {"total": 1, "declaredUpdatedAt": None},
+            }
+            sibling_meta.write_text(json.dumps(initial_meta), encoding="utf-8")
+
+            updated_meta = bu.update_dataset_meta_unico(
+                sibling_meta,
+                {"total": 3, "declaredUpdatedAt": "2026-11-29T10:00:00Z"},
+                antenas_dataset=None,
+                generated_at="2026-11-29T10:00:05Z",
+            )
+            self.assertEqual(updated_meta["schemaVersion"], 1)
+            self.assertEqual(updated_meta["generatedAt"], "2026-11-29T10:00:05Z")
+            self.assertEqual(updated_meta["antenas"], initial_meta["antenas"])
+            self.assertEqual(updated_meta["novedades"], initial_meta["novedades"])
+            self.assertEqual(updated_meta["eliminaciones"], initial_meta["eliminaciones"])
+            self.assertEqual(
+                updated_meta["unico5g"],
+                {"total": 3, "declaredUpdatedAt": "2026-11-29T10:00:00Z"},
+            )
+            self.assertFalse(sibling_meta.with_name(sibling_meta.name + ".tmp").exists())
+
+            # 3) --sync-antenas actualiza automáticamente sibling meta.json cuando ya existe
+            bu.main(
+                [
+                    "--sync-antenas",
+                    str(antenas_file),
+                    "--unico-file",
+                    str(unico_file),
+                ]
+            )
+            reloaded_sibling = json.loads(sibling_meta.read_text(encoding="utf-8"))
+            self.assertEqual(reloaded_sibling["novedades"], initial_meta["novedades"])
+            self.assertEqual(reloaded_sibling["eliminaciones"], initial_meta["eliminaciones"])
+            self.assertEqual(
+                reloaded_sibling["antenas"],
+                {"total": 2, "updatedAt": "2026-11-29T23:49:28Z"},
+            )
+            self.assertEqual(
+                reloaded_sibling["unico5g"],
+                {"total": 3, "declaredUpdatedAt": "2026-11-29T23:49:28Z"},
+            )
+
+            # 4) --sync-antenas con --meta-file explícito crea/actualiza la ruta indicada
+            bu.main(
+                [
+                    "--sync-antenas",
+                    str(antenas_file),
+                    "--unico-file",
+                    str(unico_file),
+                    "--meta-file",
+                    str(explicit_meta),
+                ]
+            )
+            self.assertTrue(explicit_meta.exists())
+            reloaded_explicit = json.loads(explicit_meta.read_text(encoding="utf-8"))
+            self.assertEqual(reloaded_explicit["schemaVersion"], 1)
+            self.assertEqual(
+                reloaded_explicit["antenas"],
+                {"total": 2, "updatedAt": "2026-11-29T23:49:28Z"},
+            )
+            self.assertEqual(
+                reloaded_explicit["unico5g"],
+                {"total": 3, "declaredUpdatedAt": "2026-11-29T23:49:28Z"},
+            )
+
+            # 5) Ruta de build completo actualiza --meta-file (con mock de build_unico_5g_dataset)
+            full_out = tmp_path / "built_unico.json"
+            full_meta = tmp_path / "built_meta.json"
+            with mock.patch.object(bu, "build_unico_5g_dataset", return_value=_sample_unico_dataset()):
+                bu.main(
+                    [
+                        "--out",
+                        str(full_out),
+                        "--antenas",
+                        str(antenas_file),
+                        "--meta-file",
+                        str(full_meta),
+                    ]
+                )
+            self.assertTrue(full_meta.exists())
+            reloaded_full = json.loads(full_meta.read_text(encoding="utf-8"))
+            self.assertEqual(
+                reloaded_full["unico5g"],
+                {"total": 3, "declaredUpdatedAt": "2026-11-29T23:49:28Z"},
+            )
+            self.assertEqual(
+                reloaded_full["antenas"],
+                {"total": 2, "updatedAt": "2026-11-29T23:49:28Z"},
+            )
+
+    def test_safe_nonneg_int_and_corrupt_meta_sanitization(self) -> None:
+        # 1) Guardas estrictas en _safe_nonneg_int (bool, +/-inf, nan, negativos, cadenas)
+        for invalid in (True, False, float("inf"), float("-inf"), float("nan"), None, "abc", {}):
+            res_default = bu._safe_nonneg_int(invalid)
+            self.assertEqual(res_default, 0, msg=f"Falló default para {invalid!r}")
+            self.assertIs(type(res_default), int)
+            res_custom = bu._safe_nonneg_int(invalid, fallback=7)
+            self.assertEqual(res_custom, 7, msg=f"Falló fallback para {invalid!r}")
+            self.assertIs(type(res_custom), int)
+
+        self.assertEqual(bu._safe_nonneg_int(0, fallback=7), 0)
+        self.assertEqual(bu._safe_nonneg_int(42, fallback=7), 42)
+        self.assertEqual(bu._safe_nonneg_int(-5, fallback=7), 0)
+        self.assertEqual(bu._safe_nonneg_int("12", fallback=7), 12)
+        self.assertEqual(bu._safe_nonneg_int("-3", fallback=7), 0)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            meta_file = tmp_path / "meta.json"
+
+            # 2) meta.json corrupto con JSON Infinity / -Infinity / NaN, conteos booleanos,
+            #    updatedAt numérico y schemaVersion booleano
+            meta_file.write_text(
+                (
+                    '{"schemaVersion":true,"generatedAt":"2020-01-01T00:00:00Z",'
+                    '"antenas":{"total":Infinity,"updatedAt":123},'
+                    '"novedades":{"latestScanCount":true,"updatedAt":456},'
+                    '"eliminaciones":{"latestScanCount":-Infinity,"updatedAt":false},'
+                    '"unico5g":{"total":NaN,"declaredUpdatedAt":789}}'
+                ),
+                encoding="utf-8",
+            )
+
+            repaired = bu.update_dataset_meta_unico(
+                meta_file,
+                {"total": 3, "declaredUpdatedAt": "2026-11-30T10:00:00Z"},
+                antenas_dataset=None,
+            )
+            self.assertFalse(meta_file.with_name(meta_file.name + ".tmp").exists())
+            self.assertIs(type(repaired["schemaVersion"]), int)
+            self.assertEqual(repaired["schemaVersion"], 1)
+            self.assertNotEqual(repaired["generatedAt"], "2020-01-01T00:00:00Z")
+            self.assertEqual(repaired["antenas"], {"total": 0, "updatedAt": ""})
+            self.assertEqual(repaired["novedades"], {"latestScanCount": 0, "updatedAt": ""})
+            self.assertEqual(repaired["eliminaciones"], {"latestScanCount": 0, "updatedAt": ""})
+            self.assertEqual(
+                repaired["unico5g"],
+                {"total": 3, "declaredUpdatedAt": "2026-11-30T10:00:00Z"},
+            )
+            for count_val in (
+                repaired["antenas"]["total"],
+                repaired["novedades"]["latestScanCount"],
+                repaired["eliminaciones"]["latestScanCount"],
+                repaired["unico5g"]["total"],
+            ):
+                self.assertIs(type(count_val), int)
+
+            # 3) schemaVersion=1 (int) pero conteos booleanos False en disco -> repara a int y refresca generatedAt
+            meta_file.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "generatedAt": "2020-02-02T00:00:00Z",
+                        "antenas": {"total": False, "updatedAt": ""},
+                        "novedades": {"latestScanCount": False, "updatedAt": ""},
+                        "eliminaciones": {"latestScanCount": False, "updatedAt": ""},
+                        "unico5g": {"total": 3, "declaredUpdatedAt": "2026-11-30T10:00:00Z"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            repaired_bool = bu.update_dataset_meta_unico(
+                meta_file,
+                {"total": 3, "declaredUpdatedAt": "2026-11-30T10:00:00Z"},
+                antenas_dataset=None,
+            )
+            self.assertNotEqual(repaired_bool["generatedAt"], "2020-02-02T00:00:00Z")
+            self.assertIs(type(repaired_bool["antenas"]["total"]), int)
+            self.assertIs(type(repaired_bool["novedades"]["latestScanCount"]), int)
+            self.assertIs(type(repaired_bool["eliminaciones"]["latestScanCount"]), int)
+
+            # 4) antenas_dataset con updatedAt numérico cae a "" (nunca "456")
+            with_bad_ant = bu.update_dataset_meta_unico(
+                meta_file,
+                {"total": 3, "declaredUpdatedAt": 999},
+                antenas_dataset={"total": 5, "updatedAt": 456},
+                generated_at="2026-11-30T14:00:00Z",
+            )
+            self.assertEqual(with_bad_ant["antenas"], {"total": 5, "updatedAt": ""})
+            self.assertEqual(with_bad_ant["unico5g"], {"total": 3, "declaredUpdatedAt": None})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,7 +9,7 @@ import {
 } from '@tanstack/react-router';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppHeader } from '../components/ui/AppHeader';
 import { FilterPanel } from '../components/ui/FilterPanel';
 import { StationDetailDrawer } from '../components/ui/StationDetailDrawer';
@@ -64,6 +64,7 @@ import {
   normalizeUnicoOperatorInput,
   parseCustomUnico5gJson,
   selectEffectiveUnicoDeclaredMasks,
+  useUnico5gData,
   validateUnico5gSearch,
 } from './useUnico5gData';
 
@@ -927,10 +928,19 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     expect(html).not.toContain('Avatel');
     expect(html).not.toMatch(/avatel/i);
 
-    // Tarjeta 2: DECLARADAS X/X (Y%) con fondo morado en número de antenas y porcentaje en verde
+    // Tarjeta 2: DECLARADAS X/X (Y%) usando directamente declaredMasks persistidos (includeRealMatch: false, sin cruzar syntheticAntenasDataset)
+    const persistedDeclaredCount = (unicoDataset.declaredMasks ?? []).filter(
+      (mask) => (mask & UNICO_DECLARED_ANY_MASK) !== 0,
+    ).length;
+    expect(persistedDeclaredCount).toBeGreaterThan(2);
     expect(html).toContain('DECLARADAS');
-    expect(html).toContain('2/9.291');
-    expect(html).toContain('(0,0%)');
+    expect(html).toContain(
+      `${formatUnicoInt(persistedDeclaredCount)}/${formatUnicoInt(unicoDataset.total)}`,
+    );
+    expect(html).toContain(
+      `(${formatUnicoPercent(persistedDeclaredCount, unicoDataset.total)})`,
+    );
+    expect(html).not.toContain('2/9.291');
     expect(html).toContain('unico-count-pill');
     expect(html).toContain('unico-pct-green');
     expect(html).not.toContain('Declaradas por operadora');
@@ -2759,5 +2769,246 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     expect(mapCssSource).toContain('.antenas-map-popup-interactive.maplibregl-popup');
     expect(mapCssSource).toContain('.map-popup-unico-coord-badge');
     expect(mapCssSource).toContain('.map-popup-unico-coord-pin');
+  });
+});
+
+describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida CACHED_UNICO_MATCH_BY_DERIVED', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('con includeRealMatch: false realiza 0 fetch a antenas.json y 0 emparejamientos en vivo (incluso con antenas-dataset en caché), mientras includeRealMatch: true reutiliza la misma caché entre consumidores', () => {
+    const movUnico = makeUnicoAntenna({
+      id: 'unico-opt-1',
+      op: 'movistar',
+      lat: 40.4168,
+      lon: -3.7038,
+      mun: 'MADRID',
+      prov: 'MADRID',
+      ccaa: 'Comunidad de Madrid',
+    });
+    const oraUnico = makeUnicoAntenna({
+      id: 'unico-opt-2',
+      op: 'orange',
+      empresa: 'ORANGE ESPAGNE S.A.',
+      lat: 41.3874,
+      lon: 2.1686,
+      mun: 'BARCELONA',
+      prov: 'BARCELONA',
+      ccaa: 'Cataluña',
+    });
+    const unicoFixture: UnicoDataset = {
+      updatedAt: '2026-11-30T10:00:00Z',
+      declaredUpdatedAt: '2026-11-30T10:00:00Z',
+      total: 2,
+      fase1Total: 2,
+      fase2Total: 0,
+      operators: {
+        movistar: {
+          key: 'movistar',
+          label: 'Telefonica',
+          total: 1,
+          fase1: 1,
+          fase2: 0,
+          proyectosFase2: 0,
+          entities: [],
+        },
+        orange: {
+          key: 'orange',
+          label: 'Orange',
+          total: 1,
+          fase1: 1,
+          fase2: 0,
+          proyectosFase2: 0,
+          entities: [],
+        },
+        vodafone: {
+          key: 'vodafone',
+          label: 'Vodafone',
+          total: 0,
+          fase1: 0,
+          fase2: 0,
+          proyectosFase2: 0,
+          entities: [],
+        },
+      },
+      declaredMasks: [UNICO_BIT_N78, 0],
+      antenas: [movUnico, oraUnico],
+    };
+
+    const cachedAntenasDataset: AntenasDataset = {
+      updatedAt: '2026-11-30T11:00:00Z',
+      sourceUrl: 'https://geoportal.minetur.gob.es/VCTEL/vcne.do',
+      total: 2,
+      crawlStats: {
+        requestsCount: 1,
+        durationSeconds: 1,
+        gridBoxesVisited: 1,
+        subdividedBoxes: 0,
+        zoomParam: 7,
+        delaySeconds: 0.02,
+        bandsPopulatedCount: 2,
+      },
+      operators: {
+        movistar: {
+          key: 'movistar',
+          name: 'Movistar (Telefónica)',
+          count: 1,
+          legalEntities: ['TELEFONICA MOVILES ESPAÑA, S.A.U.'],
+        },
+        orange: {
+          key: 'orange',
+          name: 'Orange (MasOrange)',
+          count: 1,
+          legalEntities: ['ORANGE ESPAGNE, S.A.U.'],
+        },
+        vodafone: {
+          key: 'vodafone',
+          name: 'Vodafone España',
+          count: 0,
+          legalEntities: [],
+        },
+        digi: {
+          key: 'digi',
+          name: 'DIGI Spain',
+          count: 0,
+          legalEntities: [],
+        },
+        otros: {
+          key: 'otros',
+          name: 'Otros Operadores',
+          count: 0,
+          legalEntities: [],
+        },
+      },
+      provinces: [
+        { provincia: 'MADRID', count: 1, byOperator: { movistar: 1 } },
+        { provincia: 'BARCELONA', count: 1, byOperator: { orange: 1 } },
+      ],
+      antenas: [
+        makeRealAntenna({
+          id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 880001',
+          gid: '880001',
+          op: 'movistar',
+          lat: movUnico.lat + 0.0002,
+          lon: movUnico.lon,
+          mun: 'MADRID',
+          prov: 'MADRID',
+          bandas: ['700 MHz'],
+          frecuencias: ['758.00 - 768.00'],
+        }),
+        makeRealAntenna({
+          id: 'ORANGE ESPAGNE, S.A.U. - 880002',
+          gid: '880002',
+          op: 'orange',
+          opRaw: 'ORANGE ESPAGNE, S.A.U.',
+          lat: oraUnico.lat + 0.0002,
+          lon: oraUnico.lon,
+          mun: 'BARCELONA',
+          prov: 'BARCELONA',
+          bandas: ['3500 MHz'],
+          frecuencias: ['3600.00 - 3700.00'],
+        }),
+      ],
+    };
+
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    // 1. Sin antenas-dataset en caché + includeRealMatch: false -> 0 fetch de antenas.json y máscaras persistidas directas
+    const coldClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    coldClient.setQueryData(UNICO_5G_QUERY_KEY, unicoFixture);
+
+    const coldResults: Array<ReturnType<typeof useUnico5gData>> = [];
+    function UnicoReader(props: { includeRealMatch?: boolean }) {
+      coldResults.push(
+        useUnico5gData(
+          props.includeRealMatch === undefined
+            ? undefined
+            : { includeRealMatch: props.includeRealMatch },
+        ),
+      );
+      return createElement('div', null, 'unico');
+    }
+
+    renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: coldClient },
+        createElement(UnicoReader, { includeRealMatch: false }),
+      ),
+    );
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(coldResults).toHaveLength(1);
+    expect(coldResults[0].isAntenasLoading).toBe(false);
+    expect(coldResults[0].declaredRealAntennasById.size).toBe(0);
+    expect(Array.from(coldResults[0].declaredMasks ?? [])).toEqual([
+      UNICO_BIT_N78,
+      0,
+    ]);
+
+    // 2. Con antenas-dataset YA en caché:
+    //    - includeRealMatch: false ignora el cruce en vivo y devuelve exactamente las máscaras persistidas
+    //    - includeRealMatch: true (y por defecto) cruzan el censo y comparten exactamente la misma caché 1x
+    const warmClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    warmClient.setQueryData(UNICO_5G_QUERY_KEY, unicoFixture);
+    warmClient.setQueryData(['antenas-dataset'], cachedAntenasDataset);
+
+    const warmResults: Array<ReturnType<typeof useUnico5gData>> = [];
+    function WarmUnicoReader(props: { includeRealMatch?: boolean }) {
+      warmResults.push(
+        useUnico5gData(
+          props.includeRealMatch === undefined
+            ? undefined
+            : { includeRealMatch: props.includeRealMatch },
+        ),
+      );
+      return createElement('div', null, 'warm');
+    }
+
+    renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: warmClient },
+        createElement(
+          'div',
+          null,
+          createElement(WarmUnicoReader, { includeRealMatch: false }),
+          createElement(WarmUnicoReader, { includeRealMatch: true }),
+          createElement(WarmUnicoReader),
+        ),
+      ),
+    );
+
+    expect(warmResults).toHaveLength(3);
+    // includeRealMatch: false -> máscaras persistidas [N78, 0] y mapa de cruces vacío
+    expect(warmResults[0].isAntenasLoading).toBe(false);
+    expect(warmResults[0].declaredRealAntennasById.size).toBe(0);
+    expect(Array.from(warmResults[0].declaredMasks ?? [])).toEqual([
+      UNICO_BIT_N78,
+      0,
+    ]);
+
+    // includeRealMatch: true & default -> cruzan contra cachedAntenasDataset y comparten idénticas referencias (1x)
+    expect(warmResults[1].declaredRealAntennasById.size).toBe(2);
+    expect(
+      Object.is(
+        warmResults[1].declaredRealAntennasById,
+        warmResults[2].declaredRealAntennasById,
+      ),
+    ).toBe(true);
+    expect(
+      Object.is(warmResults[1].declaredMasks, warmResults[2].declaredMasks),
+    ).toBe(true);
+    expect(Array.from(warmResults[1].declaredMasks ?? [])).toEqual([
+      UNICO_BIT_N28,
+      UNICO_BIT_N78,
+    ]);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

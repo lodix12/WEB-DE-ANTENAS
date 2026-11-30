@@ -32,8 +32,6 @@ const EMPTY_MEASURE_POINTS: MeasurePoint[] = [];
 export interface MapOverlaysProps {
   styleId: OpenFreeMapStyleOption['id'];
   onStyleChange: (styleId: OpenFreeMapStyleOption['id']) => void;
-  radarModeActive?: boolean;
-  onToggleRadarMode?: () => void;
   measurePoints?: MeasurePoint[];
   onMeasurePointsChange?: (points: MeasurePoint[]) => void;
   measureModeActive?: boolean;
@@ -49,19 +47,12 @@ export interface MapOverlaysProps {
   showUnicoProjects?: boolean;
   onToggleShowUnicoProjects?: () => void;
   unicoProjectsCount?: number;
-  onFlyToRegion: (
-    lon: number,
-    lat: number,
-    zoom: number,
-    presetId?: string,
-  ) => void;
+  onFlyToRegion: (lon: number, lat: number, zoom: number) => void;
 }
 
 export function MapOverlays({
   styleId,
   onStyleChange,
-  radarModeActive = false,
-  onToggleRadarMode,
   measurePoints = EMPTY_MEASURE_POINTS,
   onMeasurePointsChange,
   measureModeActive,
@@ -88,10 +79,10 @@ export function MapOverlays({
     Partial<Record<ClusteringLevel, HTMLButtonElement | null>>
   >({});
 
-  const toggleMeasureAction = onToggleMeasureMode ?? onToggleRadarMode;
-  const isMeasureActive = measureModeActive ?? radarModeActive;
+  const toggleMeasureAction = onToggleMeasureMode;
+  const isMeasureActive = Boolean(measureModeActive);
   const hasActiveMeasurement =
-    Boolean(isMeasureActive) || measurePoints.length > 0;
+    isMeasureActive || measurePoints.length > 0;
 
   const currentStyle = useMemo(() => getMapStyleOption(styleId), [styleId]);
 

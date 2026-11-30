@@ -8,16 +8,12 @@ import {
   type EliminacionesDataset,
   type OperatorKey,
 } from '../types/antena';
-import { normalizeSearchText } from '../utils/export';
-import {
-  ALL_RF_BAND_CODES,
-  getCanonicalSpanishProvince,
-  type RfBandCode,
-} from './useAntenasData';
+import { normalizeSearchText } from '../utils/formatters';
+import { ALL_RF_BAND_CODES, type RfBandCode } from '../utils/rfBands';
+import { getCanonicalSpanishProvince } from '../utils/spanishProvinces';
 import {
   classifyFrequencyBandMhz,
   classifyNovedadFrequencyBandCode,
-  createTableSearchHelpers,
   extractScanDayDmy,
   formatScanDateTimeDmyHms,
   getNovedadAntennaGroupKey,
@@ -25,17 +21,20 @@ import {
   getNovedadesOperatorLabel,
   matchesNovedadSearchToken,
   matchesRfBandFilterCode,
-  normalizeNovedadesBandFilter,
   orderNovedadesGroupedByNewAntenna,
   resolveNovedadComunidad,
   resolveNovedadProvince,
-  type NovedadesRouteSearch,
-  type NovedadesTableViewState,
 } from './useNovedadesData';
 import {
   useLiveScanDelta,
   type LiveScanMergedDelta,
 } from './useScanProgress';
+
+export {
+  resolveEliminacionesTableStateFromSearch,
+  serializeEliminacionesTableStateToSearch,
+  validateEliminacionesSearch,
+} from '../utils/routeSearchValidators';
 
 const VALID_ELIMINACION_TIPOS = new Set<string>(['antena', 'frecuencia']);
 
@@ -49,28 +48,6 @@ export const STANDARD_ELIMINACIONES_BANDS: readonly RfBandCode[] =
 const VALID_ELIMINACIONES_RF_BANDS = new Map<string, RfBandCode>(
   ALL_RF_BAND_CODES.map((code) => [code.toUpperCase(), code]),
 );
-
-const eliminacionesSearchHelpers = createTableSearchHelpers(
-  normalizeNovedadesBandFilter,
-);
-
-export function validateEliminacionesSearch(
-  raw: Record<string, unknown>,
-): NovedadesRouteSearch {
-  return eliminacionesSearchHelpers.validateSearch(raw);
-}
-
-export function resolveEliminacionesTableStateFromSearch(
-  rawSearch: unknown,
-): NovedadesTableViewState {
-  return eliminacionesSearchHelpers.resolveTableStateFromSearch(rawSearch);
-}
-
-export function serializeEliminacionesTableStateToSearch(
-  state: NovedadesTableViewState,
-): NovedadesRouteSearch {
-  return eliminacionesSearchHelpers.serializeTableStateToSearch(state);
-}
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -118,6 +95,8 @@ function validateEliminacionRecord(
     (item.lon !== undefined &&
       (typeof item.lon !== 'number' || !Number.isFinite(item.lon))) ||
     (item.scanId !== undefined && typeof item.scanId !== 'string') ||
+    (item.stillExistsInCensus !== undefined &&
+      typeof item.stillExistsInCensus !== 'boolean') ||
     typeof item.scannedAt !== 'string' ||
     typeof item.fecha !== 'string'
   ) {
@@ -143,6 +122,9 @@ function validateEliminacionRecord(
       : {}),
     ...(typeof item.scanId === 'string' && item.scanId.trim()
       ? { scanId: item.scanId.trim() }
+      : {}),
+    ...(typeof item.stillExistsInCensus === 'boolean'
+      ? { stillExistsInCensus: item.stillExistsInCensus }
       : {}),
     scannedAt: item.scannedAt,
     fecha: item.fecha,
@@ -262,7 +244,6 @@ export interface EliminacionesFilterInput {
   bandFilter?: string;
   comunidadFilter?: string;
   provinceFilter?: string;
-  locationFilter?: string;
   dateFilter?: string;
   searchQuery: string;
 }
@@ -274,7 +255,6 @@ export function filterEliminaciones({
   bandFilter = 'all',
   comunidadFilter = 'all',
   provinceFilter = 'all',
-  locationFilter = 'all',
   dateFilter = 'all',
   searchQuery,
 }: EliminacionesFilterInput): EliminacionRecord[] {
@@ -301,10 +281,6 @@ export function filterEliminaciones({
           getCanonicalSpanishProvince(provinceFilter) || provinceFilter,
         )
       : '';
-  const activeLocation =
-    locationFilter && locationFilter !== 'all'
-      ? normalizeSearchText(locationFilter)
-      : '';
   const activeDate = dateFilter && dateFilter !== 'all' ? dateFilter : '';
 
   if (
@@ -313,7 +289,6 @@ export function filterEliminaciones({
     !rawActiveBand &&
     !activeComunidad &&
     !targetProv &&
-    !activeLocation &&
     !activeDate &&
     tokens.length === 0
   ) {
@@ -349,19 +324,6 @@ export function filterEliminaciones({
       const resolvedProvNorm = normalizeSearchText(resolveNovedadProvince(row));
       const fallbackProvNorm = normalizeSearchText(row.prov ?? '');
       if (resolvedProvNorm !== targetProv && fallbackProvNorm !== targetProv) {
-        continue;
-      }
-    }
-
-    if (activeLocation) {
-      const rowCity = normalizeSearchText(row.ubicacion);
-      const rowProv = normalizeSearchText(row.prov ?? '');
-      const rowResolvedProv = normalizeSearchText(resolveNovedadProvince(row));
-      if (
-        rowCity !== activeLocation &&
-        rowProv !== activeLocation &&
-        rowResolvedProv !== activeLocation
-      ) {
         continue;
       }
     }
@@ -718,7 +680,11 @@ export function useEliminacionesData() {
     retry: 2,
   });
 
-  const liveDelta = useLiveScanDelta();
+  const liveDelta = useLiveScanDelta({
+    enabled: true,
+    referenceUpdatedAt: query.data?.updatedAt ?? null,
+    isBaselineScan: query.data?.isBaselineScan,
+  });
 
   const mergedData = useMemo(
     () =>
@@ -731,5 +697,6 @@ export function useEliminacionesData() {
   return {
     ...query,
     data: mergedData,
+    liveDelta,
   };
 }

@@ -708,7 +708,6 @@ def build_bbox_url(bbox: BBox, zoom: int = DEFAULT_ZOOM) -> str:
 
 EARTH_RADIUS_M = 6_371_008.8
 DEFAULT_VODAFONE_FUSION_M = 35.0
-VODAFONE_DEDUP_DISTANCE_M = DEFAULT_VODAFONE_FUSION_M
 DEFAULT_XFERA_ORANGE_FUSION_M = 30.0
 DEFAULT_SAME_OPERATOR_FUSION_M = 18.0
 
@@ -4670,15 +4669,6 @@ def _extract_record_concessions_for_gid(
     return [dict(e) for e in matched]
 
 
-def _extract_record_ranges_for_gid(
-    rec: dict[str, Any],
-    entries: list[dict[str, Any]],
-    records_at_gid: list[dict[str, Any]],
-) -> list[tuple[float, float]]:
-    matched = _extract_record_concessions_for_gid(rec, entries, records_at_gid)
-    return [(float(e["minMhz"]), float(e["maxMhz"])) for e in matched]
-
-
 _NOVEDAD_FREQ_RANGE_RE = re.compile(
     r"^(\d+(?:\.\d+)?)\s*(?:MHz|GHz)?\s*-\s*(\d+(?:\.\d+)?)(?:\s*(?:MHz|GHz))?$",
     re.IGNORECASE,
@@ -5199,16 +5189,6 @@ def _novedad_timestamp(item: dict[str, Any]) -> float:
         return 0.0
 
 
-def _novedad_sort_key(item: dict[str, Any]) -> tuple[float, str, str, str]:
-    ts = _novedad_timestamp(item)
-    return (
-        -ts,
-        str(item.get("tipo") or ""),
-        str(item.get("codigo") or ""),
-        str(item.get("id") or ""),
-    )
-
-
 _NOVEDAD_FECHA_DAY_RE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})\b")
 _NOVEDAD_ISO_DAY_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 
@@ -5575,6 +5555,71 @@ def load_eliminaciones_dataset(path: Path | str | None) -> dict[str, Any] | None
     return None
 
 
+def _build_census_id_and_gid_sets(
+    antenas: list[dict[str, Any]] | dict[str, Any] | None,
+) -> tuple[set[str], set[str]]:
+    """
+    Construye los conjuntos `(by_id, by_gid)` del censo de antenas con paridad exacta
+    respecto a `src/hooks/useAntenasData.ts` (`byId` + `byGid` incluyendo `mergedGids`).
+    """
+    if isinstance(antenas, dict):
+        raw_antenas = antenas.get("antenas")
+        rows = raw_antenas if isinstance(raw_antenas, list) else []
+    elif isinstance(antenas, list):
+        rows = antenas
+    else:
+        rows = []
+
+    by_id: set[str] = set()
+    by_gid: set[str] = set()
+    for ant in rows:
+        if not isinstance(ant, dict):
+            continue
+        ant_id = str(ant.get("id") or "").strip()
+        if ant_id:
+            by_id.add(ant_id)
+        ant_gid = str(ant.get("gid") or "").strip()
+        if ant_gid:
+            by_gid.add(ant_gid)
+        merged_gids = ant.get("mergedGids")
+        if isinstance(merged_gids, list):
+            for mgid in merged_gids:
+                cleaned_mgid = str(mgid or "").strip()
+                if cleaned_mgid:
+                    by_gid.add(cleaned_mgid)
+    return by_id, by_gid
+
+
+def annotate_eliminaciones_census_presence(
+    doc: dict[str, Any],
+    census_antenas: list[dict[str, Any]] | dict[str, Any] | None,
+) -> dict[str, Any]:
+    """
+    Devuelve una copia del `EliminacionesDataset` con `stillExistsInCensus: bool`
+    anotado en cada fila según la presencia de `antennaId` o `codigo` en `census_antenas`.
+    """
+    if census_antenas is None:
+        return doc
+    by_id, by_gid = _build_census_id_and_gid_sets(census_antenas)
+    raw_rows = doc.get("eliminaciones")
+    if not isinstance(raw_rows, list):
+        return dict(doc)
+    annotated_rows: list[dict[str, Any]] = []
+    for row in raw_rows:
+        if not isinstance(row, dict):
+            continue
+        row_copy = dict(row)
+        antenna_id = str(row_copy.get("antennaId") or "").strip()
+        codigo = str(row_copy.get("codigo") or "").strip()
+        row_copy["stillExistsInCensus"] = bool(
+            (antenna_id and antenna_id in by_id) or (codigo and codigo in by_gid)
+        )
+        annotated_rows.append(row_copy)
+    updated = dict(doc)
+    updated["eliminaciones"] = annotated_rows
+    return updated
+
+
 def build_eliminaciones_dataset(
     eliminaciones: list[dict[str, Any]],
     *,
@@ -5582,6 +5627,7 @@ def build_eliminaciones_dataset(
     previous_scan_at: str | None = None,
     updated_at: str | None = None,
     is_baseline_scan: bool = False,
+    census_antenas: list[dict[str, Any]] | dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Construye un `EliminacionesDataset` compatible al 100% con `src/types/antena.ts`,
@@ -5603,6 +5649,14 @@ def build_eliminaciones_dataset(
         }
 
     sorted_items = sort_eliminaciones_grouped(eliminaciones)
+    if census_antenas is not None:
+        by_id, by_gid = _build_census_id_and_gid_sets(census_antenas)
+        for item in sorted_items:
+            antenna_id = str(item.get("antennaId") or "").strip()
+            codigo = str(item.get("codigo") or "").strip()
+            item["stillExistsInCensus"] = bool(
+                (antenna_id and antenna_id in by_id) or (codigo and codigo in by_gid)
+            )
     antenas_eliminadas = sum(1 for e in sorted_items if e.get("tipo") == "antena")
     frecuencias_eliminadas = sum(
         1 for e in sorted_items if e.get("tipo") == "frecuencia"
@@ -5658,13 +5712,19 @@ def _extract_stamped_eliminaciones_from_doc(
 def merge_eliminaciones_datasets(
     base_doc: dict[str, Any] | None,
     incoming_doc: dict[str, Any] | None,
+    *,
+    census_antenas: list[dict[str, Any]] | dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Fusiona sin pérdidas dos documentos `EliminacionesDataset` (`base_doc` e `incoming_doc`),
     conservando permanentemente todas las eliminaciones históricas y las nuevas agrupadas por escaneo.
     """
     if base_doc is None and incoming_doc is None:
-        return build_eliminaciones_dataset([], is_baseline_scan=False)
+        return build_eliminaciones_dataset(
+            [],
+            is_baseline_scan=False,
+            census_antenas=census_antenas,
+        )
 
     base_items = _extract_stamped_eliminaciones_from_doc(base_doc)
     incoming_items = _extract_stamped_eliminaciones_from_doc(incoming_doc)
@@ -5708,23 +5768,302 @@ def merge_eliminaciones_datasets(
         previous_scan_at=previous_scan_at,
         updated_at=updated_at,
         is_baseline_scan=is_baseline,
+        census_antenas=census_antenas,
     )
 
 
-def merge_eliminaciones_files(target_path: Path, incoming_path: Path) -> None:
+def merge_eliminaciones_files(
+    target_path: Path,
+    incoming_path: Path,
+    *,
+    census_antenas: list[dict[str, Any]] | dict[str, Any] | None = None,
+) -> None:
     """Fusiona de forma atómica y sin pérdidas `incoming_path` sobre `target_path`."""
     incoming_doc = load_eliminaciones_dataset(incoming_path)
     if incoming_doc is None:
         return
     if (
-        target_path.exists()
+        census_antenas is None
+        and target_path.exists()
         and incoming_path.exists()
         and target_path.read_bytes() == incoming_path.read_bytes()
     ):
         return
     base_doc = load_eliminaciones_dataset(target_path)
-    merged_doc = merge_eliminaciones_datasets(base_doc, incoming_doc)
+    merged_doc = merge_eliminaciones_datasets(
+        base_doc,
+        incoming_doc,
+        census_antenas=census_antenas,
+    )
     write_eliminaciones_dataset(merged_doc, target_path)
+
+
+def _safe_meta_nonneg_int(value: Any, fallback: int = 0) -> int:
+    if isinstance(value, bool):
+        return fallback
+    if isinstance(value, int):
+        return max(0, value)
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError, OverflowError):
+        return fallback
+
+
+def _safe_meta_str(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _meta_blocks_strict_equal(left: Any, right: dict[str, Any]) -> bool:
+    return (
+        isinstance(left, dict)
+        and left.keys() == right.keys()
+        and all(
+            type(left[k]) is type(right[k]) and left[k] == right[k]
+            for k in right
+        )
+    )
+
+
+def _safe_scan_timestamp_ms(value: Any) -> float:
+    if not isinstance(value, str) or not value.strip():
+        return 0.0
+    try:
+        ms = _parse_utc_datetime(value).timestamp() * 1000.0
+        return ms if math.isfinite(ms) else 0.0
+    except ValueError:
+        return 0.0
+
+
+def _compute_latest_scan_count(
+    doc: dict[str, Any] | None,
+    rows_key: str,
+) -> int:
+    """
+    Calcula el total de filas pertenecientes estrictamente al último escaneo con paridad
+    100% respecto a `computeLatestScanNovedadesCounts` y `computeLatestScanEliminacionesCounts`
+    en `src/hooks/useNovedadesData.ts` y `src/hooks/useEliminacionesData.ts`.
+    """
+    if not isinstance(doc, dict) or bool(doc.get("isBaselineScan")):
+        return 0
+
+    raw_rows = doc.get(rows_key)
+    rows = raw_rows if isinstance(raw_rows, list) else []
+    if len(rows) == 0:
+        return _safe_meta_nonneg_int(doc.get("total"), 0)
+
+    target_scan_id = str(doc.get("scanId") or "").strip()
+    prev_cutoff_ms = _safe_scan_timestamp_ms(doc.get("previousScanAt"))
+    count = 0
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        row_scan_id = str(row.get("scanId") or "").strip()
+        if row_scan_id and target_scan_id:
+            is_latest = row_scan_id == target_scan_id
+        else:
+            row_ms = _safe_scan_timestamp_ms(row.get("scannedAt"))
+            if prev_cutoff_ms > 0.0 and row_ms > 0.0:
+                is_latest = row_ms > prev_cutoff_ms
+            else:
+                is_latest = True
+        if not is_latest:
+            continue
+        if row.get("tipo") in ("antena", "frecuencia"):
+            count += 1
+    return count
+
+
+def _load_json_dict_optional(path: Path | str | None) -> dict[str, Any] | None:
+    if path is None:
+        return None
+    target = Path(path)
+    if not target.exists():
+        return None
+    try:
+        loaded = json.loads(target.read_text(encoding="utf-8"))
+        return loaded if isinstance(loaded, dict) else None
+    except Exception as exc:
+        logging.warning("No se pudo leer JSON auxiliar en %s: %s", target, exc)
+        return None
+
+
+def build_dataset_meta(
+    antenas_doc: dict[str, Any] | None = None,
+    novedades_doc: dict[str, Any] | None = None,
+    eliminaciones_doc: dict[str, Any] | None = None,
+    unico_doc: dict[str, Any] | None = None,
+    generated_at: str | None = None,
+    *,
+    existing_meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """
+    Construye el manifiesto ligero `public/data/meta.json` (schemaVersion=1)
+    con los contadores y marcas temporales oficiales de cada dataset.
+    """
+    prev = existing_meta if isinstance(existing_meta, dict) else {}
+
+    if isinstance(antenas_doc, dict):
+        raw_ant_total = antenas_doc.get("total")
+        if isinstance(raw_ant_total, int) and not isinstance(raw_ant_total, bool):
+            ant_total = max(0, raw_ant_total)
+        else:
+            raw_ant_list = antenas_doc.get("antenas")
+            ant_total = len(raw_ant_list) if isinstance(raw_ant_list, list) else 0
+        antenas_block = {
+            "total": ant_total,
+            "updatedAt": _safe_meta_str(antenas_doc.get("updatedAt")),
+        }
+    elif isinstance(prev.get("antenas"), dict):
+        antenas_block = {
+            "total": _safe_meta_nonneg_int(prev["antenas"].get("total"), 0),
+            "updatedAt": _safe_meta_str(prev["antenas"].get("updatedAt")),
+        }
+    else:
+        antenas_block = {"total": 0, "updatedAt": ""}
+
+    if isinstance(novedades_doc, dict):
+        novedades_block = {
+            "latestScanCount": _compute_latest_scan_count(novedades_doc, "novedades"),
+            "updatedAt": _safe_meta_str(novedades_doc.get("updatedAt")),
+        }
+    elif isinstance(prev.get("novedades"), dict):
+        novedades_block = {
+            "latestScanCount": _safe_meta_nonneg_int(
+                prev["novedades"].get("latestScanCount"), 0
+            ),
+            "updatedAt": _safe_meta_str(prev["novedades"].get("updatedAt")),
+        }
+    else:
+        novedades_block = {"latestScanCount": 0, "updatedAt": ""}
+
+    if isinstance(eliminaciones_doc, dict):
+        eliminaciones_block = {
+            "latestScanCount": _compute_latest_scan_count(
+                eliminaciones_doc, "eliminaciones"
+            ),
+            "updatedAt": _safe_meta_str(eliminaciones_doc.get("updatedAt")),
+        }
+    elif isinstance(prev.get("eliminaciones"), dict):
+        eliminaciones_block = {
+            "latestScanCount": _safe_meta_nonneg_int(
+                prev["eliminaciones"].get("latestScanCount"), 0
+            ),
+            "updatedAt": _safe_meta_str(prev["eliminaciones"].get("updatedAt")),
+        }
+    else:
+        eliminaciones_block = {"latestScanCount": 0, "updatedAt": ""}
+
+    if isinstance(unico_doc, dict):
+        raw_unico_total = unico_doc.get("total")
+        if isinstance(raw_unico_total, int) and not isinstance(raw_unico_total, bool):
+            unico_total = max(0, raw_unico_total)
+        else:
+            raw_unico_list = unico_doc.get("antenas")
+            unico_total = len(raw_unico_list) if isinstance(raw_unico_list, list) else 0
+        raw_decl = unico_doc.get("declaredUpdatedAt")
+        declared_updated_at = (
+            raw_decl.strip() if isinstance(raw_decl, str) and raw_decl.strip() else None
+        )
+        unico_block = {
+            "total": unico_total,
+            "declaredUpdatedAt": declared_updated_at,
+        }
+    elif isinstance(prev.get("unico5g"), dict):
+        raw_prev_decl = prev["unico5g"].get("declaredUpdatedAt")
+        unico_block = {
+            "total": _safe_meta_nonneg_int(prev["unico5g"].get("total"), 0),
+            "declaredUpdatedAt": (
+                raw_prev_decl.strip()
+                if isinstance(raw_prev_decl, str) and raw_prev_decl.strip()
+                else None
+            ),
+        }
+    else:
+        unico_block = {"total": 0, "declaredUpdatedAt": None}
+
+    if isinstance(generated_at, str) and generated_at.strip():
+        ts = _normalize_iso_utc(generated_at)
+    elif (
+        type(prev.get("schemaVersion")) is int
+        and prev.get("schemaVersion") == 1
+        and isinstance(prev.get("generatedAt"), str)
+        and prev["generatedAt"].strip()
+        and _meta_blocks_strict_equal(prev.get("antenas"), antenas_block)
+        and _meta_blocks_strict_equal(prev.get("novedades"), novedades_block)
+        and _meta_blocks_strict_equal(prev.get("eliminaciones"), eliminaciones_block)
+        and _meta_blocks_strict_equal(prev.get("unico5g"), unico_block)
+    ):
+        ts = prev["generatedAt"].strip()
+    else:
+        ts = _utc_now_iso()
+
+    return {
+        "schemaVersion": 1,
+        "generatedAt": ts,
+        "antenas": antenas_block,
+        "novedades": novedades_block,
+        "eliminaciones": eliminaciones_block,
+        "unico5g": unico_block,
+    }
+
+
+def write_dataset_meta(meta_payload: dict[str, Any], meta_path: Path | str) -> int:
+    """Escribe `meta.json` compacto en UTF-8 de forma atómica y devuelve su tamaño en bytes."""
+    target = Path(meta_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target.with_name(target.name + ".tmp")
+    encoded = json.dumps(
+        meta_payload, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+    tmp_path.write_bytes(encoded)
+    os.replace(tmp_path, target)
+    return len(encoded)
+
+
+def build_and_write_dataset_meta(
+    meta_path: Path | str,
+    antenas_path: Path | str | None = None,
+    novedades_path: Path | str | None = None,
+    eliminaciones_path: Path | str | None = None,
+    unico_path: Path | str | None = None,
+    *,
+    antenas_doc: dict[str, Any] | None = None,
+    novedades_doc: dict[str, Any] | None = None,
+    eliminaciones_doc: dict[str, Any] | None = None,
+    unico_doc: dict[str, Any] | None = None,
+    generated_at: str | None = None,
+) -> dict[str, Any]:
+    """
+    Lee los datasets disponibles (en memoria o desde disco), construye `meta.json`
+    y lo persiste de forma atómica en `meta_path`.
+    """
+    existing_meta = _load_json_dict_optional(meta_path)
+    resolved_antenas = (
+        antenas_doc if antenas_doc is not None else _load_json_dict_optional(antenas_path)
+    )
+    resolved_novedades = (
+        novedades_doc
+        if novedades_doc is not None
+        else _load_json_dict_optional(novedades_path)
+    )
+    resolved_eliminaciones = (
+        eliminaciones_doc
+        if eliminaciones_doc is not None
+        else _load_json_dict_optional(eliminaciones_path)
+    )
+    resolved_unico = (
+        unico_doc if unico_doc is not None else _load_json_dict_optional(unico_path)
+    )
+    meta_payload = build_dataset_meta(
+        resolved_antenas,
+        resolved_novedades,
+        resolved_eliminaciones,
+        resolved_unico,
+        generated_at=generated_at,
+        existing_meta=existing_meta,
+    )
+    write_dataset_meta(meta_payload, meta_path)
+    return meta_payload
 
 
 _LIVE_CHUNK_RE = re.compile(r"^live-chunk-(\d+)\.json$")
@@ -8112,6 +8451,20 @@ def write_compact_dataset(dataset: dict[str, Any], output_path: Path) -> int:
     return len(encoded)
 
 
+class _TrackExplicitStoreAction(argparse.Action):
+    """Acción store que marca `_<dest>_explicit = True` cuando la bandera se pasó por CLI."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: Any,
+        option_string: str | None = None,
+    ) -> None:
+        setattr(namespace, self.dest, values)
+        setattr(namespace, f"_{self.dest}_explicit", True)
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Recolector completo de antenas móviles y bandas RF de España (Infoantenas MINETUR)."
@@ -8130,6 +8483,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--output",
         default="public/data/antenas.json",
+        action=_TrackExplicitStoreAction,
         help="Ruta del archivo JSON compacto de salida.",
     )
     parser.add_argument(
@@ -8282,6 +8636,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--skip-unico-sync",
         action="store_true",
         help="Omite la sincronización automática de declaraciones UNICO 5G tras actualizar antenas.json.",
+    )
+    parser.add_argument(
+        "--meta-output",
+        default=None,
+        help="Ruta opcional donde escribir el resumen ligero meta.json (ej. public/data/meta.json).",
+    )
+    parser.add_argument(
+        "--build-meta",
+        action="store_true",
+        help="Modo rápido independiente: lee los datasets existentes (--output, --novedades-output, --eliminaciones-output, --unico-output) y genera --meta-output sin ejecutar rastreo.",
+    )
+    parser.add_argument(
+        "--refresh-eliminaciones-census",
+        action="store_true",
+        help="Recalcula de forma atómica stillExistsInCensus en --eliminaciones-output usando el censo de --output (usable con --build-meta o de forma independiente).",
     )
     return parser.parse_args(argv)
 
@@ -8512,6 +8881,7 @@ def _prepare_eliminaciones_writer(
     scan_id: str,
     previous_scan_at: str | None,
     initial_eliminaciones: list[dict[str, Any]] | None = None,
+    census_antenas: list[dict[str, Any]] | dict[str, Any] | None = None,
 ) -> Callable[[list[dict[str, Any]]], None] | None:
     """
     Configura la persistencia atómica de `eliminaciones.json` para modos `'append'` y `'reset'`
@@ -8530,6 +8900,7 @@ def _prepare_eliminaciones_writer(
                 scan_id=effective_scan_id or "baseline-scan",
                 previous_scan_at=previous_scan_at,
                 is_baseline_scan=True,
+                census_antenas=census_antenas,
             )
             write_eliminaciones_dataset(baseline_doc, elim_path)
         return None
@@ -8616,11 +8987,43 @@ def _prepare_eliminaciones_writer(
             scan_id=effective_scan_id,
             previous_scan_at=effective_prev_scan_at,
             is_baseline_scan=False,
+            census_antenas=census_antenas,
         )
         write_eliminaciones_dataset(elim_doc, elim_path)
 
     _write_current([])
     return _write_current
+
+
+def _write_meta_from_scan_context(
+    meta_output: str | Path | None,
+    output_path: Path,
+    *,
+    antenas_doc: dict[str, Any] | None = None,
+    novedades_output: str | Path | None = None,
+    eliminaciones_output: str | Path | None = None,
+    unico_output: str | Path | None = None,
+) -> dict[str, Any] | None:
+    if not meta_output:
+        return None
+    data_dir = output_path.parent
+    nov_path = (
+        Path(novedades_output) if novedades_output else data_dir / "novedades.json"
+    )
+    elim_path = (
+        Path(eliminaciones_output)
+        if eliminaciones_output
+        else data_dir / "eliminaciones.json"
+    )
+    unico_path = Path(unico_output) if unico_output else data_dir / "unico-5g.json"
+    return build_and_write_dataset_meta(
+        Path(meta_output),
+        antenas_path=output_path if antenas_doc is None else None,
+        novedades_path=nov_path,
+        eliminaciones_path=elim_path,
+        unico_path=unico_path,
+        antenas_doc=antenas_doc,
+    )
 
 
 def _sync_unico_5g_declarations(
@@ -8671,6 +9074,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parse_args(argv)
     if args.merge_novedades_from or args.merge_eliminaciones_from:
+        census_doc: dict[str, Any] | None = None
         if args.merge_novedades_from:
             if not args.novedades_output:
                 logging.error(
@@ -8686,8 +9090,81 @@ def main(argv: list[str] | None = None) -> int:
                     "Se requiere --eliminaciones-output junto con --merge-eliminaciones-from."
                 )
                 return 1
+            if getattr(args, "_output_explicit", False):
+                census_doc = _load_json_dict_optional(Path(args.output))
             merge_eliminaciones_files(
-                Path(args.eliminaciones_output), Path(args.merge_eliminaciones_from)
+                Path(args.eliminaciones_output),
+                Path(args.merge_eliminaciones_from),
+                census_antenas=census_doc,
+            )
+        if args.meta_output or args.build_meta:
+            output_path = Path(args.output)
+            meta_target = (
+                Path(args.meta_output)
+                if args.meta_output
+                else output_path.parent / "meta.json"
+            )
+            _write_meta_from_scan_context(
+                meta_target,
+                output_path,
+                antenas_doc=census_doc,
+                novedades_output=args.novedades_output,
+                eliminaciones_output=args.eliminaciones_output,
+                unico_output=args.unico_output,
+            )
+        return 0
+    if args.build_meta or args.refresh_eliminaciones_census:
+        output_path = Path(args.output)
+        data_dir = output_path.parent
+        nov_path = (
+            Path(args.novedades_output)
+            if args.novedades_output
+            else data_dir / "novedades.json"
+        )
+        elim_path = (
+            Path(args.eliminaciones_output)
+            if args.eliminaciones_output
+            else data_dir / "eliminaciones.json"
+        )
+        unico_path = (
+            Path(args.unico_output)
+            if args.unico_output
+            else data_dir / "unico-5g.json"
+        )
+        antenas_doc = _load_json_dict_optional(output_path)
+        eliminaciones_doc = _load_json_dict_optional(elim_path)
+        if args.refresh_eliminaciones_census:
+            if antenas_doc is None:
+                logging.error(
+                    "No se pudo cargar el censo --output para --refresh-eliminaciones-census: %s",
+                    output_path,
+                )
+                return 1
+            if eliminaciones_doc is not None:
+                eliminaciones_doc = annotate_eliminaciones_census_presence(
+                    eliminaciones_doc, antenas_doc
+                )
+                write_eliminaciones_dataset(eliminaciones_doc, elim_path)
+        if args.build_meta or args.meta_output:
+            meta_path = (
+                Path(args.meta_output)
+                if args.meta_output
+                else data_dir / "meta.json"
+            )
+            meta_payload = build_and_write_dataset_meta(
+                meta_path,
+                novedades_path=nov_path,
+                unico_path=unico_path,
+                antenas_doc=antenas_doc,
+                eliminaciones_doc=eliminaciones_doc,
+            )
+            logging.info(
+                "Generado %s (antenas=%d, novedades=%d, eliminaciones=%d, unico5g=%d).",
+                meta_path,
+                meta_payload["antenas"]["total"],
+                meta_payload["novedades"]["latestScanCount"],
+                meta_payload["eliminaciones"]["latestScanCount"],
+                meta_payload["unico5g"]["total"],
             )
         return 0
     output_path = Path(args.output)
@@ -8789,6 +9266,7 @@ def main(argv: list[str] | None = None) -> int:
             skip_novedades=args.skip_novedades,
             scan_id=args.scan_id,
             previous_scan_at=prev_updated_at,
+            census_antenas=dataset,
         )
         live_stream: LiveDeltaStreamWriter | None = None
         if args.live_dir:
@@ -8838,6 +9316,14 @@ def main(argv: list[str] | None = None) -> int:
             output_path,
             args.unico_output,
             args.skip_unico_sync,
+        )
+        _write_meta_from_scan_context(
+            args.meta_output,
+            output_path,
+            antenas_doc=dataset,
+            novedades_output=args.novedades_output,
+            eliminaciones_output=args.eliminaciones_output,
+            unico_output=args.unico_output,
         )
         if live_stream is not None:
             live_stream.flush_final()
@@ -9103,6 +9589,7 @@ def main(argv: list[str] | None = None) -> int:
         scan_id=full_crawl_scan_id,
         previous_scan_at=previous_scan_at,
         initial_eliminaciones=[] if args.skip_novedades else detected_ant_eliminaciones,
+        census_antenas=dataset,
     )
     all_new_ant_ids = new_antenna_ids | seeded_new_ant_ids
 
@@ -9150,6 +9637,14 @@ def main(argv: list[str] | None = None) -> int:
             args.unico_output,
             args.skip_unico_sync,
         )
+        _write_meta_from_scan_context(
+            args.meta_output,
+            output_path,
+            antenas_doc=dataset,
+            novedades_output=args.novedades_output,
+            eliminaciones_output=args.eliminaciones_output,
+            unico_output=args.unico_output,
+        )
         if live_stream is not None:
             live_stream.flush_final()
         if status_path is not None:
@@ -9196,6 +9691,14 @@ def main(argv: list[str] | None = None) -> int:
             output_path,
             args.unico_output,
             args.skip_unico_sync,
+        )
+        _write_meta_from_scan_context(
+            args.meta_output,
+            output_path,
+            antenas_doc=dataset,
+            novedades_output=args.novedades_output,
+            eliminaciones_output=args.eliminaciones_output,
+            unico_output=args.unico_output,
         )
         if live_stream is not None:
             live_stream.flush_final()

@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Redes Moviles España · Antenas Móviles",
   "short_name": "Redes Moviles España",
-  "description": "Mapa interactivo, bandas de frecuencia y censo oficial de antenas de redes móviles en España actualizado a diario.",
+  "description": "Mapa interactivo, bandas de frecuencia y censo oficial de antenas de redes móviles en España (Infoantenas).",
   "lang": "es",
   "dir": "ltr",
   "start_url": "./",
@@ -64,7 +64,7 @@
     {
       "name": "Novedades",
       "short_name": "Novedades",
-      "description": "Consultar altas, bajas y cambios recientes del censo diario",
+      "description": "Consultar altas de antenas y nuevas frecuencias recientes del censo oficial",
       "url": "./#/novedades",
       "icons": [
         {

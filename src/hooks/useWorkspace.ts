@@ -9,7 +9,6 @@ import type {
   FlyToTarget,
   HighlightedAntennaTarget,
   MeasurePoint,
-  RadarPoint,
 } from '../types/map';
 
 export type ThemeMode = 'light' | 'dark';
@@ -72,7 +71,6 @@ export interface WorkspaceContextValue {
   theme: ThemeMode;
   toggleTheme: () => void;
   viewMode: ViewMode;
-  setViewMode: (mode: ViewMode) => void;
   toggleViewMode: () => void;
   isMobileView: boolean;
   styleId: OpenFreeMapStyleOption['id'];
@@ -99,7 +97,7 @@ export interface WorkspaceContextValue {
   resetAllFilters: () => void;
   hasActiveFilters: boolean;
 
-  /* Selección, Cámara y Radar */
+  /* Selección y Cámara */
   selectedAntenna: AntennaRecord | null;
   setSelectedAntenna: (ant: AntennaRecord | null) => void;
   highlightedAntenna: HighlightedAntennaTarget | null;
@@ -115,25 +113,15 @@ export interface WorkspaceContextValue {
   clearHighlightedAntenna: () => void;
   flyToTarget: FlyToTarget | null;
   triggerFlyTo: (lat: number, lon: number, zoom?: number) => void;
-  radarPoint: RadarPoint | null;
-  setRadarPoint: (point: RadarPoint | null) => void;
-  radarRadiusKm: number;
-  setRadarRadiusKm: (radiusKm: number) => void;
-  radarModeActive: boolean;
-  setRadarModeActive: (active: boolean) => void;
-  toggleRadarMode: () => void;
 
-  /* Medición de distancia entre 2 puntos en el mapa */
+  /* Medición de distancia entre puntos en el mapa */
   measurePoints: MeasurePoint[];
   setMeasurePoints: (points: MeasurePoint[]) => void;
-  clearMeasurement: () => void;
   measureModeActive: boolean;
-  setMeasureModeActive: (active: boolean) => void;
   toggleMeasureMode: () => void;
 
   /* Visualización directa de bandas de frecuencia en el mapa */
   showBandsOnMap: boolean;
-  setShowBandsOnMap: (show: boolean) => void;
   toggleShowBandsOnMap: () => void;
 
   /* Nivel de agrupación cartográfica (clustering) en el mapa */
@@ -142,27 +130,18 @@ export interface WorkspaceContextValue {
 
   /* Resaltado visual de antenas seleccionadas como declaración UNICO 5G */
   highlightUnicoDeclared: boolean;
-  setHighlightUnicoDeclared: (highlight: boolean) => void;
   toggleHighlightUnicoDeclared: () => void;
 
   /* Capa de coordenadas oficiales exactas de proyectos UNICO 5G (9.291 ubicaciones) */
   showUnicoProjects: boolean;
-  setShowUnicoProjects: (show: boolean) => void;
   toggleShowUnicoProjects: () => void;
 
   /* Menú deslizable de secciones y apariencia */
   sectionsMenuOpen: boolean;
   setSectionsMenuOpen: (open: boolean) => void;
-  toggleSectionsMenu: () => void;
-
-  /* Geolocalización GPS */
-  gpsLoading: boolean;
-  gpsError: string | null;
-  requestGpsLocation: (flyOnSuccess?: boolean) => void;
 
   /* Acciones cruzadas entre vistas */
   focusAntennaOnMap: (ant: AntennaRecord) => void;
-  jumpToCoordinates: (lat: number, lon: number, label?: string) => void;
 }
 
 export const WorkspaceContext = createContext<WorkspaceContextValue | null>(

@@ -86,6 +86,7 @@ import {
 } from '../utils/codeHighlight';
 import {
   MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+  buildColocatedSiteIndex,
   groupColocatedAntennasForMap,
 } from '../utils/geo';
 import { MapaView } from '../views/MapaView';
@@ -96,6 +97,7 @@ import {
   ALL_RF_BAND_CODES,
   bandCodeToDomId,
   buildDerivedAntenasStructures,
+  compareBandLabels,
   compareFrequencyRanges,
   computeAntennaRfBandMask,
   computeMapFilterFacetCounts,
@@ -108,6 +110,7 @@ import {
   fuseXferaIntoOrangeInDataset,
   getCanonicalSpanishProvince,
   getComunidadAutonomaByProvince,
+  getSharedMergedAndDerivedForBaseAndDelta,
   importAntenasJsonDataset,
   isXferaLegalEntity,
   matchesAntennaBandsFilter,
@@ -118,6 +121,7 @@ import {
   normalizeOperatorKeyInput,
   parseCustomAntenasJson,
   resolveAntennaRfBandCodes,
+  useAntenasData,
   useFilteredAntenas,
 } from './useAntenasData';
 import {
@@ -11745,5 +11749,322 @@ describe('Paquetes C y D — Máscaras RF (788.5 MHz + bandCodeMasksById), coloc
     expect(cssAfterReducedMotion).not.toMatch(
       /\.(?:filter-sidebar|desktop-floating-controls)\b[^{]*\{[^{}]*transition:/,
     );
+  });
+});
+
+describe('Paquete B — Caché compartida (baseData, liveDelta), searchIndex perezoso estricto, omisión concesiones y blindaje compareBandLabels', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('comparte referencias idénticas de mergedData y derived entre múltiples consumidores y deltas no-op, y desactiva cálculos/fetch con enabled: false', () => {
+    const base = parseCustomAntenasJson(createSampleCustomDataset());
+    const noDeltaA = getSharedMergedAndDerivedForBaseAndDelta(base, null);
+    const noDeltaB = getSharedMergedAndDerivedForBaseAndDelta(base, undefined);
+
+    expect(Object.is(noDeltaA, noDeltaB)).toBe(true);
+    expect(Object.is(noDeltaA.mergedData, noDeltaB.mergedData)).toBe(true);
+    expect(Object.is(noDeltaA.derived, noDeltaB.derived)).toBe(true);
+
+    const noOpDelta = accumulateLiveDeltaChunks(
+      [
+        {
+          schemaVersion: 2,
+          scanId: 'scan-noop-cache',
+          seq: 1,
+          chunkIndex: 0,
+          isTail: true,
+          updatedAt: base.updatedAt,
+          recordNovedades: false,
+          previousScanAt: base.updatedAt,
+          replacesNewAntennas: false,
+          newAntennas: [],
+          bandPatches: [],
+          novedades: [],
+        },
+      ],
+      'scan-noop-cache',
+    );
+    const noOpRes = getSharedMergedAndDerivedForBaseAndDelta(base, noOpDelta);
+    expect(Object.is(noOpRes.mergedData, noDeltaA.mergedData)).toBe(true);
+    expect(Object.is(noOpRes.derived, noDeltaA.derived)).toBe(true);
+
+    const activeDelta = accumulateLiveDeltaChunks(
+      [
+        {
+          schemaVersion: 2,
+          scanId: 'scan-active-cache',
+          seq: 2,
+          chunkIndex: 0,
+          isTail: true,
+          updatedAt: '2026-11-30T12:00:00Z',
+          recordNovedades: true,
+          previousScanAt: base.updatedAt,
+          replacesNewAntennas: false,
+          newAntennas: [
+            {
+              id: 'DIGI SPAIN TELECOM, S.L.U. - 998877',
+              gid: '998877',
+              op: 'digi',
+              opRaw: 'DIGI SPAIN TELECOM, S.L.U.',
+              lat: 40.42,
+              lon: -3.71,
+              dir: 'CALLE CACHE 1',
+              mun: 'MADRID',
+              prov: 'MADRID',
+              bandas: ['3500 MHz'],
+            },
+          ],
+          bandPatches: [],
+          novedades: [],
+        },
+      ],
+      'scan-active-cache',
+    );
+    const activeA = getSharedMergedAndDerivedForBaseAndDelta(base, activeDelta);
+    const activeB = getSharedMergedAndDerivedForBaseAndDelta(base, activeDelta);
+    expect(Object.is(activeA, activeB)).toBe(true);
+    expect(Object.is(activeA.mergedData, activeB.mergedData)).toBe(true);
+    expect(Object.is(activeA.derived, activeB.derived)).toBe(true);
+    expect(activeA.derived).not.toBe(noDeltaA.derived);
+    expect(activeA.mergedData.total).toBe(base.total + 1);
+
+    // Múltiples componentes llamando a useAntenasData() reciben exactamente la misma referencia en memoria
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    queryClient.setQueryData(['antenas-dataset'], base);
+
+    const captured: Array<ReturnType<typeof useAntenasData>> = [];
+    function HookReader(props: { enabled?: boolean }) {
+      captured.push(useAntenasData({ enabled: props.enabled }));
+      return createElement('div', null, 'ok');
+    }
+
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(
+          'div',
+          null,
+          createElement(HookReader, { enabled: true }),
+          createElement(HookReader, { enabled: true }),
+          createElement(HookReader, { enabled: false }),
+        ),
+      ),
+    );
+
+    expect(captured).toHaveLength(3);
+    expect(Object.is(captured[0].data, captured[1].data)).toBe(true);
+    expect(Object.is(captured[0].derived, captured[1].derived)).toBe(true);
+    expect(captured[2].data).toBeUndefined();
+    expect(captured[2].derived).toBeNull();
+    expect(captured[2].isLoading).toBe(false);
+
+    // Sin caché previa y con enabled: false -> 0 peticiones fetch a antenas.json
+    const emptyClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    const disabledCaptured: Array<ReturnType<typeof useAntenasData>> = [];
+    function DisabledReader() {
+      disabledCaptured.push(useAntenasData({ enabled: false }));
+      return createElement('div', null, 'disabled');
+    }
+    renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: emptyClient },
+        createElement(DisabledReader),
+      ),
+    );
+    expect(disabledCaptured).toHaveLength(1);
+    expect(disabledCaptured[0].data).toBeUndefined();
+    expect(disabledCaptured[0].derived).toBeNull();
+    expect(disabledCaptured[0].isLoading).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('construye derived.searchIndex de forma estrictamente perezosa y nunca dispara el getter sin texto de búsqueda', () => {
+    const dataset = parseCustomAntenasJson(createSampleCustomDataset());
+    const derived = buildDerivedAntenasStructures(dataset);
+
+    const descriptor = Object.getOwnPropertyDescriptor(derived, 'searchIndex');
+    expect(typeof descriptor?.get).toBe('function');
+
+    let getterCalls = 0;
+    const originalGet = descriptor!.get!;
+    Object.defineProperty(derived, 'searchIndex', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return originalGet.call(this);
+      },
+    });
+
+    // Filtros sin texto (vacío, espacios o coordenadas WGS84) no deben disparar el getter
+    const filteredByOp = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: ['movistar'],
+    });
+    expect(filteredByOp.length).toBeGreaterThan(0);
+
+    filterAntenas({
+      derived,
+      searchQuery: '   ',
+      selectedProvince: 'MADRID',
+      activeOperators: [...OPERATOR_ORDER],
+    });
+    filterAntenas({
+      derived,
+      searchQuery: '40.4168, -3.7038',
+      selectedProvince: 'MADRID',
+      activeOperators: [...OPERATOR_ORDER],
+    });
+
+    computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      selectedProvince: 'MADRID',
+      activeOperators: ['movistar'],
+    });
+    computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '40.4168, -3.7038',
+      selectedProvince: '',
+      activeOperators: ['movistar'],
+    });
+    expect(getterCalls).toBe(0);
+
+    // Primera búsqueda textual real: dispara el getter una sola vez y cachea el índice
+    const textMatches = filterAntenas({
+      derived,
+      searchQuery: 'alcala de henares',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+    });
+    expect(textMatches.length).toBe(1);
+    expect(getterCalls).toBe(1);
+
+    const facetMatches = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: 'alcala de henares',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+    });
+    expect(facetMatches.operatorCounts.orange).toBe(1);
+    expect(getterCalls).toBe(2);
+
+    // En una instancia nueva, lecturas sucesivas de derived.searchIndex devuelven el mismo array cacheado
+    const freshDerived = buildDerivedAntenasStructures(dataset);
+    const firstIndex = freshDerived.searchIndex;
+    const secondIndex = freshDerived.searchIndex;
+    expect(Object.is(firstIndex, secondIndex)).toBe(true);
+    expect(firstIndex.length).toBe(freshDerived.dataset.antenas.length);
+  });
+
+  it('omite concesiones en computeAntennaRfBandMask cuando frecuencias.length > 0 y conserva el respaldo de concesiones cuando frecuencias falta o está vacío', () => {
+    const maskFromFrecuenciasOnly = computeAntennaRfBandMask({
+      frecuencias: ['758.00 - 768.00'],
+      concesiones: [{ ref: 'CONC-3500', freq: '3500.00 - 3600.00' }],
+    });
+    const maskExpectedN28 = computeAntennaRfBandMask({
+      frecuencias: ['758.00 - 768.00'],
+    });
+    expect(maskFromFrecuenciasOnly).toBe(maskExpectedN28);
+    expect(
+      resolveAntennaRfBandCodes({
+        frecuencias: ['758.00 - 768.00'],
+        concesiones: [{ ref: 'CONC-3500', freq: '3500.00 - 3600.00' }],
+      }),
+    ).toEqual(['N28']);
+
+    const maskFromEmptyFrecuencias = computeAntennaRfBandMask({
+      frecuencias: [],
+      concesiones: [{ ref: 'CONC-3500', freq: '3500.00 - 3600.00' }],
+    });
+    const maskFromMissingFrecuencias = computeAntennaRfBandMask({
+      concesiones: [{ ref: 'CONC-3500', freq: '3500.00 - 3600.00' }],
+    });
+    expect(maskFromEmptyFrecuencias).toBeGreaterThan(0);
+    expect(maskFromEmptyFrecuencias).toBe(maskFromMissingFrecuencias);
+    expect(
+      resolveAntennaRfBandCodes({
+        frecuencias: [],
+        concesiones: [{ ref: 'CONC-3500', freq: '3500.00 - 3600.00' }],
+      }),
+    ).toEqual(['N78']);
+  });
+
+  it('mantiene ordenación determinista sin NaN en compareBandLabels con etiquetas no numéricas duplicadas y acelera isXferaLegalEntity / colocatedSiteIndex sin romper defensas', () => {
+    const sameNonNumeric = compareBandLabels('Unknown Band', 'Unknown Band');
+    expect(Number.isNaN(sameNonNumeric)).toBe(false);
+    expect(sameNonNumeric).toBe(0);
+    expect(compareBandLabels('Alpha Band', 'Zeta Band')).toBeLessThan(0);
+    expect(compareBandLabels('Zeta Band', 'Alpha Band')).toBeGreaterThan(0);
+
+    const sorted = [
+      'Unknown Band',
+      '3500 MHz',
+      'Unknown Band',
+      '700 MHz',
+      'Alpha Band',
+    ].sort(compareBandLabels);
+    expect(sorted).toEqual([
+      '700 MHz',
+      '3500 MHz',
+      'Alpha Band',
+      'Unknown Band',
+      'Unknown Band',
+    ]);
+
+    // Caché isXferaLegalEntity devuelve resultados consistentes en llamadas repetidas
+    expect(isXferaLegalEntity('XFERA MÓVILES, S.A.U.')).toBe(true);
+    expect(isXferaLegalEntity('XFERA MÓVILES, S.A.U.')).toBe(true);
+    expect(isXferaLegalEntity('ORANGE ESPAGNE, S.A.U.')).toBe(false);
+    expect(isXferaLegalEntity('ORANGE ESPAGNE, S.A.U.')).toBe(false);
+
+    // parseCustomAntenasJson + rama rebuildDatasetSummariesWithAntenas y colocatedSiteIndex fast path
+    const legacyRaw = createSampleCustomDataset();
+    legacyRaw.antenas = [
+      {
+        ...legacyRaw.antenas[0],
+        id: 'XFERA MOVILES, S.A.U. - 555001',
+        gid: '555001',
+        op: 'masmovil' as unknown as OperatorKey,
+        opRaw: 'XFERA MOVILES, S.A.U.',
+        bandas: ['26 MHz', '3500 MHz'],
+      },
+      {
+        ...legacyRaw.antenas[1],
+        id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 555002',
+        gid: '555002',
+        op: 'movistar',
+        opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+        bandas: ['700 MHz'],
+      },
+    ];
+    const parsedLegacy = parseCustomAntenasJson(legacyRaw);
+    expect(parsedLegacy.antenas[0].op).toBe('orange');
+    expect(parsedLegacy.antenas[0].bandas).toEqual(['3500 MHz', '26 GHz']);
+    const derivedLegacy = buildDerivedAntenasStructures(parsedLegacy);
+    expect(derivedLegacy.colocatedSiteIndex.hasSubsetDefensiveFusionRisk).toBe(
+      false,
+    );
+
+    // buildColocatedSiteIndex con assumeSubsetDefensiveFusionFree: true sigue protegiendo referencias duplicadas
+    const dupAnt = parsedLegacy.antenas[0];
+    const dupIndex = buildColocatedSiteIndex(
+      [dupAnt, dupAnt],
+      MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+      { assumeSubsetDefensiveFusionFree: true },
+    );
+    expect(dupIndex.hasSubsetDefensiveFusionRisk).toBe(true);
   });
 });

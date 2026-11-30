@@ -1,5 +1,3 @@
-import { OPERATOR_META } from './antena';
-
 export type CnmcMetricKey =
   | 'ingresos_por_operador'
   | 'ingresos'
@@ -295,12 +293,12 @@ export interface CnmcSeriesViewModel {
 }
 
 const KNOWN_SERIES_COLORS: Readonly<Record<string, string>> = {
-  Movistar: OPERATOR_META.movistar.color,
-  Orange: OPERATOR_META.orange.color,
+  Movistar: '#0066CC',
+  Orange: '#EA580C',
   MASORANGE: '#F97316',
   'Grupo MASMOVIL': '#D97706',
-  Vodafone: OPERATOR_META.vodafone.color,
-  DIGI: OPERATOR_META.digi.color,
+  Vodafone: '#DC2626',
+  DIGI: '#7C3AED',
   Resto: '#64748B',
   [CNMC_NA_SERIES_KEY]: '#475569',
   Adamo: '#0D9488',

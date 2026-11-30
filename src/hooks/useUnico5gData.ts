@@ -17,9 +17,7 @@ import {
   type UnicoFaseFilter,
   type UnicoOperatorDatasetSummary,
   type UnicoOperatorKey,
-  type UnicoRouteSearch,
   type UnicoSimpleSummary,
-  type UnicoTerritoryTab,
 } from '../types/unico5g';
 import { normalizeSearchText } from '../utils/export';
 import { formatDistance, haversineDistanceKm } from '../utils/geo';
@@ -388,17 +386,12 @@ export function parseCustomUnico5gJson(raw: unknown): UnicoDataset {
   const declaredSummary = parseOptionalDeclaredSummary(obj.declaredSummary);
 
   return {
-    schemaVersion: typeof obj.schemaVersion === 'number' ? obj.schemaVersion : 1,
-    program:
-      typeof obj.program === 'string' ? obj.program : 'UNICO 5G Redes Activas',
     updatedAt:
       typeof obj.updatedAt === 'string' ? obj.updatedAt : new Date().toISOString(),
     ...(declaredUpdatedAt !== undefined ? { declaredUpdatedAt } : {}),
     total: antenas.length,
     fase1Total: fase1Count,
     fase2Total: fase2Count,
-    fase2ProjectsTotal:
-      typeof obj.fase2ProjectsTotal === 'number' ? obj.fase2ProjectsTotal : 73,
     operators,
     antenas,
     ...(declaredMasks !== undefined ? { declaredMasks } : {}),
@@ -406,40 +399,7 @@ export function parseCustomUnico5gJson(raw: unknown): UnicoDataset {
   };
 }
 
-export function validateUnico5gSearch(
-  search: Record<string, unknown>,
-): UnicoRouteSearch {
-  const result: UnicoRouteSearch = {};
-
-  if (search.tab === 'comunidad' || search.tab === 'provincia') {
-    if (search.tab === 'comunidad') {
-      result.tab = 'comunidad' as UnicoTerritoryTab;
-    }
-  }
-
-  if (search.fase === '1' || search.fase === 1) {
-    result.fase = '1';
-  } else if (search.fase === '2' || search.fase === 2) {
-    result.fase = '2';
-  }
-
-  if (
-    search.band === 'N78' ||
-    search.band === 'N28' ||
-    search.band === 'N28+'
-  ) {
-    result.band = search.band;
-  }
-
-  if (typeof search.provs === 'string' && search.provs.trim().length > 0) {
-    result.provs = search.provs.trim();
-  }
-  if (typeof search.ccaas === 'string' && search.ccaas.trim().length > 0) {
-    result.ccaas = search.ccaas.trim();
-  }
-
-  return result;
-}
+export { validateUnico5gSearch } from '../utils/routeSearchValidators';
 
 const GRID_CELL_DEG = 0.02; // ~2.22 km lat, ~1.61 km lon a 44°N (> 1.2 km en toda España)
 
@@ -1020,7 +980,12 @@ export function selectEffectiveUnicoDeclaredMasks(params: {
   );
 }
 
-export function useUnico5gData() {
+export interface UseUnico5gDataOptions {
+  includeRealMatch?: boolean;
+}
+
+export function useUnico5gData(options?: UseUnico5gDataOptions) {
+  const includeRealMatch = options?.includeRealMatch ?? true;
   const query = useQuery({
     queryKey: UNICO_5G_QUERY_KEY,
     queryFn: importUnico5gJsonDataset,
@@ -1030,10 +995,17 @@ export function useUnico5gData() {
   });
 
   const {
-    derived: antenasDerived,
-    isLoading: isAntenasLoading,
-    isFetching: isAntenasFetching,
-  } = useAntenasData();
+    derived: rawAntenasDerived,
+    isLoading: rawIsAntenasLoading,
+    isFetching: rawIsAntenasFetching,
+  } = useAntenasData({
+    enabled: includeRealMatch,
+    enableLiveScanPolling: false,
+  });
+
+  const antenasDerived = includeRealMatch ? rawAntenasDerived : null;
+  const isAntenasLoading = includeRealMatch ? rawIsAntenasLoading : false;
+  const isAntenasFetching = includeRealMatch ? rawIsAntenasFetching : false;
 
   const persistedMasks = useMemo(() => {
     const data = query.data;
@@ -1051,11 +1023,11 @@ export function useUnico5gData() {
   }, [query.data]);
 
   const liveMatch = useMemo(() => {
-    if (!query.data || !antenasDerived) {
+    if (!includeRealMatch || !query.data || !antenasDerived) {
       return null;
     }
     return getCachedUnicoDeclaredMatch(query.data, antenasDerived);
-  }, [query.data, antenasDerived]);
+  }, [includeRealMatch, query.data, antenasDerived]);
 
   const declaredMasks = useMemo(
     () =>
@@ -1076,10 +1048,6 @@ export function useUnico5gData() {
     dataset: query.data ?? null,
     declaredMasks,
     declaredRealAntennasById,
-    declaredUpdatedAt:
-      antenasDerived?.dataset.updatedAt ??
-      query.data?.declaredUpdatedAt ??
-      null,
     isDeclaredReady: declaredMasks !== null,
     isAntenasLoading,
     isLoading: query.isLoading,

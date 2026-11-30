@@ -569,8 +569,6 @@ export function MapaView() {
               }
               focusAntennaOnMap(found);
             }}
-            activeOperators={activeOperators}
-            onToggleOperator={toggleOperator}
           />
         )}
       </div>

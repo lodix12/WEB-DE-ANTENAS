@@ -662,6 +662,8 @@ function validateLiveEliminacionRecord(
     (item.lon !== undefined &&
       (typeof item.lon !== 'number' || !Number.isFinite(item.lon))) ||
     (item.scanId !== undefined && typeof item.scanId !== 'string') ||
+    (item.stillExistsInCensus !== undefined &&
+      typeof item.stillExistsInCensus !== 'boolean') ||
     typeof item.scannedAt !== 'string' ||
     typeof item.fecha !== 'string'
   ) {
@@ -687,6 +689,9 @@ function validateLiveEliminacionRecord(
       : {}),
     ...(item.scanId !== undefined && item.scanId.trim()
       ? { scanId: item.scanId.trim() }
+      : {}),
+    ...(typeof item.stillExistsInCensus === 'boolean'
+      ? { stillExistsInCensus: item.stillExistsInCensus }
       : {}),
     scannedAt: item.scannedAt,
     fecha: item.fecha,
@@ -2121,32 +2126,38 @@ async function fetchLiveScanMergedDelta(
   );
 }
 
-function useSharedScanStatusQuery() {
+function useSharedScanStatusQuery(enabled = true) {
   return useQuery<ScanStatusPayload | null>({
     queryKey: ['scan-status'],
     queryFn: fetchLiveScanStatus,
+    enabled,
     staleTime: 3_000,
-    refetchInterval: (query) => {
-      const hasToken = getStoredScanDispatchToken().length > 0;
-      const s = query.state.data?.state;
-      if (s === 'running' || s === 'handoff') {
-        if (hasToken && etagCache.rateLimitRemaining > 30) {
-          return AUTH_ACTIVE_POLL_INTERVAL_MS;
+    refetchInterval: enabled
+      ? (query) => {
+          const hasToken = getStoredScanDispatchToken().length > 0;
+          const s = query.state.data?.state;
+          if (s === 'running' || s === 'handoff') {
+            if (hasToken && etagCache.rateLimitRemaining > 30) {
+              return AUTH_ACTIVE_POLL_INTERVAL_MS;
+            }
+            return etagCache.rateLimitRemaining <= 25
+              ? CONSERVATIVE_ACTIVE_POLL_INTERVAL_MS
+              : ACTIVE_POLL_INTERVAL_MS;
+          }
+          return hasToken ? AUTH_IDLE_POLL_INTERVAL_MS : IDLE_POLL_INTERVAL_MS;
         }
-        return etagCache.rateLimitRemaining <= 25
-          ? CONSERVATIVE_ACTIVE_POLL_INTERVAL_MS
-          : ACTIVE_POLL_INTERVAL_MS;
-      }
-      return hasToken ? AUTH_IDLE_POLL_INTERVAL_MS : IDLE_POLL_INTERVAL_MS;
-    },
+      : false,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: enabled,
+    refetchOnMount: enabled,
+    refetchOnReconnect: enabled,
     retry: 1,
   });
 }
 
 function useInvalidateDatasetsOnScanCompletion(
   status: ScanStatusPayload | null,
+  enabled = true,
 ): void {
   const queryClient = useQueryClient();
   const prevActiveScanIdRef = useRef<string | null>(null);
@@ -2154,6 +2165,9 @@ function useInvalidateDatasetsOnScanCompletion(
     status?.state === 'running' || status?.state === 'handoff';
 
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
     if (isActive && status?.scanId) {
       prevActiveScanIdRef.current = status.scanId;
     } else if (
@@ -2164,6 +2178,7 @@ function useInvalidateDatasetsOnScanCompletion(
       prevActiveScanIdRef.current = null;
       if (invalidatedCompletedScanByClient.get(queryClient) !== status.scanId) {
         invalidatedCompletedScanByClient.set(queryClient, status.scanId);
+        void queryClient.invalidateQueries({ queryKey: ['dataset-meta'] });
         void queryClient.invalidateQueries({ queryKey: ['novedades-dataset'] });
         void queryClient.invalidateQueries({
           queryKey: ['eliminaciones-dataset'],
@@ -2172,25 +2187,172 @@ function useInvalidateDatasetsOnScanCompletion(
         void queryClient.invalidateQueries({ queryKey: ['unico-5g-dataset'] });
       }
     }
-  }, [isActive, status?.scanId, status?.state, queryClient]);
+  }, [enabled, isActive, status?.scanId, status?.state, queryClient]);
+}
+
+export interface UseLiveScanDeltaOptions {
+  /** Activa el sondeo activo de `scan-status` y la descarga de chunks en vivo (por defecto `true`). Si es `false`, solo lee pasivamente deltas ya presentes en caché. */
+  enabled?: boolean;
+  /** `updatedAt` del dataset estático consumidor; `null` difiere la descarga en escaneos `completed` hasta que el dataset base cargue. */
+  referenceUpdatedAt?: string | null;
+  /** Indica si el dataset estático de novedades/eliminaciones es una línea base (`isBaselineScan === true`). */
+  isBaselineScan?: boolean;
+}
+
+/**
+ * Determina si debe solicitarse o leerse el flujo de deltas en vivo (`live-chunk-*.json`)
+ * para el estado de escaneo dado, evitando descargas innecesarias cuando un escaneo
+ * `completed` ya está cubierto por el dataset estático de la ruta.
+ */
+export function shouldFetchLiveScanDelta(
+  status: ScanStatusPayload | null | undefined,
+  options?: Pick<UseLiveScanDeltaOptions, 'referenceUpdatedAt' | 'isBaselineScan'>,
+): boolean {
+  const scanId = status?.scanId ?? '';
+  const deltaSeq = status?.deltaSeq ?? 0;
+  if (!status || !scanId || deltaSeq <= 0) {
+    return false;
+  }
+
+  if (status.state === 'running' || status.state === 'handoff') {
+    return true;
+  }
+
+  const completedDatasetUpdatedAt = status.completedDatasetUpdatedAt ?? '';
+  if (status.state === 'completed' && completedDatasetUpdatedAt.length > 0) {
+    if (options?.referenceUpdatedAt === null) {
+      return false;
+    }
+    if (
+      typeof options?.referenceUpdatedAt === 'string' &&
+      options.referenceUpdatedAt.length > 0
+    ) {
+      const refMs = Date.parse(options.referenceUpdatedAt);
+      const doneMs = Date.parse(completedDatasetUpdatedAt);
+      if (
+        Number.isFinite(refMs) &&
+        Number.isFinite(doneMs) &&
+        refMs >= doneMs &&
+        !(options.isBaselineScan && status.recordNovedades)
+      ) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
+export interface PurgeObsoleteLiveScanDeltaParams {
+  hasLiveStream: boolean;
+  scanId: string;
+  deltaSeq: number;
+  chunkCount: number;
+  completedDatasetUpdatedAt: string;
+}
+
+/**
+ * Purga inmediatamente todas las claves `['live-scan-delta', ...]` obsoletas del
+ * `QueryCache` reteniendo como máximo 1 copia activa en memoria (evitando acumular
+ * 40–75 copias durante los 10 min de `gcTime` a medida que avanza `deltaSeq`).
+ */
+export function purgeObsoleteLiveScanDeltaQueries(
+  queryClient: QueryClient,
+  params: PurgeObsoleteLiveScanDeltaParams,
+): void {
+  const {
+    hasLiveStream,
+    scanId,
+    deltaSeq,
+    chunkCount,
+    completedDatasetUpdatedAt,
+  } = params;
+
+  queryClient.removeQueries({
+    predicate: (query) => {
+      const key = query.queryKey;
+      if (!Array.isArray(key) || key[0] !== 'live-scan-delta') {
+        return false;
+      }
+      const isCurrentActiveKey =
+        key.length === 5 &&
+        key[1] === scanId &&
+        key[2] === deltaSeq &&
+        key[3] === chunkCount &&
+        key[4] === completedDatasetUpdatedAt;
+
+      if (hasLiveStream && isCurrentActiveKey) {
+        return false;
+      }
+      if (
+        !hasLiveStream &&
+        isCurrentActiveKey &&
+        query.state.data === undefined
+      ) {
+        return false;
+      }
+      return true;
+    },
+  });
+}
+
+export interface ShouldPurgeObsoleteLiveScanDeltasParams {
+  enabled: boolean;
+  isDeferredPendingReference: boolean;
+  hasLiveStream: boolean;
+  statusPresent: boolean;
+  isDeltaSuccess: boolean;
+  isDeltaPlaceholderData: boolean;
+  hasDeltaData: boolean;
+}
+
+/**
+ * Decide si procede purgar las claves `['live-scan-delta', ...]` obsoletas del
+ * `QueryCache`. Exige `!isDeltaPlaceholderData` mientras hay `hasLiveStream` para
+ * no eviccionar el `deltaSeq` previo mientras el siguiente sigue en vuelo con
+ * `placeholderData`.
+ */
+export function shouldPurgeObsoleteLiveScanDeltas(
+  params: ShouldPurgeObsoleteLiveScanDeltasParams,
+): boolean {
+  if (!params.enabled || params.isDeferredPendingReference) {
+    return false;
+  }
+  if (params.hasLiveStream) {
+    return (
+      params.isDeltaSuccess &&
+      !params.isDeltaPlaceholderData &&
+      params.hasDeltaData
+    );
+  }
+  return params.statusPresent;
 }
 
 /**
  * Suscribe a los bloques de delta en vivo (`live-chunk-*.json` + `live-tail.json`)
  * compartiendo la caché de `['scan-status']` sin duplicar peticiones de red.
+ * Cuando `enabled === false`, realiza cero tráfico de red y devuelve pasivamente
+ * cualquier delta ya presente en caché (ej. navegación desde Novedades o tests SSR).
  */
-export function useLiveScanDelta(): LiveScanMergedDelta | null {
+export function useLiveScanDelta(
+  options?: UseLiveScanDeltaOptions,
+): LiveScanMergedDelta | null {
+  const enabled = options?.enabled ?? true;
   const queryClient = useQueryClient();
-  const statusQuery = useSharedScanStatusQuery();
+  const statusQuery = useSharedScanStatusQuery(enabled);
   const status = statusQuery.data ?? null;
 
-  useInvalidateDatasetsOnScanCompletion(status);
+  useInvalidateDatasetsOnScanCompletion(status, enabled);
 
   const scanId = status?.scanId ?? '';
   const deltaSeq = status?.deltaSeq ?? 0;
   const chunkCount = status?.chunkCount ?? 0;
   const completedDatasetUpdatedAt = status?.completedDatasetUpdatedAt ?? '';
-  const hasLiveStream = Boolean(scanId && deltaSeq > 0);
+  const hasLiveStream = shouldFetchLiveScanDelta(status, options);
+  const isDeferredPendingReference =
+    status?.state === 'completed' &&
+    completedDatasetUpdatedAt.length > 0 &&
+    options?.referenceUpdatedAt === null;
 
   const deltaQuery = useQuery<LiveScanMergedDelta>({
     queryKey: [
@@ -2208,13 +2370,47 @@ export function useLiveScanDelta(): LiveScanMergedDelta | null {
         chunkCount,
         completedDatasetUpdatedAt,
       ),
-    enabled: hasLiveStream,
+    enabled: Boolean(enabled && hasLiveStream),
     staleTime: Infinity,
     gcTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchOnMount: false,
     placeholderData: (previousData) =>
       previousData?.scanId === scanId ? previousData : undefined,
     retry: 1,
   });
+
+  const shouldPurgeObsoleteDeltas = shouldPurgeObsoleteLiveScanDeltas({
+    enabled,
+    isDeferredPendingReference,
+    hasLiveStream,
+    statusPresent: status !== null,
+    isDeltaSuccess: deltaQuery.isSuccess,
+    isDeltaPlaceholderData: deltaQuery.isPlaceholderData,
+    hasDeltaData: deltaQuery.data !== undefined,
+  });
+
+  useEffect(() => {
+    if (!shouldPurgeObsoleteDeltas) {
+      return;
+    }
+    purgeObsoleteLiveScanDeltaQueries(queryClient, {
+      hasLiveStream,
+      scanId,
+      deltaSeq,
+      chunkCount,
+      completedDatasetUpdatedAt,
+    });
+  }, [
+    shouldPurgeObsoleteDeltas,
+    hasLiveStream,
+    scanId,
+    deltaSeq,
+    chunkCount,
+    completedDatasetUpdatedAt,
+    queryClient,
+  ]);
 
   if (!hasLiveStream) {
     return null;
@@ -2228,22 +2424,16 @@ export interface UseScanProgressResult extends InterpolatedScanMetrics {
   isLoadingInitial: boolean;
   formattedPercent: string;
   forceScan: (tokenOverride?: string) => Promise<ForceScanDispatchResult>;
-  hasDispatchToken: () => boolean;
 }
 
 export function useScanProgress(
   fallbackTotalAntennas = 62230,
 ): UseScanProgressResult {
   const queryClient = useQueryClient();
-  const query = useSharedScanStatusQuery();
+  const query = useSharedScanStatusQuery(true);
   const status = query.data ?? null;
   const isActive =
     status?.state === 'running' || status?.state === 'handoff';
-
-  const hasDispatchToken = useCallback(
-    () => getStoredScanDispatchToken().length > 0,
-    [],
-  );
 
   const forceScan = useCallback(
     (tokenOverride?: string) =>
@@ -2332,7 +2522,6 @@ export function useScanProgress(
       isLoadingInitial: query.isLoading && status === null,
       formattedPercent: formatScanPercentEs(monotonicPercent),
       forceScan,
-      hasDispatchToken,
     };
   }, [
     status,
@@ -2340,6 +2529,5 @@ export function useScanProgress(
     fallbackTotalAntennas,
     query.isLoading,
     forceScan,
-    hasDispatchToken,
   ]);
 }

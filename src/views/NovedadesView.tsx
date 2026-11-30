@@ -23,7 +23,10 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { useAntenasData } from '../hooks/useAntenasData';
+import {
+  useDatasetMeta,
+  usePassiveQueryData,
+} from '../hooks/useDatasetMeta';
 import {
   NOVEDADES_PAGE_SIZE_OPTIONS,
   NOVEDADES_SPANISH_COMUNIDADES,
@@ -57,9 +60,12 @@ import {
 import {
   OPERATOR_META,
   OPERATOR_ORDER,
+  type AntenasDataset,
   type NovedadTipo,
   type OperatorKey,
 } from '../types/antena';
+
+const ANTENAS_DATASET_QUERY_KEY = ['antenas-dataset'] as const;
 
 export function NovedadesView() {
   const navigate = useNavigate();
@@ -77,8 +83,13 @@ export function NovedadesView() {
     error,
     refetch,
   } = useNovedadesData();
-  const { derived } = useAntenasData();
-  const scanProgress = useScanProgress(derived?.dataset.total ?? 62230);
+  const { data: datasetMeta } = useDatasetMeta();
+  const cachedAntenas = usePassiveQueryData<AntenasDataset>(
+    ANTENAS_DATASET_QUERY_KEY,
+  );
+  const scanProgress = useScanProgress(
+    cachedAntenas?.total ?? datasetMeta?.antenas.total ?? 62230,
+  );
 
   const pageInputRef = useRef<HTMLInputElement | null>(null);
   const cornerPopoverRef = useRef<HTMLDivElement | null>(null);

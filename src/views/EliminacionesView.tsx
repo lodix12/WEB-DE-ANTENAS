@@ -22,7 +22,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useAntenasData } from '../hooks/useAntenasData';
+import {
+  useDatasetMeta,
+  usePassiveQueryData,
+} from '../hooks/useDatasetMeta';
 import {
   STANDARD_ELIMINACIONES_BANDS,
   computeLatestScanEliminacionesCounts,
@@ -55,9 +58,55 @@ import { useScanProgress } from '../hooks/useScanProgress';
 import {
   OPERATOR_META,
   OPERATOR_ORDER,
+  type AntenasDataset,
+  type AntennaRecord,
   type EliminacionTipo,
   type OperatorKey,
 } from '../types/antena';
+
+const ANTENAS_DATASET_QUERY_KEY = ['antenas-dataset'] as const;
+
+interface CachedCensusLookupSets {
+  antenasRef: readonly AntennaRecord[];
+  ids: Set<string>;
+  gids: Set<string>;
+}
+
+const CACHED_CENSUS_LOOKUP_BY_DATASET = new WeakMap<
+  AntenasDataset,
+  CachedCensusLookupSets
+>();
+
+function getCachedCensusIdAndGidSets(
+  dataset: AntenasDataset | undefined,
+): CachedCensusLookupSets | null {
+  if (!dataset) return null;
+  const cached = CACHED_CENSUS_LOOKUP_BY_DATASET.get(dataset);
+  if (cached && cached.antenasRef === dataset.antenas) {
+    return cached;
+  }
+  const ids = new Set<string>();
+  const gids = new Set<string>();
+  const antenas = dataset.antenas;
+  for (let i = 0; i < antenas.length; i++) {
+    const ant = antenas[i];
+    if (ant.id) ids.add(ant.id);
+    if (ant.gid) gids.add(ant.gid);
+    if (ant.mergedGids) {
+      for (let g = 0; g < ant.mergedGids.length; g++) {
+        const mgid = ant.mergedGids[g];
+        if (mgid) gids.add(mgid);
+      }
+    }
+  }
+  const built: CachedCensusLookupSets = {
+    antenasRef: dataset.antenas,
+    ids,
+    gids,
+  };
+  CACHED_CENSUS_LOOKUP_BY_DATASET.set(dataset, built);
+  return built;
+}
 
 export function EliminacionesView() {
   const navigate = useNavigate();
@@ -70,13 +119,43 @@ export function EliminacionesView() {
 
   const {
     data: dataset,
+    liveDelta,
     isLoading,
     isError,
     error,
     refetch,
   } = useEliminacionesData();
-  const { derived } = useAntenasData();
-  const scanProgress = useScanProgress(derived?.dataset.total ?? 62230);
+  const { data: datasetMeta } = useDatasetMeta();
+  const cachedAntenas = usePassiveQueryData<AntenasDataset>(
+    ANTENAS_DATASET_QUERY_KEY,
+  );
+  const scanProgress = useScanProgress(
+    cachedAntenas?.total ?? datasetMeta?.antenas.total ?? 62230,
+  );
+  const cachedCensusSets = useMemo(
+    () => getCachedCensusIdAndGidSets(cachedAntenas),
+    [cachedAntenas],
+  );
+  const liveDeltaAddedLookup = useMemo(() => {
+    if (!liveDelta || liveDelta.newAntennas.length === 0) {
+      return null;
+    }
+    const ids = new Set<string>();
+    const gids = new Set<string>();
+    const added = liveDelta.newAntennas;
+    for (let i = 0; i < added.length; i++) {
+      const ant = added[i];
+      if (ant.id) ids.add(ant.id);
+      if (ant.gid) gids.add(ant.gid);
+      if (ant.mergedGids) {
+        for (let g = 0; g < ant.mergedGids.length; g++) {
+          const mgid = ant.mergedGids[g];
+          if (mgid) gids.add(mgid);
+        }
+      }
+    }
+    return { ids, gids };
+  }, [liveDelta]);
 
   const pageInputRef = useRef<HTMLInputElement | null>(null);
   const searchSyncTimerRef = useRef<number | null>(null);
@@ -1028,11 +1107,28 @@ export function EliminacionesView() {
                     Number.isFinite(row.lat) &&
                     typeof row.lon === 'number' &&
                     Number.isFinite(row.lon);
-                  const stillExistsInCensus = Boolean(
-                    derived &&
-                      ((row.antennaId && derived.byId.has(row.antennaId)) ||
-                        (row.codigo && derived.byGid.has(row.codigo))),
-                  );
+                  let stillExistsInCensus: boolean;
+                  if (
+                    liveDeltaAddedLookup !== null &&
+                    ((row.antennaId &&
+                      liveDeltaAddedLookup.ids.has(row.antennaId)) ||
+                      (row.codigo && liveDeltaAddedLookup.gids.has(row.codigo)))
+                  ) {
+                    stillExistsInCensus = true;
+                  } else if (
+                    row.antennaId &&
+                    liveDelta?.removedAntennaIds?.has(row.antennaId)
+                  ) {
+                    stillExistsInCensus = false;
+                  } else if (cachedCensusSets !== null) {
+                    stillExistsInCensus = Boolean(
+                      (row.antennaId &&
+                        cachedCensusSets.ids.has(row.antennaId)) ||
+                        (row.codigo && cachedCensusSets.gids.has(row.codigo)),
+                    );
+                  } else {
+                    stillExistsInCensus = row.stillExistsInCensus === true;
+                  }
 
                   return (
                     <tr

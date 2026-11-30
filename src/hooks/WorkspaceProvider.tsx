@@ -21,7 +21,6 @@ import {
   type FlyToTarget,
   type HighlightedAntennaTarget,
   type MeasurePoint,
-  type RadarPoint,
 } from '../types/map';
 import {
   buildPermanentHighlightHistoryState,
@@ -35,9 +34,9 @@ import {
 } from '../utils/codeHighlight';
 import {
   computeNextActiveOperators,
-  getComunidadAutonomaByProvince,
   matchesAntennaBandsFilter,
-} from './useAntenasData';
+} from '../utils/rfBands';
+import { getComunidadAutonomaByProvince } from '../utils/spanishProvinces';
 import {
   MOBILE_VIEW_MEDIA_QUERY,
   VIEW_MODE_STORAGE_KEY,
@@ -108,9 +107,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const permanentHighlightHistoryRef =
     useRef<PermanentHighlightHistoryEntry | null>(null);
   const [flyToTarget, setFlyToTarget] = useState<FlyToTarget | null>(null);
-  const [radarRadiusKm, setRadarRadiusKmState] = useState<number>(2);
-  const [radarPoint, setRadarPointState] = useState<RadarPoint | null>(null);
-  const [radarModeActive, setRadarModeActive] = useState<boolean>(false);
 
   const [measurePoints, setMeasurePoints] = useState<MeasurePoint[]>([]);
   const [measureModeActive, setMeasureModeActive] = useState<boolean>(false);
@@ -122,9 +118,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     useState<boolean>(true);
   const [showUnicoProjects, setShowUnicoProjects] = useState<boolean>(false);
   const [sectionsMenuOpen, setSectionsMenuOpen] = useState<boolean>(false);
-
-  const [gpsLoading, setGpsLoading] = useState<boolean>(false);
-  const [gpsError, setGpsError] = useState<string | null>(null);
 
   const viewMode: ViewMode = resolveEffectiveViewMode(
     viewModeOverride,
@@ -206,10 +199,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       });
       return next;
     });
-  }, []);
-
-  const setViewMode = useCallback((mode: ViewMode) => {
-    setViewModeOverride(mode);
   }, []);
 
   const toggleViewMode = useCallback(() => {
@@ -470,55 +459,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const setRadarPoint = useCallback(
-    (point: RadarPoint | null) => {
-      setGpsError(null);
-      if (!point) {
-        setRadarPointState(null);
-        return;
-      }
-      setRadarPointState({
-        ...point,
-        radiusKm: point.radiusKm ?? radarRadiusKm,
-      });
-    },
-    [radarRadiusKm],
-  );
-
-  const setRadarRadiusKm = useCallback((nextRadius: number) => {
-    setRadarRadiusKmState(nextRadius);
-    setRadarPointState((prev) =>
-      prev ? { ...prev, radiusKm: nextRadius } : null,
-    );
-  }, []);
-
-  const toggleRadarMode = useCallback(() => {
-    setRadarModeActive((prev) => {
-      const next = !prev;
-      if (next) {
-        setMeasureModeActive(false);
-        setMeasurePoints([]);
-      }
-      return next;
-    });
-  }, []);
-
   const toggleMeasureMode = useCallback(() => {
-    setMeasureModeActive((prev) => {
-      const next = !prev;
-      if (next) {
-        setRadarModeActive(false);
-        setMeasurePoints([]);
-      } else {
-        setMeasurePoints([]);
-      }
-      return next;
-    });
-  }, []);
-
-  const clearMeasurement = useCallback(() => {
+    setMeasureModeActive((prev) => !prev);
     setMeasurePoints([]);
-    setMeasureModeActive(false);
   }, []);
 
   const toggleShowBandsOnMap = useCallback(() => {
@@ -532,59 +475,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const toggleShowUnicoProjects = useCallback(() => {
     setShowUnicoProjects((prev) => !prev);
   }, []);
-
-  const toggleSectionsMenu = useCallback(() => {
-    setSectionsMenuOpen((prev) => !prev);
-  }, []);
-
-  const jumpToCoordinates = useCallback(
-    (lat: number, lon: number, _label?: string) => {
-      setRadarModeActive(false);
-      setGpsError(null);
-      triggerFlyTo(lat, lon, 15);
-    },
-    [triggerFlyTo],
-  );
-
-  const requestGpsLocation = useCallback(
-    (flyOnSuccess = true) => {
-      if (typeof navigator === 'undefined' || !navigator.geolocation) {
-        setGpsError('Tu navegador no soporta geolocalización GPS.');
-        return;
-      }
-      setGpsLoading(true);
-      setGpsError(null);
-      setRadarModeActive(false);
-
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          setGpsLoading(false);
-          const { latitude, longitude } = pos.coords;
-          if (flyOnSuccess) {
-            triggerFlyTo(latitude, longitude, 14.2);
-          }
-        },
-        (err) => {
-          setGpsLoading(false);
-          if (err.code === err.PERMISSION_DENIED) {
-            setGpsError(
-              'Permiso de ubicación denegado. Puedes escribir coordenadas en el buscador superior.',
-            );
-          } else {
-            setGpsError(
-              'No se pudo obtener la señal GPS. Prueba a introducir coordenadas en el buscador.',
-            );
-          }
-        },
-        {
-          enableHighAccuracy: true,
-          timeout: 10000,
-          maximumAge: 60000,
-        },
-      );
-    },
-    [triggerFlyTo],
-  );
 
   const focusAntennaOnMap = useCallback(
     (ant: AntennaRecord) => {
@@ -617,7 +507,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       theme,
       toggleTheme,
       viewMode,
-      setViewMode,
       toggleViewMode,
       isMobileView,
       styleId,
@@ -649,44 +538,26 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       clearHighlightedAntenna,
       flyToTarget,
       triggerFlyTo,
-      radarPoint,
-      setRadarPoint,
-      radarRadiusKm,
-      setRadarRadiusKm,
-      radarModeActive,
-      setRadarModeActive,
-      toggleRadarMode,
       measurePoints,
       setMeasurePoints,
-      clearMeasurement,
       measureModeActive,
-      setMeasureModeActive,
       toggleMeasureMode,
       showBandsOnMap,
-      setShowBandsOnMap,
       toggleShowBandsOnMap,
       clusteringLevel,
       setClusteringLevel,
       highlightUnicoDeclared,
-      setHighlightUnicoDeclared,
       toggleHighlightUnicoDeclared,
       showUnicoProjects,
-      setShowUnicoProjects,
       toggleShowUnicoProjects,
       sectionsMenuOpen,
       setSectionsMenuOpen,
-      toggleSectionsMenu,
-      gpsLoading,
-      gpsError,
-      requestGpsLocation,
       focusAntennaOnMap,
-      jumpToCoordinates,
     }),
     [
       theme,
       toggleTheme,
       viewMode,
-      setViewMode,
       toggleViewMode,
       isMobileView,
       styleId,
@@ -714,35 +585,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       clearHighlightedAntenna,
       flyToTarget,
       triggerFlyTo,
-      radarPoint,
-      setRadarPoint,
-      radarRadiusKm,
-      setRadarRadiusKm,
-      radarModeActive,
-      toggleRadarMode,
       measurePoints,
-      clearMeasurement,
       measureModeActive,
       toggleMeasureMode,
       showBandsOnMap,
-      setShowBandsOnMap,
       toggleShowBandsOnMap,
       clusteringLevel,
       setClusteringLevel,
       highlightUnicoDeclared,
-      setHighlightUnicoDeclared,
       toggleHighlightUnicoDeclared,
       showUnicoProjects,
-      setShowUnicoProjects,
       toggleShowUnicoProjects,
       sectionsMenuOpen,
       setSectionsMenuOpen,
-      toggleSectionsMenu,
-      gpsLoading,
-      gpsError,
-      requestGpsLocation,
       focusAntennaOnMap,
-      jumpToCoordinates,
     ],
   );
 

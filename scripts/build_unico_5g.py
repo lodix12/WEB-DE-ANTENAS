@@ -996,6 +996,132 @@ def sync_unico_5g_declarations_file(
     return updated
 
 
+def _safe_nonneg_int(val: Any, fallback: int = 0) -> int:
+    if isinstance(val, bool):
+        return fallback
+    if isinstance(val, int):
+        return max(0, val)
+    try:
+        return max(0, int(val))
+    except (TypeError, ValueError, OverflowError):
+        return fallback
+
+
+def _safe_meta_str(val: Any) -> str:
+    return val.strip() if isinstance(val, str) else ""
+
+
+def _meta_blocks_strict_equal(left: Any, right: dict[str, Any]) -> bool:
+    return (
+        isinstance(left, dict)
+        and left.keys() == right.keys()
+        and all(
+            type(left[k]) is type(right[k]) and left[k] == right[k]
+            for k in right
+        )
+    )
+
+
+def update_dataset_meta_unico(
+    meta_path: Path | str,
+    unico_dataset: dict[str, Any],
+    antenas_dataset: dict[str, Any] | None = None,
+    *,
+    generated_at: str | None = None,
+) -> dict[str, Any]:
+    """
+    Actualiza de forma atómica el bloque `unico5g` (y `antenas` si se aporta) en `meta.json`
+    preservando los bloques existentes de `novedades` y `eliminaciones`.
+    """
+    target = Path(meta_path)
+    existing: dict[str, Any] = {}
+    if target.exists():
+        try:
+            loaded = json.loads(target.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing = loaded
+        except Exception:
+            existing = {}
+
+    def _clean_antenas_block(raw: Any) -> dict[str, Any]:
+        if isinstance(raw, dict):
+            return {
+                "total": _safe_nonneg_int(raw.get("total"), 0),
+                "updatedAt": _safe_meta_str(raw.get("updatedAt")),
+            }
+        return {"total": 0, "updatedAt": ""}
+
+    def _clean_latest_block(raw: Any) -> dict[str, Any]:
+        if isinstance(raw, dict):
+            return {
+                "latestScanCount": _safe_nonneg_int(raw.get("latestScanCount"), 0),
+                "updatedAt": _safe_meta_str(raw.get("updatedAt")),
+            }
+        return {"latestScanCount": 0, "updatedAt": ""}
+
+    if isinstance(antenas_dataset, dict):
+        raw_total = antenas_dataset.get("total")
+        if isinstance(raw_total, int) and not isinstance(raw_total, bool):
+            ant_total = max(0, raw_total)
+        else:
+            raw_ant_list = antenas_dataset.get("antenas")
+            ant_total = len(raw_ant_list) if isinstance(raw_ant_list, list) else 0
+        antenas_block = {
+            "total": ant_total,
+            "updatedAt": _safe_meta_str(antenas_dataset.get("updatedAt")),
+        }
+    else:
+        antenas_block = _clean_antenas_block(existing.get("antenas"))
+
+    raw_unico_total = unico_dataset.get("total")
+    if isinstance(raw_unico_total, int) and not isinstance(raw_unico_total, bool):
+        unico_total = max(0, raw_unico_total)
+    else:
+        raw_unico_list = unico_dataset.get("antenas")
+        unico_total = len(raw_unico_list) if isinstance(raw_unico_list, list) else 0
+
+    raw_decl_at = unico_dataset.get("declaredUpdatedAt")
+    declared_updated_at = (
+        raw_decl_at.strip()
+        if isinstance(raw_decl_at, str) and raw_decl_at.strip()
+        else None
+    )
+
+    novedades_block = _clean_latest_block(existing.get("novedades"))
+    eliminaciones_block = _clean_latest_block(existing.get("eliminaciones"))
+    unico_block = {
+        "total": unico_total,
+        "declaredUpdatedAt": declared_updated_at,
+    }
+
+    if isinstance(generated_at, str) and generated_at.strip():
+        ts = generated_at.strip()
+    elif (
+        type(existing.get("schemaVersion")) is int
+        and existing.get("schemaVersion") == 1
+        and isinstance(existing.get("generatedAt"), str)
+        and existing["generatedAt"].strip()
+        and _meta_blocks_strict_equal(existing.get("antenas"), antenas_block)
+        and _meta_blocks_strict_equal(existing.get("novedades"), novedades_block)
+        and _meta_blocks_strict_equal(existing.get("eliminaciones"), eliminaciones_block)
+        and _meta_blocks_strict_equal(existing.get("unico5g"), unico_block)
+    ):
+        ts = existing["generatedAt"].strip()
+    else:
+        ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    payload: dict[str, Any] = {
+        "schemaVersion": 1,
+        "generatedAt": ts,
+        "antenas": antenas_block,
+        "novedades": novedades_block,
+        "eliminaciones": eliminaciones_block,
+        "unico5g": unico_block,
+    }
+    _write_compact_json_atomic(target, payload)
+    return payload
+
+
 def _print_declared_summary(dataset: dict[str, Any]) -> None:
     summary = dataset.get("declaredSummary")
     if not isinstance(summary, dict):
@@ -1062,10 +1188,24 @@ def main(argv: list[str] | None = None) -> None:
         default=repo_root / "public" / "data" / "unico-5g.json",
         help="Ruta del archivo unico-5g.json usado con --sync-antenas.",
     )
+    parser.add_argument(
+        "--meta-file",
+        type=Path,
+        default=None,
+        help="Ruta opcional de meta.json a actualizar atómicamente tras construir o sincronizar unico-5g.json (si se omite, actualiza el meta.json hermano solo si ya existe).",
+    )
     args = parser.parse_args(argv)
 
     if args.sync_antenas is not None:
-        updated = sync_unico_5g_declarations_file(args.unico_file, args.sync_antenas)
+        antenas_dataset = json.loads(args.sync_antenas.read_text(encoding="utf-8"))
+        updated = sync_unico_5g_declarations_file(args.unico_file, antenas_dataset)
+        meta_target = (
+            args.meta_file
+            if args.meta_file is not None
+            else args.unico_file.parent / "meta.json"
+        )
+        if args.meta_file is not None or meta_target.exists():
+            update_dataset_meta_unico(meta_target, updated, antenas_dataset)
         print(
             f"Sincronizado {args.unico_file} ({args.unico_file.stat().st_size / 1024:.1f} KB)"
         )
@@ -1077,11 +1217,19 @@ def main(argv: list[str] | None = None) -> None:
         fase2_path=args.fase2,
         ine_municipios_path=args.ine,
     )
+    antenas_dataset: dict[str, Any] | None = None
     if args.antenas is not None and args.antenas.exists():
         antenas_dataset = json.loads(args.antenas.read_text(encoding="utf-8"))
         dataset = apply_unico_declarations(dataset, antenas_dataset)
 
     _write_compact_json_atomic(args.out, dataset)
+    meta_target = (
+        args.meta_file
+        if args.meta_file is not None
+        else args.out.parent / "meta.json"
+    )
+    if args.meta_file is not None or meta_target.exists():
+        update_dataset_meta_unico(meta_target, dataset, antenas_dataset)
     print(
         f"Generado {args.out} ({args.out.stat().st_size / 1024:.1f} KB) · "
         f"Total={dataset['total']} (Fase 1={dataset['fase1Total']}, Fase 2={dataset['fase2Total']})"

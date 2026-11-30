@@ -508,7 +508,13 @@ describe('CNMC — Renderizado SSR de AppHeader (#nav-tab-cnmc) y CnmcView', () 
 
     expect(html).toContain('id="nav-tab-cnmc"');
     expect(html).toContain('>CNMC<');
-    expect(html).toContain('>2025<');
+    const cnmcTabMatch = html.match(/<a[^>]*id="nav-tab-cnmc"[^>]*>[\s\S]*?<\/a>/);
+    expect(cnmcTabMatch).not.toBeNull();
+    expect(cnmcTabMatch?.[0]).toContain('>API<');
+    expect(cnmcTabMatch?.[0]).toContain(
+      'Datos anuales CNMC en directo desde la API CKAN',
+    );
+    expect(cnmcTabMatch?.[0]).not.toContain('>2025<');
     expect(html).toContain('CNMC · Telecomunicaciones Anual');
     expect(html).toContain('API CNMC en directo');
     expect(html).toContain('id="cnmc-year-from"');
@@ -565,5 +571,49 @@ describe('CNMC — Renderizado SSR de AppHeader (#nav-tab-cnmc) y CnmcView', () 
     expect(html).toContain('id="cnmc-fallback-banner"');
     expect(html).toContain('Respaldo estático (CNMC sin respuesta)');
     expect(html).toContain('id="cnmc-annual-chart-svg"');
+  });
+
+  it('garantiza aislamiento total de CNMC en AppHeader, router, cnmcSearch y los módulos internos de #/cnmc', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const readSource = (relativeUrlPath: string): string =>
+      readFileSync(new URL(relativeUrlPath, import.meta.url), 'utf-8');
+
+    const appHeaderSrc = readSource('../components/ui/AppHeader.tsx');
+    const routerSrc = readSource('../router.tsx');
+    const cnmcSearchSrc = readSource('../utils/cnmcSearch.ts');
+    const cnmcViewSrc = readSource('../views/CnmcView.tsx');
+    const useCnmcDataSrc = readSource('./useCnmcData.ts');
+    const typesCnmcSrc = readSource('../types/cnmc.ts');
+
+    // 1. AppHeader.tsx: 0 imports ni lecturas de módulos CNMC
+    expect(appHeaderSrc).not.toMatch(/useCnmcData|cnmcApi|types\/cnmc/);
+    expect(appHeaderSrc).not.toContain('readCnmcCachedPeriodSummary');
+    expect(appHeaderSrc).not.toContain('CNMC_ANNUAL_QUERY_KEY');
+
+    // 2. router.tsx: 0 imports estáticos de useCnmcData o CnmcView; carga perezosa + validador puro
+    expect(routerSrc).not.toMatch(/from\s+['"]\.\/hooks\/useCnmcData['"]/);
+    expect(routerSrc).not.toMatch(/import\s+[^\n]*CnmcView[^\n]*from/);
+    expect(routerSrc).toMatch(/from\s+['"]\.\/utils\/cnmcSearch['"]/);
+    expect(routerSrc).toMatch(
+      /lazyRouteComponent\(\s*\(\)\s*=>\s*import\(['"]\.\/views\/CnmcView['"]\)\s*,\s*['"]CnmcView['"]\s*\)/,
+    );
+
+    // 3. cnmcSearch.ts: 0 imports en tiempo de ejecución (solo import type)
+    const runtimeImportLines = cnmcSearchSrc
+      .split('\n')
+      .filter((line) => /^\s*import\b/.test(line) && !/^\s*import\s+type\b/.test(line));
+    expect(runtimeImportLines).toEqual([]);
+
+    // 4. Módulos internos de CNMC: 0 dependencias hacia mapa, censo de antenas, escaneos, UNICO o export.ts
+    const forbiddenExternalImportRe =
+      /useAntenasData|useScanProgress|useNovedadesData|useEliminacionesData|useUnico5gData|maplibre-gl|types\/antena|utils\/export/;
+    expect(cnmcViewSrc).not.toMatch(forbiddenExternalImportRe);
+    expect(useCnmcDataSrc).not.toMatch(forbiddenExternalImportRe);
+    expect(typesCnmcSrc).not.toMatch(forbiddenExternalImportRe);
+    expect(typesCnmcSrc).not.toMatch(/^\s*import\b/m);
+    expect(cnmcViewSrc).toContain("import '../styles/cnmc.css';");
   });
 });

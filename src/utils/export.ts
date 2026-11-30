@@ -11,16 +11,11 @@ import {
   haversineDistanceKm,
 } from './geo';
 
-/**
- * Normaliza cadenas para búsqueda instantánea sin tildes ni distinción de mayúsculas.
- */
-export function normalizeSearchText(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
-}
+export {
+  formatDateTimeEs,
+  formatRelativeDateEs,
+  normalizeSearchText,
+} from './formatters';
 
 /**
  * Detecta si el texto introducido corresponde a coordenadas WGS84 (ej. "40.4168, -3.7038").
@@ -49,63 +44,12 @@ export function parseCoordinateInput(
   return { lat, lon };
 }
 
-/**
- * Formatea una fecha ISO 8601 en español legible.
- */
-export function formatDateTimeEs(isoString: string): string {
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return isoString;
-  return new Intl.DateTimeFormat('es-ES', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
-}
-
-/**
- * Devuelve una marca relativa en español ("hace 2 h", "hoy", "hace 1 día").
- */
-export function formatRelativeDateEs(isoString: string): string {
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return '';
-
-  const diffSeconds = Math.round((date.getTime() - Date.now()) / 1000);
-  const absSeconds = Math.abs(diffSeconds);
-  const rtf = new Intl.RelativeTimeFormat('es-ES', { numeric: 'auto' });
-
-  if (absSeconds < 60) return 'hace instantes';
-  if (absSeconds < 3600) {
-    return rtf.format(Math.round(diffSeconds / 60), 'minute');
-  }
-  if (absSeconds < 86400) {
-    return rtf.format(Math.round(diffSeconds / 3600), 'hour');
-  }
-  return rtf.format(Math.round(diffSeconds / 86400), 'day');
-}
-
-function triggerBlobDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-}
-
 function escapeCsvCell(value: string | number): string {
   const str = String(value);
   if (/[",\n\r;]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;
-}
-
-function buildDateStamp(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 export interface ExportedAntennaJsonItem extends AntennaRecord {
@@ -191,21 +135,6 @@ export function buildCustomJsonExportPayload(
 }
 
 /**
- * Descarga las antenas filtradas en el esquema JSON propio de Redes Moviles España (.json).
- */
-export function exportAntenasToJSON(
-  antenas: AntennaRecord[],
-  radarPoint?: RadarPoint | null,
-  filenamePrefix = 'redes-moviles-espana-antenas',
-): void {
-  const payload = buildCustomJsonExportPayload(antenas, radarPoint);
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {
-    type: 'application/json;charset=utf-8',
-  });
-  triggerBlobDownload(blob, `${filenamePrefix}-${buildDateStamp()}.json`);
-}
-
-/**
  * Construye la FeatureCollection GeoJSON secundaria con bandas y frecuencias asignadas.
  */
 export function buildGeoJsonExportCollection(
@@ -235,22 +164,6 @@ export function buildGeoJsonExportCollection(
       },
     })),
   };
-}
-
-/**
- * Descarga las antenas filtradas en formato GeoJSON (.geojson) como opción
- * secundaria de compatibilidad para software SIG externo (QGIS / ArcGIS).
- */
-export function exportAntenasToGeoJSON(
-  antenas: AntennaRecord[],
-  filenamePrefix = 'redes-moviles-espana-antenas',
-): void {
-  const collection = buildGeoJsonExportCollection(antenas);
-
-  const blob = new Blob([JSON.stringify(collection, null, 2)], {
-    type: 'application/geo+json;charset=utf-8',
-  });
-  triggerBlobDownload(blob, `${filenamePrefix}-${buildDateStamp()}.geojson`);
 }
 
 /**
@@ -321,20 +234,4 @@ export function buildCsvExportContent(
   }
 
   return lines.join('\r\n');
-}
-
-/**
- * Descarga las antenas filtradas como archivo CSV compatible con Excel (UTF-8 con BOM).
- */
-export function exportAntenasToCSV(
-  antenas: AntennaRecord[],
-  radarPoint?: RadarPoint | null,
-  filenamePrefix = 'redes-moviles-espana-antenas',
-): void {
-  // Incluir BOM UTF-8 (\uFEFF) para correcta visualización de acentos y 'ñ' en Excel
-  const csvContent = `\uFEFF${buildCsvExportContent(antenas, radarPoint)}`;
-  const blob = new Blob([csvContent], {
-    type: 'text/csv;charset=utf-8',
-  });
-  triggerBlobDownload(blob, `${filenamePrefix}-${buildDateStamp()}.csv`);
 }

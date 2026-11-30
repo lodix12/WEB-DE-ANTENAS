@@ -19,6 +19,7 @@ import {
   exportCnmcCsv,
   exportCnmcJson,
   formatCnmcDateEs,
+  formatCnmcDateTimeEs,
   formatCnmcDeltaPct,
   formatCnmcSharePct,
   formatCnmcValue,
@@ -35,7 +36,6 @@ import {
   type CnmcMarketFilter,
   type CnmcMetricKey,
 } from '../types/cnmc';
-import { formatDateTimeEs } from '../utils/export';
 import '../styles/cnmc.css';
 
 const AUTO_TOP_SERIES_LIMIT = 6;
@@ -298,7 +298,7 @@ export function CnmcView() {
             className={`cnmc-status-pill is-${dataset.source}`}
             title={
               dataset.source === 'live'
-                ? `Sincronizado en directo el ${formatDateTimeEs(dataset.fetchedAt)}`
+                ? `Sincronizado en directo el ${formatCnmcDateTimeEs(dataset.fetchedAt)}`
                 : dataset.liveError || 'Mostrando copia de respaldo'
             }
           >
