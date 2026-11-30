@@ -572,5 +572,342 @@ describe('Manifiesto WebAPK, Iconos PNG y Service Worker (public/ e index.html)'
     expect(swSource).toContain("url.pathname.includes('/data/')");
     expect(swSource).toContain('url.origin !== self.location.origin');
   });
+
+  it('public/sw.js aplica Cache-First en ./assets/ (raíz y subruta /WEB-DE-ANTENAS/), poda FIFO > 60 entradas, SWR en iconos/manifest/favicon, omite /data/ y preserva redes-moviles-espana-datasets-v1', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const swSource = readFileSync(
+      new URL('../../public/sw.js', import.meta.url),
+      'utf-8',
+    );
+
+    function createSwHarness(scopeUrl: string) {
+      const origin = new URL(scopeUrl).origin;
+      const buckets = new Map<string, Array<{ url: string; body: string; status: number }>>();
+      const listeners = new Map<string, Array<(event: unknown) => void>>();
+      const skipWaiting = vi.fn().mockResolvedValue(undefined);
+      const claim = vi.fn().mockResolvedValue(undefined);
+      const fetchMock = vi.fn();
+
+      const makeCache = (name: string) => {
+        if (!buckets.has(name)) {
+          buckets.set(name, []);
+        }
+        const entries = () => buckets.get(name)!;
+        return {
+          async match(reqOrUrl: string | { url: string }) {
+            const key = typeof reqOrUrl === 'string' ? reqOrUrl : reqOrUrl.url;
+            const found = entries().find((e) => e.url === key);
+            if (!found) return undefined;
+            return new Response(found.body, { status: found.status });
+          },
+          async put(reqOrUrl: string | { url: string }, resp: Response) {
+            const key = typeof reqOrUrl === 'string' ? reqOrUrl : reqOrUrl.url;
+            const body = await resp.text();
+            const list = entries();
+            const idx = list.findIndex((e) => e.url === key);
+            const item = { url: key, body, status: resp.status };
+            if (idx >= 0) {
+              list[idx] = item;
+            } else {
+              list.push(item);
+            }
+          },
+          async delete(reqOrUrl: string | { url: string }) {
+            const key = typeof reqOrUrl === 'string' ? reqOrUrl : reqOrUrl.url;
+            const list = entries();
+            const idx = list.findIndex((e) => e.url === key);
+            if (idx >= 0) {
+              list.splice(idx, 1);
+              return true;
+            }
+            return false;
+          },
+          async keys() {
+            return entries().map((e) => ({ url: e.url }));
+          },
+        };
+      };
+
+      const cachesMock = {
+        async open(name: string) {
+          return makeCache(name);
+        },
+        async keys() {
+          return Array.from(buckets.keys());
+        },
+        async delete(name: string) {
+          return buckets.delete(name);
+        },
+      };
+
+      const selfMock = {
+        registration: { scope: scopeUrl },
+        location: { origin },
+        skipWaiting,
+        clients: { claim },
+        addEventListener(type: string, fn: (event: unknown) => void) {
+          const list = listeners.get(type) ?? [];
+          list.push(fn);
+          listeners.set(type, list);
+        },
+      };
+
+      const runner = new Function('self', 'caches', 'fetch', 'Response', 'URL', swSource);
+      runner(selfMock, cachesMock, fetchMock, Response, URL);
+
+      async function dispatchActivate() {
+        const waits: Array<Promise<unknown>> = [];
+        for (const fn of listeners.get('activate') ?? []) {
+          fn({
+            waitUntil(p: Promise<unknown>) {
+              waits.push(p);
+            },
+          });
+        }
+        await Promise.all(waits);
+      }
+
+      async function dispatchFetch(
+        url: string,
+        opts?: { method?: string; mode?: string },
+      ): Promise<{
+        intercepted: boolean;
+        response: Response | null;
+        waitUntilCount: number;
+        flushWaitUntil: () => Promise<unknown[]>;
+      }> {
+        const holder: { promise: Promise<Response> | null } = { promise: null };
+        const waits: Array<Promise<unknown>> = [];
+        const event = {
+          request: {
+            url,
+            method: opts?.method ?? 'GET',
+            mode: opts?.mode ?? 'cors',
+          },
+          respondWith(p: Promise<Response>) {
+            holder.promise = p;
+          },
+          waitUntil(p: Promise<unknown>) {
+            waits.push(p);
+          },
+        };
+        for (const fn of listeners.get('fetch') ?? []) {
+          fn(event);
+        }
+        const response = holder.promise ? await holder.promise : null;
+        return {
+          intercepted: holder.promise !== null,
+          response,
+          waitUntilCount: waits.length,
+          flushWaitUntil: () => Promise.all(waits),
+        };
+      }
+
+      return { buckets, fetchMock, claim, dispatchActivate, dispatchFetch };
+    }
+
+    // 1. activate: limpia caches legacy de shell/assets pero NUNCA toca redes-moviles-espana-datasets-v1
+    const rootSw = createSwHarness('https://example.com/');
+    rootSw.buckets.set('redes-moviles-espana-shell-v1', []);
+    rootSw.buckets.set('radiomapa-shell-v0', []);
+    rootSw.buckets.set('redes-moviles-espana-assets-v0', []);
+    rootSw.buckets.set('redes-moviles-espana-shell-v2', []);
+    rootSw.buckets.set('redes-moviles-espana-assets-v1', []);
+    rootSw.buckets.set('redes-moviles-espana-datasets-v1', [
+      { url: 'https://example.com/data/antenas.json?v=1', body: '{}', status: 200 },
+    ]);
+
+    await rootSw.dispatchActivate();
+    expect(rootSw.claim).toHaveBeenCalledTimes(1);
+    expect(rootSw.buckets.has('redes-moviles-espana-shell-v1')).toBe(false);
+    expect(rootSw.buckets.has('radiomapa-shell-v0')).toBe(false);
+    expect(rootSw.buckets.has('redes-moviles-espana-assets-v0')).toBe(false);
+    expect(rootSw.buckets.has('redes-moviles-espana-shell-v2')).toBe(true);
+    expect(rootSw.buckets.has('redes-moviles-espana-assets-v1')).toBe(true);
+    expect(rootSw.buckets.has('redes-moviles-espana-datasets-v1')).toBe(true);
+
+    // 2. Cache-First en /assets/* (raíz): miss guarda en assets-v1, hit devuelve caché con 0 fetch y 0 waitUntil
+    rootSw.fetchMock.mockResolvedValueOnce(
+      new Response('console.log("chunk-v1")', { status: 200 }),
+    );
+    const assetMiss = await rootSw.dispatchFetch(
+      'https://example.com/assets/index-abc123.js',
+    );
+    expect(assetMiss.intercepted).toBe(true);
+    expect(await assetMiss.response?.text()).toBe('console.log("chunk-v1")');
+    expect(rootSw.fetchMock).toHaveBeenCalledTimes(1);
+
+    const assetHit = await rootSw.dispatchFetch(
+      'https://example.com/assets/index-abc123.js',
+    );
+    expect(assetHit.intercepted).toBe(true);
+    expect(await assetHit.response?.text()).toBe('console.log("chunk-v1")');
+    expect(rootSw.fetchMock).toHaveBeenCalledTimes(1);
+    expect(assetHit.waitUntilCount).toBe(0);
+
+    // 3. Poda FIFO > 60 entradas en redes-moviles-espana-assets-v1
+    const existingAssets = rootSw.buckets.get('redes-moviles-espana-assets-v1')!;
+    existingAssets.length = 0;
+    for (let i = 0; i < 61; i++) {
+      existingAssets.push({
+        url: `https://example.com/assets/chunk-${i}.js`,
+        body: `v${i}`,
+        status: 200,
+      });
+    }
+    rootSw.fetchMock.mockResolvedValueOnce(
+      new Response('v61', { status: 200 }),
+    );
+    await rootSw.dispatchFetch('https://example.com/assets/chunk-61.js');
+    expect(existingAssets).toHaveLength(60);
+    expect(existingAssets[0].url).toBe('https://example.com/assets/chunk-2.js');
+    expect(existingAssets[59].url).toBe('https://example.com/assets/chunk-61.js');
+
+    // 4. Stale-While-Revalidate preservado para /icons/*, manifest.webmanifest y favicon.svg
+    rootSw.buckets.set('redes-moviles-espana-shell-v2', [
+      {
+        url: 'https://example.com/favicon.svg',
+        body: '<svg>old</svg>',
+        status: 200,
+      },
+    ]);
+    rootSw.fetchMock.mockResolvedValueOnce(
+      new Response('<svg>new</svg>', { status: 200 }),
+    );
+    const faviconSwr = await rootSw.dispatchFetch('https://example.com/favicon.svg');
+    expect(faviconSwr.intercepted).toBe(true);
+    expect(await faviconSwr.response?.text()).toBe('<svg>old</svg>');
+    expect(faviconSwr.waitUntilCount).toBe(1);
+    await faviconSwr.flushWaitUntil();
+    const updatedFavicon = rootSw.buckets
+      .get('redes-moviles-espana-shell-v2')
+      ?.find((e) => e.url === 'https://example.com/favicon.svg');
+    expect(updatedFavicon?.body).toBe('<svg>new</svg>');
+
+    // 5. Bypass total de /data/ y peticiones cross-origin
+    const dataReq = await rootSw.dispatchFetch('https://example.com/data/antenas.json');
+    expect(dataReq.intercepted).toBe(false);
+    const crossOriginReq = await rootSw.dispatchFetch(
+      'https://api.github.com/repos/lodix12/WEB-DE-ANTENAS/git/ref/heads/scan-status',
+    );
+    expect(crossOriginReq.intercepted).toBe(false);
+
+    // 6. Subruta GitHub Pages (/WEB-DE-ANTENAS/): Cache-First resuelto al scope ./assets/
+    const subpathSw = createSwHarness(
+      'https://lodix12.github.io/WEB-DE-ANTENAS/',
+    );
+    subpathSw.fetchMock.mockResolvedValueOnce(
+      new Response('/* css */', { status: 200 }),
+    );
+    const subpathAsset = await subpathSw.dispatchFetch(
+      'https://lodix12.github.io/WEB-DE-ANTENAS/assets/index-xyz.css',
+    );
+    expect(subpathAsset.intercepted).toBe(true);
+    expect(await subpathAsset.response?.text()).toBe('/* css */');
+    const subpathAssetHit = await subpathSw.dispatchFetch(
+      'https://lodix12.github.io/WEB-DE-ANTENAS/assets/index-xyz.css',
+    );
+    expect(subpathAssetHit.intercepted).toBe(true);
+    expect(subpathSw.fetchMock).toHaveBeenCalledTimes(1);
+    expect(subpathAssetHit.waitUntilCount).toBe(0);
+
+    // Asset fuera del scope /WEB-DE-ANTENAS/ no se intercepta
+    const outOfScopeAsset = await subpathSw.dispatchFetch(
+      'https://lodix12.github.io/assets/other-app.js',
+    );
+    expect(outOfScopeAsset.intercepted).toBe(false);
+
+    // 7. Si caches.open rechaza (almacenamiento corrupto o restringido), los handlers fetch caen limpiamente a red sin ERR_FAILED
+    const failingCachesSw = (() => {
+      const origin = 'https://example.com';
+      const listeners = new Map<string, Array<(event: unknown) => void>>();
+      const fetchMock = vi.fn();
+      const cachesMock = {
+        async open() {
+          throw new Error('SecurityError: CacheStorage unavailable');
+        },
+        async keys() {
+          return [];
+        },
+        async delete() {
+          return false;
+        },
+      };
+      const selfMock = {
+        registration: { scope: 'https://example.com/' },
+        location: { origin },
+        skipWaiting: vi.fn().mockResolvedValue(undefined),
+        clients: { claim: vi.fn().mockResolvedValue(undefined) },
+        addEventListener(type: string, fn: (event: unknown) => void) {
+          const list = listeners.get(type) ?? [];
+          list.push(fn);
+          listeners.set(type, list);
+        },
+      };
+      const runner = new Function('self', 'caches', 'fetch', 'Response', 'URL', swSource);
+      runner(selfMock, cachesMock, fetchMock, Response, URL);
+
+      async function dispatchFetch(
+        url: string,
+        opts?: { method?: string; mode?: string },
+      ) {
+        const holder: { promise: Promise<Response> | null } = { promise: null };
+        const waits: Array<Promise<unknown>> = [];
+        const event = {
+          request: {
+            url,
+            method: opts?.method ?? 'GET',
+            mode: opts?.mode ?? 'cors',
+          },
+          respondWith(p: Promise<Response>) {
+            holder.promise = p;
+          },
+          waitUntil(p: Promise<unknown>) {
+            waits.push(p);
+          },
+        };
+        for (const fn of listeners.get('fetch') ?? []) {
+          fn(event);
+        }
+        const response = holder.promise ? await holder.promise : null;
+        await Promise.all(waits);
+        return { intercepted: holder.promise !== null, response };
+      }
+
+      return { fetchMock, dispatchFetch };
+    })();
+
+    failingCachesSw.fetchMock
+      .mockResolvedValueOnce(new Response('console.log("net-asset")', { status: 200 }))
+      .mockResolvedValueOnce(new Response('<svg>net-favicon</svg>', { status: 200 }))
+      .mockResolvedValueOnce(new Response('<html>net-index</html>', { status: 200 }));
+
+    const degradedAsset = await failingCachesSw.dispatchFetch(
+      'https://example.com/assets/index-degraded.js',
+    );
+    expect(degradedAsset.intercepted).toBe(true);
+    expect(degradedAsset.response?.status).toBe(200);
+    expect(await degradedAsset.response?.text()).toBe('console.log("net-asset")');
+
+    const degradedFavicon = await failingCachesSw.dispatchFetch(
+      'https://example.com/favicon.svg',
+    );
+    expect(degradedFavicon.intercepted).toBe(true);
+    expect(degradedFavicon.response?.status).toBe(200);
+    expect(await degradedFavicon.response?.text()).toBe('<svg>net-favicon</svg>');
+
+    const degradedNavigate = await failingCachesSw.dispatchFetch(
+      'https://example.com/',
+      { mode: 'navigate' },
+    );
+    expect(degradedNavigate.intercepted).toBe(true);
+    expect(degradedNavigate.response?.status).toBe(200);
+    expect(await degradedNavigate.response?.text()).toBe('<html>net-index</html>');
+    expect(failingCachesSw.fetchMock).toHaveBeenCalledTimes(3);
+  });
 });
+
 

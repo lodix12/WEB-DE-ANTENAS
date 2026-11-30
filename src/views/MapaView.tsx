@@ -26,13 +26,6 @@ import { CODE_HIGHLIGHT_DURATION_MS } from '../types/map';
 export function MapaView() {
   const { derived, isLoading, isError, error, refetch } = useAntenasData();
   const {
-    dataset: unicoDataset,
-    declaredMasks: unicoDeclaredMasks,
-    declaredRealAntennasById,
-    isLoading: isUnicoLoading,
-    isError: isUnicoError,
-  } = useUnico5gData();
-  const {
     styleId,
     setStyleId,
     searchQuery,
@@ -79,6 +72,20 @@ export function MapaView() {
     isMobileView,
     focusAntennaOnMap,
   } = useWorkspace();
+
+  const unicoEnabled =
+    onlyUnicoDeclared ||
+    highlightUnicoDeclared ||
+    showUnicoProjects ||
+    selectedAntenna !== null;
+
+  const {
+    dataset: unicoDataset,
+    declaredMasks: unicoDeclaredMasks,
+    declaredRealAntennasById,
+    isLoading: isUnicoLoading,
+    isError: isUnicoError,
+  } = useUnico5gData({ enabled: unicoEnabled });
 
   const searchParams = useSearch({ from: '/' });
   const appliedGidRef = useRef<string | null>(null);
@@ -203,20 +210,25 @@ export function MapaView() {
     exclusiveBands,
   });
 
-  const unicoStatus: 'ready' | 'loading' | 'error' = isUnicoError
+  const isUnicoPendingLoad = unicoEnabled && !unicoDataset && !isUnicoError;
+  const isUnicoAwaitingData = isUnicoLoading || isUnicoPendingLoad;
+
+  const unicoStatus: 'idle' | 'ready' | 'loading' | 'error' = isUnicoError
     ? 'error'
-    : !unicoDataset && isUnicoLoading
+    : !unicoDataset && isUnicoAwaitingData
       ? 'loading'
-      : 'ready';
+      : unicoDataset
+        ? 'ready'
+        : 'idle';
 
   const isUnicoDeclaredPending =
     !unicoDataset &&
-    isUnicoLoading &&
+    isUnicoAwaitingData &&
     !isUnicoError &&
     declaredRealAntennasById.size === 0;
 
   const { filteredAntenas, unicoDeclaredInBaseCount } = useMemo(() => {
-    if (!unicoDataset && isUnicoLoading) {
+    if (!unicoDataset && isUnicoAwaitingData) {
       return {
         filteredAntenas: baseFilteredAntenas,
         unicoDeclaredInBaseCount: 0,
@@ -253,13 +265,13 @@ export function MapaView() {
   }, [
     baseFilteredAntenas,
     declaredRealAntennasById,
-    isUnicoLoading,
+    isUnicoAwaitingData,
     onlyUnicoDeclared,
     unicoDataset,
   ]);
 
   const activeUnicoDeclaredIds =
-    onlyUnicoDeclared && (unicoDataset || !isUnicoLoading)
+    onlyUnicoDeclared && (unicoDataset || !isUnicoAwaitingData)
       ? declaredRealAntennasById
       : undefined;
 

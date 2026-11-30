@@ -8459,6 +8459,152 @@ class FetchAntenasUnitTests(unittest.TestCase):
             self.assertEqual(sanitized_docs["eliminaciones"], {"latestScanCount": 1, "updatedAt": ""})
             self.assertEqual(sanitized_docs["unico5g"], {"total": 3, "declaredUpdatedAt": None})
 
+    def test_publish_scan_status_cooldown_interval_and_transition_bypass(self) -> None:
+        import publish_scan_status as pss
+
+        # 1) Constante de cooldown y valor por defecto de --interval
+        self.assertEqual(pss.MIN_PUSH_COOLDOWN_SECONDS, 25.0)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            status_path = Path(tmpdir) / "scan-status.json"
+            status_path.write_text("{}", encoding="utf-8")
+            with mock.patch.object(pss, "restore_from_branch") as restore_mock:
+                rc = pss.main(
+                    ["--status-file", str(status_path), "--mode", "restore"]
+                )
+                self.assertEqual(rc, 0)
+                restore_mock.assert_called_once()
+
+        # Verificar default de --interval en el código del parser
+        pss_src = (Path(__file__).resolve().parent / "publish_scan_status.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(pss_src, r'--interval.*default=30\.0')
+
+        # 2) Lógica de throttling y bypass inmediato en cambios de fase o estado
+        # Tupla: (delta_seq, chunk_count, phase, state, tail_mtime_ns, scanned_antennas, census_boxes)
+        base_sig = (10, 1, "censo", "running", 1000, 0, 50)
+        delta_tick_sig = (11, 1, "censo", "running", 2000, 0, 55)
+        progress_only_sig = (10, 1, "censo", "running", 1000, 0, 60)
+        phase_change_sig = (10, 1, "frecuencias", "running", 1000, 0, 239)
+        state_change_sig = (10, 1, "censo", "handoff", 1000, 0, 239)
+
+        # Delta/tail se retiene por debajo de 25 s y se emite a >= 25 s
+        self.assertFalse(
+            pss.should_push_watch_update(base_sig, delta_tick_sig, 24.5, 30.0, 60.0)
+        )
+        self.assertTrue(
+            pss.should_push_watch_update(base_sig, delta_tick_sig, 25.0, 30.0, 60.0)
+        )
+
+        # Avance sin delta se emite a >= heartbeat_interval (30 s)
+        self.assertFalse(
+            pss.should_push_watch_update(base_sig, progress_only_sig, 29.0, 30.0, 60.0)
+        )
+        self.assertTrue(
+            pss.should_push_watch_update(base_sig, progress_only_sig, 30.0, 30.0, 60.0)
+        )
+
+        # Sin cambios: solo emite latido idle a >= 60 s
+        self.assertFalse(
+            pss.should_push_watch_update(base_sig, base_sig, 59.0, 30.0, 60.0)
+        )
+        self.assertTrue(
+            pss.should_push_watch_update(base_sig, base_sig, 60.0, 30.0, 60.0)
+        )
+
+        # Cambio de fase (censo -> frecuencias) o estado (running -> handoff): bypass inmediato (incluso 0.5 s)
+        self.assertTrue(
+            pss.should_push_watch_update(base_sig, phase_change_sig, 0.5, 30.0, 60.0)
+        )
+        self.assertTrue(
+            pss.should_push_watch_update(base_sig, state_change_sig, 0.5, 30.0, 60.0)
+        )
+
+    def test_ci_workflow_change_4_optimizations_and_yaml_structure(self) -> None:
+        workflow_path = (
+            Path(__file__).resolve().parent.parent
+            / ".github"
+            / "workflows"
+            / "update-and-deploy.yml"
+        )
+        src = workflow_path.read_text(encoding="utf-8")
+
+        # 0) Validación estructural/indentación básica (sin tabs y bloques de jobs ordenados)
+        self.assertNotIn("\t", src)
+        self.assertNotIn("check-trigger", src)
+
+        # 1) paths-ignore bajo on.push
+        on_start = src.index("on:")
+        jobs_start = src.index("\njobs:")
+        on_block = src[on_start:jobs_start]
+        self.assertIn("paths-ignore:", on_block)
+        for ignored in ("'**/*.md'", "'docs/**'", "'scripts/test_*.py'", "'.agents/**'"):
+            self.assertIn(ignored, on_block)
+
+        # 2) Bloques de jobs
+        p1_start = src.index("  scan-part-1:")
+        p2_start = src.index("  scan-part-2:")
+        build_start = src.index("  build-and-deploy:")
+        deploy_start = src.index("  deploy-pages:")
+        self.assertTrue(p1_start < p2_start < build_start < deploy_start)
+
+        p1_block = src[p1_start:p2_start]
+        p2_block = src[p2_start:build_start]
+        build_block = src[build_start:deploy_start]
+        deploy_block = src[deploy_start:]
+
+        # scan-part-1: sin needs, if con format('{0}', inputs.refresh_data) != 'false', scan_meta + output scan_started_at, --interval 30
+        self.assertNotIn("needs:", p1_block)
+        self.assertIn(
+            "if: github.event_name == 'workflow_dispatch' && format('{0}', inputs.refresh_data) != 'false'",
+            p1_block,
+        )
+        self.assertIn("id: scan_meta", p1_block)
+        self.assertIn(
+            "scan_started_at: ${{ steps.scan_meta.outputs.scan_started_at }}",
+            p1_block,
+        )
+        self.assertIn("--interval 30", p1_block)
+        self.assertNotIn("--interval 15", p1_block)
+
+        # scan-part-2: needs: [scan-part-1], hereda scan_started_at de scan-part-1, --interval 30
+        self.assertIn("needs: [scan-part-1]", p2_block)
+        self.assertIn("needs.scan-part-1.outputs.scan_started_at", p2_block)
+        self.assertIn("--interval 30", p2_block)
+        self.assertNotIn("--interval 15", p2_block)
+
+        # build-and-deploy: needs [scan-part-1, scan-part-2], !cancelled(), concurrency separada por evento, upload_pages output artifact_id
+        self.assertIn("needs: [scan-part-1, scan-part-2]", build_block)
+        self.assertIn("!cancelled()", build_block)
+        self.assertIn("format('{0}', inputs.refresh_data) == 'false'", build_block)
+        self.assertIn("build-and-deploy-push-main", build_block)
+        self.assertIn("build-and-deploy-dispatch", build_block)
+        self.assertIn(
+            "cancel-in-progress: ${{ github.event_name == 'push' }}", build_block
+        )
+        self.assertIn("id: upload_pages", build_block)
+        self.assertIn(
+            "artifact_id: ${{ steps.upload_pages.outputs.artifact_id }}", build_block
+        )
+
+        # deploy-pages: if exacto, permissions completas con actions: write + pages: write + id-token: write, limpieza con if: success() y continue-on-error: true
+        self.assertIn("if: needs.build-and-deploy.result == 'success'", deploy_block)
+        self.assertIn("permissions:", deploy_block)
+        self.assertIn("actions: write", deploy_block)
+        self.assertIn("pages: write", deploy_block)
+        self.assertIn("id-token: write", deploy_block)
+        self.assertIn("if: success()", deploy_block)
+        self.assertIn("continue-on-error: true", deploy_block)
+        self.assertIn("needs.build-and-deploy.outputs.artifact_id", deploy_block)
+        self.assertIn(
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/${ID}",
+            deploy_block,
+        )
+        self.assertIn(
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?name=github-pages",
+            deploy_block,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

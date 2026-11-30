@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isXferaLegalEntity, type AntennaRecord } from '../types/antena';
 import {
   UNICO_OPERATOR_META,
@@ -19,6 +19,13 @@ import {
   type UnicoOperatorKey,
   type UnicoSimpleSummary,
 } from '../types/unico5g';
+import {
+  createDatasetAbortError,
+  fetchJsonWithMetaCache,
+  isDatasetCacheAvailable,
+  resolveDatasetVersionFromMeta,
+  type DatasetJsonImportOptions,
+} from '../utils/datasetCache';
 import { normalizeSearchText } from '../utils/export';
 import { formatDistance, haversineDistanceKm } from '../utils/geo';
 import {
@@ -26,6 +33,10 @@ import {
   useAntenasData,
   type DerivedAntenasStructures,
 } from './useAntenasData';
+import {
+  isBrowserOffline,
+  resolveDatasetMetaFromQueryClient,
+} from './useDatasetMeta';
 
 const VALID_UNICO_OPERATORS = new Set<string>(UNICO_OPERATOR_ORDER);
 
@@ -904,12 +915,30 @@ export function computeUnicoSimpleSummary(
 
 export const UNICO_5G_QUERY_KEY = ['unico-5g-dataset'] as const;
 
-export async function importUnico5gJsonDataset(): Promise<UnicoDataset> {
+export async function importUnico5gJsonDataset(
+  options?: DatasetJsonImportOptions,
+): Promise<UnicoDataset> {
   const baseUrl = import.meta.env.BASE_URL || './';
   const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
-  const response = await fetch(`${normalizedBase}data/unico-5g.json`, {
+  const url = `${normalizedBase}data/unico-5g.json`;
+  if (options?.useBrowserCache && isDatasetCacheAvailable()) {
+    return fetchJsonWithMetaCache({
+      url,
+      expectedVersion: options.expectedVersion ?? null,
+      allowOfflineStale: options.allowOfflineStale ?? false,
+      parse: parseCustomUnico5gJson,
+      signal: options.signal,
+      formatHttpError: (status) =>
+        `No se pudo cargar el dataset UNICO 5G (HTTP ${status}).`,
+    });
+  }
+  if (options?.signal?.aborted) {
+    throw createDatasetAbortError();
+  }
+  const response = await fetch(url, {
     headers: { Accept: 'application/json' },
     cache: 'no-cache',
+    signal: options?.signal,
   });
   if (!response.ok) {
     throw new Error(
@@ -981,31 +1010,65 @@ export function selectEffectiveUnicoDeclaredMasks(params: {
 }
 
 export interface UseUnico5gDataOptions {
+  enabled?: boolean;
   includeRealMatch?: boolean;
 }
 
 export function useUnico5gData(options?: UseUnico5gDataOptions) {
+  const enabled = options?.enabled ?? true;
   const includeRealMatch = options?.includeRealMatch ?? true;
+  const queryClient = useQueryClient();
+
   const query = useQuery({
     queryKey: UNICO_5G_QUERY_KEY,
-    queryFn: importUnico5gJsonDataset,
+    queryFn: async ({ signal }) => {
+      if (signal?.aborted) {
+        throw createDatasetAbortError();
+      }
+      if (!isDatasetCacheAvailable()) {
+        return importUnico5gJsonDataset({ signal });
+      }
+      const meta = await resolveDatasetMetaFromQueryClient(
+        queryClient,
+        'unico5g',
+      );
+      if (signal?.aborted) {
+        throw createDatasetAbortError();
+      }
+      const expectedVersion = meta
+        ? resolveDatasetVersionFromMeta(meta, 'unico5g')
+        : null;
+      return importUnico5gJsonDataset({
+        expectedVersion,
+        allowOfflineStale: meta === null,
+        useBrowserCache: true,
+        signal,
+      });
+    },
+    enabled,
+    networkMode: 'always',
     staleTime: Infinity,
     gcTime: Infinity,
-    retry: 2,
+    retry: (failureCount) => !isBrowserOffline() && failureCount < 2,
   });
+
+  const hasLoadedOrEnabled = enabled || Boolean(query.data);
+  const shouldIncludeRealMatch = includeRealMatch && hasLoadedOrEnabled;
 
   const {
     derived: rawAntenasDerived,
     isLoading: rawIsAntenasLoading,
     isFetching: rawIsAntenasFetching,
   } = useAntenasData({
-    enabled: includeRealMatch,
+    enabled: shouldIncludeRealMatch,
     enableLiveScanPolling: false,
   });
 
-  const antenasDerived = includeRealMatch ? rawAntenasDerived : null;
-  const isAntenasLoading = includeRealMatch ? rawIsAntenasLoading : false;
-  const isAntenasFetching = includeRealMatch ? rawIsAntenasFetching : false;
+  const antenasDerived = shouldIncludeRealMatch ? rawAntenasDerived : null;
+  const isAntenasLoading = shouldIncludeRealMatch ? rawIsAntenasLoading : false;
+  const isAntenasFetching = shouldIncludeRealMatch
+    ? rawIsAntenasFetching
+    : false;
 
   const persistedMasks = useMemo(() => {
     const data = query.data;
@@ -1023,11 +1086,11 @@ export function useUnico5gData(options?: UseUnico5gDataOptions) {
   }, [query.data]);
 
   const liveMatch = useMemo(() => {
-    if (!includeRealMatch || !query.data || !antenasDerived) {
+    if (!shouldIncludeRealMatch || !query.data || !antenasDerived) {
       return null;
     }
     return getCachedUnicoDeclaredMatch(query.data, antenasDerived);
-  }, [includeRealMatch, query.data, antenasDerived]);
+  }, [shouldIncludeRealMatch, query.data, antenasDerived]);
 
   const declaredMasks = useMemo(
     () =>

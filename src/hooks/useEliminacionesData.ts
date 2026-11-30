@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   OPERATOR_META,
   normalizeOperatorKeyInput,
@@ -8,9 +8,20 @@ import {
   type EliminacionesDataset,
   type OperatorKey,
 } from '../types/antena';
+import {
+  createDatasetAbortError,
+  fetchJsonWithMetaCache,
+  isDatasetCacheAvailable,
+  resolveDatasetVersionFromMeta,
+  type DatasetJsonImportOptions,
+} from '../utils/datasetCache';
 import { normalizeSearchText } from '../utils/formatters';
 import { ALL_RF_BAND_CODES, type RfBandCode } from '../utils/rfBands';
 import { getCanonicalSpanishProvince } from '../utils/spanishProvinces';
+import {
+  isBrowserOffline,
+  resolveDatasetMetaFromQueryClient,
+} from './useDatasetMeta';
 import {
   classifyFrequencyBandMhz,
   classifyNovedadFrequencyBandCode,
@@ -221,12 +232,30 @@ export function parseCustomEliminacionesJson(
 /**
  * Importa exclusivamente el archivo estático con esquema JSON propio (`data/eliminaciones.json`).
  */
-export async function importEliminacionesJsonDataset(): Promise<EliminacionesDataset> {
+export async function importEliminacionesJsonDataset(
+  options?: DatasetJsonImportOptions,
+): Promise<EliminacionesDataset> {
   const baseUrl = import.meta.env.BASE_URL || './';
   const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
-  const response = await fetch(`${normalizedBase}data/eliminaciones.json`, {
+  const url = `${normalizedBase}data/eliminaciones.json`;
+  if (options?.useBrowserCache && isDatasetCacheAvailable()) {
+    return fetchJsonWithMetaCache({
+      url,
+      expectedVersion: options.expectedVersion ?? null,
+      allowOfflineStale: options.allowOfflineStale ?? false,
+      parse: parseCustomEliminacionesJson,
+      signal: options.signal,
+      formatHttpError: (status) =>
+        `No se pudo importar el registro de eliminaciones en JSON propio (HTTP ${status})`,
+    });
+  }
+  if (options?.signal?.aborted) {
+    throw createDatasetAbortError();
+  }
+  const response = await fetch(url, {
     headers: { Accept: 'application/json' },
     cache: 'no-cache',
+    signal: options?.signal,
   });
   if (!response.ok) {
     throw new Error(
@@ -672,12 +701,37 @@ export function getEliminacionScanBatchKey(
 }
 
 export function useEliminacionesData() {
+  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ['eliminaciones-dataset'],
-    queryFn: importEliminacionesJsonDataset,
+    queryFn: async ({ signal }) => {
+      if (signal?.aborted) {
+        throw createDatasetAbortError();
+      }
+      if (!isDatasetCacheAvailable()) {
+        return importEliminacionesJsonDataset({ signal });
+      }
+      const meta = await resolveDatasetMetaFromQueryClient(
+        queryClient,
+        'eliminaciones',
+      );
+      if (signal?.aborted) {
+        throw createDatasetAbortError();
+      }
+      const expectedVersion = meta
+        ? resolveDatasetVersionFromMeta(meta, 'eliminaciones')
+        : null;
+      return importEliminacionesJsonDataset({
+        expectedVersion,
+        allowOfflineStale: meta === null,
+        useBrowserCache: true,
+        signal,
+      });
+    },
+    networkMode: 'always',
     staleTime: Infinity,
     gcTime: Infinity,
-    retry: 2,
+    retry: (failureCount) => !isBrowserOffline() && failureCount < 2,
   });
 
   const liveDelta = useLiveScanDelta({

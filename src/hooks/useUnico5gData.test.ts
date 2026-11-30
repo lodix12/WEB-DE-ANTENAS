@@ -36,6 +36,10 @@ import { MapaView } from '../views/MapaView';
 import { Unico5gView } from '../views/Unico5gView';
 import { WorkspaceProvider } from './WorkspaceProvider';
 import {
+  WorkspaceContext,
+  type WorkspaceContextValue,
+} from './useWorkspace';
+import {
   buildDerivedAntenasStructures,
   mergeLiveDeltaIntoAntenasDataset,
   parseCustomAntenasJson,
@@ -3011,4 +3015,267 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
     ]);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it('Cambio #3: useUnico5gData({ enabled: false }) realiza 0 peticiones a unico-5g.json y antenas.json, FilterPanel en idle mantiene checkbox habilitado sin "0 Proyectos declarados.", selectedAntenna activa la carga y los datos cargados se retienen en sesión', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    // 1. useUnico5gData({ enabled: false }) en caché fría: 0 fetches y 0 carga de antenas.json ni unico-5g.json
+    const coldClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const coldResults: Array<ReturnType<typeof useUnico5gData>> = [];
+    function LazyUnicoReader(props: { enabled: boolean }) {
+      coldResults.push(useUnico5gData({ enabled: props.enabled }));
+      return createElement('div', null, 'lazy');
+    }
+
+    renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: coldClient },
+        createElement(LazyUnicoReader, { enabled: false }),
+      ),
+    );
+    expect(coldResults).toHaveLength(1);
+    expect(coldResults[0].dataset).toBeNull();
+    expect(coldResults[0].isLoading).toBe(false);
+    expect(coldResults[0].isAntenasLoading).toBe(false);
+    expect(coldResults[0].declaredRealAntennasById.size).toBe(0);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // 2. FilterPanel en estado 'idle': checkbox clicable (NO disabled), oculta "0 Proyectos declarados."
+    const mvAnt = makeRealAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2891001',
+      gid: '2891001',
+      op: 'movistar',
+      lat: 40.9921,
+      lon: -3.635,
+      mun: 'BUITRAGO DEL LOZOYA',
+      prov: 'MADRID',
+      bandas: ['700 MHz', '3500 MHz'],
+      frecuencias: ['758.00 - 768.00', '3600.00 - 3700.00'],
+    });
+    const syntheticAntenas = makeSyntheticAntenasDataset([mvAnt]);
+    const derived = buildDerivedAntenasStructures(syntheticAntenas);
+
+    const filterIdleHtml = renderToStaticMarkup(
+      createElement(FilterPanel, {
+        derived,
+        filteredAntenas: derived.dataset.antenas,
+        collapsed: false,
+        mobileOpen: false,
+        onCollapseDesktop: () => {},
+        onCloseMobile: () => {},
+        searchQuery: '',
+        onSearchChange: () => {},
+        selectedComunidad: '',
+        onComunidadChange: () => {},
+        selectedProvince: '',
+        onProvinceChange: () => {},
+        selectedBands: [],
+        onToggleBand: () => {},
+        onClearBands: () => {},
+        exclusiveBands: false,
+        onExclusiveBandsChange: () => {},
+        onlyUnicoDeclared: false,
+        onOnlyUnicoDeclaredChange: () => {},
+        unicoDeclaredCount: 0,
+        unicoStatus: 'idle',
+        highlightUnicoDeclared: false,
+        activeOperators: [...OPERATOR_ORDER],
+        onToggleOperator: () => {},
+        onSelectAllOperators: () => {},
+        onClearAllOperators: () => {},
+        hasActiveFilters: false,
+        onResetFilters: () => {},
+        onFlyTo: () => {},
+      }),
+    );
+    const idleUnicoLabel =
+      filterIdleHtml.split('htmlFor="filter-unico-declared-checkbox"')[1] ??
+      filterIdleHtml.split('for="filter-unico-declared-checkbox"')[1] ??
+      '';
+    expect(filterIdleHtml).toContain('id="filter-unico-declared-checkbox"');
+    expect(filterIdleHtml).toContain('>UNICO 5G<');
+    expect(filterIdleHtml).not.toContain('Proyectos declarados.');
+    expect(filterIdleHtml).not.toContain('unico-filter-count-badge');
+    expect(idleUnicoLabel).not.toContain('disabled=""');
+    expect(filterIdleHtml).not.toContain('unico-filter-compact is-disabled');
+
+    // 3. MapaView con los 3 interruptores en false y selectedAntenna=null -> estado 'idle' sin fetch de unico-5g.json;
+    //    al seleccionar una estación (selectedAntenna !== null) pasa a 'loading' (disparador 2a-B)
+    const buildWorkspaceStub = (
+      overrides?: Partial<WorkspaceContextValue>,
+    ): WorkspaceContextValue => ({
+      theme: 'dark',
+      toggleTheme: () => {},
+      viewMode: 'desktop',
+      toggleViewMode: () => {},
+      isMobileView: false,
+      styleId: 'osm',
+      setStyleId: () => {},
+      searchQuery: '',
+      setSearchQuery: () => {},
+      selectedComunidad: '',
+      setSelectedComunidad: () => {},
+      selectedProvince: '',
+      setSelectedProvince: () => {},
+      selectedBands: [],
+      toggleBand: () => {},
+      clearBands: () => {},
+      exclusiveBands: false,
+      setExclusiveBands: () => {},
+      onlyUnicoDeclared: false,
+      setOnlyUnicoDeclared: () => {},
+      activeOperators: [...OPERATOR_ORDER],
+      toggleOperator: () => {},
+      selectAllOperators: () => {},
+      clearAllOperators: () => {},
+      resetAllFilters: () => {},
+      hasActiveFilters: false,
+      selectedAntenna: null,
+      setSelectedAntenna: () => {},
+      highlightedAntenna: null,
+      highlightAntennaTimed: () => {},
+      togglePermanentHighlight: () => {},
+      clearHighlightedAntenna: () => {},
+      flyToTarget: null,
+      triggerFlyTo: () => {},
+      measurePoints: [],
+      setMeasurePoints: () => {},
+      measureModeActive: false,
+      toggleMeasureMode: () => {},
+      showBandsOnMap: false,
+      toggleShowBandsOnMap: () => {},
+      clusteringLevel: 'normal',
+      setClusteringLevel: () => {},
+      highlightUnicoDeclared: false,
+      toggleHighlightUnicoDeclared: () => {},
+      showUnicoProjects: false,
+      toggleShowUnicoProjects: () => {},
+      sectionsMenuOpen: false,
+      setSectionsMenuOpen: () => {},
+      focusAntennaOnMap: () => {},
+      ...overrides,
+    });
+
+    const renderMapaWithWorkspace = async (
+      qc: QueryClient,
+      ws: WorkspaceContextValue,
+    ) => {
+      const rootRoute = createRootRoute({ component: Outlet });
+      const mapaRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/',
+        validateSearch: (s: Record<string, unknown>) => ({
+          gid: typeof s.gid === 'string' ? s.gid : undefined,
+          id: typeof s.id === 'string' ? s.id : undefined,
+        }),
+        component: MapaView,
+      });
+      const memoryRouter = createRouter({
+        routeTree: rootRoute.addChildren([mapaRoute]),
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+      });
+      await memoryRouter.load();
+      return renderToStaticMarkup(
+        createElement(
+          QueryClientProvider,
+          { client: qc },
+          createElement(
+            WorkspaceContext.Provider,
+            { value: ws },
+            createElement(RouterProvider, { router: memoryRouter }),
+          ),
+        ),
+      );
+    };
+
+    const lazyMapaClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    lazyMapaClient.setQueryData(['antenas-dataset'], syntheticAntenas);
+
+    const mapaIdleHtml = await renderMapaWithWorkspace(
+      lazyMapaClient,
+      buildWorkspaceStub({
+        highlightUnicoDeclared: false,
+        onlyUnicoDeclared: false,
+        showUnicoProjects: false,
+        selectedAntenna: null,
+      }),
+    );
+    expect(mapaIdleHtml).toContain('id="filter-unico-declared-checkbox"');
+    expect(mapaIdleHtml).not.toContain('Proyectos declarados.');
+    expect(mapaIdleHtml).not.toContain('unico-filter-count-badge');
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const mapaSelectedHtml = await renderMapaWithWorkspace(
+      lazyMapaClient,
+      buildWorkspaceStub({
+        highlightUnicoDeclared: false,
+        onlyUnicoDeclared: false,
+        showUnicoProjects: false,
+        selectedAntenna: mvAnt,
+      }),
+    );
+    expect(mapaSelectedHtml).toContain(
+      '<strong class="unico-filter-count-number mono">…</strong>',
+    );
+    expect(mapaSelectedHtml).toContain(
+      'title="Sincronizando declaraciones UNICO 5G…"',
+    );
+
+    // 4. Retención en memoria durante la sesión: una vez cargado en QueryCache, incluso con enabled: false conserva dataset y cruce
+    const unicoFixture = [
+      makeUnicoAntenna({
+        id: 'u-session-1',
+        fase: 1,
+        op: 'movistar',
+        empresa: 'TELEFÓNICA MÓVILES ESPAÑA, S.A.',
+        ccaa: 'Comunidad de Madrid',
+        prov: 'MADRID',
+        mun: 'Buitrago del Lozoya',
+        lat: 40.992,
+        lon: -3.635,
+      }),
+    ];
+    const syntheticUnicoDataset = parseCustomUnico5gJson({
+      schemaVersion: 1,
+      updatedAt: '2026-11-24T17:00:00Z',
+      antenas: unicoFixture,
+    });
+    const sessionClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    sessionClient.setQueryData(['antenas-dataset'], syntheticAntenas);
+    sessionClient.setQueryData(UNICO_5G_QUERY_KEY, syntheticUnicoDataset);
+
+    const retainedResults: Array<ReturnType<typeof useUnico5gData>> = [];
+    function RetainedUnicoReader() {
+      retainedResults.push(useUnico5gData({ enabled: false }));
+      return createElement('div', null, 'retained');
+    }
+    renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: sessionClient },
+        createElement(RetainedUnicoReader),
+      ),
+    );
+    expect(retainedResults).toHaveLength(1);
+    expect(retainedResults[0].dataset).toEqual(syntheticUnicoDataset);
+    expect(retainedResults[0].declaredRealAntennasById.has(mvAnt.id)).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // 5. Verificar que highlightUnicoDeclared sigue con default true (decisión 1-B)
+    const workspaceProviderSource = await readDiskTextFile(
+      './WorkspaceProvider.tsx',
+    );
+    expect(workspaceProviderSource).toContain(
+      'const [highlightUnicoDeclared, setHighlightUnicoDeclared] =\n    useState<boolean>(true);',
+    );
+  });
 });
+

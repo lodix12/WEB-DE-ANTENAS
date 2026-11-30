@@ -78,7 +78,7 @@ export interface FilterPanelProps {
   onlyUnicoDeclared?: boolean;
   onOnlyUnicoDeclaredChange?: (only: boolean) => void;
   unicoDeclaredCount?: number;
-  unicoStatus?: 'ready' | 'loading' | 'error';
+  unicoStatus?: 'idle' | 'ready' | 'loading' | 'error';
   highlightUnicoDeclared?: boolean;
   activeOperators: OperatorKey[];
   onToggleOperator: (op: OperatorKey) => void;
@@ -534,6 +534,8 @@ export function FilterPanel({
     }
   }
 
+  const isUnicoDisabled = unicoStatus === 'loading' || unicoStatus === 'error';
+
   const unicoCountDisplay =
     unicoStatus === 'loading'
       ? '…'
@@ -546,14 +548,16 @@ export function FilterPanel({
       ? 'Sincronizando declaraciones UNICO 5G…'
       : unicoStatus === 'error'
         ? 'No se pudo cargar el catálogo UNICO 5G'
-        : onlyUnicoDeclared
-          ? `Mostrando solo antenas declaradas UNICO 5G (${formatUnicoInt(unicoDeclaredCount)})`
-          : `Filtrar solo antenas declaradas UNICO 5G (${formatUnicoInt(unicoDeclaredCount)} actuales)`;
+        : unicoStatus === 'idle'
+          ? 'Activar y cargar filtro de antenas declaradas UNICO 5G'
+          : onlyUnicoDeclared
+            ? `Mostrando solo antenas declaradas UNICO 5G (${formatUnicoInt(unicoDeclaredCount)})`
+            : `Filtrar solo antenas declaradas UNICO 5G (${formatUnicoInt(unicoDeclaredCount)} actuales)`;
 
   const unicoDeclaredControl = onOnlyUnicoDeclaredChange ? (
     <label
       htmlFor="filter-unico-declared-checkbox"
-      className={`bands-exclusive-row bands-exclusive-compact unico-filter-row unico-filter-compact${onlyUnicoDeclared ? ' is-active' : ''}${unicoStatus !== 'ready' ? ' is-disabled' : ''}`}
+      className={`bands-exclusive-row bands-exclusive-compact unico-filter-row unico-filter-compact${onlyUnicoDeclared ? ' is-active' : ''}${isUnicoDisabled ? ' is-disabled' : ''}`}
       title={unicoFilterTitle}
     >
       <input
@@ -561,7 +565,7 @@ export function FilterPanel({
         type="checkbox"
         className="bands-exclusive-checkbox unico-filter-checkbox"
         checked={onlyUnicoDeclared}
-        disabled={unicoStatus !== 'ready'}
+        disabled={isUnicoDisabled}
         onChange={(e) => onOnlyUnicoDeclaredChange(e.target.checked)}
       />
       <span className="unico-filter-compact-copy">
@@ -581,22 +585,24 @@ export function FilterPanel({
             <path d={EU_FLAG_STARS_PATH} fill="#FFCC00" />
           </svg>
         </span>
-        <span className="unico-filter-count-badge">
-          {unicoStatus === 'ready' ? (
-            <>
+        {unicoStatus !== 'idle' && (
+          <span className="unico-filter-count-badge">
+            {unicoStatus === 'ready' ? (
+              <>
+                <strong className="unico-filter-count-number mono">
+                  {unicoCountDisplay}
+                </strong>{' '}
+                <span className="unico-filter-count-label">
+                  Proyectos declarados.
+                </span>
+              </>
+            ) : (
               <strong className="unico-filter-count-number mono">
                 {unicoCountDisplay}
-              </strong>{' '}
-              <span className="unico-filter-count-label">
-                Proyectos declarados.
-              </span>
-            </>
-          ) : (
-            <strong className="unico-filter-count-number mono">
-              {unicoCountDisplay}
-            </strong>
-          )}
-        </span>
+              </strong>
+            )}
+          </span>
+        )}
       </span>
     </label>
   ) : null;

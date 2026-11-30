@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'scripts/test_*.py'
+      - '.agents/**'
   workflow_dispatch:
     inputs:
       refresh_data:
@@ -24,51 +29,9 @@ permissions:
   id-token: write
 
 jobs:
-  check-trigger:
-    name: Evaluar Modo de Escaneo Manual (Forzado)
-    runs-on: ubuntu-latest
-    outputs:
-      should_scan: ${{ steps.decide.outputs.should_scan }}
-      record_novedades: ${{ steps.decide.outputs.record_novedades }}
-      scan_id: ${{ steps.decide.outputs.scan_id }}
-      scan_started_at: ${{ steps.decide.outputs.scan_started_at }}
-      scan_trigger: ${{ steps.decide.outputs.scan_trigger }}
-    steps:
-      - name: Determinar parámetros de ejecución
-        id: decide
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_REFRESH_DATA: ${{ inputs.refresh_data }}
-          INPUT_RECORD_NOVEDADES: ${{ inputs.record_novedades }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          SCAN_STARTED_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-          SHOULD_SCAN="false"
-          RECORD_NOVEDADES="false"
-
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            if [ "$INPUT_REFRESH_DATA" = "false" ]; then
-              SHOULD_SCAN="false"
-            else
-              SHOULD_SCAN="true"
-            fi
-            if [ "$INPUT_RECORD_NOVEDADES" = "false" ]; then
-              RECORD_NOVEDADES="false"
-            else
-              RECORD_NOVEDADES="true"
-            fi
-          fi
-
-          echo "should_scan=$SHOULD_SCAN" | tee -a "$GITHUB_OUTPUT"
-          echo "record_novedades=$RECORD_NOVEDADES" | tee -a "$GITHUB_OUTPUT"
-          echo "scan_id=$RUN_ID" | tee -a "$GITHUB_OUTPUT"
-          echo "scan_started_at=$SCAN_STARTED_AT" | tee -a "$GITHUB_OUTPUT"
-          echo "scan_trigger=$EVENT_NAME" | tee -a "$GITHUB_OUTPUT"
-
   scan-part-1:
     name: Escaneo Nacional MINETUR (Parte 1/2 · Censo + Bandas Keep-Alive)
-    needs: [check-trigger]
-    if: needs.check-trigger.outputs.should_scan == 'true'
+    if: github.event_name == 'workflow_dispatch' && format('{0}', inputs.refresh_data) != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 340
     concurrency:
@@ -76,7 +39,12 @@ jobs:
       cancel-in-progress: false
     outputs:
       has_more: ${{ steps.check_remaining.outputs.has_more }}
+      scan_started_at: ${{ steps.scan_meta.outputs.scan_started_at }}
     steps:
+      - name: Inicializar marca temporal del escaneo
+        id: scan_meta
+        run: echo "scan_started_at=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
+
       - name: Descargar repositorio (rama main)
         uses: actions/checkout@v4
         with:
@@ -90,17 +58,17 @@ jobs:
 
       - name: Recolectar censo nacional y bandas RF en paralelo Keep-Alive con stream en vivo
         env:
-          SCAN_ID: ${{ needs.check-trigger.outputs.scan_id }}
-          SCAN_STARTED_AT: ${{ needs.check-trigger.outputs.scan_started_at }}
-          SCAN_TRIGGER: ${{ needs.check-trigger.outputs.scan_trigger }}
-          RECORD_NOVEDADES: ${{ needs.check-trigger.outputs.record_novedades }}
+          SCAN_ID: ${{ github.run_id }}
+          SCAN_STARTED_AT: ${{ steps.scan_meta.outputs.scan_started_at }}
+          SCAN_TRIGGER: ${{ github.event_name }}
+          RECORD_NOVEDADES: ${{ format('{0}', inputs.record_novedades) != 'false' }}
         run: |
           mkdir -p /tmp/scan-live
           python3 scripts/publish_scan_status.py \
             --status-file /tmp/scan-live/scan-status.json \
             --live-dir /tmp/scan-live \
             --mode watch \
-            --interval 15 \
+            --interval 30 \
             --scan-id "$SCAN_ID" \
             --scan-trigger "$SCAN_TRIGGER" \
             --record-novedades "$RECORD_NOVEDADES" \
@@ -206,7 +174,7 @@ jobs:
       - name: Comprobar estaciones pendientes de escaneo de bandas
         id: check_remaining
         env:
-          SCAN_STARTED_AT: ${{ needs.check-trigger.outputs.scan_started_at }}
+          SCAN_STARTED_AT: ${{ steps.scan_meta.outputs.scan_started_at }}
         run: |
           python3 - <<'PY'
           import json, os
@@ -230,10 +198,10 @@ jobs:
       - name: Actualizar estado en vivo tras Parte 1/2
         if: always()
         env:
-          SCAN_ID: ${{ needs.check-trigger.outputs.scan_id }}
-          SCAN_STARTED_AT: ${{ needs.check-trigger.outputs.scan_started_at }}
-          SCAN_TRIGGER: ${{ needs.check-trigger.outputs.scan_trigger }}
-          RECORD_NOVEDADES: ${{ needs.check-trigger.outputs.record_novedades }}
+          SCAN_ID: ${{ github.run_id }}
+          SCAN_STARTED_AT: ${{ steps.scan_meta.outputs.scan_started_at }}
+          SCAN_TRIGGER: ${{ github.event_name }}
+          RECORD_NOVEDADES: ${{ format('{0}', inputs.record_novedades) != 'false' }}
           JOB_STATUS: ${{ job.status }}
           HAS_MORE: ${{ steps.check_remaining.outputs.has_more }}
         run: |
@@ -252,7 +220,7 @@ jobs:
 
   scan-part-2:
     name: Escaneo Nacional MINETUR (Parte 2/2 · Continuación Bandas RF)
-    needs: [check-trigger, scan-part-1]
+    needs: [scan-part-1]
     if: needs.scan-part-1.result == 'success' && needs.scan-part-1.outputs.has_more == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 340
@@ -275,10 +243,10 @@ jobs:
 
       - name: Restaurar flujo en vivo y completar bandas pendientes (Parte 2/2)
         env:
-          SCAN_ID: ${{ needs.check-trigger.outputs.scan_id }}
-          SCAN_STARTED_AT: ${{ needs.check-trigger.outputs.scan_started_at }}
-          SCAN_TRIGGER: ${{ needs.check-trigger.outputs.scan_trigger }}
-          RECORD_NOVEDADES: ${{ needs.check-trigger.outputs.record_novedades }}
+          SCAN_ID: ${{ github.run_id }}
+          SCAN_STARTED_AT: ${{ needs.scan-part-1.outputs.scan_started_at }}
+          SCAN_TRIGGER: ${{ github.event_name }}
+          RECORD_NOVEDADES: ${{ format('{0}', inputs.record_novedades) != 'false' }}
         run: |
           mkdir -p /tmp/scan-live
           python3 scripts/publish_scan_status.py \
@@ -291,7 +259,7 @@ jobs:
             --status-file /tmp/scan-live/scan-status.json \
             --live-dir /tmp/scan-live \
             --mode watch \
-            --interval 15 \
+            --interval 30 \
             --scan-id "$SCAN_ID" \
             --scan-trigger "$SCAN_TRIGGER" \
             --record-novedades "$RECORD_NOVEDADES" \
@@ -396,7 +364,7 @@ jobs:
       - name: Comprobar estaciones pendientes de escaneo de bandas
         id: check_remaining
         env:
-          SCAN_STARTED_AT: ${{ needs.check-trigger.outputs.scan_started_at }}
+          SCAN_STARTED_AT: ${{ needs.scan-part-1.outputs.scan_started_at }}
         run: |
           python3 - <<'PY'
           import json, os
@@ -420,10 +388,10 @@ jobs:
       - name: Actualizar estado en vivo tras Parte 2/2
         if: always()
         env:
-          SCAN_ID: ${{ needs.check-trigger.outputs.scan_id }}
-          SCAN_STARTED_AT: ${{ needs.check-trigger.outputs.scan_started_at }}
-          SCAN_TRIGGER: ${{ needs.check-trigger.outputs.scan_trigger }}
-          RECORD_NOVEDADES: ${{ needs.check-trigger.outputs.record_novedades }}
+          SCAN_ID: ${{ github.run_id }}
+          SCAN_STARTED_AT: ${{ needs.scan-part-1.outputs.scan_started_at }}
+          SCAN_TRIGGER: ${{ github.event_name }}
+          RECORD_NOVEDADES: ${{ format('{0}', inputs.record_novedades) != 'false' }}
           JOB_STATUS: ${{ job.status }}
           HAS_MORE: ${{ steps.check_remaining.outputs.has_more }}
         run: |
@@ -442,9 +410,19 @@ jobs:
 
   build-and-deploy:
     name: Compilar Aplicación y Preparar Artefacto Pages
-    needs: [check-trigger, scan-part-1, scan-part-2]
-    if: always() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.check-trigger.outputs.should_scan != 'true') || needs.scan-part-1.result == 'success')
+    needs: [scan-part-1, scan-part-2]
+    if: >-
+      always() && !cancelled() && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && format('{0}', inputs.refresh_data) == 'false') ||
+        needs.scan-part-1.result == 'success'
+      )
     runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'build-and-deploy-push-main' || 'build-and-deploy-dispatch' }}
+      cancel-in-progress: ${{ github.event_name == 'push' }}
+    outputs:
+      artifact_id: ${{ steps.upload_pages.outputs.artifact_id }}
     steps:
       - name: Descargar último estado del repositorio
         uses: actions/checkout@v4
@@ -477,6 +455,7 @@ jobs:
         uses: actions/configure-pages@v5
 
       - name: Subir artefacto estático
+        id: upload_pages
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
@@ -484,8 +463,12 @@ jobs:
   deploy-pages:
     name: Publicar en GitHub Pages
     needs: [build-and-deploy]
-    if: always() && needs.build-and-deploy.result == 'success'
+    if: needs.build-and-deploy.result == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      pages: write
+      id-token: write
     concurrency:
       group: 'pages-update-and-deploy'
       cancel-in-progress: false
@@ -513,3 +496,33 @@ jobs:
       - name: Desplegar en GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Limpiar artefacto github-pages tras despliegue exitoso
+        if: success()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARTIFACT_ID: ${{ needs.build-and-deploy.outputs.artifact_id }}
+        run: |
+          IDS=()
+          if [ -n "${ARTIFACT_ID}" ]; then
+            IDS+=("${ARTIFACT_ID}")
+          else
+            mapfile -t IDS < <(
+              curl -fsSL \
+                -H "Authorization: Bearer ${GH_TOKEN}" \
+                -H "Accept: application/vnd.github+json" \
+                -H "X-GitHub-Api-Version: 2022-11-28" \
+                "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?name=github-pages" \
+                | python3 -c "import json,sys; print('\n'.join(str(a['id']) for a in json.load(sys.stdin).get('artifacts', []) if not a.get('expired')))"
+            )
+          fi
+          for ID in "${IDS[@]}"; do
+            [ -z "${ID}" ] && continue
+            STATUS=$(curl -sS -o /dev/null -w "%{http_code}" -X DELETE \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/${ID}")
+            echo "Eliminación artefacto github-pages id=${ID} -> HTTP ${STATUS}"
+          done

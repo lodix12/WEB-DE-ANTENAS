@@ -33,7 +33,7 @@ GIT_ENV = {
 }
 
 LIVE_CHUNK_RE = re.compile(r"^live-chunk-(\d+)\.json$")
-MIN_PUSH_COOLDOWN_SECONDS = 6.0
+MIN_PUSH_COOLDOWN_SECONDS = 25.0
 MAX_HEARTBEAT_IDLE_SECONDS = 60.0
 POLL_STEP_SECONDS = 0.5
 
@@ -444,6 +444,25 @@ def _snapshot_watch_signature(
     )
 
 
+def should_push_watch_update(
+    last_sig: tuple[int, int, str, str, int, int, int],
+    cur_sig: tuple[int, int, str, str, int, int, int],
+    elapsed: float,
+    heartbeat_interval: float,
+    idle_heartbeat_interval: float,
+    min_cooldown: float = MIN_PUSH_COOLDOWN_SECONDS,
+) -> bool:
+    transition_changed = cur_sig[2] != last_sig[2] or cur_sig[3] != last_sig[3]
+    urgent_changed = cur_sig[:5] != last_sig[:5]
+    any_changed = cur_sig != last_sig
+    return (
+        transition_changed
+        or (urgent_changed and elapsed >= min_cooldown)
+        or (any_changed and elapsed >= heartbeat_interval)
+        or (elapsed >= idle_heartbeat_interval)
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--status-file", required=True)
@@ -457,7 +476,7 @@ def main(argv: list[str] | None = None) -> int:
         choices=("watch", "finalize", "restore"),
         required=True,
     )
-    parser.add_argument("--interval", type=float, default=15.0)
+    parser.add_argument("--interval", type=float, default=30.0)
     parser.add_argument("--branch", default="scan-status")
     parser.add_argument("--scan-id", default="")
     parser.add_argument("--scan-trigger", default="workflow_dispatch")
@@ -644,13 +663,13 @@ def main(argv: list[str] | None = None) -> int:
         now = time.monotonic()
         elapsed = now - last_push_ts
         cur_sig = _snapshot_watch_signature(status_path, eff_live_dir)
-        urgent_changed = cur_sig[:5] != last_sig[:5]
-        any_changed = cur_sig != last_sig
 
-        if (
-            (urgent_changed and elapsed >= MIN_PUSH_COOLDOWN_SECONDS)
-            or (any_changed and elapsed >= heartbeat_interval)
-            or (elapsed >= idle_heartbeat_interval)
+        if should_push_watch_update(
+            last_sig,
+            cur_sig,
+            elapsed,
+            heartbeat_interval,
+            idle_heartbeat_interval,
         ):
             push_status_to_branch(
                 status_path,

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   OPERATOR_META,
   OPERATOR_ORDER,
@@ -16,6 +16,13 @@ import {
   type OperatorSummary,
   type ProvinceSummary,
 } from '../types/antena';
+import {
+  createDatasetAbortError,
+  fetchJsonWithMetaCache,
+  isDatasetCacheAvailable,
+  resolveDatasetVersionFromMeta,
+  type DatasetJsonImportOptions,
+} from '../utils/datasetCache';
 import { parseCoordinateInput } from '../utils/export';
 import { normalizeSearchText } from '../utils/formatters';
 import {
@@ -52,6 +59,10 @@ import {
   getCanonicalSpanishProvince,
   getComunidadAutonomaByProvince,
 } from '../utils/spanishProvinces';
+import {
+  isBrowserOffline,
+  resolveDatasetMetaFromQueryClient,
+} from './useDatasetMeta';
 import {
   useLiveScanDelta,
   type LiveScanMergedDelta,
@@ -458,12 +469,30 @@ export function parseCustomAntenasJson(raw: unknown): AntenasDataset {
  * Importa exclusivamente el archivo estático con esquema JSON propio (`data/antenas.json`).
  * El navegador jamás consulta el endpoint GeoJSON externo de MINETUR.
  */
-export async function importAntenasJsonDataset(): Promise<AntenasDataset> {
+export async function importAntenasJsonDataset(
+  options?: DatasetJsonImportOptions,
+): Promise<AntenasDataset> {
   const baseUrl = import.meta.env.BASE_URL || './';
   const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
-  const response = await fetch(`${normalizedBase}data/antenas.json`, {
+  const url = `${normalizedBase}data/antenas.json`;
+  if (options?.useBrowserCache && isDatasetCacheAvailable()) {
+    return fetchJsonWithMetaCache({
+      url,
+      expectedVersion: options.expectedVersion ?? null,
+      allowOfflineStale: options.allowOfflineStale ?? false,
+      parse: parseCustomAntenasJson,
+      signal: options.signal,
+      formatHttpError: (status) =>
+        `No se pudo importar el censo en JSON propio (HTTP ${status})`,
+    });
+  }
+  if (options?.signal?.aborted) {
+    throw createDatasetAbortError();
+  }
+  const response = await fetch(url, {
     headers: { Accept: 'application/json' },
     cache: 'no-cache',
+    signal: options?.signal,
   });
   if (!response.ok) {
     throw new Error(
@@ -2824,13 +2853,38 @@ export function getSharedMergedAndDerivedForBaseAndDelta(
 export function useAntenasData(options?: UseAntenasDataOptions) {
   const enabled = options?.enabled ?? true;
   const enableLiveScanPolling = options?.enableLiveScanPolling ?? false;
+  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ['antenas-dataset'],
-    queryFn: importAntenasJsonDataset,
+    queryFn: async ({ signal }) => {
+      if (signal?.aborted) {
+        throw createDatasetAbortError();
+      }
+      if (!isDatasetCacheAvailable()) {
+        return importAntenasJsonDataset({ signal });
+      }
+      const meta = await resolveDatasetMetaFromQueryClient(
+        queryClient,
+        'antenas',
+      );
+      if (signal?.aborted) {
+        throw createDatasetAbortError();
+      }
+      const expectedVersion = meta
+        ? resolveDatasetVersionFromMeta(meta, 'antenas')
+        : null;
+      return importAntenasJsonDataset({
+        expectedVersion,
+        allowOfflineStale: meta === null,
+        useBrowserCache: true,
+        signal,
+      });
+    },
     enabled,
+    networkMode: 'always',
     staleTime: Infinity,
     gcTime: Infinity,
-    retry: 2,
+    retry: (failureCount) => !isBrowserOffline() && failureCount < 2,
   });
 
   const activeBaseData = enabled ? query.data : undefined;

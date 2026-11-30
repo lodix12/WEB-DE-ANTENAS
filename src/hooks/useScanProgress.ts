@@ -48,17 +48,15 @@ const OPTIMISTIC_DISPATCH_WINDOW_MS = 150_000;
 const OPTIMISTIC_ACTIONS_CHECK_INTERVAL_MS = 15_000;
 const MAX_QUEUED_RUN_AGE_MS = 10 * 60 * 1000;
 
-/** Intervalos adaptativos: con token (5.000 req/h) sondeo rápido de 8 s; sin token (60 req/h) sondeo conservador */
+/** Intervalos adaptativos durante escaneo activo: con token (5.000 req/h) 8 s; sin token (60 req/h) 15–25 s. En reposo no hay temporizador (`false`). */
 const AUTH_ACTIVE_POLL_INTERVAL_MS = 8_000;
-const AUTH_IDLE_POLL_INTERVAL_MS = 20_000;
 const ACTIVE_POLL_INTERVAL_MS = 15_000;
 const CONSERVATIVE_ACTIVE_POLL_INTERVAL_MS = 25_000;
-const IDLE_POLL_INTERVAL_MS = 45_000;
 
 /** Si un estado "running"/"handoff" supera 6 minutos sin latido, verificar si el job sigue vivo */
 const STALE_HEARTBEAT_MS = 6 * 60 * 1000;
 
-/** Evitar consultar /actions/runs más de una vez cada 2 minutos en reposo */
+/** Evitar consultar /actions/runs más de una vez cada 2 minutos ante latido estancado */
 const ACTIONS_CHECK_COOLDOWN_MS = 120_000;
 
 const LIVE_CHUNK_FETCH_CONCURRENCY = 6;
@@ -1073,7 +1071,7 @@ export function computeInterpolatedScanMetrics(
     : 0;
 
   if (status.phase === 'censo') {
-    const maxCensoElapsed = status.schemaVersion >= 2 ? 8 : 55;
+    const maxCensoElapsed = status.schemaVersion >= 2 ? 25 : 55;
     const boundedElapsedSec =
       status.state === 'running' ? Math.min(maxCensoElapsed, rawElapsedSec) : 0;
     const rate =
@@ -1112,7 +1110,7 @@ export function computeInterpolatedScanMetrics(
     status.requestsPerSecond > 0;
   const boundedElapsedSec =
     status.state === 'running'
-      ? Math.min(hasFastRate ? 18 : 55, rawElapsedSec)
+      ? Math.min(hasFastRate ? 35 : 55, rawElapsedSec)
       : 0;
   const extraAntennas = hasFastRate
     ? Math.floor(
@@ -1252,13 +1250,23 @@ function pickFresherScanPayload(
   ) {
     return cached;
   }
+  if (
+    Number.isFinite(cachedMs) &&
+    Number.isFinite(incomingMs) &&
+    incomingMs === cachedMs &&
+    cached.scanId === incoming.scanId &&
+    cached.state === 'stopped' &&
+    (incoming.state === 'running' || incoming.state === 'handoff')
+  ) {
+    return cached;
+  }
   return incoming;
 }
 
 async function fetchRawBranchPrimary(): Promise<ScanStatusPayload | null> {
-  // Usar siempre la cabecera de rama `scan-status` (nunca un commitSha congelado)
-  const resp = await fetch(`${GITHUB_RAW_STATUS_URL}?t=${Date.now()}`, {
-    cache: 'no-store',
+  // Usar la cabecera de rama `scan-status` sin parámetro aleatorio para aprovechar caché CDN / ETag 304
+  const resp = await fetch(GITHUB_RAW_STATUS_URL, {
+    cache: 'no-cache',
   });
   if (!resp.ok) {
     return null;
@@ -1801,32 +1809,87 @@ export async function fetchLiveScanStatus(): Promise<ScanStatusPayload | null> {
     return customPayload;
   }
 
+  const isActiveMode =
+    optimisticDispatchState !== null ||
+    (etagCache.payload !== null &&
+      (etagCache.payload.state === 'running' ||
+        etagCache.payload.state === 'handoff'));
+
   let payload: ScanStatusPayload | null = null;
 
-  // 1) Fuente en tiempo real sin caché CDN de 5 min: git/ref + ETag -> raw fijado por commit SHA
-  try {
-    const pinnedParsed = await fetchCommitPinnedRawStatus();
-    if (pinnedParsed) {
-      payload = pinnedParsed;
+  if (isActiveMode) {
+    // Modo activo: fuente en tiempo real sin caché CDN de 5 min (git/ref + ETag -> raw por commit SHA)
+    try {
+      const pinnedParsed = await fetchCommitPinnedRawStatus();
+      if (pinnedParsed) {
+        payload = pinnedParsed;
+      }
+    } catch {
+      // Continuar hacia respaldo raw/contents
     }
-  } catch {
-    // Continuar hacia respaldo raw/contents
-  }
 
-  // 2) Respaldo mediante raw.githubusercontent.com (con protección monotónica anti-CDN)
-  if (!payload) {
+    // Respaldo mediante raw.githubusercontent.com (con protección monotónica anti-CDN)
+    if (!payload) {
+      try {
+        const rawParsed = await fetchRawBranchPrimary();
+        if (rawParsed) {
+          etagCache.payload = rawParsed;
+          payload = rawParsed;
+        }
+      } catch {
+        // Respaldo mediante GitHub Contents API + ETag
+      }
+    }
+  } else {
+    // Modo reposo: consultar primero raw.githubusercontent.com (0 llamadas a api.github.com)
+    let rawFailed = false;
     try {
       const rawParsed = await fetchRawBranchPrimary();
       if (rawParsed) {
+        const prevScanId = etagCache.payload?.scanId ?? '';
+        if (rawParsed.scanId && rawParsed.scanId !== prevScanId) {
+          etagCache.commitSha = null;
+          etagCache.refEtag = null;
+        }
         etagCache.payload = rawParsed;
         payload = rawParsed;
+
+        // Si raw descubre un escaneo activo/handoff, escalar de inmediato a commit SHA en la misma llamada
+        if (rawParsed.state === 'running' || rawParsed.state === 'handoff') {
+          etagCache.commitSha = null;
+          etagCache.refEtag = null;
+          try {
+            const pinnedParsed = await fetchCommitPinnedRawStatus();
+            if (pinnedParsed) {
+              const fresher = pickFresherScanPayload(rawParsed, pinnedParsed);
+              etagCache.payload = fresher;
+              payload = fresher;
+            }
+          } catch {
+            // Conservar rawParsed ya obtenido
+          }
+        }
+      } else {
+        rawFailed = true;
       }
     } catch {
-      // Respaldo mediante GitHub Contents API + ETag
+      rawFailed = true;
+    }
+
+    // Respaldo a api.github.com únicamente si falla raw.githubusercontent.com
+    if (rawFailed && !payload) {
+      try {
+        const pinnedParsed = await fetchCommitPinnedRawStatus();
+        if (pinnedParsed) {
+          payload = pinnedParsed;
+        }
+      } catch {
+        // Continuar hacia respaldo Contents API
+      }
     }
   }
 
-  // 3) Último respaldo mediante GitHub Contents API con ETag (If-None-Match)
+  // Último respaldo mediante GitHub Contents API con ETag (If-None-Match)
   if (!payload && canUseGitHubApiNow(1)) {
     try {
       const extraHeaders: Record<string, string> = {};
@@ -1944,7 +2007,7 @@ export async function fetchLiveScanStatus(): Promise<ScanStatusPayload | null> {
     };
   }
 
-  // 4) Si el documento indica "running"/"handoff" pero el latido lleva > 6 min congelado,
+  // Si el documento indica "running"/"handoff" pero el latido lleva > 6 min congelado,
   // comprobar si la ejecución de GitHub Actions fue cancelada abruptamente.
   if (
     payload &&
@@ -1966,34 +2029,6 @@ export async function fetchLiveScanStatus(): Promise<ScanStatusPayload | null> {
       }
     }
     return payload;
-  }
-
-  // 5) Si el estado aparece inactivo/completado, verificar de forma ligera si acaba de arrancar
-  // un escaneo diario o forzado en los primeros segundos antes del primer push a `scan-status`,
-  // y protegerlo con `optimisticDispatchState` para no parpadear a "En espera" en el siguiente ciclo.
-  if (canCheckActions) {
-    etagCache.lastActionsCheckMs = now;
-    const runCheck = await checkActiveWorkflowRun();
-    if (
-      runCheck &&
-      runCheck.hasActiveScanRun &&
-      runCheck.runId &&
-      (!payload || payload.scanId !== runCheck.runId)
-    ) {
-      const synthPayload = buildActiveWorkflowScanPayload(
-        runCheck,
-        now,
-        payload?.totalAntennas || 62230,
-      );
-      optimisticDispatchState = {
-        dispatchedAtMs: now,
-        untilMs: now + 90_000,
-        baselineScanId: payload?.scanId ?? '',
-        adoptedRunId: runCheck.runId,
-        payload: synthPayload,
-      };
-      return synthPayload;
-    }
   }
 
   return payload;
@@ -2126,6 +2161,25 @@ async function fetchLiveScanMergedDelta(
   );
 }
 
+export function computeScanStatusRefetchInterval(
+  status: ScanStatusPayload | null | undefined,
+): number | false {
+  const now = Date.now();
+  const hasOptimistic =
+    optimisticDispatchState !== null && now < optimisticDispatchState.untilMs;
+  const s = status?.state;
+  if (hasOptimistic || s === 'running' || s === 'handoff') {
+    const hasToken = getStoredScanDispatchToken().length > 0;
+    if (hasToken && etagCache.rateLimitRemaining > 30) {
+      return AUTH_ACTIVE_POLL_INTERVAL_MS;
+    }
+    return etagCache.rateLimitRemaining <= 25
+      ? CONSERVATIVE_ACTIVE_POLL_INTERVAL_MS
+      : ACTIVE_POLL_INTERVAL_MS;
+  }
+  return false;
+}
+
 function useSharedScanStatusQuery(enabled = true) {
   return useQuery<ScanStatusPayload | null>({
     queryKey: ['scan-status'],
@@ -2133,19 +2187,7 @@ function useSharedScanStatusQuery(enabled = true) {
     enabled,
     staleTime: 3_000,
     refetchInterval: enabled
-      ? (query) => {
-          const hasToken = getStoredScanDispatchToken().length > 0;
-          const s = query.state.data?.state;
-          if (s === 'running' || s === 'handoff') {
-            if (hasToken && etagCache.rateLimitRemaining > 30) {
-              return AUTH_ACTIVE_POLL_INTERVAL_MS;
-            }
-            return etagCache.rateLimitRemaining <= 25
-              ? CONSERVATIVE_ACTIVE_POLL_INTERVAL_MS
-              : ACTIVE_POLL_INTERVAL_MS;
-          }
-          return hasToken ? AUTH_IDLE_POLL_INTERVAL_MS : IDLE_POLL_INTERVAL_MS;
-        }
+      ? (query) => computeScanStatusRefetchInterval(query.state.data)
       : false,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: enabled,

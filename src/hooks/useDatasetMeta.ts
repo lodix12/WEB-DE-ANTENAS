@@ -1,12 +1,83 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import {
   hashKey,
+  onlineManager,
   useQuery,
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
+import {
+  resolveDatasetVersionFromMeta,
+  type DatasetCacheKey,
+} from '../utils/datasetCache';
 
 export const DATASET_META_QUERY_KEY = ['dataset-meta'] as const;
+export const DATASET_META_STALE_TIME_MS = 5 * 60 * 1000;
+
+const DATASET_META_QUERY_HASH = hashKey(DATASET_META_QUERY_KEY);
+
+const DATASET_QUERY_KEYS_BY_CACHE_KEY: Readonly<
+  Record<DatasetCacheKey, readonly [string]>
+> = {
+  antenas: ['antenas-dataset'],
+  novedades: ['novedades-dataset'],
+  eliminaciones: ['eliminaciones-dataset'],
+  unico5g: ['unico-5g-dataset'],
+};
+
+const DATASET_CACHE_KEYS: readonly DatasetCacheKey[] = [
+  'antenas',
+  'novedades',
+  'eliminaciones',
+  'unico5g',
+];
+
+type OfflineStaleFallbackTarget = DatasetCacheKey | 'all';
+
+const LAST_SEEN_DATASET_META_BY_CLIENT = new WeakMap<
+  QueryClient,
+  DatasetMetaPayload
+>();
+const DATASET_META_WATCHER_CLIENTS = new WeakSet<QueryClient>();
+const OFFLINE_STALE_FALLBACK_KEYS_BY_CLIENT = new WeakMap<
+  QueryClient,
+  Set<OfflineStaleFallbackTarget>
+>();
+
+function recordOfflineStaleFallback(
+  queryClient: QueryClient,
+  datasetKey?: DatasetCacheKey,
+): void {
+  let keys = OFFLINE_STALE_FALLBACK_KEYS_BY_CLIENT.get(queryClient);
+  if (!keys) {
+    keys = new Set<OfflineStaleFallbackTarget>();
+    OFFLINE_STALE_FALLBACK_KEYS_BY_CLIENT.set(queryClient, keys);
+  }
+  keys.add(datasetKey ?? 'all');
+}
+
+/**
+ * Sincroniza el estado inicial de `onlineManager` de TanStack Query con `navigator.onLine`
+ * para que un arranque en frío sin conexión permita detectar después el evento `'online'`.
+ */
+function syncOnlineManagerWithNavigator(): void {
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.onLine === false &&
+    onlineManager.isOnline()
+  ) {
+    onlineManager.setOnline(false);
+  }
+}
+
+export function isBrowserOffline(): boolean {
+  return (
+    !onlineManager.isOnline() ||
+    (typeof navigator !== 'undefined' && navigator.onLine === false)
+  );
+}
+
+syncOnlineManagerWithNavigator();
 
 export interface DatasetMetaPayload {
   schemaVersion: 1;
@@ -132,14 +203,171 @@ export async function importDatasetMetaJson(): Promise<DatasetMetaPayload> {
   return parseDatasetMetaJson(raw);
 }
 
+/**
+ * Compara la nueva instantánea de `meta.json` frente a la última vista en este `QueryClient`
+ * e invalida selectivamente los datasets cuya versión haya cambiado, así como los datasets
+ * concretos cargados previamente mediante respaldo *stale-if-offline* al recuperarse la conectividad.
+ * Mientras el navegador esté sin conexión no consume el registro de respaldo ni invalida datasets en RAM.
+ */
+export function reconcileDatasetMetaVersions(
+  queryClient: QueryClient,
+  nextMeta: DatasetMetaPayload,
+): readonly DatasetCacheKey[] {
+  if (isBrowserOffline()) {
+    return [];
+  }
+
+  const prevMeta = LAST_SEEN_DATASET_META_BY_CLIENT.get(queryClient);
+  LAST_SEEN_DATASET_META_BY_CLIENT.set(queryClient, nextMeta);
+
+  const keysToInvalidate = new Set<DatasetCacheKey>();
+
+  if (prevMeta) {
+    for (let i = 0; i < DATASET_CACHE_KEYS.length; i++) {
+      const key = DATASET_CACHE_KEYS[i];
+      const prevVersion = resolveDatasetVersionFromMeta(prevMeta, key);
+      const nextVersion = resolveDatasetVersionFromMeta(nextMeta, key);
+      if (prevVersion !== nextVersion) {
+        keysToInvalidate.add(key);
+      }
+    }
+  }
+
+  const offlineFallbackKeys =
+    OFFLINE_STALE_FALLBACK_KEYS_BY_CLIENT.get(queryClient);
+  if (offlineFallbackKeys) {
+    OFFLINE_STALE_FALLBACK_KEYS_BY_CLIENT.delete(queryClient);
+    const queryCache = queryClient.getQueryCache();
+    if (offlineFallbackKeys.has('all')) {
+      for (let i = 0; i < DATASET_CACHE_KEYS.length; i++) {
+        const key = DATASET_CACHE_KEYS[i];
+        const queryKey = DATASET_QUERY_KEYS_BY_CACHE_KEY[key];
+        if (queryCache.find({ queryKey })) {
+          keysToInvalidate.add(key);
+        }
+      }
+    } else {
+      for (const fallbackTarget of offlineFallbackKeys) {
+        if (fallbackTarget === 'all') {
+          continue;
+        }
+        const queryKey = DATASET_QUERY_KEYS_BY_CACHE_KEY[fallbackTarget];
+        if (queryCache.find({ queryKey })) {
+          keysToInvalidate.add(fallbackTarget);
+        }
+      }
+    }
+  }
+
+  const changedKeys = Array.from(keysToInvalidate);
+  for (let i = 0; i < changedKeys.length; i++) {
+    const queryKey = DATASET_QUERY_KEYS_BY_CACHE_KEY[changedKeys[i]];
+    void queryClient.invalidateQueries({ queryKey });
+  }
+
+  return changedKeys;
+}
+
+function ensureDatasetMetaVersionWatcher(queryClient: QueryClient): void {
+  syncOnlineManagerWithNavigator();
+  if (DATASET_META_WATCHER_CLIENTS.has(queryClient)) {
+    return;
+  }
+  DATASET_META_WATCHER_CLIENTS.add(queryClient);
+
+  const initialMeta =
+    queryClient.getQueryData<DatasetMetaPayload>(DATASET_META_QUERY_KEY);
+  if (initialMeta && !LAST_SEEN_DATASET_META_BY_CLIENT.has(queryClient)) {
+    LAST_SEEN_DATASET_META_BY_CLIENT.set(queryClient, initialMeta);
+  }
+
+  queryClient.getQueryCache().subscribe((event) => {
+    if (
+      event.query.queryHash !== DATASET_META_QUERY_HASH ||
+      event.type !== 'updated' ||
+      event.action.type !== 'success'
+    ) {
+      return;
+    }
+    const nextMeta = event.query.state.data as DatasetMetaPayload | undefined;
+    if (nextMeta) {
+      reconcileDatasetMetaVersions(queryClient, nextMeta);
+    }
+  });
+}
+
+/**
+ * Suscribe la reconexión de red (`onlineManager`) para revalidar `meta.json` una sola vez
+ * (`cancelRefetch: false`) si algún dataset recurrió al respaldo *stale-if-offline*.
+ */
+export function subscribeDatasetMetaReconnectReconciliation(
+  queryClient: QueryClient,
+): () => void {
+  ensureDatasetMetaVersionWatcher(queryClient);
+  return onlineManager.subscribe((isOnline) => {
+    if (isOnline && OFFLINE_STALE_FALLBACK_KEYS_BY_CLIENT.has(queryClient)) {
+      void queryClient.invalidateQueries(
+        {
+          queryKey: DATASET_META_QUERY_KEY,
+          refetchType: 'active',
+        },
+        { cancelRefetch: false },
+      );
+    }
+  });
+}
+
+/**
+ * Obtiene `meta.json` compartiendo la misma query en vuelo del `QueryClient` (single-flight).
+ * Si el navegador está sin conexión o falla la red/HTTP, registra el dataset concreto afectado
+ * para respaldo *stale-if-offline* y devuelve `null` de inmediato sin bloquearse en una query pausada.
+ */
+export async function resolveDatasetMetaFromQueryClient(
+  queryClient: QueryClient,
+  datasetKey?: DatasetCacheKey,
+): Promise<DatasetMetaPayload | null> {
+  ensureDatasetMetaVersionWatcher(queryClient);
+  if (isBrowserOffline()) {
+    recordOfflineStaleFallback(queryClient, datasetKey);
+    return null;
+  }
+  try {
+    return await queryClient.fetchQuery<DatasetMetaPayload>({
+      queryKey: DATASET_META_QUERY_KEY,
+      queryFn: importDatasetMetaJson,
+      staleTime: DATASET_META_STALE_TIME_MS,
+      gcTime: Infinity,
+    });
+  } catch {
+    recordOfflineStaleFallback(queryClient, datasetKey);
+    return null;
+  }
+}
+
 export function useDatasetMeta() {
-  return useQuery<DatasetMetaPayload>({
+  const queryClient = useQueryClient();
+  const query = useQuery<DatasetMetaPayload>({
     queryKey: DATASET_META_QUERY_KEY,
-    queryFn: importDatasetMetaJson,
-    staleTime: Infinity,
+    queryFn: () => {
+      ensureDatasetMetaVersionWatcher(queryClient);
+      return importDatasetMetaJson();
+    },
+    staleTime: DATASET_META_STALE_TIME_MS,
     gcTime: Infinity,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
     retry: 1,
   });
+
+  useEffect(() => {
+    ensureDatasetMetaVersionWatcher(queryClient);
+  }, [queryClient]);
+
+  useEffect(() => {
+    return subscribeDatasetMetaReconnectReconciliation(queryClient);
+  }, [queryClient]);
+
+  return query;
 }
 
 function readPassiveQueryDataByHash<T>(

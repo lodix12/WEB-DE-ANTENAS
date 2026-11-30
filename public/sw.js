@@ -1,5 +1,7 @@
 /* Redes Moviles España — App-Shell Service Worker */
-const CACHE_NAME = 'redes-moviles-espana-shell-v1';
+const SHELL_CACHE_NAME = 'redes-moviles-espana-shell-v2';
+const ASSETS_CACHE_NAME = 'redes-moviles-espana-assets-v1';
+const MAX_ASSETS_CACHE_ENTRIES = 60;
 
 const PRECACHE_RELATIVE_URLS = [
   './',
@@ -17,10 +19,23 @@ function resolveScopeUrl(relativePath) {
   return new URL(relativePath, self.registration.scope).toString();
 }
 
+async function pruneAssetsCache(cache) {
+  try {
+    const keys = await cache.keys();
+    if (keys.length <= MAX_ASSETS_CACHE_ENTRIES) {
+      return;
+    }
+    const overflow = keys.length - MAX_ASSETS_CACHE_ENTRIES;
+    await Promise.all(keys.slice(0, overflow).map((req) => cache.delete(req)));
+  } catch {
+    // Ignorar errores de cuota o poda en almacenamiento restringido
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
-      const cache = await caches.open(CACHE_NAME);
+      const cache = await caches.open(SHELL_CACHE_NAME);
       const urls = PRECACHE_RELATIVE_URLS.map(resolveScopeUrl);
       await Promise.allSettled(
         urls.map(async (url) => {
@@ -41,12 +56,17 @@ self.addEventListener('activate', (event) => {
       const cacheNames = await caches.keys();
       await Promise.all(
         cacheNames
-          .filter(
-            (name) =>
+          .filter((name) => {
+            const isLegacyShell =
               (name.startsWith('redes-moviles-espana-shell-') ||
                 name.startsWith('radiomapa-shell-')) &&
-              name !== CACHE_NAME
-          )
+              name !== SHELL_CACHE_NAME;
+            const isLegacyAssets =
+              name.startsWith('redes-moviles-espana-assets-') &&
+              name !== ASSETS_CACHE_NAME;
+            // Nunca eliminar los buckets gestionados por la app (`redes-moviles-espana-datasets-*`)
+            return isLegacyShell || isLegacyAssets;
+          })
           .map((name) => caches.delete(name))
       );
       await self.clients.claim();
@@ -77,16 +97,18 @@ self.addEventListener('fetch', (event) => {
         try {
           const networkResponse = await fetch(request);
           if (networkResponse && networkResponse.ok) {
-            const cache = await caches.open(CACHE_NAME);
-            await cache.put(indexUrl, networkResponse.clone());
+            const cache = await caches.open(SHELL_CACHE_NAME).catch(() => null);
+            if (cache) {
+              await cache.put(indexUrl, networkResponse.clone()).catch(() => {});
+            }
           }
           return networkResponse;
         } catch {
-          const cache = await caches.open(CACHE_NAME);
+          const cache = await caches.open(SHELL_CACHE_NAME).catch(() => null);
           return (
-            (await cache.match(indexUrl)) ||
-            (await cache.match(rootUrl)) ||
-            (await cache.match(request)) ||
+            (cache && (await cache.match(indexUrl).catch(() => undefined))) ||
+            (cache && (await cache.match(rootUrl).catch(() => undefined))) ||
+            (cache && (await cache.match(request).catch(() => undefined))) ||
             new Response(
               'Sin conexión a Internet. Vuelve a intentar cuando recuperes cobertura.',
               {
@@ -102,9 +124,49 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin static shell assets: Stale-While-Revalidate
+  // Immutable Vite-hashed bundles under ./assets/: Cache-First (0 background fetches on hit)
+  const assetsPathnamePrefix = new URL(
+    './assets/',
+    self.registration.scope
+  ).pathname;
+
+  if (url.pathname.startsWith(assetsPathnamePrefix)) {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(ASSETS_CACHE_NAME).catch(() => null);
+        const cachedResponse = cache
+          ? (await cache.match(request).catch(() => undefined)) ||
+            (await cache.match(url.toString()).catch(() => undefined))
+          : undefined;
+
+        if (cachedResponse) {
+          return cachedResponse;
+        }
+
+        try {
+          const networkResponse = await fetch(request);
+          if (cache && networkResponse && networkResponse.status === 200) {
+            try {
+              await cache.put(request, networkResponse.clone());
+              await pruneAssetsCache(cache);
+            } catch {
+              // Degradación silenciosa ante QuotaExceededError
+            }
+          }
+          return networkResponse;
+        } catch {
+          return new Response('', {
+            status: 504,
+            statusText: 'Gateway Timeout',
+          });
+        }
+      })()
+    );
+    return;
+  }
+
+  // Unhashed same-origin static shell files (icons, manifest, favicon): Stale-While-Revalidate
   const isStaticShellAsset =
-    url.pathname.includes('/assets/') ||
     url.pathname.includes('/icons/') ||
     url.pathname.endsWith('/manifest.webmanifest') ||
     url.pathname.endsWith('/favicon.svg');
@@ -112,14 +174,18 @@ self.addEventListener('fetch', (event) => {
   if (isStaticShellAsset) {
     event.respondWith(
       (async () => {
-        const cache = await caches.open(CACHE_NAME);
-        const cachedResponse =
-          (await cache.match(request)) || (await cache.match(url.toString()));
+        const cache = await caches.open(SHELL_CACHE_NAME).catch(() => null);
+        const cachedResponse = cache
+          ? (await cache.match(request).catch(() => undefined)) ||
+            (await cache.match(url.toString()).catch(() => undefined))
+          : undefined;
 
         const networkUpdate = fetch(request)
           .then(async (networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              await cache.put(request, networkResponse.clone());
+            if (cache && networkResponse && networkResponse.status === 200) {
+              await cache
+                .put(request, networkResponse.clone())
+                .catch(() => {});
             }
             return networkResponse;
           })

@@ -154,6 +154,7 @@ import {
   accumulateLiveDeltaChunks,
   clearStoredScanDispatchToken,
   computeInterpolatedScanMetrics,
+  computeScanStatusRefetchInterval,
   fetchLiveScanStatus,
   formatScanPercentEs,
   getStoredScanDispatchToken,
@@ -4874,55 +4875,27 @@ describe('Control circular discreto en esquina inferior de NovedadesView y trigg
       percent: 50,
     });
 
-    // 6. En estado reposo, un run zombie atascado en "queued" detrás de un run más nuevo ya "completed" se ignora
+    // 6. En estado reposo, fetchLiveScanStatus consulta raw.githubusercontent.com sin llamar a api.github.com (/git/ref ni /actions/runs)
     resetScanProgressInternalCacheForTests();
-    const freshNowIso = new Date().toISOString();
+    const idleRequestedUrls: string[] = [];
     fetchSpy.mockImplementation(async (input) => {
       const url = String(input);
-      if (url.includes('/git/ref/heads/scan-status')) {
-        return new Response(JSON.stringify({ object: { sha: 'sha-done' } }), {
-          status: 200,
-          headers: { 'X-RateLimit-Remaining': '55' },
-        });
-      }
-      if (url.includes('/sha-done/scan-status.json')) {
+      idleRequestedUrls.push(url);
+      if (url.includes('/scan-status/scan-status.json')) {
         return new Response(JSON.stringify(prevCompletedDoc), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
-      }
-      if (url.includes('/actions/workflows/update-and-deploy.yml/runs')) {
-        return new Response(
-          JSON.stringify({
-            workflow_runs: [
-              {
-                id: 900300,
-                event: 'workflow_dispatch',
-                status: 'completed',
-                conclusion: 'success',
-                created_at: freshNowIso,
-              },
-              {
-                // Run antiguo atascado en queued antes del completado (como 43894165638)
-                id: 900100,
-                event: 'workflow_dispatch',
-                status: 'queued',
-                conclusion: null,
-                created_at: freshNowIso,
-              },
-            ],
-          }),
-          {
-            status: 200,
-            headers: { 'X-RateLimit-Remaining': '54' },
-          },
-        );
       }
       return new Response('Not found', { status: 404 });
     });
 
     const idlePoll = await fetchLiveScanStatus();
     expect(idlePoll?.state).toBe('completed');
+    expect(idleRequestedUrls).toEqual([
+      'https://raw.githubusercontent.com/lodix12/WEB-DE-ANTENAS/scan-status/scan-status.json',
+    ]);
+    expect(idleRequestedUrls.some((u) => u.includes('api.github.com'))).toBe(false);
   });
 
   it('ignora comprobaciones fugaces de schedule antes de las 00:05 o tras completar hoy y no oculta un escaneo activo debajo de un schedule omitido (<60s)', async () => {
@@ -5004,11 +4977,21 @@ describe('Control circular discreto en esquina inferior de NovedadesView y trigg
       ),
     ).toBe(true);
 
-    // Si un respaldo `schedule` fugaz (<60s) terminó encima de un escaneo `in_progress`, sigue detectando el activo
+    // Bajo optimisticDispatchState, si un respaldo `schedule` fugaz (<60s) terminó encima de un escaneo `in_progress`, sigue adoptando el activo 950001
+    installMockLocalStorage();
     resetScanProgressInternalCacheForTests();
     const nowIso = new Date().toISOString();
     const fiveSecAgoIso = new Date(Date.now() - 5_000).toISOString();
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    fetchSpy.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const dispatched = await triggerForcedAntennasScan({
+      token: 'ghp_test_optimistic_schedule_guard',
+      totalAntennas: 62238,
+    });
+    expect(dispatched.status).toBe('dispatched');
+
+    fetchSpy.mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('/git/ref/heads/scan-status')) {
         return new Response(JSON.stringify({ object: { sha: 'sha-old' } }), {
@@ -5056,6 +5039,295 @@ describe('Control circular discreto en esquina inferior de NovedadesView y trigg
     const detected = await fetchLiveScanStatus();
     expect(detected?.state).toBe('running');
     expect(detected?.scanId).toBe('950001');
+    fetchSpy.mockRestore();
+  });
+
+  it('Cambio #5 y #4c: 0 llamadas a api.github.com en reposo, raw sin ?t= (cache: no-cache), refetchInterval=false con/sin PAT, escalado inmediato en running, fallback ante fallo de raw, latido estancado > 6 min y topes de interpolación 25 s / 35 s', async () => {
+    installMockLocalStorage();
+    resetScanProgressInternalCacheForTests();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const baseNowMs = Date.now();
+    const completedDoc: ScanStatusPayload = {
+      schemaVersion: 2,
+      state: 'completed',
+      scanId: 'scan-idle-1',
+      trigger: 'workflow_dispatch',
+      recordNovedades: true,
+      part: '1/2',
+      phase: 'frecuencias',
+      startedAt: new Date(baseNowMs - 40 * 60_000).toISOString(),
+      updatedAt: new Date(baseNowMs - 20 * 60_000).toISOString(),
+      censusBoxesVisited: 239,
+      estimatedCensusBoxes: 239,
+      discoveredAntennas: 61170,
+      scannedAntennas: 61170,
+      totalAntennas: 61170,
+      percent: 100,
+    };
+
+    // 1. refetchInterval === false en reposo tanto SIN PAT como CON PAT (decisión 5a-C)
+    clearStoredScanDispatchToken();
+    expect(computeScanStatusRefetchInterval(null)).toBe(false);
+    expect(computeScanStatusRefetchInterval(completedDoc)).toBe(false);
+    expect(
+      computeScanStatusRefetchInterval({ ...completedDoc, state: 'stopped' }),
+    ).toBe(false);
+    expect(
+      computeScanStatusRefetchInterval({ ...completedDoc, state: 'idle' }),
+    ).toBe(false);
+    expect(
+      computeScanStatusRefetchInterval({ ...completedDoc, state: 'running' }),
+    ).toBe(15_000);
+
+    setStoredScanDispatchToken('ghp_saved_owner_pat');
+    expect(computeScanStatusRefetchInterval(null)).toBe(false);
+    expect(computeScanStatusRefetchInterval(completedDoc)).toBe(false);
+    expect(
+      computeScanStatusRefetchInterval({ ...completedDoc, state: 'running' }),
+    ).toBe(8_000);
+    expect(
+      computeScanStatusRefetchInterval({ ...completedDoc, state: 'handoff' }),
+    ).toBe(8_000);
+    clearStoredScanDispatchToken();
+
+    // 2. Arranque en frío / reposo: llama a raw SIN ?t= y con cache: 'no-cache'; 0 llamadas a api.github.com
+    const seenCalls: Array<{ url: string; cache?: RequestCache }> = [];
+    fetchSpy.mockImplementation(async (input, init) => {
+      const url = String(input);
+      seenCalls.push({ url, cache: init?.cache });
+      if (
+        url ===
+        'https://raw.githubusercontent.com/lodix12/WEB-DE-ANTENAS/scan-status/scan-status.json'
+      ) {
+        return new Response(JSON.stringify(completedDoc), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('Unexpected call', { status: 500 });
+    });
+
+    const firstIdle = await fetchLiveScanStatus();
+    expect(firstIdle).toEqual(completedDoc);
+    expect(seenCalls).toEqual([
+      {
+        url: 'https://raw.githubusercontent.com/lodix12/WEB-DE-ANTENAS/scan-status/scan-status.json',
+        cache: 'no-cache',
+      },
+    ]);
+    expect(seenCalls.some((c) => c.url.includes('?t='))).toBe(false);
+    expect(seenCalls.some((c) => c.url.includes('api.github.com'))).toBe(false);
+
+    // 3. Si raw en reposo descubre state='running', escala de inmediato en la misma llamada a git/ref + raw/${sha}
+    const rawRunningDoc: ScanStatusPayload = {
+      ...completedDoc,
+      state: 'running',
+      scanId: 'scan-live-2',
+      phase: 'frecuencias',
+      startedAt: new Date(baseNowMs - 60_000).toISOString(),
+      updatedAt: new Date(baseNowMs - 20_000).toISOString(),
+      scannedAntennas: 10_000,
+      percent: 16.35,
+      requestsPerSecond: 60,
+    };
+    const pinnedNewerDoc: ScanStatusPayload = {
+      ...rawRunningDoc,
+      updatedAt: new Date(baseNowMs - 2_000).toISOString(),
+      scannedAntennas: 15_000,
+      percent: 24.52,
+    };
+
+    const upgradeUrls: string[] = [];
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      upgradeUrls.push(url);
+      if (
+        url ===
+        'https://raw.githubusercontent.com/lodix12/WEB-DE-ANTENAS/scan-status/scan-status.json'
+      ) {
+        return new Response(JSON.stringify(rawRunningDoc), { status: 200 });
+      }
+      if (url.includes('/git/ref/heads/scan-status')) {
+        return new Response(
+          JSON.stringify({ object: { sha: 'sha-live-upgrade' } }),
+          {
+            status: 200,
+            headers: { 'X-RateLimit-Remaining': '59' },
+          },
+        );
+      }
+      if (url.includes('/sha-live-upgrade/scan-status.json')) {
+        return new Response(JSON.stringify(pinnedNewerDoc), { status: 200 });
+      }
+      return new Response('Not found', { status: 404 });
+    });
+
+    const upgraded = await fetchLiveScanStatus();
+    expect(upgraded).toEqual(pinnedNewerDoc);
+    expect(upgradeUrls).toEqual([
+      'https://raw.githubusercontent.com/lodix12/WEB-DE-ANTENAS/scan-status/scan-status.json',
+      'https://api.github.com/repos/lodix12/WEB-DE-ANTENAS/git/ref/heads/scan-status',
+      'https://raw.githubusercontent.com/lodix12/WEB-DE-ANTENAS/sha-live-upgrade/scan-status.json',
+    ]);
+
+    // 4. Transición running -> completed vuelve a modo reposo (0 llamadas a api.github.com) y rechaza copias viejas CDN
+    const completedNewDoc: ScanStatusPayload = {
+      ...pinnedNewerDoc,
+      state: 'completed',
+      updatedAt: new Date(baseNowMs + 5_000).toISOString(),
+      scannedAntennas: 61170,
+      percent: 100,
+    };
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/git/ref/heads/scan-status')) {
+        return new Response(
+          JSON.stringify({ object: { sha: 'sha-completed-2' } }),
+          { status: 200, headers: { 'X-RateLimit-Remaining': '58' } },
+        );
+      }
+      if (url.includes('/sha-completed-2/scan-status.json')) {
+        return new Response(JSON.stringify(completedNewDoc), { status: 200 });
+      }
+      return new Response('Not found', { status: 404 });
+    });
+    const completedTransition = await fetchLiveScanStatus();
+    expect(completedTransition?.state).toBe('completed');
+
+    // Siguiente poll en reposo: aunque Fastly devuelva rawRunningDoc más antiguo, pickFresherScanPayload mantiene completedNewDoc con 0 api.github.com
+    const postCompleteUrls: string[] = [];
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      postCompleteUrls.push(url);
+      if (url.includes('/scan-status/scan-status.json')) {
+        return new Response(JSON.stringify(rawRunningDoc), { status: 200 });
+      }
+      return new Response('Unexpected', { status: 500 });
+    });
+    const postCompleteIdle = await fetchLiveScanStatus();
+    expect(postCompleteIdle?.state).toBe('completed');
+    expect(postCompleteIdle?.scanId).toBe('scan-live-2');
+    expect(postCompleteUrls.some((u) => u.includes('api.github.com'))).toBe(
+      false,
+    );
+
+    // 5. Fallback a api.github.com SOLO cuando falla raw.githubusercontent.com en reposo (decisión 5b-A)
+    resetScanProgressInternalCacheForTests();
+    const fallbackUrls: string[] = [];
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      fallbackUrls.push(url);
+      if (url.includes('/scan-status/scan-status.json')) {
+        return new Response('CDN Error', { status: 503 });
+      }
+      if (url.includes('/git/ref/heads/scan-status')) {
+        return new Response(
+          JSON.stringify({ object: { sha: 'sha-fallback-ok' } }),
+          { status: 200, headers: { 'X-RateLimit-Remaining': '57' } },
+        );
+      }
+      if (url.includes('/sha-fallback-ok/scan-status.json')) {
+        return new Response(JSON.stringify(completedDoc), { status: 200 });
+      }
+      return new Response('Not found', { status: 404 });
+    });
+    const recoveredFromRawFailure = await fetchLiveScanStatus();
+    expect(recoveredFromRawFailure).toEqual(completedDoc);
+    expect(fallbackUrls).toEqual([
+      'https://raw.githubusercontent.com/lodix12/WEB-DE-ANTENAS/scan-status/scan-status.json',
+      'https://api.github.com/repos/lodix12/WEB-DE-ANTENAS/git/ref/heads/scan-status',
+      'https://raw.githubusercontent.com/lodix12/WEB-DE-ANTENAS/sha-fallback-ok/scan-status.json',
+    ]);
+
+    // 6. Latido estancado (> 6 min) en running sigue consultando /actions/runs y pasa a 'stopped' si ya no hay run activo
+    resetScanProgressInternalCacheForTests();
+    const staleRunningDoc: ScanStatusPayload = {
+      ...rawRunningDoc,
+      scanId: 'scan-stale-3',
+      updatedAt: new Date(Date.now() - 8 * 60_000).toISOString(),
+    };
+    const staleUrls: string[] = [];
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      staleUrls.push(url);
+      if (url.includes('/scan-status/scan-status.json')) {
+        return new Response(JSON.stringify(staleRunningDoc), { status: 200 });
+      }
+      if (url.includes('/git/ref/heads/scan-status')) {
+        return new Response(JSON.stringify({ object: { sha: 'sha-stale' } }), {
+          status: 200,
+          headers: { 'X-RateLimit-Remaining': '56' },
+        });
+      }
+      if (url.includes('/sha-stale/scan-status.json')) {
+        return new Response(JSON.stringify(staleRunningDoc), { status: 200 });
+      }
+      if (url.includes('/actions/workflows/update-and-deploy.yml/runs')) {
+        return new Response(JSON.stringify({ workflow_runs: [] }), {
+          status: 200,
+          headers: { 'X-RateLimit-Remaining': '55' },
+        });
+      }
+      return new Response('Not found', { status: 404 });
+    });
+    const staleChecked = await fetchLiveScanStatus();
+    expect(staleChecked?.state).toBe('stopped');
+    expect(staleUrls.some((u) => u.includes('/actions/workflows/'))).toBe(true);
+
+    // 6b. Reenfocar dentro del cooldown de 2 min con el mismo updatedAt/scanId conserva 'stopped' y hace 0 llamadas a api.github.com
+    staleUrls.length = 0;
+    const refocusedStopped = await fetchLiveScanStatus();
+    expect(refocusedStopped?.state).toBe('stopped');
+    expect(refocusedStopped?.scanId).toBe('scan-stale-3');
+    expect(staleUrls).toEqual([
+      'https://raw.githubusercontent.com/lodix12/WEB-DE-ANTENAS/scan-status/scan-status.json',
+    ]);
+    expect(staleUrls.some((u) => u.includes('api.github.com'))).toBe(false);
+    expect(computeScanStatusRefetchInterval(refocusedStopped)).toBe(false);
+
+    // 7. Topes de interpolación a 1 Hz ampliados a 25 s (censo, schemaVersion >= 2) y 35 s (frecuencias, requestsPerSecond > 0)
+    const t0 = Date.parse('2026-11-30T10:00:00Z');
+    const censoV2Doc: ScanStatusPayload = {
+      schemaVersion: 2,
+      state: 'running',
+      scanId: 'scan-interp-censo',
+      trigger: 'workflow_dispatch',
+      recordNovedades: true,
+      part: '1/2',
+      phase: 'censo',
+      startedAt: '2026-11-30T09:59:50Z',
+      updatedAt: '2026-11-30T10:00:00Z',
+      censusBoxesVisited: 10,
+      estimatedCensusBoxes: 239,
+      discoveredAntennas: 0,
+      scannedAntennas: 0,
+      totalAntennas: 61170,
+      percent: 0.01,
+      requestsPerSecond: 4,
+    };
+    const censoAt20 = computeInterpolatedScanMetrics(censoV2Doc, t0 + 20_000, 61170);
+    const censoAt25 = computeInterpolatedScanMetrics(censoV2Doc, t0 + 25_000, 61170);
+    const censoAt40 = computeInterpolatedScanMetrics(censoV2Doc, t0 + 40_000, 61170);
+    expect(censoAt20.censusBoxesVisited).toBe(90); // 10 + 20 * 4
+    expect(censoAt25.censusBoxesVisited).toBe(110); // 10 + 25 * 4
+    expect(censoAt40.censusBoxesVisited).toBe(110); // Tope estricto en 25 s
+
+    const freqFastDoc: ScanStatusPayload = {
+      ...censoV2Doc,
+      phase: 'frecuencias',
+      censusBoxesVisited: 239,
+      scannedAntennas: 1000,
+      percent: 1.63,
+      requestsPerSecond: 100, // 100 * 0.9 = 90 antenas/s
+    };
+    const freqAt25 = computeInterpolatedScanMetrics(freqFastDoc, t0 + 25_000, 61170);
+    const freqAt35 = computeInterpolatedScanMetrics(freqFastDoc, t0 + 35_000, 61170);
+    const freqAt50 = computeInterpolatedScanMetrics(freqFastDoc, t0 + 50_000, 61170);
+    expect(freqAt25.scannedAntennas).toBe(3250); // 1000 + 25 * 90
+    expect(freqAt35.scannedAntennas).toBe(4150); // 1000 + 35 * 90
+    expect(freqAt50.scannedAntennas).toBe(4150); // Tope estricto en 35 s
+
     fetchSpy.mockRestore();
   });
 });

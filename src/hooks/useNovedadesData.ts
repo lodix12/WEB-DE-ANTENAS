@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   OPERATOR_META,
   normalizeOperatorKeyInput,
@@ -9,6 +9,13 @@ import {
   type OperatorKey,
 } from '../types/antena';
 import { classifyFrequencyRangeToBandCode } from '../utils/bandCard';
+import {
+  createDatasetAbortError,
+  fetchJsonWithMetaCache,
+  isDatasetCacheAvailable,
+  resolveDatasetVersionFromMeta,
+  type DatasetJsonImportOptions,
+} from '../utils/datasetCache';
 import { normalizeSearchText } from '../utils/formatters';
 import { ALL_RF_BAND_CODES, type RfBandCode } from '../utils/rfBands';
 import {
@@ -30,6 +37,10 @@ import {
   getCanonicalSpanishProvince,
   getComunidadAutonomaByProvince,
 } from '../utils/spanishProvinces';
+import {
+  isBrowserOffline,
+  resolveDatasetMetaFromQueryClient,
+} from './useDatasetMeta';
 import {
   useLiveScanDelta,
   type LiveScanMergedDelta,
@@ -253,12 +264,30 @@ function validateNovedadRecord(
 /**
  * Importa exclusivamente el archivo estático con esquema JSON propio (`data/novedades.json`).
  */
-export async function importNovedadesJsonDataset(): Promise<NovedadesDataset> {
+export async function importNovedadesJsonDataset(
+  options?: DatasetJsonImportOptions,
+): Promise<NovedadesDataset> {
   const baseUrl = import.meta.env.BASE_URL || './';
   const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
-  const response = await fetch(`${normalizedBase}data/novedades.json`, {
+  const url = `${normalizedBase}data/novedades.json`;
+  if (options?.useBrowserCache && isDatasetCacheAvailable()) {
+    return fetchJsonWithMetaCache({
+      url,
+      expectedVersion: options.expectedVersion ?? null,
+      allowOfflineStale: options.allowOfflineStale ?? false,
+      parse: parseCustomNovedadesJson,
+      signal: options.signal,
+      formatHttpError: (status) =>
+        `No se pudo importar el registro de novedades en JSON propio (HTTP ${status})`,
+    });
+  }
+  if (options?.signal?.aborted) {
+    throw createDatasetAbortError();
+  }
+  const response = await fetch(url, {
     headers: { Accept: 'application/json' },
     cache: 'no-cache',
+    signal: options?.signal,
   });
   if (!response.ok) {
     throw new Error(
@@ -1382,12 +1411,37 @@ export function computeLatestScanNovedadesCounts(
 }
 
 export function useNovedadesData() {
+  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ['novedades-dataset'],
-    queryFn: importNovedadesJsonDataset,
+    queryFn: async ({ signal }) => {
+      if (signal?.aborted) {
+        throw createDatasetAbortError();
+      }
+      if (!isDatasetCacheAvailable()) {
+        return importNovedadesJsonDataset({ signal });
+      }
+      const meta = await resolveDatasetMetaFromQueryClient(
+        queryClient,
+        'novedades',
+      );
+      if (signal?.aborted) {
+        throw createDatasetAbortError();
+      }
+      const expectedVersion = meta
+        ? resolveDatasetVersionFromMeta(meta, 'novedades')
+        : null;
+      return importNovedadesJsonDataset({
+        expectedVersion,
+        allowOfflineStale: meta === null,
+        useBrowserCache: true,
+        signal,
+      });
+    },
+    networkMode: 'always',
     staleTime: Infinity,
     gcTime: Infinity,
-    retry: 2,
+    retry: (failureCount) => !isBrowserOffline() && failureCount < 2,
   });
 
   const liveDelta = useLiveScanDelta({
