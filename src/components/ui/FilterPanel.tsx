@@ -75,6 +75,8 @@ export interface FilterPanelProps {
   onClearBands: () => void;
   exclusiveBands: boolean;
   onExclusiveBandsChange: (exclusive: boolean) => void;
+  excludeBands?: boolean;
+  onExcludeBandsChange?: (exclude: boolean) => void;
   onlyUnicoDeclared?: boolean;
   onOnlyUnicoDeclaredChange?: (only: boolean) => void;
   unicoDeclaredCount?: number;
@@ -113,6 +115,8 @@ export function FilterPanel({
   onClearBands,
   exclusiveBands,
   onExclusiveBandsChange,
+  excludeBands = false,
+  onExcludeBandsChange,
   onlyUnicoDeclared = false,
   onOnlyUnicoDeclaredChange,
   unicoDeclaredCount = 0,
@@ -423,6 +427,7 @@ export function FilterPanel({
             activeOperators,
             selectedBands,
             exclusiveBands,
+            excludeBands,
           }),
     [
       facetCounts,
@@ -433,6 +438,7 @@ export function FilterPanel({
       activeOperators,
       selectedBands,
       exclusiveBands,
+      excludeBands,
     ],
   );
   const resolvedFacetCounts = facetCounts ?? fallbackFacetCounts;
@@ -1182,11 +1188,24 @@ export function FilterPanel({
                     key={item.band}
                     type="button"
                     id={bandCodeToDomId(item.band)}
-                    className={`band-filter-pill ${
-                      isSelected ? 'is-active' : ''
+                    className={`band-filter-pill${
+                      isSelected
+                        ? excludeBands
+                          ? ' is-active is-exclude'
+                          : ' is-active'
+                        : ''
                     }`}
                     onClick={() => onToggleBand(item.band)}
                     aria-pressed={isSelected}
+                    title={
+                      excludeBands
+                        ? isSelected
+                          ? `Dejar de excluir ${item.band}`
+                          : `Excluir antenas con ${item.band}`
+                        : isSelected
+                          ? `Quitar banda ${item.band}`
+                          : `Filtrar por banda ${item.band}`
+                    }
                   >
                     <span className="band-filter-pill-label mono">
                       {item.band}
@@ -1203,7 +1222,11 @@ export function FilterPanel({
               <label
                 htmlFor="filter-bands-exclusive-checkbox"
                 className={`bands-exclusive-row bands-exclusive-compact${exclusiveBands ? ' is-active' : ''}`}
-                title="Solo antenas con exactamente las bandas marcadas"
+                title={
+                  excludeBands
+                    ? 'Con Excluir activo: ocultar solo antenas con exactamente las bandas marcadas'
+                    : 'Solo antenas con exactamente las bandas marcadas'
+                }
               >
                 <input
                   id="filter-bands-exclusive-checkbox"
@@ -1218,6 +1241,27 @@ export function FilterPanel({
               {unicoDeclaredControl}
 
               <div className="bands-actions-buttons">{panelActionButtons}</div>
+            </div>
+
+            <div className="bands-exclude-actions-row">
+              <label
+                htmlFor="filter-bands-exclude-checkbox"
+                className={`bands-exclusive-row bands-exclusive-compact bands-exclude-row${excludeBands ? ' is-active' : ''}`}
+                title={
+                  exclusiveBands
+                    ? 'Ocultar solo antenas con exactamente las bandas marcadas'
+                    : 'Ocultar antenas que contengan cualquiera de las bandas marcadas'
+                }
+              >
+                <input
+                  id="filter-bands-exclude-checkbox"
+                  type="checkbox"
+                  className="bands-exclusive-checkbox bands-exclude-checkbox"
+                  checked={excludeBands}
+                  onChange={(e) => onExcludeBandsChange?.(e.target.checked)}
+                />
+                <span className="bands-exclusive-title">Excluir</span>
+              </label>
             </div>
           </section>
         )}

@@ -3126,6 +3126,8 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       clearBands: () => {},
       exclusiveBands: false,
       setExclusiveBands: () => {},
+      excludeBands: false,
+      setExcludeBands: () => {},
       onlyUnicoDeclared: false,
       setOnlyUnicoDeclared: () => {},
       activeOperators: [...OPERATOR_ORDER],

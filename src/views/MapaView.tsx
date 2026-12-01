@@ -39,6 +39,8 @@ export function MapaView() {
     clearBands,
     exclusiveBands,
     setExclusiveBands,
+    excludeBands,
+    setExcludeBands,
     onlyUnicoDeclared,
     setOnlyUnicoDeclared,
     activeOperators,
@@ -156,10 +158,16 @@ export function MapaView() {
       }
       if (
         selectedBands.length > 0 &&
-        !matchesAntennaBandsFilter(found, selectedBands, exclusiveBands)
+        !matchesAntennaBandsFilter(
+          found,
+          selectedBands,
+          exclusiveBands,
+          excludeBands,
+        )
       ) {
         clearBands();
         setExclusiveBands(false);
+        setExcludeBands(false);
       }
       if (
         onlyUnicoDeclared &&
@@ -186,6 +194,7 @@ export function MapaView() {
     selectedProvince,
     selectedBands,
     exclusiveBands,
+    excludeBands,
     onlyUnicoDeclared,
     unicoDataset,
     declaredRealAntennasById,
@@ -194,6 +203,7 @@ export function MapaView() {
     setSelectedProvince,
     clearBands,
     setExclusiveBands,
+    setExcludeBands,
     setOnlyUnicoDeclared,
     setSearchQuery,
     focusAntennaOnMap,
@@ -208,6 +218,7 @@ export function MapaView() {
     activeOperators,
     selectedBands,
     exclusiveBands,
+    excludeBands,
   });
 
   const isUnicoPendingLoad = unicoEnabled && !unicoDataset && !isUnicoError;
@@ -283,6 +294,7 @@ export function MapaView() {
     activeOperators,
     selectedBands,
     exclusiveBands,
+    excludeBands,
     onlyUnicoDeclared,
     unicoDeclaredIds: activeUnicoDeclaredIds,
   });
@@ -308,10 +320,16 @@ export function MapaView() {
         }
         if (
           selectedBands.length > 0 &&
-          !matchesAntennaBandsFilter(antenna, selectedBands, exclusiveBands)
+          !matchesAntennaBandsFilter(
+            antenna,
+            selectedBands,
+            exclusiveBands,
+            excludeBands,
+          )
         ) {
           clearBands();
           setExclusiveBands(false);
+          setExcludeBands(false);
         }
         if (
           onlyUnicoDeclared &&
@@ -338,8 +356,10 @@ export function MapaView() {
       setSelectedProvince,
       selectedBands,
       exclusiveBands,
+      excludeBands,
       clearBands,
       setExclusiveBands,
+      setExcludeBands,
       onlyUnicoDeclared,
       unicoDataset,
       declaredRealAntennasById,
@@ -446,6 +466,8 @@ export function MapaView() {
         onClearBands={clearBands}
         exclusiveBands={exclusiveBands}
         onExclusiveBandsChange={setExclusiveBands}
+        excludeBands={excludeBands}
+        onExcludeBandsChange={setExcludeBands}
         onlyUnicoDeclared={onlyUnicoDeclared}
         onOnlyUnicoDeclaredChange={setOnlyUnicoDeclared}
         unicoDeclaredCount={unicoDeclaredInBaseCount}

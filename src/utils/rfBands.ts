@@ -355,6 +355,7 @@ export function matchesRfBandMask(
   antMask: number,
   selectedMask: number,
   exclusiveBands: boolean,
+  excludeBands = false,
 ): boolean {
   if (selectedMask === 0) {
     return true;
@@ -363,29 +364,31 @@ export function matchesRfBandMask(
     return false;
   }
   const hasN28Filter = (selectedMask & BIT_N28) !== 0;
+  let positiveMatch: boolean;
   if (!exclusiveBands) {
     const effectiveSelectedMask = hasN28Filter
       ? selectedMask | BIT_N28_PLUS
       : selectedMask;
-    return (antMask & effectiveSelectedMask) !== 0;
+    positiveMatch = (antMask & effectiveSelectedMask) !== 0;
+  } else if (!hasN28Filter) {
+    positiveMatch = antMask === selectedMask;
+  } else {
+    const hasN28PlusFilter = (selectedMask & BIT_N28_PLUS) !== 0;
+    if (!hasN28PlusFilter) {
+      // En modo "Exclusivamente" con N28 marcado (sin N28+ aparte), N28+ satisface N28
+      const normalizedAntMask =
+        (antMask & BIT_N28_PLUS) !== 0
+          ? (antMask & ~BIT_N28_PLUS) | BIT_N28
+          : antMask;
+      positiveMatch = normalizedAntMask === selectedMask;
+    } else {
+      // Con N28 y N28+ marcados juntos en "Exclusivamente", N28+ satisface ambos
+      positiveMatch =
+        (antMask & BIT_N28_PLUS) !== 0 &&
+        (antMask | BIT_N28) === selectedMask;
+    }
   }
-  if (!hasN28Filter) {
-    return antMask === selectedMask;
-  }
-  const hasN28PlusFilter = (selectedMask & BIT_N28_PLUS) !== 0;
-  if (!hasN28PlusFilter) {
-    // En modo "Exclusivamente" con N28 marcado (sin N28+ aparte), N28+ satisface N28
-    const normalizedAntMask =
-      (antMask & BIT_N28_PLUS) !== 0
-        ? (antMask & ~BIT_N28_PLUS) | BIT_N28
-        : antMask;
-    return normalizedAntMask === selectedMask;
-  }
-  // Con N28 y N28+ marcados juntos en "Exclusivamente", N28+ satisface ambos
-  return (
-    (antMask & BIT_N28_PLUS) !== 0 &&
-    (antMask | BIT_N28) === selectedMask
-  );
+  return excludeBands ? !positiveMatch : positiveMatch;
 }
 
 export type AntennaBandsFilterTarget =
@@ -397,11 +400,15 @@ export type AntennaBandsFilterTarget =
  * Evalúa si las bandas RF de una antena cumplen el filtro multibanda:
  * - Modo por defecto (`exclusiveBands = false`): unión (OR), basta con tener al menos 1 de las bandas seleccionadas.
  * - Modo `"Exclusivamente"` (`exclusiveBands = true`): coincidencia exacta de conjunto ("ni más ni menos").
+ * - Modo exclusión (`excludeBands = true`): niega la coincidencia anterior (oculta antenas con alguna de las bandas
+ *   seleccionadas si `exclusiveBands = false`, o únicamente las de ese conjunto exacto si `exclusiveBands = true`);
+ *   las antenas sin bandas RF registradas permanecen ocultas siempre que haya alguna banda seleccionada.
  */
 export function matchesAntennaBandsFilter(
   antOrBands: AntennaBandsFilterTarget,
   selectedBands: readonly string[],
   exclusiveBands: boolean,
+  excludeBands = false,
 ): boolean {
   const selectedMask = buildSelectedRfBandsMask(selectedBands);
   if (selectedMask === 0) {
@@ -415,14 +422,19 @@ export function matchesAntennaBandsFilter(
       return false;
     }
     const antMask = computeAntennaRfBandMask({ bandas: antOrBands });
-    return matchesRfBandMask(antMask, selectedMask, exclusiveBands);
+    return matchesRfBandMask(
+      antMask,
+      selectedMask,
+      exclusiveBands,
+      excludeBands,
+    );
   }
   const target = antOrBands as Pick<
     AntennaRecord,
     'bandas' | 'frecuencias' | 'concesiones'
   >;
   const antMask = computeAntennaRfBandMask(target);
-  return matchesRfBandMask(antMask, selectedMask, exclusiveBands);
+  return matchesRfBandMask(antMask, selectedMask, exclusiveBands, excludeBands);
 }
 
 /**

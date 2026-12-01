@@ -88,6 +88,8 @@ export interface WorkspaceContextValue {
   clearBands: () => void;
   exclusiveBands: boolean;
   setExclusiveBands: (exclusive: boolean) => void;
+  excludeBands: boolean;
+  setExcludeBands: (exclude: boolean) => void;
   onlyUnicoDeclared: boolean;
   setOnlyUnicoDeclared: (only: boolean) => void;
   activeOperators: OperatorKey[];

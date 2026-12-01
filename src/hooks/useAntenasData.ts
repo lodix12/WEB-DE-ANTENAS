@@ -2974,6 +2974,7 @@ export interface AntenasFilterInput {
   selectedBand?: string;
   selectedBands?: string[];
   exclusiveBands?: boolean;
+  excludeBands?: boolean;
 }
 
 interface SearchMatcher {
@@ -3032,6 +3033,7 @@ export function filterAntenas({
   selectedBand = '',
   selectedBands,
   exclusiveBands = false,
+  excludeBands = false,
 }: AntenasFilterInput): AntennaRecord[] {
   if (!derived) return [];
   const { antenas } = derived.dataset;
@@ -3090,7 +3092,14 @@ export function filterAntenas({
         bandCodeMasks !== null
           ? bandCodeMasks[i]
           : computeAntennaRfBandMask(ant);
-      if (!matchesRfBandMask(antMask, selectedBandsMask, exclusiveBands)) {
+      if (
+        !matchesRfBandMask(
+          antMask,
+          selectedBandsMask,
+          exclusiveBands,
+          excludeBands,
+        )
+      ) {
         continue;
       }
     }
@@ -3131,6 +3140,7 @@ export function useFilteredAntenas({
   selectedBand = '',
   selectedBands,
   exclusiveBands = false,
+  excludeBands = false,
 }: AntenasFilterInput): AntennaRecord[] {
   return useMemo(
     () =>
@@ -3144,6 +3154,7 @@ export function useFilteredAntenas({
         selectedBand,
         selectedBands,
         exclusiveBands,
+        excludeBands,
       }),
     [
       derived,
@@ -3155,6 +3166,7 @@ export function useFilteredAntenas({
       selectedBand,
       selectedBands,
       exclusiveBands,
+      excludeBands,
     ],
   );
 }
@@ -3198,6 +3210,7 @@ export function computeMapFilterFacetCounts({
   selectedBand = '',
   selectedBands,
   exclusiveBands = false,
+  excludeBands = false,
   onlyUnicoDeclared = false,
   unicoDeclaredIds,
 }: MapFilterFacetCountsInput): MapFilterFacetCounts {
@@ -3387,6 +3400,7 @@ export function computeMapFilterFacetCounts({
           antMask,
           selectedBandsMask,
           exclusiveBands,
+          excludeBands,
         );
       }
     }
@@ -3451,6 +3465,7 @@ export function useMapFilterFacetCounts({
   selectedBand = '',
   selectedBands,
   exclusiveBands = false,
+  excludeBands = false,
   onlyUnicoDeclared = false,
   unicoDeclaredIds,
 }: MapFilterFacetCountsInput): MapFilterFacetCounts {
@@ -3466,6 +3481,7 @@ export function useMapFilterFacetCounts({
         selectedBand,
         selectedBands,
         exclusiveBands,
+        excludeBands,
         onlyUnicoDeclared,
         unicoDeclaredIds,
       }),
@@ -3479,6 +3495,7 @@ export function useMapFilterFacetCounts({
       selectedBand,
       selectedBands,
       exclusiveBands,
+      excludeBands,
       onlyUnicoDeclared,
       unicoDeclaredIds,
     ],

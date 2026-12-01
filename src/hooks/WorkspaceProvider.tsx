@@ -92,6 +92,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [selectedProvince, setSelectedProvinceState] = useState('');
   const [selectedBands, setSelectedBands] = useState<string[]>([]);
   const [exclusiveBands, setExclusiveBands] = useState<boolean>(false);
+  const [excludeBands, setExcludeBands] = useState<boolean>(false);
   const [onlyUnicoDeclared, setOnlyUnicoDeclared] = useState<boolean>(false);
   const [activeOperators, setActiveOperators] = useState<OperatorKey[]>(() => [
     ...OPERATOR_ORDER,
@@ -268,6 +269,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setSelectedProvinceState('');
     setSelectedBands([]);
     setExclusiveBands(false);
+    setExcludeBands(false);
     setOnlyUnicoDeclared(false);
     setActiveOperators([...OPERATOR_ORDER]);
   }, []);
@@ -278,6 +280,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     selectedProvince !== '' ||
     selectedBands.length > 0 ||
     exclusiveBands ||
+    excludeBands ||
     onlyUnicoDeclared ||
     activeOperators.length !== OPERATOR_ORDER.length;
 
@@ -491,15 +494,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       );
       if (
         selectedBands.length > 0 &&
-        !matchesAntennaBandsFilter(ant.bandas, selectedBands, exclusiveBands)
+        !matchesAntennaBandsFilter(
+          ant,
+          selectedBands,
+          exclusiveBands,
+          excludeBands,
+        )
       ) {
         setSelectedBands([]);
         setExclusiveBands(false);
+        setExcludeBands(false);
       }
       setSelectedAntenna(ant);
       triggerFlyTo(ant.lat, ant.lon, 16);
     },
-    [exclusiveBands, selectedBands, triggerFlyTo],
+    [excludeBands, exclusiveBands, selectedBands, triggerFlyTo],
   );
 
   const value = useMemo<WorkspaceContextValue>(
@@ -522,6 +531,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       clearBands,
       exclusiveBands,
       setExclusiveBands,
+      excludeBands,
+      setExcludeBands,
       onlyUnicoDeclared,
       setOnlyUnicoDeclared,
       activeOperators,
@@ -571,6 +582,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleBand,
       clearBands,
       exclusiveBands,
+      excludeBands,
       onlyUnicoDeclared,
       activeOperators,
       toggleOperator,

@@ -114,6 +114,7 @@ import {
   importAntenasJsonDataset,
   isXferaLegalEntity,
   matchesAntennaBandsFilter,
+  matchesRfBandMask,
   mergeLiveDeltaIntoAntenasDataset,
   normalizeAntennaBandsList,
   normalizeAntennaCodeInput,
@@ -12364,3 +12365,478 @@ describe('Paquete B — Caché compartida (baseData, liveDelta), searchIndex per
     expect(dupIndex.hasSubsetDefensiveFusionRisk).toBe(true);
   });
 });
+
+describe('Mapa — FilterPanel: opción "Excluir" debajo de "Exclusivamente" (lógica RF, contadores dinámicos, UI roja y estado)', () => {
+  function createExcludeBandsDataset(): AntenasDataset {
+    const base = createSampleCustomDataset();
+    return {
+      ...base,
+      total: 10,
+      antenas: [
+        // 1. Movistar: N78 + B7 (conjunto exacto {N78, B7})
+        {
+          ...base.antenas[0],
+          id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - EX01',
+          gid: 'EX01',
+          op: 'movistar',
+          opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+          prov: 'Madrid',
+          lat: 40.41,
+          lon: -3.70,
+          bandas: ['2600 MHz', '3500 MHz'],
+          frecuencias: ['2620.00 - 2640.00', '3500.00 - 3600.00'],
+        },
+        // 2. Movistar: N78 + B7 + B3 (contiene N78 y B7, pero además tiene B3)
+        {
+          ...base.antenas[0],
+          id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - EX02',
+          gid: 'EX02',
+          op: 'movistar',
+          opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+          prov: 'Madrid',
+          lat: 40.42,
+          lon: -3.71,
+          bandas: ['1800 MHz', '2600 MHz', '3500 MHz'],
+          frecuencias: [
+            '1805.00 - 1825.00',
+            '2620.00 - 2640.00',
+            '3500.00 - 3600.00',
+          ],
+        },
+        // 3. Orange: solo N78
+        {
+          ...base.antenas[1],
+          id: 'ORANGE ESPAGNE, S.A.U. - EX03',
+          gid: 'EX03',
+          op: 'orange',
+          opRaw: 'ORANGE ESPAGNE, S.A.U.',
+          prov: 'Barcelona',
+          lat: 41.38,
+          lon: 2.17,
+          bandas: ['3500 MHz'],
+          frecuencias: ['3500.00 - 3600.00'],
+        },
+        // 4. Orange: solo B7
+        {
+          ...base.antenas[1],
+          id: 'ORANGE ESPAGNE, S.A.U. - EX04',
+          gid: 'EX04',
+          op: 'orange',
+          opRaw: 'ORANGE ESPAGNE, S.A.U.',
+          prov: 'Barcelona',
+          lat: 41.39,
+          lon: 2.18,
+          bandas: ['2600 MHz'],
+          frecuencias: ['2620.00 - 2640.00'],
+        },
+        // 5. Vodafone: solo G9
+        {
+          ...base.antenas[2],
+          id: 'VODAFONE ESPAÑA, S.A.U. - EX05',
+          gid: 'EX05',
+          op: 'vodafone',
+          opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+          prov: 'Sevilla',
+          lat: 37.38,
+          lon: -5.98,
+          bandas: ['900 MHz'],
+          frecuencias: ['925.00 - 935.00'],
+        },
+        // 6. Vodafone: G9 + B20
+        {
+          ...base.antenas[2],
+          id: 'VODAFONE ESPAÑA, S.A.U. - EX06',
+          gid: 'EX06',
+          op: 'vodafone',
+          opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+          prov: 'Sevilla',
+          lat: 37.39,
+          lon: -5.99,
+          bandas: ['800 MHz', '900 MHz'],
+          frecuencias: ['791.00 - 801.00', '925.00 - 935.00'],
+        },
+        // 7. Movistar: solo N28 (estándar 10 MHz)
+        {
+          ...base.antenas[0],
+          id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - EX07',
+          gid: 'EX07',
+          op: 'movistar',
+          opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+          prov: 'Madrid',
+          lat: 40.43,
+          lon: -3.72,
+          bandas: ['700 MHz'],
+          frecuencias: ['758.00 - 768.00'],
+        },
+        // 8. Orange: solo N28+ (bloque completo 30 MHz)
+        {
+          ...base.antenas[1],
+          id: 'ORANGE ESPAGNE, S.A.U. - EX08',
+          gid: 'EX08',
+          op: 'orange',
+          opRaw: 'ORANGE ESPAGNE, S.A.U.',
+          prov: 'Barcelona',
+          lat: 41.40,
+          lon: 2.19,
+          bandas: ['700 MHz'],
+          frecuencias: ['758.00 - 788.00'],
+        },
+        // 9. Digi: N28+ + B1
+        {
+          ...base.antenas[2],
+          id: 'DIGI SPAIN TELECOM, S.L. - EX09',
+          gid: 'EX09',
+          op: 'digi',
+          opRaw: 'DIGI SPAIN TELECOM, S.L.',
+          prov: 'Valencia',
+          lat: 39.47,
+          lon: -0.37,
+          bandas: ['700 MHz', '2100 MHz'],
+          frecuencias: ['758.00 - 788.00', '2110.00 - 2130.00'],
+        },
+        // 10. Movistar: sin bandas RF registradas (antMask === 0)
+        {
+          ...base.antenas[0],
+          id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - EX10',
+          gid: 'EX10',
+          op: 'movistar',
+          opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+          prov: 'Madrid',
+          lat: 40.44,
+          lon: -3.73,
+          bandas: [],
+          frecuencias: [],
+          concesiones: [],
+        },
+      ],
+    };
+  }
+
+  it('aplica OR negado con Excluir solo, conjunto exacto negado con Excluir + Exclusivamente, oculta antenas sin bandas y preserva la simetría N28/N28+', () => {
+    const derived = buildDerivedAntenasStructures(createExcludeBandsDataset());
+
+    const queryGids = (
+      selectedBands: string[],
+      exclusiveBands: boolean,
+      excludeBands: boolean,
+      activeOperators: OperatorKey[] = [...OPERATOR_ORDER],
+    ) =>
+      filterAntenas({
+        derived,
+        searchQuery: '',
+        selectedProvince: '',
+        activeOperators,
+        selectedBands,
+        exclusiveBands,
+        excludeBands,
+      }).map((a) => a.gid);
+
+    // 1. Sin bandas seleccionadas, Excluir = true no filtra ni oculta antenas sin bandas
+    expect(queryGids([], false, true)).toEqual([
+      'EX01',
+      'EX02',
+      'EX03',
+      'EX04',
+      'EX05',
+      'EX06',
+      'EX07',
+      'EX08',
+      'EX09',
+      'EX10',
+    ]);
+    expect(matchesRfBandMask(0, 0, false, true)).toBe(true);
+    expect(matchesRfBandMask(0, 1 << 9, false, true)).toBe(false);
+    expect(matchesRfBandMask(0, 1 << 9, true, true)).toBe(false);
+
+    // 2. Excluir solo (OR negado): marcar N78 y B7 quita EX01 (N78+B7), EX02 (N78+B7+B3), EX03 (N78), EX04 (B7) y EX10 (sin bandas)
+    expect(queryGids(['N78', 'B7'], false, true)).toEqual([
+      'EX05',
+      'EX06',
+      'EX07',
+      'EX08',
+      'EX09',
+    ]);
+
+    // 3. Excluir + Exclusivamente (conjunto exacto negado):
+    //    - N78 + B7 oculta EX01 (exactamente N78+B7) y EX10 (sin bandas), pero mantiene EX02 (N78+B7+B3), EX03 (solo N78), EX04 (solo B7), etc.
+    expect(queryGids(['N78', 'B7'], true, true)).toEqual([
+      'EX02',
+      'EX03',
+      'EX04',
+      'EX05',
+      'EX06',
+      'EX07',
+      'EX08',
+      'EX09',
+    ]);
+    //    - Solo G9 oculta EX05 (solo G9) y EX10 (sin bandas), pero mantiene EX06 (G9+B20)
+    expect(queryGids(['G9'], true, true)).toEqual([
+      'EX01',
+      'EX02',
+      'EX03',
+      'EX04',
+      'EX06',
+      'EX07',
+      'EX08',
+      'EX09',
+    ]);
+
+    // 4. Simetría N28 / N28+ al excluir:
+    //    - N28 sin Exclusivamente excluye tanto N28 (EX07) como N28+ (EX08, EX09) y sin bandas (EX10)
+    expect(queryGids(['N28'], false, true)).toEqual([
+      'EX01',
+      'EX02',
+      'EX03',
+      'EX04',
+      'EX05',
+      'EX06',
+    ]);
+    //    - N28+ sin Exclusivamente excluye solo N28+ (EX08, EX09) y sin bandas (EX10), manteniendo N28 estándar (EX07)
+    expect(queryGids(['N28+'], false, true)).toEqual([
+      'EX01',
+      'EX02',
+      'EX03',
+      'EX04',
+      'EX05',
+      'EX06',
+      'EX07',
+    ]);
+    //    - N28 + Exclusivamente + Excluir oculta solo N28 (EX07), solo N28+ (EX08) y sin bandas (EX10), manteniendo N28+ + B1 (EX09)
+    expect(queryGids(['N28'], true, true)).toEqual([
+      'EX01',
+      'EX02',
+      'EX03',
+      'EX04',
+      'EX05',
+      'EX06',
+      'EX09',
+    ]);
+    //    - N28+ + Exclusivamente + Excluir oculta solo N28+ (EX08) y sin bandas (EX10), manteniendo solo N28 (EX07) y N28+ + B1 (EX09)
+    expect(queryGids(['N28+'], true, true)).toEqual([
+      'EX01',
+      'EX02',
+      'EX03',
+      'EX04',
+      'EX05',
+      'EX06',
+      'EX07',
+      'EX09',
+    ]);
+    //    - N28 y N28+ juntos + Exclusivamente + Excluir oculta solo N28+ (EX08) y sin bandas (EX10)
+    expect(queryGids(['N28', 'N28+'], true, true)).toEqual([
+      'EX01',
+      'EX02',
+      'EX03',
+      'EX04',
+      'EX05',
+      'EX06',
+      'EX07',
+      'EX09',
+    ]);
+
+    // 5. Combinación con filtro de operadoras: excluir N78 en Movistar deja únicamente EX07 (N28)
+    expect(queryGids(['N78'], false, true, ['movistar'])).toEqual(['EX07']);
+
+    // 6. matchesAntennaBandsFilter directo (tanto con array de bandas como con AntennaRecord)
+    expect(
+      matchesAntennaBandsFilter(['3500 MHz', '2600 MHz'], ['N78', 'B7'], false, true),
+    ).toBe(false);
+    expect(
+      matchesAntennaBandsFilter(['3500 MHz', '2600 MHz', '1800 MHz'], ['N78', 'B7'], true, true),
+    ).toBe(true);
+    expect(
+      matchesAntennaBandsFilter([], ['N78'], false, true),
+    ).toBe(false);
+    expect(
+      matchesAntennaBandsFilter(derived.dataset.antenas[7], ['N28'], false, true),
+    ).toBe(false);
+    expect(
+      matchesAntennaBandsFilter(derived.dataset.antenas[6], ['N28+'], false, true),
+    ).toBe(true);
+  });
+
+  it('actualiza los contadores dinámicos (operadoras, comunidades y provincias) en computeMapFilterFacetCounts con excludeBands activo', () => {
+    const derived = buildDerivedAntenasStructures(createExcludeBandsDataset());
+
+    // Excluir N78 y B7 (OR negado): quedan EX05 (VF Sevilla), EX06 (VF Sevilla), EX07 (Movistar Madrid), EX08 (Orange Barcelona), EX09 (Digi Valencia)
+    const facetsExcludeOr = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      selectedBands: ['N78', 'B7'],
+      exclusiveBands: false,
+      excludeBands: true,
+    });
+    expect(facetsExcludeOr.operatorCounts).toEqual({
+      movistar: 1,
+      orange: 1,
+      vodafone: 2,
+      digi: 1,
+      otros: 0,
+    });
+    expect(facetsExcludeOr.provinceCounts.get('Madrid')).toBe(1);
+    expect(facetsExcludeOr.provinceCounts.get('Barcelona')).toBe(1);
+    expect(facetsExcludeOr.provinceCounts.get('Sevilla')).toBe(2);
+    expect(facetsExcludeOr.provinceCounts.get('Valencia')).toBe(1);
+    expect(facetsExcludeOr.comunidadCounts.get('Comunidad de Madrid')).toBe(1);
+    expect(facetsExcludeOr.comunidadCounts.get('Cataluña')).toBe(1);
+    expect(facetsExcludeOr.comunidadCounts.get('Andalucía')).toBe(2);
+    expect(facetsExcludeOr.comunidadCounts.get('Comunidad Valenciana')).toBe(1);
+    // Los conteos por banda muestran el total disponible en las operadoras/territorio seleccionados
+    const n78Facet = facetsExcludeOr.availableBands.find((b) => b.band === 'N78');
+    expect(n78Facet?.count).toBe(3);
+
+    // Excluir + Exclusivamente con N78 y B7: solo se ocultan EX01 (Movistar Madrid) y EX10 (sin bandas)
+    const facetsExcludeExact = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      selectedBands: ['N78', 'B7'],
+      exclusiveBands: true,
+      excludeBands: true,
+    });
+    expect(facetsExcludeExact.operatorCounts).toEqual({
+      movistar: 2,
+      orange: 3,
+      vodafone: 2,
+      digi: 1,
+      otros: 0,
+    });
+    expect(facetsExcludeExact.provinceCounts.get('Madrid')).toBe(2);
+    expect(facetsExcludeExact.provinceCounts.get('Barcelona')).toBe(3);
+  });
+
+  it('renderiza la fila de "Excluir" debajo de "Exclusivamente" en FilterPanel SSR con acento rojo en la casilla y píldoras seleccionadas, y verifica CSS, WorkspaceProvider y MapaView', async () => {
+    const derived = buildDerivedAntenasStructures(createExcludeBandsDataset());
+
+    const renderPanel = (overrides: Partial<Parameters<typeof FilterPanel>[0]> = {}) =>
+      renderToStaticMarkup(
+        createElement(FilterPanel, {
+          derived,
+          filteredAntenas: derived.dataset.antenas,
+          collapsed: false,
+          mobileOpen: false,
+          onCollapseDesktop: () => {},
+          onCloseMobile: () => {},
+          searchQuery: '',
+          onSearchChange: () => {},
+          selectedComunidad: '',
+          onComunidadChange: () => {},
+          selectedProvince: '',
+          onProvinceChange: () => {},
+          selectedBands: ['N78', 'B7'],
+          onToggleBand: () => {},
+          onClearBands: () => {},
+          exclusiveBands: false,
+          onExclusiveBandsChange: () => {},
+          excludeBands: false,
+          onExcludeBandsChange: () => {},
+          onlyUnicoDeclared: false,
+          onOnlyUnicoDeclaredChange: () => {},
+          unicoDeclaredCount: 10,
+          unicoStatus: 'ready',
+          activeOperators: [...OPERATOR_ORDER],
+          onToggleOperator: () => {},
+          onSelectAllOperators: () => {},
+          onClearAllOperators: () => {},
+          hasActiveFilters: true,
+          onResetFilters: () => {},
+          onFlyTo: () => {},
+          ...overrides,
+        }),
+      );
+
+    // 1. Modo normal (excludeBands = false): fila actual intacta + fila nueva .bands-exclude-actions-row debajo, píldoras en azul sin is-exclude
+    const normalHtml = renderPanel({ excludeBands: false });
+    const afterActionsRow = normalHtml.split('class="bands-actions-row"')[1] ?? '';
+    const bandsSectionRest = afterActionsRow.split('</section>')[0] ?? '';
+    const afterBandsSection = afterActionsRow.split('</section>')[1] ?? '';
+
+    expect(bandsSectionRest).toContain('id="filter-bands-exclusive-checkbox"');
+    expect(bandsSectionRest).toContain('class="bands-exclude-actions-row"');
+    expect(bandsSectionRest).toContain('id="filter-bands-exclude-checkbox"');
+    expect(bandsSectionRest).toContain('>Excluir<');
+    expect(bandsSectionRest.indexOf('id="filter-bands-exclusive-checkbox"')).toBeLessThan(
+      bandsSectionRest.indexOf('class="bands-exclude-actions-row"'),
+    );
+    expect(bandsSectionRest.indexOf('id="sidebar-collapse-btn"')).toBeLessThan(
+      bandsSectionRest.indexOf('id="filter-bands-exclude-checkbox"'),
+    );
+    expect(afterBandsSection).not.toContain('<section');
+    expect(normalHtml).toContain('id="filter-band-n78" class="band-filter-pill is-active"');
+    expect(normalHtml).not.toContain('band-filter-pill is-active is-exclude');
+    expect(normalHtml).not.toContain('bands-exclude-row is-active');
+
+    // 2. Modo excluir activo (excludeBands = true): casilla Excluir y píldoras seleccionadas en rojo (is-exclude), píldoras no seleccionadas sin is-exclude
+    const excludeFiltered = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      selectedBands: ['N78', 'B7'],
+      exclusiveBands: false,
+      excludeBands: true,
+    });
+    const excludeHtml = renderPanel({
+      filteredAntenas: excludeFiltered,
+      excludeBands: true,
+    });
+    expect(excludeHtml).toContain('bands-exclude-row is-active');
+    expect(excludeHtml).toContain('id="filter-bands-exclude-checkbox" type="checkbox" class="bands-exclusive-checkbox bands-exclude-checkbox" checked=""');
+    expect(excludeHtml).toContain('id="filter-band-n78" class="band-filter-pill is-active is-exclude"');
+    expect(excludeHtml).toContain('id="filter-band-b7" class="band-filter-pill is-active is-exclude"');
+    expect(excludeHtml).toContain('id="filter-band-g9" class="band-filter-pill"');
+    // Fallback facet counts en FilterPanel reflejan la exclusión: Movistar baja a 1 antena
+    const movistarPillHtml = excludeHtml.split('id="filter-op-movistar"')[1]?.split('</button>')[0] ?? '';
+    expect(movistarPillHtml).toContain('<span class="operator-pill-count">1</span>');
+
+    // 3. Combinación Excluir + Exclusivamente ambos marcados a la vez
+    const bothHtml = renderPanel({
+      exclusiveBands: true,
+      excludeBands: true,
+    });
+    expect(bothHtml).toContain('bands-exclusive-compact is-active');
+    expect(bothHtml).toContain('bands-exclude-row is-active');
+    expect(bothHtml).toContain('Ocultar solo antenas con exactamente las bandas marcadas');
+
+    // 4. Verificación de estilos rojos (claro y oscuro) y conexión en WorkspaceProvider, useWorkspace y MapaView
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const indexCssSource = readFileSync(
+      new URL('../styles/index.css', import.meta.url),
+      'utf-8',
+    );
+    const workspaceProviderSource = readFileSync(
+      new URL('./WorkspaceProvider.tsx', import.meta.url),
+      'utf-8',
+    );
+    const useWorkspaceSource = readFileSync(
+      new URL('./useWorkspace.ts', import.meta.url),
+      'utf-8',
+    );
+    const mapaViewSource = readFileSync(
+      new URL('../views/MapaView.tsx', import.meta.url),
+      'utf-8',
+    );
+
+    expect(indexCssSource).toMatch(/\.band-filter-pill\.is-active\.is-exclude\s*\{[^}]*#dc2626/s);
+    expect(indexCssSource).toMatch(/\[data-theme='dark'\]\s+\.band-filter-pill\.is-active\.is-exclude\s*\{[^}]*#f87171/s);
+    expect(indexCssSource).toMatch(/\.bands-exclude-actions-row\s*\{[^}]*display:\s*flex;/s);
+    expect(indexCssSource).toMatch(/\.bands-exclude-checkbox\s*\{[^}]*accent-color:\s*#dc2626;/s);
+    expect(indexCssSource).toMatch(/\.bands-exclusive-row\.bands-exclude-row\.is-active\s*\{[^}]*border-color:\s*#dc2626;/s);
+    expect(indexCssSource).toMatch(/\[data-theme='dark'\]\s+\.bands-exclusive-row\.bands-exclude-row\.is-active\s*\{[^}]*border-color:\s*#ef4444;/s);
+
+    expect(useWorkspaceSource).toContain('excludeBands: boolean;');
+    expect(useWorkspaceSource).toContain('setExcludeBands: (exclude: boolean) => void;');
+    expect(workspaceProviderSource).toContain('const [excludeBands, setExcludeBands] = useState<boolean>(false);');
+    expect(workspaceProviderSource).toContain('setExcludeBands(false);');
+    expect(workspaceProviderSource).toContain('excludeBands ||');
+    expect(mapaViewSource).toContain('excludeBands={excludeBands}');
+    expect(mapaViewSource).toContain('onExcludeBandsChange={setExcludeBands}');
+  });
+});
+
