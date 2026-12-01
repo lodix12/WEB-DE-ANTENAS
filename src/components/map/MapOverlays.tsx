@@ -205,7 +205,7 @@ export function MapOverlays({
           <button
             id="map-locate-gps-btn"
             type="button"
-            className="map-tool-btn"
+            className="map-tool-btn map-locate-btn"
             onClick={handleGeolocate}
             disabled={isLocating}
             title="Centrar mapa en mi ubicación GPS actual"
