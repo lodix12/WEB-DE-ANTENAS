@@ -306,6 +306,14 @@
   border-color: rgba(192, 132, 252, 0.36);
 }
 
+.unico-selected-zones {
+  color: #ca8a04;
+}
+
+[data-theme='dark'] .unico-selected-zones {
+  color: #facc15;
+}
+
 .unico-pct-green {
   color: #16a34a;
   font-weight: 700;

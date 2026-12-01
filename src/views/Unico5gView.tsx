@@ -162,6 +162,16 @@ export function Unico5gView() {
     [summary, nonZeroOps],
   );
 
+  const selectedZoneLabels = useMemo(() => {
+    const provLabels = UNICO_PROVINCE_LABELS.filter((item) =>
+      selectedProvs.has(item.prov),
+    ).map((item) => item.label);
+    const ccaaLabels = UNICO_COMUNIDAD_LIST.filter((ccaa) =>
+      selectedCcaas.has(ccaa),
+    );
+    return [...ccaaLabels, ...provLabels];
+  }, [selectedProvs, selectedCcaas]);
+
   function handleSelectTab(nextTab: UnicoTerritoryTab) {
     if (nextTab === activeTab) return;
     setActiveTab(nextTab);
@@ -432,11 +442,19 @@ export function Unico5gView() {
 
           <div className="unico-pie-legend-col">
             <h2 id="unico-pie-heading" className="unico-card-title">
-              Antenas por operadora (
+              Antenas en total{' '}
               <span className="unico-count-pill">
                 {formatUnicoInt(summary.totalAntennas)}
-              </span>{' '}
-              total)
+              </span>
+              {selectedZoneLabels.length > 0 && (
+                <>
+                  {' '}(
+                  <span className="unico-selected-zones">
+                    {selectedZoneLabels.join(', ')}
+                  </span>
+                  )
+                </>
+              )}
             </h2>
 
             <div className="unico-pie-legend-list">

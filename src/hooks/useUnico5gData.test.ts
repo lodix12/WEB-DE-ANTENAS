@@ -924,7 +924,7 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     expect(html).toContain('Todas las provincias');
 
     // Tarjeta 1: Antenas por operadora (Telefonica, Orange, Vodafone; nunca Movistar ni Avatel)
-    expect(html).toContain('Antenas por operadora');
+    expect(html).toContain('Antenas en total');
     expect(html).toContain('Telefonica');
     expect(html).toContain('Orange');
     expect(html).toContain('Vodafone');
