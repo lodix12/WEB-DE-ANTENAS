@@ -10916,6 +10916,11 @@ describe('Mapa — Tamaño uniforme en los 4 botones inferiores derechos (GPS, M
       'utf-8',
     );
 
+    const indexCssSource = readFileSync(
+      new URL('../styles/index.css', import.meta.url),
+      'utf-8',
+    );
+
     // 1. Contenedor .map-tools-cluster en grid de columnas idénticas y botones centrados al 100% de su celda
     expect(mapCssSource).toMatch(
       /\.map-tools-cluster\s*\{[\s\S]*?display:\s*grid;[\s\S]*?grid-auto-flow:\s*column;[\s\S]*?grid-auto-columns:\s*minmax\(0,\s*1fr\);/,
@@ -10932,19 +10937,43 @@ describe('Mapa — Tamaño uniforme en los 4 botones inferiores derechos (GPS, M
     expect(activeRuleMatch).not.toBeNull();
     expect(activeRuleMatch?.[0]).not.toContain('font-weight');
 
-    // 3. En los breakpoints de solo icono (<= 620px contenedor y <= 680/480/375px viewport),
-    // el selector de capa cartográfica usa el mismo padding que Mostrar bandas sin estrecharse
+    // 3. En los breakpoints de solo icono (> 430px en móvil/compacto), los 4 botones crecen un 20%
+    // de ancho de forma idéntica (34->40.8px con 11.9px, 35->42px con 12.5px, 32->38.4px con 10.7px),
+    // manteniendo el ancho compacto en <= 430px y <= 375px para no solaparse con Secciones/Filtros
     expect(mapCssSource).toMatch(
-      /@container\s+map-canvas\s*\(max-width:\s*620px\)\s*\{[\s\S]*?\.map-tool-btn,\s*\.map-tool-btn\.map-style-switcher-btn\s*\{[\s\S]*?padding:\s*0\s+8\.5px;/,
+      /@container\s+map-canvas\s*\(max-width:\s*620px\)\s*\{\s*\.map-tool-btn-label\s*\{\s*display:\s*none;\s*\}\s*\.map-tool-btn,\s*\.map-tool-btn\.map-style-switcher-btn\s*\{\s*padding:\s*0\s+11\.9px;/,
     );
     expect(mapCssSource).toMatch(
-      /@media\s*\(max-width:\s*680px\)\s*\{[\s\S]*?\.map-tool-btn,\s*\.map-tool-btn\.map-style-switcher-btn\s*\{[\s\S]*?padding:\s*0\s+9px;/,
+      /@container\s+map-canvas\s*\(max-width:\s*430px\)\s*\{\s*\.map-tool-btn,\s*\.map-tool-btn\.map-style-switcher-btn\s*\{\s*padding:\s*0\s+8\.5px;/,
     );
     expect(mapCssSource).toMatch(
-      /@media\s*\(max-width:\s*480px\)\s*\{[\s\S]*?\.map-tool-btn,\s*\.map-tool-btn\.map-style-switcher-btn\s*\{[\s\S]*?padding:\s*0\s+7\.5px;/,
+      /@media\s*\(max-width:\s*680px\)\s*\{\s*\.map-tool-btn-label\s*\{\s*display:\s*none;\s*\}\s*\.map-tool-btn,\s*\.map-tool-btn\.map-style-switcher-btn\s*\{\s*padding:\s*0\s+12\.5px;/,
     );
     expect(mapCssSource).toMatch(
-      /@media\s*\(max-width:\s*375px\)\s*\{[\s\S]*?\.map-tool-btn,\s*\.map-tool-btn\.map-style-switcher-btn\s*\{[\s\S]*?padding:\s*0\s+6\.5px;/,
+      /@media\s*\(max-width:\s*480px\)\s*\{\s*\.map-tools-cluster\s*\{\s*gap:\s*4px;\s*\}\s*\.map-tool-btn,\s*\.map-tool-btn\.map-style-switcher-btn\s*\{\s*padding:\s*0\s+10\.7px;/,
+    );
+    expect(mapCssSource).toMatch(
+      /@media\s*\(max-width:\s*430px\)\s*\{\s*\.map-tool-btn,\s*\.map-tool-btn\.map-style-switcher-btn\s*\{\s*padding:\s*0\s+7\.5px;/,
+    );
+    expect(mapCssSource).toMatch(
+      /@media\s*\(max-width:\s*375px\)\s*\{\s*\.map-tool-btn,\s*\.map-tool-btn\.map-style-switcher-btn\s*\{\s*padding:\s*0\s+6\.5px;/,
+    );
+
+    // 4. Paridad en modo móvil forzado (data-view-mode='mobile'), compacto escritorio (<= 620px) e index.css (<= 988px)
+    expect(mapCssSource).toMatch(
+      /html\[data-view-mode='mobile'\]\s+\.map-tool-btn,\s*html\[data-view-mode='mobile'\]\s+\.map-tool-btn\.map-style-switcher-btn\s*\{\s*padding:\s*0\s+12\.5px;/,
+    );
+    expect(mapCssSource).toMatch(
+      /@media\s*\(max-width:\s*480px\)\s*\{\s*html\[data-view-mode='mobile'\]\s+\.map-tools-cluster\s*\{\s*gap:\s*4px;\s*\}\s*html\[data-view-mode='mobile'\]\s+\.map-tool-btn,\s*html\[data-view-mode='mobile'\]\s+\.map-tool-btn\.map-style-switcher-btn\s*\{\s*padding:\s*0\s+10\.7px;/,
+    );
+    expect(mapCssSource).toMatch(
+      /@media\s*\(max-width:\s*430px\)\s*\{\s*html\[data-view-mode='mobile'\]\s+\.map-tool-btn,\s*html\[data-view-mode='mobile'\]\s+\.map-tool-btn\.map-style-switcher-btn\s*\{\s*padding:\s*0\s+7\.5px;/,
+    );
+    expect(mapCssSource).toMatch(
+      /@container\s+map-canvas\s*\(max-width:\s*620px\)\s*\{\s*html\[data-view-mode='desktop'\]\s+\.map-tool-btn-label[\s\S]*?padding:\s*0\s+11\.9px;/,
+    );
+    expect(indexCssSource).toMatch(
+      /@container\s+map-canvas\s*\(max-width:\s*988px\)\s*\{[\s\S]*?padding:\s*0\s+11\.9px;/,
     );
   });
 });

@@ -3862,15 +3862,15 @@ code {
 
 @media (min-width: 861px) {
   @container map-canvas (max-width: 988px) {
-    .filter-sidebar:not(.is-collapsed) ~ .map-stage .map-tool-btn-label {
+    html:not([data-view-mode='mobile']) .filter-sidebar:not(.is-collapsed) ~ .map-stage .map-tool-btn-label {
       display: none;
     }
 
-    .filter-sidebar:not(.is-collapsed) ~ .map-stage .map-tool-btn,
-    .filter-sidebar:not(.is-collapsed)
+    html:not([data-view-mode='mobile']) .filter-sidebar:not(.is-collapsed) ~ .map-stage .map-tool-btn,
+    html:not([data-view-mode='mobile']) .filter-sidebar:not(.is-collapsed)
       ~ .map-stage
       .map-tool-btn.map-style-switcher-btn {
-      padding: 0 8.5px;
+      padding: 0 11.9px;
       gap: 0;
     }
   }
