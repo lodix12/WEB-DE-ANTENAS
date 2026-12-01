@@ -631,4 +631,37 @@ describe('CNMC — Renderizado SSR de AppHeader (#nav-tab-cnmc) y CnmcView', () 
     expect(typesCnmcSrc).not.toMatch(/^\s*import\b/m);
     expect(cnmcViewSrc).toContain("import '../styles/cnmc.css';");
   });
+
+  it('ocupa todo el ancho sin bordes laterales en la tarjeta y oculta la barra indicativa de scroll vertical', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const cnmcCss = readFileSync(
+      new URL('../styles/cnmc.css', import.meta.url),
+      'utf-8',
+    );
+    const cnmcViewSrc = readFileSync(
+      new URL('../views/CnmcView.tsx', import.meta.url),
+      'utf-8',
+    );
+
+    expect(cnmcCss).toMatch(
+      /\.page-container\.cnmc-page\s*\{[^}]*max-width:\s*none;[^}]*padding-left:\s*0;[^}]*padding-right:\s*0;/s,
+    );
+    expect(cnmcCss).toMatch(
+      /\.cnmc-card\s*\{[^}]*border-left:\s*0;[^}]*border-right:\s*0;[^}]*border-radius:\s*0;/s,
+    );
+    expect(cnmcCss).toMatch(
+      /html\.cnmc-no-scrollbar[\s\S]*?scrollbar-width:\s*none;[\s\S]*?-ms-overflow-style:\s*none;/,
+    );
+    expect(cnmcCss).toMatch(
+      /html\.cnmc-no-scrollbar::-webkit-scrollbar[\s\S]*?display:\s*none;/,
+    );
+    expect(cnmcCss).toMatch(
+      /\.cnmc-table-scroll\s*\{[^}]*scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/s,
+    );
+    expect(cnmcViewSrc).toContain("classList.add('cnmc-no-scrollbar')");
+    expect(cnmcViewSrc).toContain("classList.remove('cnmc-no-scrollbar')");
+  });
 });

@@ -70,6 +70,10 @@ export function CnmcView() {
   useEffect(() => {
     document.title =
       'CNMC · Telecomunicaciones Anual · Datos Oficiales API · Redes Moviles España';
+    document.documentElement.classList.add('cnmc-no-scrollbar');
+    return () => {
+      document.documentElement.classList.remove('cnmc-no-scrollbar');
+    };
   }, []);
 
   // En móvil la navegación es una tira horizontal: mantener visible la métrica activa

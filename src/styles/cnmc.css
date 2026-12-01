@@ -3,16 +3,41 @@
    Diseño simplificado: navegación lateral de métricas + una sola tarjeta
    ========================================================================== */
 
+/* Ocultar la barra indicativa de scroll vertical en la sección CNMC */
+html.cnmc-no-scrollbar,
+html.cnmc-no-scrollbar body,
+html:has(.cnmc-page),
+html:has(.cnmc-page) body {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html.cnmc-no-scrollbar::-webkit-scrollbar,
+html.cnmc-no-scrollbar body::-webkit-scrollbar,
+html:has(.cnmc-page)::-webkit-scrollbar,
+html:has(.cnmc-page) body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 .page-container.cnmc-page {
-  max-width: 1120px;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding-left: 0;
+  padding-right: 0;
   gap: 20px;
 }
 
 .cnmc-card {
   background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  border-left: 0;
+  border-right: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .cnmc-muted {
@@ -87,6 +112,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  padding: 0 24px;
 }
 
 .cnmc-title {
@@ -109,17 +135,34 @@
 
 .cnmc-layout {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 0;
+  align-items: stretch;
+  width: 100%;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.cnmc-layout > .cnmc-card.cnmc-main {
+  border-top: 0;
+  border-bottom: 0;
 }
 
 .cnmc-nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  padding: 16px 12px;
   position: sticky;
   top: 16px;
+  align-self: start;
+}
+
+.cnmc-nav::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .cnmc-nav-item {
@@ -471,6 +514,14 @@
   overflow: auto;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.cnmc-table-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .cnmc-table {
@@ -648,6 +699,17 @@
    ========================================================================== */
 
 @media (max-width: 720px) {
+  html:not([data-view-mode='desktop']) .page-container.cnmc-page {
+    max-width: none;
+    padding-left: 0;
+    padding-right: 0;
+    gap: 14px;
+  }
+
+  html:not([data-view-mode='desktop']) .cnmc-top {
+    padding: 0 14px;
+  }
+
   html:not([data-view-mode='desktop']) .cnmc-title {
     font-size: 18px;
   }
@@ -659,14 +721,24 @@
   html:not([data-view-mode='desktop']) .cnmc-layout {
     grid-template-columns: 1fr;
     gap: 12px;
+    background: transparent;
+    border-top: 0;
+    border-bottom: 0;
+  }
+
+  html:not([data-view-mode='desktop']) .cnmc-layout > .cnmc-card.cnmc-main {
+    border-top: 1px solid var(--border-subtle);
+    border-bottom: 1px solid var(--border-subtle);
   }
 
   html:not([data-view-mode='desktop']) .cnmc-nav {
     position: static;
     flex-direction: row;
     gap: 6px;
+    padding: 0 14px;
     overflow-x: auto;
     scrollbar-width: none;
+    -ms-overflow-style: none;
   }
 
   html:not([data-view-mode='desktop']) .cnmc-nav-item {
@@ -710,13 +782,15 @@
 
   html:not([data-view-mode='desktop']) .cnmc-controls {
     gap: 6px;
-    padding: 12px 24px 4px 14px;
-    -webkit-mask-image: linear-gradient(90deg, #000 92%, transparent);
-    mask-image: linear-gradient(90deg, #000 92%, transparent);
+    padding: 12px 14px 4px;
   }
 
   html:not([data-view-mode='desktop']) .cnmc-segmented button {
     padding: 4px 8px;
+  }
+
+  html:not([data-view-mode='desktop']) .cnmc-range select {
+    padding: 3px 6px;
   }
 
   html:not([data-view-mode='desktop']) .cnmc-chart {
@@ -742,7 +816,16 @@
    ========================================================================== */
 
 html[data-view-mode='mobile'] .page-container.cnmc-page {
-  max-width: 480px;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding-left: 0;
+  padding-right: 0;
+  gap: 14px;
+}
+
+html[data-view-mode='mobile'] .cnmc-top {
+  padding: 0 14px;
 }
 
 html[data-view-mode='mobile'] .cnmc-title {
@@ -756,14 +839,24 @@ html[data-view-mode='mobile'] .cnmc-subtitle {
 html[data-view-mode='mobile'] .cnmc-layout {
   grid-template-columns: 1fr;
   gap: 12px;
+  background: transparent;
+  border-top: 0;
+  border-bottom: 0;
+}
+
+html[data-view-mode='mobile'] .cnmc-layout > .cnmc-card.cnmc-main {
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 html[data-view-mode='mobile'] .cnmc-nav {
   position: static;
   flex-direction: row;
   gap: 6px;
+  padding: 0 14px;
   overflow-x: auto;
   scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 html[data-view-mode='mobile'] .cnmc-nav-item {
@@ -807,13 +900,15 @@ html[data-view-mode='mobile'] .cnmc-headline-value {
 
 html[data-view-mode='mobile'] .cnmc-controls {
   gap: 6px;
-  padding: 12px 24px 4px 14px;
-  -webkit-mask-image: linear-gradient(90deg, #000 92%, transparent);
-  mask-image: linear-gradient(90deg, #000 92%, transparent);
+  padding: 12px 14px 4px;
 }
 
 html[data-view-mode='mobile'] .cnmc-segmented button {
   padding: 4px 8px;
+}
+
+html[data-view-mode='mobile'] .cnmc-range select {
+  padding: 3px 6px;
 }
 
 html[data-view-mode='mobile'] .cnmc-chart {
@@ -834,11 +929,26 @@ html[data-view-mode='mobile'] .cnmc-foot {
 }
 
 html[data-view-mode='desktop'] .page-container.cnmc-page {
-  max-width: 1120px;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding: 56px 0 56px;
   gap: 20px;
 }
 
+html[data-view-mode='desktop'] .cnmc-top {
+  padding: 0 24px;
+}
+
 html[data-view-mode='desktop'] .cnmc-layout {
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 24px;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 0;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+html[data-view-mode='desktop'] .cnmc-layout > .cnmc-card.cnmc-main {
+  border-top: 0;
+  border-bottom: 0;
 }
