@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -9,31 +8,25 @@ import {
 } from 'react';
 import {
   formatCnmcAxisTick,
-  formatCnmcDeltaPct,
-  formatCnmcSharePct,
-  formatCnmcValue,
+  formatCnmcValueCompact,
 } from '../../hooks/useCnmcData';
 import type {
-  CnmcChartMode,
-  CnmcChartSeries,
   CnmcSeriesViewModel,
+  CnmcVisibleChartMode,
 } from '../../types/cnmc';
 
 export interface CnmcAnnualChartProps {
   view: CnmcSeriesViewModel;
-  chartMode: CnmcChartMode;
-  showTotalLine: boolean;
-  onToggleSeries: (seriesKey: string) => void;
+  chartMode: CnmcVisibleChartMode;
 }
 
-const DEFAULT_CHART_WIDTH = 860;
-const CHART_HEIGHT = 368;
-const MARGIN_TOP = 20;
-const MARGIN_RIGHT = 20;
-const MARGIN_BOTTOM = 38;
-const MARGIN_LEFT = 68;
+const DEFAULT_CHART_WIDTH = 760;
+const MARGIN_TOP = 10;
+const MARGIN_RIGHT = 18;
+const MARGIN_BOTTOM = 26;
+const TOOLTIP_MAX_ROWS = 8;
 
-function computeNiceScale(maxValue: number, tickCount = 5): {
+function computeNiceScale(maxValue: number, tickCount = 4): {
   max: number;
   ticks: number[];
 } {
@@ -58,68 +51,24 @@ function computeNiceScale(maxValue: number, tickCount = 5): {
   return { max: top, ticks };
 }
 
-function buildSegmentedPath(
-  points: ReadonlyArray<{ x: number; y: number | null }>,
-): string {
-  let d = '';
-  let inSegment = false;
-  for (let i = 0; i < points.length; i++) {
-    const pt = points[i];
-    if (pt.y === null || !Number.isFinite(pt.y)) {
-      inSegment = false;
-      continue;
-    }
-    const cmd = inSegment ? 'L' : 'M';
-    d += `${cmd}${pt.x.toFixed(2)},${pt.y.toFixed(2)} `;
-    inSegment = true;
-  }
-  return d.trim();
-}
-
-function buildAreaPolygonPath(
-  upper: ReadonlyArray<{ x: number; y: number }>,
-  lower: ReadonlyArray<{ x: number; y: number }>,
-): string {
-  if (upper.length === 0) return '';
-  if (upper.length === 1) {
-    const half = 18;
-    const u = upper[0];
-    const l = lower[0];
-    return `M${(u.x - half).toFixed(2)},${u.y.toFixed(2)} L${(u.x + half).toFixed(2)},${u.y.toFixed(2)} L${(l.x + half).toFixed(2)},${l.y.toFixed(2)} L${(l.x - half).toFixed(2)},${l.y.toFixed(2)} Z`;
-  }
-  let d = `M${upper[0].x.toFixed(2)},${upper[0].y.toFixed(2)}`;
-  for (let i = 1; i < upper.length; i++) {
-    d += ` L${upper[i].x.toFixed(2)},${upper[i].y.toFixed(2)}`;
-  }
-  for (let i = lower.length - 1; i >= 0; i--) {
-    d += ` L${lower[i].x.toFixed(2)},${lower[i].y.toFixed(2)}`;
-  }
-  d += ' Z';
-  return d;
-}
-
-export function CnmcAnnualChart({
-  view,
-  chartMode,
-  showTotalLine,
-  onToggleSeries,
-}: CnmcAnnualChartProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const [measuredWidth, setMeasuredWidth] = useState(DEFAULT_CHART_WIDTH);
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
+/**
+ * Gráfica anual simplificada: líneas (con cortes en años sin dato) o barras apiladas.
+ * Al pasar el puntero (o con las flechas del teclado) muestra un tooltip con los valores del año.
+ */
+export function CnmcAnnualChart({ view, chartMode }: CnmcAnnualChartProps) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState(DEFAULT_CHART_WIDTH);
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
 
   useEffect(() => {
-    const el = containerRef.current;
+    const el = wrapRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const updateWidth = () => {
+    const update = () => {
       const next = Math.round(el.getBoundingClientRect().width);
-      if (next >= 280) {
-        setMeasuredWidth(next);
-      }
+      if (next >= 240) setWidth(next);
     };
-    updateWidth();
-    const observer = new ResizeObserver(updateWidth);
+    update();
+    const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -127,606 +76,304 @@ export function CnmcAnnualChart({
   const years = view.years;
   const series = view.visibleSeries;
   const nYears = years.length;
-  const chartWidth = Math.max(300, measuredWidth);
-  const leftMargin = chartWidth < 480 ? 54 : MARGIN_LEFT;
-  const plotWidth = Math.max(120, chartWidth - leftMargin - MARGIN_RIGHT);
-  const plotHeight = CHART_HEIGHT - MARGIN_TOP - MARGIN_BOTTOM;
+  const metricKey = view.metric.key;
+  const isBar = chartMode === 'bar';
+  const height = width < 520 ? 240 : 300;
 
-  // Índices activos seguros si cambia el rango de años
-  const safePinnedIdx =
-    pinnedIdx !== null && pinnedIdx < nYears ? pinnedIdx : null;
-  const safeHoverIdx =
-    hoverIdx !== null && hoverIdx < nYears ? hoverIdx : null;
-  const activeIdx =
-    safeHoverIdx ?? safePinnedIdx ?? (nYears > 0 ? nYears - 1 : null);
-
-  // Determinar si en modo barras caben agrupadas o conviene apilarlas
-  const useStackedBars = useMemo(() => {
-    if (chartMode !== 'bar' || nYears === 0 || series.length <= 1) return false;
-    const slotWidth = plotWidth / nYears;
-    const groupedBarWidth = (slotWidth * 0.78) / series.length;
-    return groupedBarWidth < 4;
-  }, [chartMode, nYears, plotWidth, series.length]);
-
-  const yScaleData = useMemo(() => {
+  const scale = useMemo(() => {
     let maxVal = 0;
-    if (chartMode === 'area' || (chartMode === 'bar' && useStackedBars)) {
-      for (let yi = 0; yi < nYears; yi++) {
-        let sum = 0;
-        for (let si = 0; si < series.length; si++) {
-          const v = series[si].points[yi]?.value;
-          if (v !== null && v !== undefined && v > 0) sum += v;
-        }
-        if (sum > maxVal) maxVal = sum;
-      }
-    } else if (chartMode === 'indexed') {
-      for (let si = 0; si < series.length; si++) {
-        for (let yi = 0; yi < nYears; yi++) {
-          const iv = series[si].points[yi]?.indexedValue;
-          if (iv !== null && iv !== undefined && iv > maxVal) maxVal = iv;
+    for (let yi = 0; yi < nYears; yi++) {
+      let stacked = 0;
+      for (const s of series) {
+        const v = s.points[yi]?.value;
+        if (v === null || v === undefined) continue;
+        if (isBar) {
+          if (v > 0) stacked += v;
+        } else if (v > maxVal) {
+          maxVal = v;
         }
       }
-      if (showTotalLine) {
-        for (let yi = 0; yi < view.totalPoints.length; yi++) {
-          const iv = view.totalPoints[yi]?.indexedValue;
-          if (iv !== null && iv !== undefined && iv > maxVal) maxVal = iv;
-        }
-      }
-      maxVal = Math.max(maxVal, 110);
-    } else {
-      for (let si = 0; si < series.length; si++) {
-        for (let yi = 0; yi < nYears; yi++) {
-          const v = series[si].points[yi]?.value;
-          if (v !== null && v !== undefined && v > maxVal) maxVal = v;
-        }
-      }
-      if (showTotalLine && chartMode === 'line') {
-        for (let yi = 0; yi < view.totalPoints.length; yi++) {
-          const v = view.totalPoints[yi]?.value;
-          if (v !== null && v !== undefined && v > maxVal) maxVal = v;
-        }
-      }
+      if (isBar && stacked > maxVal) maxVal = stacked;
     }
-    return computeNiceScale(maxVal * 1.06, 5);
-  }, [chartMode, useStackedBars, nYears, series, showTotalLine, view.totalPoints]);
+    return computeNiceScale(maxVal * 1.04, 4);
+  }, [isBar, nYears, series]);
 
-  const xForIndex = useCallback(
-    (idx: number): number => {
-      if (nYears <= 1) return leftMargin + plotWidth / 2;
-      if (chartMode === 'bar') {
-        const slot = plotWidth / nYears;
-        return leftMargin + slot * idx + slot / 2;
-      }
-      return leftMargin + (idx / (nYears - 1)) * plotWidth;
-    },
-    [nYears, leftMargin, plotWidth, chartMode],
-  );
+  const tickLabels = scale.ticks.map((t) => formatCnmcAxisTick(t, metricKey, 'line'));
+  const marginLeft =
+    Math.max(...tickLabels.map((label) => label.length), 1) * 7 + 14;
+  const plotWidth = Math.max(80, width - marginLeft - MARGIN_RIGHT);
+  const plotHeight = height - MARGIN_TOP - MARGIN_BOTTOM;
+  const band = plotWidth / Math.max(1, nYears);
 
-  const yForValue = useCallback(
-    (val: number): number => {
-      const ratio = yScaleData.max > 0 ? val / yScaleData.max : 0;
-      return MARGIN_TOP + plotHeight * (1 - Math.min(1.05, Math.max(0, ratio)));
-    },
-    [yScaleData.max, plotHeight],
-  );
+  const xFor = (idx: number): number =>
+    isBar || nYears <= 1
+      ? marginLeft + band * (idx + 0.5)
+      : marginLeft + (plotWidth * idx) / (nYears - 1);
+  const yFor = (val: number): number =>
+    MARGIN_TOP + plotHeight * (1 - Math.min(1, Math.max(0, val / scale.max)));
 
-  // Eje X: paso automático con distancia mínima en píxeles para evitar superposiciones
-  const xTickIndices = useMemo(() => {
-    if (nYears === 0) return [];
-    const minPixelGap = chartWidth < 480 ? 48 : 54;
-    const maxLabels = Math.max(2, Math.floor(plotWidth / minPixelGap));
-    const step = Math.max(1, Math.ceil(nYears / maxLabels));
-    const indices: number[] = [];
-    for (let i = 0; i < nYears; i += step) {
-      indices.push(i);
-    }
-    const lastIdx = nYears - 1;
-    if (indices[indices.length - 1] !== lastIdx) {
-      const prevIdx = indices[indices.length - 1];
-      const gapPx = Math.abs(xForIndex(lastIdx) - xForIndex(prevIdx));
-      if (gapPx < minPixelGap && indices.length > 1) {
-        indices[indices.length - 1] = lastIdx;
-      } else {
-        indices.push(lastIdx);
-      }
-    }
-    return indices;
-  }, [nYears, plotWidth, chartWidth, xForIndex]);
+  const xTickStep = Math.ceil(nYears / Math.max(1, Math.floor(plotWidth / 46)));
 
-  // Precalcular áreas apiladas si chartMode === 'area'
-  const stackedAreas = useMemo(() => {
-    if (chartMode !== 'area' || nYears === 0) return [];
-    const baseline = new Array<number>(nYears).fill(0);
-    return series.map((s) => {
-      const lowerPts: Array<{ x: number; y: number }> = [];
-      const upperPts: Array<{ x: number; y: number }> = [];
-      for (let yi = 0; yi < nYears; yi++) {
-        const val = Math.max(0, s.points[yi]?.value ?? 0);
-        const lowVal = baseline[yi];
-        const highVal = lowVal + val;
-        baseline[yi] = highVal;
-        const x = xForIndex(yi);
-        lowerPts.push({ x, y: yForValue(lowVal) });
-        upperPts.push({ x, y: yForValue(highVal) });
-      }
-      return {
-        series: s,
-        path: buildAreaPolygonPath(upperPts, lowerPts),
-        topLine: buildSegmentedPath(upperPts),
-      };
-    });
-  }, [chartMode, nYears, series, xForIndex, yForValue]);
+  const safeActiveIdx =
+    activeIdx !== null && activeIdx < nYears ? activeIdx : null;
 
-  function resolveYearIndexFromClientX(clientX: number): number | null {
-    const svgWrap = containerRef.current;
-    if (!svgWrap || nYears === 0) return null;
-    const rect = svgWrap.getBoundingClientRect();
-    const relX = clientX - rect.left - leftMargin;
-    if (nYears === 1) return 0;
-    if (chartMode === 'bar') {
-      const idx = Math.floor((relX / plotWidth) * nYears);
-      return Math.min(nYears - 1, Math.max(0, idx));
-    }
-    const idx = Math.round((relX / plotWidth) * (nYears - 1));
-    return Math.min(nYears - 1, Math.max(0, idx));
+  function indexFromPointer(e: PointerEvent<SVGSVGElement>): number | null {
+    if (nYears === 0) return null;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = ((e.clientX - rect.left) * width) / Math.max(1, rect.width);
+    if (px < marginLeft - 6 || px > marginLeft + plotWidth + 6) return null;
+    const raw =
+      isBar || nYears === 1
+        ? Math.floor((px - marginLeft) / band)
+        : Math.round(((px - marginLeft) / plotWidth) * (nYears - 1));
+    return Math.min(nYears - 1, Math.max(0, raw));
   }
 
-  function handlePointerMove(e: PointerEvent<SVGSVGElement>) {
-    const idx = resolveYearIndexFromClientX(e.clientX);
-    if (idx !== null) {
-      setHoverIdx(idx);
-    }
+  function handlePointer(e: PointerEvent<SVGSVGElement>) {
+    setActiveIdx(indexFromPointer(e));
   }
 
-  function handlePointerLeave() {
-    setHoverIdx(null);
-  }
-
-  function handleChartClick(e: PointerEvent<SVGSVGElement>) {
-    const idx = resolveYearIndexFromClientX(e.clientX);
-    if (idx === null) return;
-    setPinnedIdx((prev) => (prev === idx ? null : idx));
-  }
-
-  function handleChartKeyDown(e: KeyboardEvent<SVGSVGElement>) {
+  function handleKeyDown(e: KeyboardEvent<SVGSVGElement>) {
     if (nYears === 0) return;
-    const current = activeIdx ?? nYears - 1;
-    if (e.key === 'ArrowLeft') {
+    const current = safeActiveIdx ?? nYears - 1;
+    let next: number | null = null;
+    if (e.key === 'ArrowLeft') next = Math.max(0, current - 1);
+    else if (e.key === 'ArrowRight') next = Math.min(nYears - 1, current + 1);
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = nYears - 1;
+    else if (e.key === 'Escape') {
+      setActiveIdx(null);
+      return;
+    }
+    if (next !== null) {
       e.preventDefault();
-      setPinnedIdx(Math.max(0, current - 1));
-    } else if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      setPinnedIdx(Math.min(nYears - 1, current + 1));
-    } else if (e.key === 'Home') {
-      e.preventDefault();
-      setPinnedIdx(0);
-    } else if (e.key === 'End') {
-      e.preventDefault();
-      setPinnedIdx(nYears - 1);
+      setActiveIdx(next);
     }
   }
-
-  // Datos de inspección para el año activo (crosshair)
-  const inspectedData = useMemo(() => {
-    if (activeIdx === null || activeIdx >= nYears) return null;
-    const year = years[activeIdx];
-    const rows = series
-      .map((s) => {
-        const pt = s.points[activeIdx];
-        return {
-          key: s.key,
-          label: s.label,
-          color: s.color,
-          value: pt?.value ?? null,
-          indexedValue: pt?.indexedValue ?? null,
-          yoyPct: pt?.yoyPct ?? null,
-          sharePct: pt?.sharePct ?? null,
-        };
-      })
-      .filter((r) => r.value !== null)
-      .sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
-
-    const totalPt = view.totalPoints[activeIdx] ?? null;
-    return {
-      year,
-      rows,
-      totalPt,
-      isPinned: safePinnedIdx === activeIdx && safeHoverIdx === null,
-    };
-  }, [activeIdx, nYears, years, series, view.totalPoints, safePinnedIdx, safeHoverIdx]);
 
   if (nYears === 0 || series.length === 0) {
     return (
       <div className="cnmc-chart-empty">
-        <p>No hay registros disponibles para esta combinación de parámetro, mercado y rango anual.</p>
+        No hay datos para esta combinación de métrica, mercado y años.
       </div>
     );
   }
 
-  const slotWidth = plotWidth / Math.max(1, nYears);
-  const groupedBarSlot = slotWidth * 0.78;
-  const groupedBarWidth = Math.min(
-    34,
-    Math.max(4, groupedBarSlot / Math.max(1, series.length) - 1.5),
-  );
-  const stackedBarWidth = Math.min(44, Math.max(8, slotWidth * 0.62));
+  const barWidth = Math.max(2, Math.min(band * 0.68, 40));
 
-  const totalLinePath =
-    showTotalLine && (chartMode === 'line' || chartMode === 'indexed')
-      ? buildSegmentedPath(
-          view.totalPoints.map((pt, yi) => {
-            const v = chartMode === 'indexed' ? pt.indexedValue : pt.value;
-            return {
-              x: xForIndex(yi),
-              y: v !== null ? yForValue(v) : null,
-            };
-          }),
-        )
-      : '';
+  const tooltip = (() => {
+    if (safeActiveIdx === null) return null;
+    const rows = series
+      .map((s) => ({
+        key: s.key,
+        label: s.label,
+        color: s.color,
+        value: s.points[safeActiveIdx]?.value ?? null,
+      }))
+      .filter((r): r is typeof r & { value: number } => r.value !== null)
+      .sort((a, b) => b.value - a.value);
+    const sum = rows.reduce((acc, r) => acc + r.value, 0);
+    const x = xFor(safeActiveIdx);
+    const flip = x > width * 0.6;
+    return { rows, sum, x, flip, year: years[safeActiveIdx] };
+  })();
 
   return (
-    <div className="cnmc-chart-shell">
-      <div ref={containerRef} className="cnmc-chart-canvas-wrap">
-        <svg
-          id="cnmc-annual-chart-svg"
-          className="cnmc-chart-svg"
-          viewBox={`0 0 ${chartWidth} ${CHART_HEIGHT}`}
-          width="100%"
-          height={CHART_HEIGHT}
-          role="img"
-          tabIndex={0}
-          aria-label={`Gráfica anual interactiva de ${view.metric.label} entre ${view.fromYear} y ${view.toYear}. Usa las flechas izquierda y derecha para recorrer los años.`}
-          onPointerMove={handlePointerMove}
-          onPointerLeave={handlePointerLeave}
-          onPointerDown={handleChartClick}
-          onKeyDown={handleChartKeyDown}
-        >
-          {/* Rejilla horizontal y eje Y */}
-          <g className="cnmc-grid-group" aria-hidden="true">
-            {yScaleData.ticks.map((tick) => {
-              const y = yForValue(tick);
-              return (
-                <g key={tick}>
-                  <line
-                    x1={leftMargin}
-                    x2={chartWidth - MARGIN_RIGHT}
-                    y1={y}
-                    y2={y}
-                    className={
-                      tick === 0 ? 'cnmc-axis-baseline' : 'cnmc-grid-line'
-                    }
-                  />
-                  <text
-                    x={leftMargin - 10}
-                    y={y + 4}
-                    textAnchor="end"
-                    className="cnmc-axis-label mono"
-                  >
-                    {formatCnmcAxisTick(tick, view.metric.key, chartMode)}
-                  </text>
-                </g>
-              );
-            })}
-
-            {/* Línea de referencia Base 100 */}
-            {chartMode === 'indexed' && yScaleData.max >= 100 && (
-              <g>
+    <div ref={wrapRef} className="cnmc-chart-wrap">
+      <svg
+        id="cnmc-annual-chart-svg"
+        className="cnmc-chart-svg"
+        viewBox={`0 0 ${width} ${height}`}
+        width="100%"
+        height={height}
+        role="img"
+        tabIndex={0}
+        aria-label={`Gráfica de ${view.metric.label} entre ${view.fromYear} y ${view.toYear}. Usa las flechas izquierda y derecha para recorrer los años.`}
+        onPointerMove={handlePointer}
+        onPointerDown={handlePointer}
+        onPointerLeave={() => setActiveIdx(null)}
+        onBlur={() => setActiveIdx(null)}
+        onKeyDown={handleKeyDown}
+      >
+        <g aria-hidden="true">
+          {scale.ticks.map((tick, i) => {
+            const y = yFor(tick);
+            return (
+              <g key={tick}>
                 <line
-                  x1={leftMargin}
-                  x2={chartWidth - MARGIN_RIGHT}
-                  y1={yForValue(100)}
-                  y2={yForValue(100)}
-                  className="cnmc-base100-line"
+                  x1={marginLeft}
+                  x2={width - MARGIN_RIGHT}
+                  y1={y}
+                  y2={y}
+                  className={tick === 0 ? 'cnmc-axis-zero' : 'cnmc-grid-line'}
                 />
                 <text
-                  x={chartWidth - MARGIN_RIGHT - 4}
-                  y={yForValue(100) - 6}
+                  x={marginLeft - 8}
+                  y={y + 4}
                   textAnchor="end"
-                  className="cnmc-base100-label mono"
+                  className="cnmc-axis-label"
                 >
-                  Base 100
+                  {tickLabels[i]}
                 </text>
               </g>
-            )}
-          </g>
+            );
+          })}
+          {years.map((year, i) =>
+            (nYears - 1 - i) % xTickStep === 0 ? (
+              <text
+                key={year}
+                x={xFor(i)}
+                y={height - 7}
+                textAnchor="middle"
+                className="cnmc-axis-label"
+              >
+                {year}
+              </text>
+            ) : null,
+          )}
+        </g>
 
-          {/* Etiquetas de años (Eje X) */}
-          <g className="cnmc-xaxis-group" aria-hidden="true">
-            {xTickIndices.map((idx) => {
-              const x = xForIndex(idx);
-              const isSelected = activeIdx === idx;
+        {safeActiveIdx !== null &&
+          (isBar ? (
+            <rect
+              x={xFor(safeActiveIdx) - band / 2}
+              y={MARGIN_TOP}
+              width={band}
+              height={plotHeight}
+              className="cnmc-hover-band"
+              aria-hidden="true"
+            />
+          ) : (
+            <line
+              x1={xFor(safeActiveIdx)}
+              x2={xFor(safeActiveIdx)}
+              y1={MARGIN_TOP}
+              y2={MARGIN_TOP + plotHeight}
+              className="cnmc-hover-line"
+              aria-hidden="true"
+            />
+          ))}
+
+        {isBar
+          ? years.map((year, yi) => {
+              let acc = 0;
               return (
-                <text
-                  key={years[idx]}
-                  x={x}
-                  y={CHART_HEIGHT - 12}
-                  textAnchor="middle"
-                  className={`cnmc-axis-label mono${isSelected ? ' is-highlighted' : ''}`}
-                >
-                  {years[idx]}
-                </text>
+                <g key={year}>
+                  {series.map((s) => {
+                    const v = s.points[yi]?.value;
+                    if (v === null || v === undefined || v <= 0) return null;
+                    const yTop = yFor(acc + v);
+                    const yBottom = yFor(acc);
+                    acc += v;
+                    return (
+                      <rect
+                        key={s.key}
+                        x={xFor(yi) - barWidth / 2}
+                        y={yTop}
+                        width={barWidth}
+                        height={Math.max(0.5, yBottom - yTop)}
+                        fill={s.color}
+                      />
+                    );
+                  })}
+                </g>
+              );
+            })
+          : [...series].reverse().map((s) => {
+              let d = '';
+              const dots: Array<{ x: number; y: number }> = [];
+              s.points.forEach((pt, i) => {
+                if (pt.value === null) return;
+                const prev = i > 0 ? s.points[i - 1]?.value : null;
+                const next = i < nYears - 1 ? s.points[i + 1]?.value : null;
+                const x = xFor(i);
+                const y = yFor(pt.value);
+                d += `${prev !== null && prev !== undefined ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)} `;
+                if (
+                  (prev === null || prev === undefined) &&
+                  (next === null || next === undefined)
+                ) {
+                  dots.push({ x, y });
+                }
+              });
+              return (
+                <g key={s.key}>
+                  {d && (
+                    <path
+                      d={d.trim()}
+                      fill="none"
+                      stroke={s.color}
+                      strokeWidth={2}
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                  )}
+                  {dots.map((p) => (
+                    <circle key={p.x} cx={p.x} cy={p.y} r={3} fill={s.color} />
+                  ))}
+                </g>
               );
             })}
-          </g>
 
-          {/* Modo Área Apilada */}
-          {chartMode === 'area' && (
-            <g className="cnmc-areas-group">
-              {stackedAreas.map((layer) => (
-                <g key={layer.series.key}>
-                  <path
-                    d={layer.path}
-                    fill={layer.series.color}
-                    fillOpacity={0.28}
-                  />
-                  <path
-                    d={layer.topLine}
-                    fill="none"
-                    stroke={layer.series.color}
-                    strokeWidth={1.75}
-                    strokeLinejoin="round"
-                  />
-                </g>
-              ))}
-            </g>
-          )}
-
-          {/* Modo Barras (Agrupadas o Apiladas si hay muchas series/años) */}
-          {chartMode === 'bar' && (
-            <g className="cnmc-bars-group">
-              {years.map((year, yi) => {
-                const centerX = xForIndex(yi);
-                const isActiveCol = activeIdx === yi;
-                if (useStackedBars) {
-                  let acc = 0;
-                  return (
-                    <g key={year} opacity={activeIdx === null || isActiveCol ? 1 : 0.72}>
-                      {series.map((s) => {
-                        const val = Math.max(0, s.points[yi]?.value ?? 0);
-                        if (val <= 0) return null;
-                        const yTop = yForValue(acc + val);
-                        const yBottom = yForValue(acc);
-                        acc += val;
-                        const h = Math.max(1, yBottom - yTop);
-                        return (
-                          <rect
-                            key={s.key}
-                            x={centerX - stackedBarWidth / 2}
-                            y={yTop}
-                            width={stackedBarWidth}
-                            height={h}
-                            fill={s.color}
-                            rx={1.5}
-                          />
-                        );
-                      })}
-                    </g>
-                  );
-                }
-
-                const totalGroupWidth = series.length * (groupedBarWidth + 1.5) - 1.5;
-                const startX = centerX - totalGroupWidth / 2;
-                return (
-                  <g key={year} opacity={activeIdx === null || isActiveCol ? 1 : 0.76}>
-                    {series.map((s, si) => {
-                      const val = s.points[yi]?.value;
-                      if (val === null || val === undefined || val <= 0) return null;
-                      const yTop = yForValue(val);
-                      const yBottom = yForValue(0);
-                      const h = Math.max(1.5, yBottom - yTop);
-                      return (
-                        <rect
-                          key={s.key}
-                          x={startX + si * (groupedBarWidth + 1.5)}
-                          y={yTop}
-                          width={groupedBarWidth}
-                          height={h}
-                          fill={s.color}
-                          rx={2}
-                        />
-                      );
-                    })}
-                  </g>
-                );
-              })}
-            </g>
-          )}
-
-          {/* Modo Líneas e Índice Base 100 */}
-          {(chartMode === 'line' || chartMode === 'indexed') && (
-            <g className="cnmc-lines-group">
-              {totalLinePath && (
-                <path
-                  d={totalLinePath}
-                  fill="none"
-                  className="cnmc-total-line"
-                  strokeWidth={2}
-                  strokeDasharray="6 4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              )}
-
-              {series.map((s: CnmcChartSeries) => {
-                const coords = s.points.map((pt, yi) => {
-                  const v = chartMode === 'indexed' ? pt.indexedValue : pt.value;
-                  return {
-                    x: xForIndex(yi),
-                    y: v !== null ? yForValue(v) : null,
-                    raw: v,
-                  };
-                });
-                const d = buildSegmentedPath(coords);
-                const validCoords = coords.filter((c) => c.y !== null);
-
-                return (
-                  <g key={s.key}>
-                    {d && (
-                      <path
-                        d={d}
-                        fill="none"
-                        stroke={s.color}
-                        strokeWidth={2.35}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    )}
-                    {/* Mostrar puntos discretos cuando hay 1 solo punto aislado o pocos años */}
-                    {(validCoords.length === 1 || nYears <= 12) &&
-                      validCoords.map((pt, idx) => (
-                        <circle
-                          key={idx}
-                          cx={pt.x}
-                          cy={pt.y!}
-                          r={validCoords.length === 1 ? 4.5 : 3}
-                          fill={s.color}
-                          stroke="var(--bg-surface)"
-                          strokeWidth={1.5}
-                        />
-                      ))}
-                  </g>
-                );
-              })}
-            </g>
-          )}
-
-          {/* Crosshair interactivo del año activo */}
-          {activeIdx !== null && (
-            <g className="cnmc-crosshair-group" aria-hidden="true">
-              <line
-                x1={xForIndex(activeIdx)}
-                x2={xForIndex(activeIdx)}
-                y1={MARGIN_TOP}
-                y2={MARGIN_TOP + plotHeight}
-                className="cnmc-crosshair-line"
+        {!isBar &&
+          safeActiveIdx !== null &&
+          series.map((s) => {
+            const v = s.points[safeActiveIdx]?.value;
+            if (v === null || v === undefined) return null;
+            return (
+              <circle
+                key={s.key}
+                cx={xFor(safeActiveIdx)}
+                cy={yFor(v)}
+                r={4}
+                fill={s.color}
+                className="cnmc-hover-dot"
+                aria-hidden="true"
               />
-              {(chartMode === 'line' || chartMode === 'indexed') &&
-                series.map((s) => {
-                  const pt = s.points[activeIdx];
-                  const v =
-                    chartMode === 'indexed' ? pt?.indexedValue : pt?.value;
-                  if (v === null || v === undefined) return null;
-                  return (
-                    <circle
-                      key={s.key}
-                      cx={xForIndex(activeIdx)}
-                      cy={yForValue(v)}
-                      r={5}
-                      fill={s.color}
-                      stroke="var(--bg-surface)"
-                      strokeWidth={2.2}
-                    />
-                  );
-                })}
-              {showTotalLine &&
-                (chartMode === 'line' || chartMode === 'indexed') && (() => {
-                  const pt = view.totalPoints[activeIdx];
-                  const v =
-                    chartMode === 'indexed' ? pt?.indexedValue : pt?.value;
-                  if (v === null || v === undefined) return null;
-                  return (
-                    <circle
-                      cx={xForIndex(activeIdx)}
-                      cy={yForValue(v)}
-                      r={4.5}
-                      className="cnmc-total-dot"
-                    />
-                  );
-                })()}
-            </g>
-          )}
-        </svg>
-      </div>
+            );
+          })}
+      </svg>
 
-      {/* Panel de inspección sincronizado del año bajo cursor o fijado */}
-      {inspectedData && (
+      {tooltip && (
         <div
-          id="cnmc-chart-inspector"
-          className="cnmc-inspector-bar"
-          aria-live="polite"
+          className="cnmc-tooltip"
+          role="status"
+          style={
+            tooltip.flip
+              ? { right: `${width - tooltip.x + 14}px` }
+              : { left: `${tooltip.x + 14}px` }
+          }
         >
-          <div className="cnmc-inspector-head">
-            <div className="cnmc-inspector-year-group">
-              <span className="cnmc-inspector-year mono">{inspectedData.year}</span>
-              <span className="cnmc-inspector-hint">
-                {inspectedData.isPinned
-                  ? 'Año fijado · Pulsa de nuevo o mueve el puntero para cambiar'
-                  : 'Pasa el cursor o pulsa sobre cualquier año para fijar el detalle'}
+          <strong className="cnmc-tooltip-year">{tooltip.year}</strong>
+          {tooltip.rows.length === 0 && (
+            <span className="cnmc-tooltip-empty">Sin datos este año</span>
+          )}
+          {tooltip.rows.slice(0, TOOLTIP_MAX_ROWS).map((row) => (
+            <span key={row.key} className="cnmc-tooltip-row">
+              <span
+                className="cnmc-dot"
+                style={{ backgroundColor: row.color }}
+                aria-hidden="true"
+              />
+              <span className="cnmc-tooltip-name">{row.label}</span>
+              <span className="cnmc-tooltip-val">
+                {formatCnmcValueCompact(row.value, metricKey)}
               </span>
-            </div>
-            {inspectedData.totalPt && inspectedData.totalPt.value !== null && (
-              <div className="cnmc-inspector-total mono">
-                <span className="cnmc-inspector-total-label">Total sector:</span>{' '}
-                <strong>
-                  {formatCnmcValue(
-                    inspectedData.totalPt.value,
-                    view.metric.key,
-                    true,
-                  )}
-                </strong>
-                {inspectedData.totalPt.yoyPct !== null && (
-                  <span
-                    className={`cnmc-delta-chip ${
-                      inspectedData.totalPt.yoyPct > 0
-                        ? 'is-up'
-                        : inspectedData.totalPt.yoyPct < 0
-                          ? 'is-down'
-                          : ''
-                    }`}
-                  >
-                    {formatCnmcDeltaPct(inspectedData.totalPt.yoyPct)} YoY
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="cnmc-inspector-grid">
-            {inspectedData.rows.map((row) => (
-              <button
-                key={row.key}
-                type="button"
-                className="cnmc-inspector-item"
-                onClick={() => onToggleSeries(row.key)}
-                title={`Ocultar o alternar ${row.label}`}
-              >
-                <span className="cnmc-inspector-item-top">
-                  <span
-                    className="cnmc-series-dot"
-                    style={{ backgroundColor: row.color }}
-                    aria-hidden="true"
-                  />
-                  <span className="cnmc-inspector-item-name">{row.label}</span>
-                </span>
-                <span className="cnmc-inspector-item-val mono">
-                  {chartMode === 'indexed' && row.indexedValue !== null
-                    ? `${row.indexedValue.toLocaleString('es-ES', {
-                        minimumFractionDigits: 1,
-                        maximumFractionDigits: 1,
-                      })} pts`
-                    : formatCnmcValue(row.value, view.metric.key, true)}
-                </span>
-                <span className="cnmc-inspector-item-meta mono">
-                  {row.sharePct !== null && (
-                    <span>{formatCnmcSharePct(row.sharePct)} cuota</span>
-                  )}
-                  {row.yoyPct !== null && (
-                    <span
-                      className={
-                        row.yoyPct > 0
-                          ? 'is-up'
-                          : row.yoyPct < 0
-                            ? 'is-down'
-                            : ''
-                      }
-                    >
-                      {formatCnmcDeltaPct(row.yoyPct)}
-                    </span>
-                  )}
-                </span>
-              </button>
-            ))}
-          </div>
+            </span>
+          ))}
+          {tooltip.rows.length > TOOLTIP_MAX_ROWS && (
+            <span className="cnmc-tooltip-empty">
+              y {tooltip.rows.length - TOOLTIP_MAX_ROWS} más
+            </span>
+          )}
+          {tooltip.rows.length > 1 && (
+            <span className="cnmc-tooltip-row is-sum">
+              <span className="cnmc-tooltip-name">Suma</span>
+              <span className="cnmc-tooltip-val">
+                {formatCnmcValueCompact(tooltip.sum, metricKey)}
+              </span>
+            </span>
+          )}
         </div>
       )}
     </div>

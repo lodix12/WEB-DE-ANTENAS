@@ -258,8 +258,8 @@ describe('Modo Versión Móvil / Ordenador de Sobremesa (switch en menú de Secc
     expect(unico5gCssRawSource).toContain("html[data-view-mode='mobile'] .unico-checkbox-grid");
     expect(unico5gCssRawSource).toContain("html[data-view-mode='desktop'] .unico-checkbox-grid");
 
-    expect(cnmcCssRawSource).toContain("html[data-view-mode='mobile'] .cnmc-kpi-grid");
-    expect(cnmcCssRawSource).toContain("html[data-view-mode='desktop'] .cnmc-kpi-grid");
+    expect(cnmcCssRawSource).toContain("html[data-view-mode='mobile'] .cnmc-layout");
+    expect(cnmcCssRawSource).toContain("html[data-view-mode='desktop'] .cnmc-layout");
   });
 
   it('conecta isMobileView desde MapaView hacia FilterPanel para cerrar correctamente el panel en modo forzado', () => {

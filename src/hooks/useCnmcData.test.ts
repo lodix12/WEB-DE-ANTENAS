@@ -28,6 +28,7 @@ import {
   buildCnmcJsonExportPayload,
   buildCnmcSeriesView,
   clampYearRange,
+  formatCnmcValueCompact,
   getMetricAvailableYears,
   validateCnmcSearch,
 } from './useCnmcData';
@@ -458,6 +459,16 @@ describe('CNMC respaldo real (public/data/cnmc-anual.json) y motor de agregació
   });
 });
 
+describe('CNMC — formato compacto de la interfaz simplificada', () => {
+  it('redondea M€ a entero con agrupación es-ES, mantiene 1 decimal en importes pequeños y formatea conteos', () => {
+    expect(formatCnmcValueCompact(13898.45, 'ingresos_por_operador')).toBe('13.898 M€');
+    expect(formatCnmcValueCompact(1243.2, 'ingresos_por_operador', false)).toBe('1.243');
+    expect(formatCnmcValueCompact(42.36, 'inversiones_por_operador')).toBe('42,4 M€');
+    expect(formatCnmcValueCompact(63207, 'empleados_por_operador')).toBe('63.207 emp.');
+    expect(formatCnmcValueCompact(null, 'paquetes')).toBe('—');
+  });
+});
+
 describe('CNMC — Renderizado SSR de AppHeader (#nav-tab-cnmc) y CnmcView', () => {
   it('renderiza enlace #nav-tab-cnmc en AppHeader y vista completa CnmcView con controles de año, gráfica SVG y tabla', async () => {
     const dataset = await loadRealFallbackFromDisk();
@@ -515,15 +526,18 @@ describe('CNMC — Renderizado SSR de AppHeader (#nav-tab-cnmc) y CnmcView', () 
       'Datos anuales CNMC en directo desde la API CKAN',
     );
     expect(cnmcTabMatch?.[0]).not.toContain('>2025<');
-    expect(html).toContain('CNMC · Telecomunicaciones Anual');
-    expect(html).toContain('API CNMC en directo');
+    expect(html).toContain('Datos del sector · CNMC');
+    expect(html).toContain('id="cnmc-main-card"');
     expect(html).toContain('id="cnmc-year-from"');
     expect(html).toContain('id="cnmc-year-to"');
     expect(html).toContain('id="cnmc-annual-chart-svg"');
     expect(html).toContain('id="cnmc-metric-tab-ingresos_por_operador"');
     expect(html).toContain('id="cnmc-metric-tab-paquetes"');
-    expect(html).toContain('id="cnmc-api-details"');
-    expect(html).not.toContain('id="cnmc-fallback-banner"');
+    expect(html).toContain('id="cnmc-chart-mode-line"');
+    expect(html).toContain('id="cnmc-chart-mode-bar"');
+    expect(html).toContain('id="cnmc-export-csv"');
+    expect(html).toContain('Ver tabla');
+    expect(html).not.toContain('id="cnmc-fallback-note"');
   });
 
   it('muestra el aviso no bloqueante de respaldo cuando CNMC no responde y se sirve el JSON estático', async () => {
@@ -568,8 +582,9 @@ describe('CNMC — Renderizado SSR de AppHeader (#nav-tab-cnmc) y CnmcView', () 
       ),
     );
 
-    expect(html).toContain('id="cnmc-fallback-banner"');
-    expect(html).toContain('Respaldo estático (CNMC sin respuesta)');
+    expect(html).toContain('id="cnmc-fallback-note"');
+    expect(html).toContain('Copia de respaldo');
+    expect(html).toContain('id="cnmc-retry-live-btn"');
     expect(html).toContain('id="cnmc-annual-chart-svg"');
   });
 

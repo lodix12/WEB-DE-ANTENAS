@@ -122,19 +122,24 @@ export const CNMC_MARKET_OPTIONS: ReadonlyArray<{
   id: CnmcMarketFilter;
   label: string;
 }> = [
-  { id: 'all', label: 'Total (Minorista + Mayorista)' },
-  { id: 'minorista', label: 'Servicio minorista' },
-  { id: 'mayorista', label: 'Servicio mayorista' },
+  { id: 'all', label: 'Total' },
+  { id: 'minorista', label: 'Minorista' },
+  { id: 'mayorista', label: 'Mayorista' },
 ] as const;
 
+/**
+ * Modos de gráfica expuestos en la interfaz simplificada.
+ * 'area' e 'indexed' siguen siendo valores válidos en la URL por compatibilidad,
+ * pero la vista los representa como líneas.
+ */
+export type CnmcVisibleChartMode = Extract<CnmcChartMode, 'line' | 'bar'>;
+
 export const CNMC_CHART_MODE_OPTIONS: ReadonlyArray<{
-  id: CnmcChartMode;
+  id: CnmcVisibleChartMode;
   label: string;
 }> = [
   { id: 'line', label: 'Líneas' },
-  { id: 'area', label: 'Área apilada' },
   { id: 'bar', label: 'Barras' },
-  { id: 'indexed', label: 'Base 100' },
 ] as const;
 
 export interface CnmcRawRecord {

@@ -493,6 +493,24 @@ export function formatCnmcValue(
   return withUnit ? `${formatted} ${def.unitShort}` : formatted;
 }
 
+/**
+ * Formato compacto para la interfaz: importes en M€ redondeados a entero
+ * (1 decimal por debajo de 100) y conteos enteros, con agrupación es-ES.
+ */
+export function formatCnmcValueCompact(
+  value: number | null,
+  metricKey: CnmcMetricKey,
+  withUnit = true,
+): string {
+  if (value === null || !Number.isFinite(value)) return '—';
+  const def = CNMC_METRIC_META[metricKey];
+  const formatted =
+    def.decimals > 0 && Math.abs(value) < 100
+      ? ES_DEC1_FORMAT.format(value)
+      : ES_INT_FORMAT.format(Math.round(value));
+  return withUnit ? `${formatted} ${def.unitShort}` : formatted;
+}
+
 export function formatCnmcAxisTick(
   value: number,
   metricKey: CnmcMetricKey,
