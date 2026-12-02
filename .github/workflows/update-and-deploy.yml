@@ -30,7 +30,7 @@ on:
         type: boolean
         default: true
       max_band_rps:
-        description: 'Control RPS hacia MINETUR (auto: AIMD 22->90; 85: AIMD 22->85; 75/60: tope fijo rollback)'
+        description: 'Control RPS hacia MINETUR (auto: AIMD 60->90; 85: AIMD 60->85; 75/60: tope fijo rollback)'
         required: false
         type: choice
         default: 'auto'
@@ -141,7 +141,7 @@ jobs:
             --output public/data/antenas.json \
             --scan-mode "$SCAN_MODE" \
             --delay 0.0 \
-            --workers 24 \
+            --workers 18 \
             --max-census-rps 25 \
             --census-workers 8 \
             --preserve-from public/data/antenas.json \
@@ -489,7 +489,7 @@ jobs:
             --output public/data/antenas.json \
             --scan-mode "$SCAN_MODE" \
             --delay 0.0 \
-            --workers 24 \
+            --workers 18 \
             --max-census-rps 25 \
             --max-band-seconds 18000 \
             --rescan-since "$SCAN_STARTED_AT" \

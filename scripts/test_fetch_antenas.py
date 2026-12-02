@@ -4885,11 +4885,11 @@ class FetchAntenasUnitTests(unittest.TestCase):
     ) -> None:
         # 1) Valores por defecto seguros en CLI
         default_args = fa.parse_args([])
-        self.assertEqual(default_args.workers, 24)
+        self.assertEqual(default_args.workers, 18)
         self.assertEqual(default_args.delay, 0.0)
         self.assertEqual(default_args.max_band_rps, 90.0)
         self.assertEqual(default_args.max_census_rps, 25.0)
-        self.assertEqual(default_args.aimd_start_rps, 22.0)
+        self.assertEqual(default_args.aimd_start_rps, 60.0)
         self.assertEqual(default_args.aimd_min_rps, 20.0)
         self.assertFalse(default_args.disable_aimd)
 
@@ -8750,7 +8750,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
         self.assertIn("--interval 60", p1_block)
         self.assertNotIn("--interval 30", p1_block)
         self.assertNotIn("--interval 15", p1_block)
-        self.assertIn("--workers 24", p1_block)
+        self.assertIn("--workers 18", p1_block)
         self.assertIn("--delay 0.0", p1_block)
         self.assertIn("--max-census-rps 25", p1_block)
         self.assertIn("--disable-aimd", p1_block)
@@ -9770,7 +9770,70 @@ class FetchAntenasUnitTests(unittest.TestCase):
         enr_auto = fa.BandEnricher(delay_seconds=0.0)
         self.assertTrue(enr_auto.get_aimd_stats()["aimdEnabled"])
         self.assertEqual(enr_auto.max_requests_per_second, 90.0)
-        self.assertEqual(enr_auto.get_aimd_stats()["aimdStartRps"], 22.0)
+        self.assertEqual(enr_auto.get_aimd_stats()["aimdStartRps"], 60.0)
+
+    def test_keepalive_connection_handoff_reuses_warm_sockets_and_skips_cold_stagger(
+        self,
+    ) -> None:
+        accepted_sockets: set[tuple[str, int]] = set()
+        seen_cookies: list[str] = []
+
+        class _WarmHandoffHandler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+                return None
+
+            def do_GET(self) -> None:  # noqa: N802
+                accepted_sockets.add(self.client_address)
+                seen_cookies.append(str(self.headers.get("Cookie") or ""))
+                body = b'{"ok":true}'
+                self.send_response(200)
+                if not self.headers.get("Cookie"):
+                    self.send_header("Set-Cookie", "JSESSIONID=WARM123; Path=/; HttpOnly")
+                self.send_header("Connection", "keep-alive")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _WarmHandoffHandler)
+        port = server.server_address[1]
+        srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        srv_thread.start()
+        census_client = fa._ThreadLocalKeepAliveClient(connect_stagger_seconds=0.50)
+        bands_client = fa._ThreadLocalKeepAliveClient(connect_stagger_seconds=0.50)
+        try:
+            url = f"http://127.0.0.1:{port}/VCTEL/test"
+            census_client.fetch_bytes(url, headers={"User-Agent": "Test/1.0"}, timeout=20.0)
+            self.assertEqual(len(accepted_sockets), 1)
+
+            handed = census_client.extract_idle_connections()
+            self.assertEqual(len(handed), 1)
+            self.assertEqual(bands_client.seed_idle_connections(handed), 1)
+
+            with mock.patch.object(
+                bands_client,
+                "_pace_cold_connect",
+                wraps=bands_client._pace_cold_connect,
+            ) as stagger_spy:
+                bands_client.fetch_bytes(
+                    url, headers={"User-Agent": "Test/1.0"}, timeout=10.0
+                )
+                self.assertEqual(stagger_spy.call_count, 0)
+
+            # Reutilizó el mismo socket TCP del censo sin abrir uno nuevo y conservó JSESSIONID
+            self.assertEqual(len(accepted_sockets), 1)
+            self.assertEqual(seen_cookies[-1], "JSESSIONID=WARM123")
+            conn_after = getattr(bands_client._tls, "conn", None)
+            self.assertIsNotNone(conn_after)
+            assert conn_after is not None
+            self.assertEqual(conn_after.timeout, 10.0)
+        finally:
+            census_client.close_all()
+            bands_client.close_all()
+            server.shutdown()
+            server.server_close()
+            srv_thread.join(timeout=3.0)
 
     def test_retry_after_http_date_and_60s_clamp_plus_census_global_rps_cap(self) -> None:
         # 1) _parse_retry_after_seconds: numérico, RFC 7231 HTTP-date UTC, pasado e inválido
@@ -9896,7 +9959,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
         # 5) BandEnricher(delay_seconds=0.0) sin fetch_fn mantiene activo max_requests_per_second=90.0
         enr_zero_delay = fa.BandEnricher(delay_seconds=0.0)
         self.assertEqual(enr_zero_delay.max_requests_per_second, 90.0)
-        self.assertEqual(fa.CONNECT_STAGGER_SECONDS, 0.30)
+        self.assertEqual(fa.CONNECT_STAGGER_SECONDS, 0.50)
 
     def test_presubdivided_census_grid_196_leaves_zero_gaps(self) -> None:
         boxes = fa.build_initial_grid("all")

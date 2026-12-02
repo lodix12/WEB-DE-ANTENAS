@@ -84,14 +84,14 @@ El flujo `.github/workflows/update-and-deploy.yml` **no tiene ningún cron ni es
   - Desde GitHub Actions: **Actions → «Actualizar Censo Infoantenas y Desplegar en GitHub Pages» → Run workflow**.
   - Parámetros principales:
     - `scan_mode`: `rapido` *(por defecto; censo completo + solo antenas nuevas/sin concesiones/cambios de `mergedGids`)* o `completo` *(100% de bandas RF)*.
-    - `max_band_rps`: `auto` *(por defecto; controlador AIMD conservador `22→90 req/s`)*, `85` *(AIMD `22→85 req/s`)*, o `75` / `60` *(tope fijo sin AIMD para rollback inmediato)*.
+    - `max_band_rps`: `auto` *(por defecto; controlador AIMD conservador `60→90 req/s`)*, `85` *(AIMD `60→85 req/s`)*, o `75` / `60` *(tope fijo sin AIMD para rollback inmediato)*.
     - Si el escaneo no detecta cambios semánticos en los datos, omite el `commit`, `push` y redespliegue en GitHub Pages (actualizando igualmente el estado en vivo `scan-status.json`).
   - Desde GitHub CLI:
     ```bash
     # Escaneo forzado rápido (por defecto) contabilizando novedades
     gh workflow run update-and-deploy.yml -f refresh_data=true -f scan_mode=rapido -f record_novedades=true
 
-    # Escaneo forzado completo (100% bandas RF con AIMD auto 22->90 req/s)
+    # Escaneo forzado completo (100% bandas RF con AIMD auto 60->90 req/s)
     gh workflow run update-and-deploy.yml -f refresh_data=true -f scan_mode=completo -f max_band_rps=auto -f record_novedades=true
 
     # Escaneo completo con límite conservador o tope fijo de rollback (85 AIMD, o 75/60 fijo)

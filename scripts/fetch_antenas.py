@@ -60,10 +60,10 @@ ANTENAS_SCHEMA_VERSION = 2
 SERVER_FEATURE_CAP = 1000
 DEFAULT_ZOOM = 7
 DEFAULT_DELAY_SECONDS = 0.0
-DEFAULT_BAND_WORKERS = 24
+DEFAULT_BAND_WORKERS = 18
 DEFAULT_MAX_BAND_RPS = 90.0
 DEFAULT_MAX_CENSUS_RPS = 25.0
-DEFAULT_AIMD_START_RPS = 22.0
+DEFAULT_AIMD_START_RPS = 60.0
 DEFAULT_AIMD_MIN_RPS = 20.0
 DEFAULT_CENSUS_WORKERS = 8
 DEFAULT_ESTIMATED_CENSUS_BOXES = 196
@@ -71,7 +71,7 @@ LIVE_DELTA_CHUNK_CAPACITY = 2000
 MULTI_WORKER_CHECKPOINT_MIN_INTERVAL_S = 180.0
 DEFAULT_BAND_CHECKPOINT_EVERY = 50
 CONNECT_TIMEOUT_CAP_S = 10.0
-CONNECT_STAGGER_SECONDS = 0.30
+CONNECT_STAGGER_SECONDS = 0.50
 MAX_RETRY_AFTER_COOLDOWN_S = 60.0
 ADAPTIVE_LATENCY_HIGH_S = 1.2
 ADAPTIVE_LATENCY_RECOVER_S = 0.6
@@ -950,6 +950,24 @@ class _ThreadLocalKeepAliveClient:
         self._connect_gate_lock = threading.Lock()
         self._rate_gate_lock = threading.Lock()
         self._all_conns: list[http.client.HTTPConnection] = []
+        self._conn_meta: dict[
+            int,
+            tuple[
+                tuple[str, str, int, str],
+                dict[str, str],
+                bool,
+                dict[tuple[str, str, int], str],
+            ],
+        ] = {}
+        self._handoff_pool: deque[
+            tuple[
+                tuple[str, str, int, str],
+                http.client.HTTPConnection,
+                dict[str, str],
+                bool,
+                dict[tuple[str, str, int], str],
+            ]
+        ] = deque()
         self._ssl_ctx: ssl.SSLContext | None = None
         self._proxy_cache: dict[tuple[str, ...], str] = {}
         self._cooldown_until: float = 0.0
@@ -1116,8 +1134,15 @@ class _ThreadLocalKeepAliveClient:
             use_full_url = False
 
         conn._create_connection = _create_ipv4_preferred_socket  # type: ignore[assignment]
+        endpoint_key = (scheme, target_host, target_port, proxy_raw)
         with self._lock:
             self._all_conns.append(conn)
+            self._conn_meta[id(conn)] = (
+                endpoint_key,
+                dict(extra_req_headers),
+                use_full_url,
+                {},
+            )
         return conn, extra_req_headers, use_full_url
 
     def _discard_tls_conn(self) -> None:
@@ -1128,6 +1153,7 @@ class _ThreadLocalKeepAliveClient:
         self._tls.use_full_url = False
         if conn is not None:
             with self._lock:
+                self._conn_meta.pop(id(conn), None)
                 try:
                     self._all_conns.remove(conn)
                 except ValueError:
@@ -1136,6 +1162,146 @@ class _ThreadLocalKeepAliveClient:
                 conn.close()
             except Exception:
                 pass
+
+    def extract_idle_connections(
+        self,
+    ) -> list[
+        tuple[
+            tuple[str, str, int, str],
+            http.client.HTTPConnection,
+            dict[str, str],
+            bool,
+            dict[tuple[str, str, int], str],
+        ]
+    ]:
+        """
+        Extrae las conexiones Keep-Alive abiertas e inactivas (p. ej. al terminar el
+        ThreadPool del censo) para transferirlas en caliente al siguiente pool sin cerrar
+        sockets ni abrir handshakes TLS redundantes.
+        """
+        extracted: list[
+            tuple[
+                tuple[str, str, int, str],
+                http.client.HTTPConnection,
+                dict[str, str],
+                bool,
+                dict[tuple[str, str, int], str],
+            ]
+        ] = []
+        to_close: list[http.client.HTTPConnection] = []
+        seen_ids: set[int] = set()
+        with self._lock:
+            while self._handoff_pool:
+                entry = self._handoff_pool.popleft()
+                cid = id(entry[1])
+                if cid in seen_ids:
+                    continue
+                seen_ids.add(cid)
+                self._conn_meta.pop(cid, None)
+                if getattr(entry[1], "sock", None) is not None:
+                    extracted.append(entry)
+                else:
+                    to_close.append(entry[1])
+            conns = list(self._all_conns)
+            self._all_conns.clear()
+            meta_map = dict(self._conn_meta)
+            self._conn_meta.clear()
+        self._tls.__dict__.clear()
+        for conn in conns:
+            cid = id(conn)
+            if cid in seen_ids:
+                continue
+            seen_ids.add(cid)
+            meta = meta_map.get(cid)
+            if meta is not None and getattr(conn, "sock", None) is not None:
+                endpoint_key, extra_hdrs, use_full_url, cookies = meta
+                extracted.append(
+                    (endpoint_key, conn, dict(extra_hdrs), use_full_url, dict(cookies))
+                )
+            else:
+                to_close.append(conn)
+        for conn in to_close:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        return extracted
+
+    def seed_idle_connections(
+        self,
+        entries: list[
+            tuple[
+                tuple[str, str, int, str],
+                http.client.HTTPConnection,
+                dict[str, str],
+                bool,
+                dict[tuple[str, str, int], str],
+            ]
+        ],
+    ) -> int:
+        """Inyecta conexiones Keep-Alive calientes para reutilizarlas en los primeros hilos."""
+        added = 0
+        with self._lock:
+            for endpoint_key, conn, extra_hdrs, use_full_url, cookies in entries:
+                if getattr(conn, "sock", None) is None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    continue
+                if conn not in self._all_conns:
+                    self._all_conns.append(conn)
+                self._conn_meta[id(conn)] = (
+                    endpoint_key,
+                    dict(extra_hdrs),
+                    use_full_url,
+                    dict(cookies),
+                )
+                self._handoff_pool.append(
+                    (endpoint_key, conn, dict(extra_hdrs), use_full_url, dict(cookies))
+                )
+                added += 1
+        return added
+
+    def _pop_handoff_connection(
+        self,
+        endpoint_key: tuple[str, str, int, str],
+        timeout: float,
+    ) -> tuple[
+        http.client.HTTPConnection,
+        dict[str, str],
+        bool,
+        dict[tuple[str, str, int], str],
+    ] | None:
+        with self._lock:
+            for idx, entry in enumerate(self._handoff_pool):
+                if entry[0] == endpoint_key:
+                    del self._handoff_pool[idx]
+                    _ekey, conn, extra_hdrs, use_full_url, cookies = entry
+                    if getattr(conn, "sock", None) is None:
+                        self._conn_meta.pop(id(conn), None)
+                        try:
+                            self._all_conns.remove(conn)
+                        except ValueError:
+                            pass
+                        continue
+                    try:
+                        conn.timeout = timeout
+                        if conn.sock is not None:
+                            conn.sock.settimeout(timeout)
+                    except OSError:
+                        self._conn_meta.pop(id(conn), None)
+                        try:
+                            self._all_conns.remove(conn)
+                        except ValueError:
+                            pass
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
+                        continue
+                    return conn, dict(extra_hdrs), use_full_url, dict(cookies)
+        return None
 
     def discard_tls_session(self) -> None:
         """Cierra la conexión Keep-Alive y descarta la cookie JSESSIONID del hilo actual."""
@@ -1479,6 +1645,7 @@ class _ThreadLocalKeepAliveClient:
             path_and_query = f"{path_and_query}?{parsed.query}"
 
         proxy_raw = self._resolve_proxy(scheme, target_host)
+        endpoint_key = (scheme, target_host, target_port, proxy_raw)
         conn_key = (scheme, target_host, target_port, proxy_raw, float(timeout))
         cookie_key = (scheme, target_host, target_port)
         host_header = (
@@ -1495,15 +1662,34 @@ class _ThreadLocalKeepAliveClient:
             if not reused:
                 if conn is not None:
                     self._discard_tls_conn()
-                self._pace_cold_connect(target_host, clock_fn)
-                conn, extra_hdrs, use_full_url = self._create_connection(
-                    scheme, target_host, target_port, proxy_raw, timeout
+                handed = (
+                    self._pop_handoff_connection(endpoint_key, timeout)
+                    if not is_fresh_attempt
+                    else None
                 )
-                self._tls.conn = conn
-                self._tls.conn_key = conn_key
-                self._tls.extra_headers = extra_hdrs
-                self._tls.use_full_url = use_full_url
-                reused = False
+                if handed is not None:
+                    conn, extra_hdrs, use_full_url, handed_cookies = handed
+                    self._tls.conn = conn
+                    self._tls.conn_key = conn_key
+                    self._tls.extra_headers = extra_hdrs
+                    self._tls.use_full_url = use_full_url
+                    if handed_cookies:
+                        cookies_map = getattr(self._tls, "cookies", None)
+                        if cookies_map is None:
+                            cookies_map = {}
+                            self._tls.cookies = cookies_map
+                        cookies_map.update(handed_cookies)
+                    reused = True
+                else:
+                    self._pace_cold_connect(target_host, clock_fn)
+                    conn, extra_hdrs, use_full_url = self._create_connection(
+                        scheme, target_host, target_port, proxy_raw, timeout
+                    )
+                    self._tls.conn = conn
+                    self._tls.conn_key = conn_key
+                    self._tls.extra_headers = extra_hdrs
+                    self._tls.use_full_url = use_full_url
+                    reused = False
             else:
                 extra_hdrs = getattr(self._tls, "extra_headers", {})
                 use_full_url = bool(getattr(self._tls, "use_full_url", False))
@@ -1538,6 +1724,10 @@ class _ThreadLocalKeepAliveClient:
                         cookies_map = {}
                         self._tls.cookies = cookies_map
                     cookies_map[cookie_key] = session_cookie
+                    with self._lock:
+                        meta = self._conn_meta.get(id(conn))
+                        if meta is not None:
+                            meta[3][cookie_key] = session_cookie
                 conn_hdr = (resp.getheader("Connection") or "").lower()
                 if resp.will_close or "close" in conn_hdr:
                     self._discard_tls_conn()
@@ -1607,6 +1797,11 @@ class _ThreadLocalKeepAliveClient:
         with self._lock:
             conns = list(self._all_conns)
             self._all_conns.clear()
+            while self._handoff_pool:
+                entry = self._handoff_pool.popleft()
+                if entry[1] not in conns:
+                    conns.append(entry[1])
+            self._conn_meta.clear()
         self._tls.__dict__.clear()
         for c in conns:
             try:
@@ -2308,10 +2503,32 @@ class InfoantenasCrawler:
 
         self.completed_leaf_boxes.update(subdivided_parent_keys)
 
-    def crawl(self, region: str = "all") -> dict[str, Any]:
+    def set_keep_connections_open(self, keep_open: bool) -> None:
+        """Indica si `crawl()` debe conservar las conexiones Keep-Alive abiertas para transferirlas."""
+        self._keep_connections_open = bool(keep_open)
+
+    def extract_idle_connections(self) -> list[Any]:
+        """Extrae las conexiones Keep-Alive calientes del censo para reutilizarlas en bandas."""
+        return self._http_client.extract_idle_connections()
+
+    def close_http_connections(self) -> None:
+        """Cierra cualquier conexión Keep-Alive aún retenida por el crawler."""
+        self._http_client.close_all()
+
+    def crawl(
+        self,
+        region: str = "all",
+        *,
+        keep_connections_open: bool | None = None,
+    ) -> dict[str, Any]:
         if self.checkpoint_path:
             self.load_checkpoint()
 
+        effective_keep_open = (
+            bool(keep_connections_open)
+            if keep_connections_open is not None
+            else bool(getattr(self, "_keep_connections_open", False))
+        )
         initial_boxes = build_initial_grid(region=region)
         logging.info(
             "Iniciando crawl región=%r con %d celdas raíz (zoom=%d, workers=%d, delay=%.3fs, max_rps=%.1f)...",
@@ -2338,7 +2555,8 @@ class InfoantenasCrawler:
             else:
                 self._crawl_parallel(initial_boxes, run_start_ts=run_start_ts)
         finally:
-            self._http_client.close_all()
+            if not effective_keep_open:
+                self._http_client.close_all()
 
         total_duration = round(self.prior_elapsed_seconds + (self._clock() - run_start_ts), 2)
         if self.checkpoint_path:
@@ -7115,6 +7333,7 @@ class BandEnricher:
         eliminaciones_checkpoint_fn: Callable[[list[dict[str, Any]]], None] | None = None,
         live_stream: LiveDeltaStreamWriter | None = None,
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
+        seed_connections: list[Any] | None = None,
         fetch_fn: Callable[[str], str | bytes] | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
         clock_fn: Callable[[], float] = time.monotonic,
@@ -7174,6 +7393,11 @@ class BandEnricher:
             aimd_start_rps=self.aimd_start_rps,
             aimd_min_rps=self.aimd_min_rps,
             aimd_max_rps=self.max_requests_per_second,
+        )
+        self._seeded_connections_count = (
+            self._http_client.seed_idle_connections(seed_connections)
+            if seed_connections
+            else 0
         )
         self._stats_lock = threading.Lock()
         self._worker_tls = threading.local()
@@ -8369,6 +8593,7 @@ class BandEnricher:
         self.last_scanned_antennas = already_scanned_in_cycle + zero_gid_populated
 
         if not pending_indices:
+            self._http_client.close_all()
             self.last_scanned_antennas = total_antenas
             crawl_stats["bandsPopulatedCount"] = populated_count
             crawl_stats["bandRequestsCount"] = 0
@@ -8418,13 +8643,15 @@ class BandEnricher:
             )
 
         logging.info(
-            "Iniciando enriquecimiento de bandas: %d antenas pendientes (%d unidades GID, workers=%d, delay=%.3fs, max_rps=%.1f, aimd=%s)...",
+            "Iniciando enriquecimiento de bandas: %d antenas pendientes (%d unidades GID, workers=%d, delay=%.3fs, max_rps=%.1f, aimd=%s, start_rps=%.1f, warm_conns=%d)...",
             len(pending_indices),
             len(units),
             self.workers,
             self.delay_seconds,
             self.max_requests_per_second,
             not self.disable_aimd and self.max_requests_per_second > 0.0,
+            self.aimd_start_rps,
+            self._seeded_connections_count,
         )
 
         try:
@@ -9588,7 +9815,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--workers",
         type=int,
         default=DEFAULT_BAND_WORKERS,
-        help="Hilos concurrentes Keep-Alive para detalleEstacion.do (por defecto 24).",
+        help="Hilos concurrentes Keep-Alive para detalleEstacion.do (por defecto 18).",
     )
     parser.add_argument(
         "--max-band-rps",
@@ -9600,7 +9827,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--aimd-start-rps",
         type=float,
         default=DEFAULT_AIMD_START_RPS,
-        help="Velocidad inicial AIMD en req/s para arranque suave hacia detalleEstacion.do (por defecto 22.0).",
+        help="Velocidad inicial AIMD en req/s para arranque suave hacia detalleEstacion.do (por defecto 60.0).",
     )
     parser.add_argument(
         "--aimd-min-rps",
@@ -11018,208 +11245,221 @@ def main(argv: list[str] | None = None) -> int:
         live_stream=live_stream,
         progress_callback=progress_cb,
     )
-    dataset = crawler.crawl(region=args.region)
+    if args.fetch_bands and callable(getattr(crawler, "set_keep_connections_open", None)):
+        crawler.set_keep_connections_open(True)
 
-    is_full_national_crawl = args.region == "all" and not bool(
-        dataset["crawlStats"].get("isPartialSeed")
-    )
-    if (
-        is_full_national_crawl
-        and prior_index is not None
-        and isinstance(prior_index.get("records"), list)
-    ):
-        prior_count = len(prior_index["records"])
-        current_count = len(dataset["antenas"])
-        if prior_count >= MIN_PRIOR_ANTENNAS_FOR_DROP_GUARD and current_count < int(
-            prior_count * (1.0 - MAX_SAFE_CENSUS_DROP_RATIO)
+    try:
+        dataset = crawler.crawl(region=args.region)
+
+        is_full_national_crawl = args.region == "all" and not bool(
+            dataset["crawlStats"].get("isPartialSeed")
+        )
+        if (
+            is_full_national_crawl
+            and prior_index is not None
+            and isinstance(prior_index.get("records"), list)
         ):
-            logging.error(
-                "Caída anómala del censo nacional (%d -> %d antenas; caída > %.0f%%). "
-                "Se aborta sin sobrescribir %s para evitar borrados falsos por fallo de MINETUR.",
-                prior_count,
-                current_count,
-                MAX_SAFE_CENSUS_DROP_RATIO * 100.0,
-                output_path,
-            )
-            return 1
-
-    detected_ant_eliminaciones, removed_antenna_ids = (
-        diff_removed_antennas(
-            dataset["antenas"],
-            prior_index,
-            scanned_at_iso=dataset["updatedAt"],
-        )
-        if (is_full_national_crawl and prior_index is not None)
-        else ([], set())
-    )
-    if (
-        is_full_national_crawl
-        and prior_index is not None
-        and removed_antenna_ids
-        and callable(getattr(crawler, "verify_missing_antennas", None))
-    ):
-        prior_by_id = prior_index.get("by_id") or {}
-        candidate_missing_records = [
-            prior_by_id[rid]
-            for rid in sorted(removed_antenna_ids)
-            if rid in prior_by_id
-        ]
-        if candidate_missing_records:
-            restored_missing, _confirmed_removed_ids = crawler.verify_missing_antennas(
-                candidate_missing_records
-            )
-            if hasattr(crawler, "requests_count"):
-                dataset["crawlStats"]["requestsCount"] = crawler.requests_count
-            if restored_missing:
-                merged_records = list(dataset["antenas"]) + restored_missing
-                crawl_stats_copy = dict(dataset["crawlStats"])
-                dataset = build_dataset(
-                    merged_records,
-                    crawl_stats=crawl_stats_copy,
-                    updated_at=dataset["updatedAt"],
-                    prior_index=prior_index,
-                )
-                detected_ant_eliminaciones, removed_antenna_ids = diff_removed_antennas(
-                    dataset["antenas"],
-                    prior_index,
-                    scanned_at_iso=dataset["updatedAt"],
-                )
-
-    detected_ant_novedades, new_antenna_ids = (
-        diff_new_antennas(
-            dataset["antenas"],
-            prior_index,
-            scanned_at_iso=dataset["updatedAt"],
-        )
-        if prior_index is not None
-        else ([], set())
-    )
-
-    if prior_dataset is not None:
-        restored = preserve_bands_in_records(
-            dataset["antenas"],
-            prior_index if prior_index is not None else prior_dataset,
-        )
-        dataset["crawlStats"]["bandsPopulatedCount"] = count_bands_populated(
-            dataset["antenas"]
-        )
-        prior_band_reqs = (prior_dataset.get("crawlStats") or {}).get("bandRequestsCount")
-        if prior_band_reqs is not None and not args.fetch_bands:
-            dataset["crawlStats"]["bandRequestsCount"] = int(prior_band_reqs)
-        logging.info(
-            "Preservadas bandas previas de %d antenas desde %s (antenas nuevas=%d, antenas eliminadas=%d).",
-            restored,
-            preserve_path,
-            len(new_antenna_ids),
-            len(removed_antenna_ids),
-        )
-
-    if live_stream is not None and prior_index is not None:
-        canonical_new_antennas = [
-            rec for rec in dataset["antenas"] if rec["id"] in new_antenna_ids
-        ]
-        reconciled = live_stream.reconcile_post_census_new_antennas(
-            canonical_new_antennas,
-            [] if args.skip_novedades else detected_ant_novedades,
-        )
-        recorded_removals = False
-        if removed_antenna_ids or detected_ant_eliminaciones:
-            recorded_removals = live_stream.record_removed_antennas(
-                removed_antenna_ids,
-                [] if args.skip_novedades else detected_ant_eliminaciones,
-            )
-        if (reconciled or recorded_removals) and progress_cb is not None:
-            census_dur = max(0.001, float(dataset["crawlStats"].get("durationSeconds") or 1.0))
-            census_rps = round(
-                int(dataset["crawlStats"].get("requestsCount") or 0) / census_dur, 2
-            )
-            progress_cb(
-                {
-                    "phase": "censo",
-                    "censusBoxesVisited": dataset["crawlStats"]["gridBoxesVisited"],
-                    "discoveredAntennas": dataset["total"],
-                    "totalAntennas": dataset["total"],
-                    "requestsPerSecond": census_rps,
-                }
-            )
-
-    full_crawl_scan_id = str(args.scan_id or "").strip()
-    if not full_crawl_scan_id and not args.skip_novedades:
-        full_crawl_scan_id = f"scan-{_normalize_iso_utc(dataset['updatedAt'])}"
-        if args.novedades_output:
-            prev_nov_doc = load_novedades_dataset(args.novedades_output)
-            if (
-                prev_nov_doc is not None
-                and str(prev_nov_doc.get("scanId") or "").strip() == full_crawl_scan_id
+            prior_count = len(prior_index["records"])
+            current_count = len(dataset["antenas"])
+            if prior_count >= MIN_PRIOR_ANTENNAS_FOR_DROP_GUARD and current_count < int(
+                prior_count * (1.0 - MAX_SAFE_CENSUS_DROP_RATIO)
             ):
-                full_crawl_scan_id = (
-                    f"{full_crawl_scan_id}-{int(time.time() * 1000) % 100000}"
+                logging.error(
+                    "Caída anómala del censo nacional (%d -> %d antenas; caída > %.0f%%). "
+                    "Se aborta sin sobrescribir %s para evitar borrados falsos por fallo de MINETUR.",
+                    prior_count,
+                    current_count,
+                    MAX_SAFE_CENSUS_DROP_RATIO * 100.0,
+                    output_path,
+                )
+                return 1
+
+        detected_ant_eliminaciones, removed_antenna_ids = (
+            diff_removed_antennas(
+                dataset["antenas"],
+                prior_index,
+                scanned_at_iso=dataset["updatedAt"],
+            )
+            if (is_full_national_crawl and prior_index is not None)
+            else ([], set())
+        )
+        if (
+            is_full_national_crawl
+            and prior_index is not None
+            and removed_antenna_ids
+            and callable(getattr(crawler, "verify_missing_antennas", None))
+        ):
+            prior_by_id = prior_index.get("by_id") or {}
+            candidate_missing_records = [
+                prior_by_id[rid]
+                for rid in sorted(removed_antenna_ids)
+                if rid in prior_by_id
+            ]
+            if candidate_missing_records:
+                restored_missing, _confirmed_removed_ids = crawler.verify_missing_antennas(
+                    candidate_missing_records
+                )
+                if hasattr(crawler, "requests_count"):
+                    dataset["crawlStats"]["requestsCount"] = crawler.requests_count
+                if restored_missing:
+                    merged_records = list(dataset["antenas"]) + restored_missing
+                    crawl_stats_copy = dict(dataset["crawlStats"])
+                    dataset = build_dataset(
+                        merged_records,
+                        crawl_stats=crawl_stats_copy,
+                        updated_at=dataset["updatedAt"],
+                        prior_index=prior_index,
+                    )
+                    detected_ant_eliminaciones, removed_antenna_ids = diff_removed_antennas(
+                        dataset["antenas"],
+                        prior_index,
+                        scanned_at_iso=dataset["updatedAt"],
+                    )
+
+        detected_ant_novedades, new_antenna_ids = (
+            diff_new_antennas(
+                dataset["antenas"],
+                prior_index,
+                scanned_at_iso=dataset["updatedAt"],
+            )
+            if prior_index is not None
+            else ([], set())
+        )
+
+        if prior_dataset is not None:
+            restored = preserve_bands_in_records(
+                dataset["antenas"],
+                prior_index if prior_index is not None else prior_dataset,
+            )
+            dataset["crawlStats"]["bandsPopulatedCount"] = count_bands_populated(
+                dataset["antenas"]
+            )
+            prior_band_reqs = (prior_dataset.get("crawlStats") or {}).get("bandRequestsCount")
+            if prior_band_reqs is not None and not args.fetch_bands:
+                dataset["crawlStats"]["bandRequestsCount"] = int(prior_band_reqs)
+            logging.info(
+                "Preservadas bandas previas de %d antenas desde %s (antenas nuevas=%d, antenas eliminadas=%d).",
+                restored,
+                preserve_path,
+                len(new_antenna_ids),
+                len(removed_antenna_ids),
+            )
+
+        if live_stream is not None and prior_index is not None:
+            canonical_new_antennas = [
+                rec for rec in dataset["antenas"] if rec["id"] in new_antenna_ids
+            ]
+            reconciled = live_stream.reconcile_post_census_new_antennas(
+                canonical_new_antennas,
+                [] if args.skip_novedades else detected_ant_novedades,
+            )
+            recorded_removals = False
+            if removed_antenna_ids or detected_ant_eliminaciones:
+                recorded_removals = live_stream.record_removed_antennas(
+                    removed_antenna_ids,
+                    [] if args.skip_novedades else detected_ant_eliminaciones,
+                )
+            if (reconciled or recorded_removals) and progress_cb is not None:
+                census_dur = max(0.001, float(dataset["crawlStats"].get("durationSeconds") or 1.0))
+                census_rps = round(
+                    int(dataset["crawlStats"].get("requestsCount") or 0) / census_dur, 2
+                )
+                progress_cb(
+                    {
+                        "phase": "censo",
+                        "censusBoxesVisited": dataset["crawlStats"]["gridBoxesVisited"],
+                        "discoveredAntennas": dataset["total"],
+                        "totalAntennas": dataset["total"],
+                        "requestsPerSecond": census_rps,
+                    }
                 )
 
-    initial_ant_novs = [] if args.skip_novedades else detected_ant_novedades
-    initial_ant_elims = [] if args.skip_novedades else detected_ant_eliminaciones
+        full_crawl_scan_id = str(args.scan_id or "").strip()
+        if not full_crawl_scan_id and not args.skip_novedades:
+            full_crawl_scan_id = f"scan-{_normalize_iso_utc(dataset['updatedAt'])}"
+            if args.novedades_output:
+                prev_nov_doc = load_novedades_dataset(args.novedades_output)
+                if (
+                    prev_nov_doc is not None
+                    and str(prev_nov_doc.get("scanId") or "").strip() == full_crawl_scan_id
+                ):
+                    full_crawl_scan_id = (
+                        f"{full_crawl_scan_id}-{int(time.time() * 1000) % 100000}"
+                    )
 
-    prior_nov_bytes = _read_file_bytes_optional(nov_output_path)
-    prior_elim_bytes = _read_file_bytes_optional(elim_output_path)
-    nov_writer, seeded_new_ant_ids = _prepare_novedades_writer(
-        novedades_output=args.novedades_output,
-        novedades_mode=args.novedades_mode,
-        skip_novedades=args.skip_novedades,
-        scan_id=full_crawl_scan_id,
-        previous_scan_at=previous_scan_at,
-        initial_novedades=initial_ant_novs,
-    )
-    elim_writer = _prepare_eliminaciones_writer(
-        eliminaciones_output=args.eliminaciones_output,
-        eliminaciones_mode=args.eliminaciones_mode,
-        skip_novedades=args.skip_novedades,
-        scan_id=full_crawl_scan_id,
-        previous_scan_at=previous_scan_at,
-        initial_eliminaciones=initial_ant_elims,
-        census_antenas=dataset,
-        defer_census_only_write=True,
-    )
-    all_new_ant_ids = new_antenna_ids | seeded_new_ant_ids
+        initial_ant_novs = [] if args.skip_novedades else detected_ant_novedades
+        initial_ant_elims = [] if args.skip_novedades else detected_ant_eliminaciones
 
-    enricher: BandEnricher | None = None
-    raw_records_by_op_gid: dict[tuple[str, str], dict[str, Any]] = {}
-    if args.fetch_bands:
-        crawler_raw = getattr(crawler, "records_by_id", None)
-        if isinstance(crawler_raw, dict):
-            for raw_rec in crawler_raw.values():
-                if not isinstance(raw_rec, dict):
-                    continue
-                r_op = _normalize_operator_key(raw_rec.get("op"), raw_rec.get("opRaw"))
-                r_gid = str(raw_rec.get("gid") or "").strip()
-                if r_op and r_gid:
-                    raw_records_by_op_gid.setdefault((r_op, r_gid), raw_rec)
-        staging_path = _resolve_staging_antenas_path(output_path, args.live_dir)
-        enricher = BandEnricher(
-            delay_seconds=delay,
-            max_band_seconds=args.max_band_seconds,
-            max_band_requests=args.max_band_requests,
-            checkpoint_path=staging_path,
-            checkpoint_every=args.band_checkpoint_every,
-            workers=band_workers,
-            max_requests_per_second=max_band_rps,
-            aimd_start_rps=aimd_start_rps,
-            aimd_min_rps=aimd_min_rps,
-            disable_aimd=disable_aimd,
-            scan_mode=effective_scan_mode,
-            rescan_since=effective_rescan_since,
-            new_antenna_ids=all_new_ant_ids,
-            prior_index=prior_index,
-            raw_records_by_op_gid=raw_records_by_op_gid or None,
-            record_novedades=not args.skip_novedades,
-            novedades_checkpoint_fn=nov_writer,
-            eliminaciones_checkpoint_fn=elim_writer,
-            live_stream=live_stream,
-            progress_callback=progress_cb,
+        prior_nov_bytes = _read_file_bytes_optional(nov_output_path)
+        prior_elim_bytes = _read_file_bytes_optional(elim_output_path)
+        nov_writer, seeded_new_ant_ids = _prepare_novedades_writer(
+            novedades_output=args.novedades_output,
+            novedades_mode=args.novedades_mode,
+            skip_novedades=args.skip_novedades,
+            scan_id=full_crawl_scan_id,
+            previous_scan_at=previous_scan_at,
+            initial_novedades=initial_ant_novs,
         )
-        try:
-            enricher.enrich_dataset(dataset)
-        finally:
-            _cleanup_file_silent(staging_path)
+        elim_writer = _prepare_eliminaciones_writer(
+            eliminaciones_output=args.eliminaciones_output,
+            eliminaciones_mode=args.eliminaciones_mode,
+            skip_novedades=args.skip_novedades,
+            scan_id=full_crawl_scan_id,
+            previous_scan_at=previous_scan_at,
+            initial_eliminaciones=initial_ant_elims,
+            census_antenas=dataset,
+            defer_census_only_write=True,
+        )
+        all_new_ant_ids = new_antenna_ids | seeded_new_ant_ids
+
+        enricher: BandEnricher | None = None
+        raw_records_by_op_gid: dict[tuple[str, str], dict[str, Any]] = {}
+        if args.fetch_bands:
+            crawler_raw = getattr(crawler, "records_by_id", None)
+            if isinstance(crawler_raw, dict):
+                for raw_rec in crawler_raw.values():
+                    if not isinstance(raw_rec, dict):
+                        continue
+                    r_op = _normalize_operator_key(raw_rec.get("op"), raw_rec.get("opRaw"))
+                    r_gid = str(raw_rec.get("gid") or "").strip()
+                    if r_op and r_gid:
+                        raw_records_by_op_gid.setdefault((r_op, r_gid), raw_rec)
+            staging_path = _resolve_staging_antenas_path(output_path, args.live_dir)
+            seeded_conns = (
+                crawler.extract_idle_connections()
+                if callable(getattr(crawler, "extract_idle_connections", None))
+                else []
+            )
+            enricher = BandEnricher(
+                delay_seconds=delay,
+                max_band_seconds=args.max_band_seconds,
+                max_band_requests=args.max_band_requests,
+                checkpoint_path=staging_path,
+                checkpoint_every=args.band_checkpoint_every,
+                workers=band_workers,
+                max_requests_per_second=max_band_rps,
+                aimd_start_rps=aimd_start_rps,
+                aimd_min_rps=aimd_min_rps,
+                disable_aimd=disable_aimd,
+                scan_mode=effective_scan_mode,
+                rescan_since=effective_rescan_since,
+                new_antenna_ids=all_new_ant_ids,
+                prior_index=prior_index,
+                raw_records_by_op_gid=raw_records_by_op_gid or None,
+                record_novedades=not args.skip_novedades,
+                novedades_checkpoint_fn=nov_writer,
+                eliminaciones_checkpoint_fn=elim_writer,
+                live_stream=live_stream,
+                progress_callback=progress_cb,
+                seed_connections=seeded_conns or None,
+            )
+            try:
+                enricher.enrich_dataset(dataset)
+            finally:
+                _cleanup_file_silent(staging_path)
+    finally:
+        if callable(getattr(crawler, "close_http_connections", None)):
+            crawler.close_http_connections()
 
     eliminaciones_census_changed, annotated_elim_doc = (
         _check_eliminaciones_census_presence_update(elim_target_path, dataset)
