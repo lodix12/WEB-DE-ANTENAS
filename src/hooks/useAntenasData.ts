@@ -40,13 +40,20 @@ import {
   BIT_N28_PLUS,
   RF_BAND_BITS_MASK,
   buildSelectedRfBandsMask,
+  compareBandLabels,
+  compareFrequencyRanges,
   computeAntennaRfBandMask,
   computeAntennaRfBandMaskRaw,
   computeNextActiveOperators,
   formatRfBandMaskText,
+  hydrateAntennaRecordBands,
+  isNormalizedBandsArray,
   matchesAntennaBandsFilter,
   matchesRfBandMask,
+  normalizeAntennaBandsList,
   normalizeCommercialBandLabel,
+  parseBandMhzSortValue,
+  parseFrequencyRangeSortBounds,
   resolveAntennaRfBandCodes,
   type AntennaBandsFilterTarget,
   type RfBandCode,
@@ -74,6 +81,8 @@ export {
   CANONICAL_COMUNIDAD_PROVINCES,
   CANONICAL_PROVINCE_ALIASES,
   buildSelectedRfBandsMask,
+  compareBandLabels,
+  compareFrequencyRanges,
   computeAntennaRfBandMask,
   computeAntennaRfBandMaskRaw,
   computeNextActiveOperators,
@@ -84,8 +93,11 @@ export {
   isXferaLegalEntity,
   matchesAntennaBandsFilter,
   matchesRfBandMask,
+  normalizeAntennaBandsList,
   normalizeCommercialBandLabel,
   normalizeOperatorKeyInput,
+  parseBandMhzSortValue,
+  parseFrequencyRangeSortBounds,
   resolveAntennaRfBandCodes,
   type AntennaBandsFilterTarget,
   type RfBandCode,
@@ -151,83 +163,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Extrae el valor numérico equivalente en MHz de una etiqueta de banda comercial
- * (ej. "700 MHz" -> 700, "3500 MHz" -> 3500, "26 GHz" -> 26000) para ordenación estricta.
- */
-export function parseBandMhzSortValue(label: string): number {
-  const normalized = normalizeCommercialBandLabel(label);
-  const match = /(\d+(?:[.,]\d+)?)/.exec(normalized);
-  if (!match) return Number.POSITIVE_INFINITY;
-  const num = Number(match[1].replace(',', '.'));
-  if (!Number.isFinite(num)) return Number.POSITIVE_INFINITY;
-  return /ghz/i.test(normalized) ? num * 1000 : num;
-}
-
-export function compareBandLabels(a: string, b: string): number {
-  const valA = parseBandMhzSortValue(a);
-  const valB = parseBandMhzSortValue(b);
-  if (valA !== valB) return valA - valB;
-  return a.localeCompare(b, 'es', { numeric: true });
-}
-
-/**
- * Normaliza, deduplica y ordena numéricamente las bandas comerciales de una estación
- * (situando "26 GHz" justo después de "3500 MHz").
- */
-export function normalizeAntennaBandsList(
-  bandas: readonly string[] | undefined,
-): string[] {
-  if (!bandas || bandas.length === 0) {
-    return [];
-  }
-  const seen = new Set<string>();
-  for (let i = 0; i < bandas.length; i++) {
-    const normalized = normalizeCommercialBandLabel(bandas[i]);
-    if (normalized) {
-      seen.add(normalized);
-    }
-  }
-  return Array.from(seen).sort(compareBandLabels);
-}
-
-function isNormalizedBandsArray(bandas: readonly string[]): boolean {
-  for (let i = 0; i < bandas.length; i++) {
-    const raw = bandas[i];
-    if (!raw || normalizeCommercialBandLabel(raw) !== raw) {
-      return false;
-    }
-    if (i > 0 && compareBandLabels(bandas[i - 1], raw) >= 0) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function parseFrequencyRangeSortBounds(raw: string): [number, number] {
-  const nums =
-    raw.match(/\d+(?:[.,]\d+)?/g)?.map((n) => Number(n.replace(',', '.'))) ?? [];
-  const rawStart = nums[0];
-  if (rawStart === undefined || !Number.isFinite(rawStart)) {
-    return [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
-  }
-  const rawEnd =
-    nums[1] !== undefined && Number.isFinite(nums[1]) ? nums[1] : rawStart;
-  const lo = Math.min(rawStart, rawEnd);
-  const hi = Math.max(rawStart, rawEnd);
-  const scaleToMhz =
-    (lo >= 24 && hi <= 29.5) || (/ghz/i.test(raw) && hi < 100);
-  return scaleToMhz ? [rawStart * 1000, rawEnd * 1000] : [rawStart, rawEnd];
-}
-
-export function compareFrequencyRanges(a: string, b: string): number {
-  const [startA, endA] = parseFrequencyRangeSortBounds(a);
-  const [startB, endB] = parseFrequencyRangeSortBounds(b);
-  if (startA !== startB) return startA - startB;
-  if (endA !== endB) return endA - endB;
-  return a.localeCompare(b, 'es', { numeric: true });
-}
-
-/**
  * Valida que el contenido cargado corresponda exclusivamente al esquema JSON
  * propio compacto de Redes Moviles España (`AntenasDataset` en `data/antenas.json`) y
  * rechaza explícitamente cualquier colección o entidad GeoJSON (`FeatureCollection`).
@@ -250,6 +185,16 @@ export function parseCustomAntenasJson(raw: unknown): AntenasDataset {
   }
 
   if (
+    raw.schemaVersion !== undefined &&
+    raw.schemaVersion !== 1 &&
+    raw.schemaVersion !== 2
+  ) {
+    throw new Error(
+      `Versión de esquema JSON no soportada (${String(raw.schemaVersion)}): se esperaba schemaVersion 1 o 2.`,
+    );
+  }
+
+  if (
     typeof raw.updatedAt !== 'string' ||
     typeof raw.sourceUrl !== 'string' ||
     typeof raw.total !== 'number' ||
@@ -266,6 +211,7 @@ export function parseCustomAntenasJson(raw: unknown): AntenasDataset {
 
   let anyAntennaOpNormalized = false;
   const antenasList = raw.antenas;
+  let normalizedAntenasList: AntennaRecord[] | null = null;
   for (let i = 0; i < antenasList.length; i++) {
     const item: unknown = antenasList[i];
     if (!isPlainRecord(item)) {
@@ -299,10 +245,6 @@ export function parseCustomAntenasJson(raw: unknown): AntenasDataset {
         `Registro incompleto en antenas[${i}]: debe cumplir el esquema compacto propio { id, gid, op, opRaw, lat, lon, dir, mun, prov }.`,
       );
     }
-    if (item.op !== normalizedOp) {
-      item.op = normalizedOp;
-      anyAntennaOpNormalized = true;
-    }
     if (
       item.mergedGids !== undefined &&
       (!Array.isArray(item.mergedGids) ||
@@ -312,16 +254,14 @@ export function parseCustomAntenasJson(raw: unknown): AntenasDataset {
         `Campo mergedGids inválido en antenas[${i}]: se esperaba un array de strings.`,
       );
     }
-    if (item.bandas !== undefined) {
-      if (
-        !Array.isArray(item.bandas) ||
-        !item.bandas.every((band): band is string => typeof band === 'string')
-      ) {
-        throw new Error(
-          `Campo bandas inválido en antenas[${i}]: se esperaba un array de strings.`,
-        );
-      }
-      item.bandas = normalizeAntennaBandsList(item.bandas);
+    if (
+      item.bandas !== undefined &&
+      (!Array.isArray(item.bandas) ||
+        !item.bandas.every((band): band is string => typeof band === 'string'))
+    ) {
+      throw new Error(
+        `Campo bandas inválido en antenas[${i}]: se esperaba un array de strings.`,
+      );
     }
     if (
       item.frecuencias !== undefined &&
@@ -355,6 +295,29 @@ export function parseCustomAntenasJson(raw: unknown): AntenasDataset {
       throw new Error(
         `Campo bandsScannedAt inválido en antenas[${i}]: se esperaba un string ISO 8601.`,
       );
+    }
+
+    const baseRecord = item as unknown as AntennaRecord;
+    let nextRecord = baseRecord;
+    if (baseRecord.op !== normalizedOp) {
+      nextRecord = { ...nextRecord, op: normalizedOp };
+      anyAntennaOpNormalized = true;
+    }
+    nextRecord = hydrateAntennaRecordBands(nextRecord);
+    if (
+      Array.isArray(nextRecord.bandas) &&
+      !isNormalizedBandsArray(nextRecord.bandas)
+    ) {
+      nextRecord = {
+        ...nextRecord,
+        bandas: normalizeAntennaBandsList(nextRecord.bandas),
+      };
+    }
+    if (nextRecord !== baseRecord) {
+      if (normalizedAntenasList === null) {
+        normalizedAntenasList = (antenasList as AntennaRecord[]).slice();
+      }
+      normalizedAntenasList[i] = nextRecord;
     }
   }
 
@@ -440,7 +403,13 @@ export function parseCustomAntenasJson(raw: unknown): AntenasDataset {
     }
   }
 
-  const parsedDataset = raw as unknown as AntenasDataset;
+  const parsedDataset: AntenasDataset =
+    normalizedAntenasList !== null
+      ? {
+          ...(raw as unknown as AntenasDataset),
+          antenas: normalizedAntenasList,
+        }
+      : (raw as unknown as AntenasDataset);
   const fusedDataset = fuseAllSameOperatorInDataset(parsedDataset);
   let finalDataset = fusedDataset;
   if (
@@ -606,7 +575,7 @@ function mergeAntennaComponentMembers(
   let latestScannedMs = Number.NEGATIVE_INFINITY;
 
   for (let m = 0; m < sortedMembers.length; m++) {
-    const member = sortedMembers[m];
+    const member = hydrateAntennaRecordBands(sortedMembers[m]);
     const mgid = member.gid.trim();
     if (mgid && !seenGids.has(mgid)) {
       seenGids.add(mgid);
@@ -1100,7 +1069,7 @@ export function fuseXferaIntoOrangeInDataset(
     if (ant.opRaw) {
       opEntities[ant.op].add(ant.opRaw);
     }
-    if (Array.isArray(ant.bandas)) {
+    if (Array.isArray(ant.bandas) || Array.isArray(ant.concesiones)) {
       fusedBandsPopulated += 1;
     }
     if (ant.prov) {
@@ -1346,7 +1315,7 @@ export function fuseVodafoneAntennasInDataset(
     if (ant.opRaw) {
       opEntities[ant.op].add(ant.opRaw);
     }
-    if (Array.isArray(ant.bandas)) {
+    if (Array.isArray(ant.bandas) || Array.isArray(ant.concesiones)) {
       fusedBandsPopulated += 1;
     }
     if (ant.prov) {
@@ -1612,7 +1581,7 @@ function fuseSameOperatorExactCoordsWithMeta(dataset: AntenasDataset): {
     if (ant.opRaw) {
       opEntities[ant.op].add(ant.opRaw);
     }
-    if (Array.isArray(ant.bandas)) {
+    if (Array.isArray(ant.bandas) || Array.isArray(ant.concesiones)) {
       fusedBandsPopulated += 1;
     }
     if (ant.prov) {
@@ -1793,7 +1762,7 @@ export function fuseSameOperatorNearbyInDataset(
     if (ant.opRaw) {
       opEntities[ant.op].add(ant.opRaw);
     }
-    if (Array.isArray(ant.bandas)) {
+    if (Array.isArray(ant.bandas) || Array.isArray(ant.concesiones)) {
       fusedBandsPopulated += 1;
     }
     if (ant.prov) {
@@ -1992,40 +1961,55 @@ function buildAntenasSearchIndex(
   return searchIndex;
 }
 
+function ensureDatasetBandsHydratedAndNormalized(
+  inputDataset: AntenasDataset,
+): AntenasDataset {
+  if (BANDS_NORMALIZED_DATASETS.get(inputDataset) === inputDataset.antenas) {
+    return inputDataset;
+  }
+  const sourceAntenas = inputDataset.antenas;
+  let normalizedAntenas: AntennaRecord[] | null = null;
+  for (let i = 0; i < sourceAntenas.length; i++) {
+    const candidate = sourceAntenas[i];
+    let nextRecord = hydrateAntennaRecordBands(candidate);
+    if (
+      Array.isArray(nextRecord.bandas) &&
+      !isNormalizedBandsArray(nextRecord.bandas)
+    ) {
+      nextRecord = {
+        ...nextRecord,
+        bandas: normalizeAntennaBandsList(nextRecord.bandas),
+      };
+    }
+    if (nextRecord !== candidate) {
+      if (normalizedAntenas === null) {
+        normalizedAntenas = sourceAntenas.slice();
+      }
+      normalizedAntenas[i] = nextRecord;
+    }
+  }
+  const hydratedDataset: AntenasDataset =
+    normalizedAntenas !== null
+      ? { ...inputDataset, antenas: normalizedAntenas }
+      : inputDataset;
+  BANDS_NORMALIZED_DATASETS.set(hydratedDataset, hydratedDataset.antenas);
+  const inputCanonicalMeta = getCanonicalFusionMeta(inputDataset);
+  if (normalizedAntenas !== null && inputCanonicalMeta) {
+    CANONICALLY_FUSED_DATASETS.set(hydratedDataset, {
+      ...inputCanonicalMeta,
+      antenas: hydratedDataset.antenas,
+    });
+  }
+  return hydratedDataset;
+}
+
 export function buildDerivedAntenasStructures(
   inputDataset: AntenasDataset,
 ): DerivedAntenasStructures {
-  const fusedDataset = fuseAllSameOperatorInDataset(inputDataset);
-  const fusedCanonicalMeta = getCanonicalFusionMeta(fusedDataset);
-  let normalizedAntenas: AntennaRecord[] | null = null;
-  if (BANDS_NORMALIZED_DATASETS.get(fusedDataset) !== fusedDataset.antenas) {
-    for (let i = 0; i < fusedDataset.antenas.length; i++) {
-      const candidate = fusedDataset.antenas[i];
-      if (
-        Array.isArray(candidate.bandas) &&
-        !isNormalizedBandsArray(candidate.bandas)
-      ) {
-        if (normalizedAntenas === null) {
-          normalizedAntenas = fusedDataset.antenas.slice();
-        }
-        normalizedAntenas[i] = {
-          ...candidate,
-          bandas: normalizeAntennaBandsList(candidate.bandas),
-        };
-      }
-    }
-  }
-  const dataset: AntenasDataset =
-    normalizedAntenas !== null
-      ? { ...fusedDataset, antenas: normalizedAntenas }
-      : fusedDataset;
+  const hydratedDataset = ensureDatasetBandsHydratedAndNormalized(inputDataset);
+  const dataset = fuseAllSameOperatorInDataset(hydratedDataset);
+  const fusedCanonicalMeta = getCanonicalFusionMeta(dataset);
   BANDS_NORMALIZED_DATASETS.set(dataset, dataset.antenas);
-  if (normalizedAntenas !== null && fusedCanonicalMeta) {
-    CANONICALLY_FUSED_DATASETS.set(dataset, {
-      ...fusedCanonicalMeta,
-      antenas: dataset.antenas,
-    });
-  }
   const assumeSubsetDefensiveFusionFree =
     fusedCanonicalMeta?.subsetDefensiveFusionFree === true;
   const { antenas } = dataset;
@@ -2074,11 +2058,7 @@ export function buildDerivedAntenasStructures(
       }
     }
 
-    const normalizedAntBands = Array.isArray(ant.bandas)
-      ? ant.bandas
-      : undefined;
-
-    if (normalizedAntBands !== undefined) {
+    if (Array.isArray(ant.bandas) || Array.isArray(ant.concesiones)) {
       bandsPopulatedCount += 1;
     }
 
@@ -2343,7 +2323,7 @@ function rebuildDatasetSummariesWithAntenas(
     if (ant.opRaw) {
       opEntities[ant.op].add(ant.opRaw);
     }
-    if (Array.isArray(ant.bandas)) {
+    if (Array.isArray(ant.bandas) || Array.isArray(ant.concesiones)) {
       bandsPopulatedCount += 1;
     }
     if (ant.prov) {
@@ -2523,7 +2503,12 @@ export function mergeLiveDeltaIntoAntenasDataset(
       }
     }
 
-    if (patch && isPatchNewerOrEqual(patch.bandsScannedAt, ant.bandsScannedAt)) {
+    const existingScannedAt =
+      ant.bandsScannedAt ??
+      (ant.bandas !== undefined || ant.concesiones !== undefined
+        ? baseDataset.updatedAt
+        : undefined);
+    if (patch && isPatchNewerOrEqual(patch.bandsScannedAt, existingScannedAt)) {
       const nextMergedGids =
         patch.mergedGids !== undefined ? patch.mergedGids : ant.mergedGids;
       const updatedRec: AntennaRecord = {
@@ -2559,27 +2544,33 @@ export function mergeLiveDeltaIntoAntenasDataset(
       newPatch?.mergedGids !== undefined
         ? newPatch.mergedGids
         : rawNew.mergedGids;
-    const candidate: AntennaRecord =
+    let candidate: AntennaRecord;
+    if (
       newPatch &&
       isPatchNewerOrEqual(newPatch.bandsScannedAt, rawNew.bandsScannedAt)
-        ? {
-            ...rawNew,
-            op: normalizedNewOp,
-            ...(nextNewMergedGids !== undefined && nextNewMergedGids.length > 0
-              ? { mergedGids: nextNewMergedGids }
-              : {}),
-            bandas: normalizeAntennaBandsList(newPatch.bandas),
-            frecuencias: newPatch.frecuencias,
-            concesiones: newPatch.concesiones,
-            bandsScannedAt: newPatch.bandsScannedAt,
-          }
-        : rawNew.bandas !== undefined
+    ) {
+      candidate = {
+        ...rawNew,
+        op: normalizedNewOp,
+        ...(nextNewMergedGids !== undefined && nextNewMergedGids.length > 0
+          ? { mergedGids: nextNewMergedGids }
+          : {}),
+        bandas: normalizeAntennaBandsList(newPatch.bandas),
+        frecuencias: newPatch.frecuencias,
+        concesiones: newPatch.concesiones,
+        bandsScannedAt: newPatch.bandsScannedAt,
+      };
+    } else {
+      const hydratedRawNew = hydrateAntennaRecordBands(rawNew);
+      candidate =
+        hydratedRawNew.bandas !== undefined
           ? {
-              ...rawNew,
+              ...hydratedRawNew,
               op: normalizedNewOp,
-              bandas: normalizeAntennaBandsList(rawNew.bandas),
+              bandas: normalizeAntennaBandsList(hydratedRawNew.bandas),
             }
-          : { ...rawNew, op: normalizedNewOp };
+          : { ...hydratedRawNew, op: normalizedNewOp };
+    }
     if (
       newPatch?.mergedGids !== undefined &&
       newPatch.mergedGids.length === 0
@@ -2632,9 +2623,17 @@ export function mergeLiveDeltaIntoAntenasDataset(
 
     if (existingIdx !== undefined) {
       const current = mergedAntenas[existingIdx];
+      const currentScannedAt =
+        current.bandsScannedAt ??
+        (current.bandas !== undefined || current.concesiones !== undefined
+          ? baseDataset.updatedAt
+          : undefined);
       if (
         candidate.bandas !== undefined &&
-        isPatchNewerOrEqual(candidate.bandsScannedAt, current.bandsScannedAt)
+        isPatchNewerOrEqual(
+          candidate.bandsScannedAt ?? delta.updatedAt,
+          currentScannedAt,
+        )
       ) {
         const mergedGids = candidate.mergedGids ?? current.mergedGids;
         const updatedExisting: AntennaRecord = {
@@ -2696,7 +2695,10 @@ export function mergeLiveDeltaIntoAntenasDataset(
   if (addedCount === 0 && removedCount === 0 && !normalizedBaseLegacyOp) {
     let bandsPopulatedCount = 0;
     for (let i = 0; i < mergedAntenas.length; i++) {
-      if (Array.isArray(mergedAntenas[i].bandas)) {
+      if (
+        Array.isArray(mergedAntenas[i].bandas) ||
+        Array.isArray(mergedAntenas[i].concesiones)
+      ) {
         bandsPopulatedCount += 1;
       }
     }
@@ -2801,11 +2803,14 @@ function getOrBuildNoDeltaEntry(
   if (cached && cached.baseAntenasRef === baseData.antenas) {
     return cached;
   }
-  const fusedBase = precomputedFusedBase ?? fuseAllSameOperatorInDataset(baseData);
+  const hydratedBase =
+    precomputedFusedBase ?? ensureDatasetBandsHydratedAndNormalized(baseData);
+  const fusedBase =
+    precomputedFusedBase ?? fuseAllSameOperatorInDataset(hydratedBase);
   const derived = buildDerivedAntenasStructures(fusedBase);
   const entry: SharedAntenasDerivedEntry = {
     baseAntenasRef: baseData.antenas,
-    mergedData: fusedBase,
+    mergedData: derived.dataset,
     derived,
   };
   DERIVED_NO_DELTA_CACHE.set(baseData, entry);
@@ -2828,7 +2833,8 @@ export function getSharedMergedAndDerivedForBaseAndDelta(
     }
   }
 
-  const fusedBase = fuseAllSameOperatorInDataset(baseData);
+  const hydratedBase = ensureDatasetBandsHydratedAndNormalized(baseData);
+  const fusedBase = fuseAllSameOperatorInDataset(hydratedBase);
   const merged = mergeLiveDeltaIntoAntenasDataset(fusedBase, liveDelta);
   let entry: SharedAntenasDerivedEntry;
   if (merged === fusedBase) {
@@ -2837,7 +2843,7 @@ export function getSharedMergedAndDerivedForBaseAndDelta(
     const derived = buildDerivedAntenasStructures(merged);
     entry = {
       baseAntenasRef: baseData.antenas,
-      mergedData: merged,
+      mergedData: derived.dataset,
       derived,
     };
   }

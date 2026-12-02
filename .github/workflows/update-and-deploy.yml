@@ -16,11 +16,29 @@ on:
         required: false
         type: boolean
         default: true
+      scan_mode:
+        description: 'Modo de escaneo (rapido: solo nuevas/cambios ~1 min; completo: 100% bandas ~14 min)'
+        required: false
+        type: choice
+        default: 'rapido'
+        options:
+          - rapido
+          - completo
       record_novedades:
         description: 'Contabilizar este escaneo en la sección Novedades (desactivar para escaneo forzado base)'
         required: false
         type: boolean
         default: true
+      max_band_rps:
+        description: 'Control RPS hacia MINETUR (auto: AIMD 22->90; 85: AIMD 22->85; 75/60: tope fijo rollback)'
+        required: false
+        type: choice
+        default: 'auto'
+        options:
+          - auto
+          - '85'
+          - '75'
+          - '60'
 
 permissions:
   actions: read
@@ -28,31 +46,50 @@ permissions:
   pages: write
   id-token: write
 
+concurrency:
+  group: ${{ (github.event_name == 'workflow_dispatch' && format('{0}', inputs.refresh_data) != 'false') && 'infoantenas-scan-workflow' || format('infoantenas-nonscan-{0}-{1}', github.event_name, github.run_id) }}
+  cancel-in-progress: false
+
 jobs:
   scan-part-1:
-    name: Escaneo Nacional MINETUR (Parte 1/2 · Censo + Bandas Keep-Alive)
+    name: Escaneo Nacional MINETUR (Parte 1/2 · Censo + Bandas AIMD)
     if: github.event_name == 'workflow_dispatch' && format('{0}', inputs.refresh_data) != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 340
-    concurrency:
-      group: 'infoantenas-crawl-worker'
-      cancel-in-progress: false
     outputs:
-      has_more: ${{ steps.check_remaining.outputs.has_more }}
+      has_more: ${{ steps.scan_summary.outputs.has_more }}
+      has_data_changes: ${{ steps.scan_summary.outputs.has_data_changes }}
       scan_started_at: ${{ steps.scan_meta.outputs.scan_started_at }}
+      scan_mode: ${{ steps.scan_meta.outputs.scan_mode }}
     steps:
-      - name: Inicializar marca temporal del escaneo
+      - name: Inicializar marca temporal y modo del escaneo
         id: scan_meta
-        run: echo "scan_started_at=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
+        env:
+          RAW_SCAN_MODE: ${{ inputs.scan_mode || 'rapido' }}
+        run: |
+          SCAN_MODE="${RAW_SCAN_MODE}"
+          if [ "$SCAN_MODE" != "rapido" ] && [ "$SCAN_MODE" != "completo" ]; then
+            SCAN_MODE="rapido"
+          fi
+          echo "scan_started_at=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
+          echo "scan_mode=${SCAN_MODE}" >> "$GITHUB_OUTPUT"
 
       - name: Descargar repositorio (rama main)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 1
 
+      - name: Registrar commit base de main
+        id: base_ref
+        run: |
+          BASE_SHA=$(git rev-parse HEAD)
+          echo "base_sha=${BASE_SHA}" >> "$GITHUB_OUTPUT"
+          echo "BASE_SHA=${BASE_SHA}" >> "$GITHUB_ENV"
+          echo "Commit base (HEAD): ${BASE_SHA}"
+
       - name: Configurar Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -60,6 +97,8 @@ jobs:
         env:
           SCAN_ID: ${{ github.run_id }}
           SCAN_STARTED_AT: ${{ steps.scan_meta.outputs.scan_started_at }}
+          SCAN_MODE: ${{ steps.scan_meta.outputs.scan_mode }}
+          MAX_BAND_RPS: ${{ inputs.max_band_rps || 'auto' }}
           SCAN_TRIGGER: ${{ github.event_name }}
           RECORD_NOVEDADES: ${{ format('{0}', inputs.record_novedades) != 'false' }}
         run: |
@@ -68,9 +107,10 @@ jobs:
             --status-file /tmp/scan-live/scan-status.json \
             --live-dir /tmp/scan-live \
             --mode watch \
-            --interval 30 \
+            --interval 60 \
             --scan-id "$SCAN_ID" \
             --scan-trigger "$SCAN_TRIGGER" \
+            --scan-mode "$SCAN_MODE" \
             --record-novedades "$RECORD_NOVEDADES" \
             --part "1/2" \
             --started-at "$SCAN_STARTED_AT" \
@@ -82,16 +122,34 @@ jobs:
           if [ "$RECORD_NOVEDADES" = "false" ]; then
             EXTRA_ARGS+=(--skip-novedades)
           fi
+          case "${MAX_BAND_RPS:-auto}" in
+            auto)
+              EXTRA_ARGS+=(--max-band-rps 90)
+              ;;
+            85)
+              EXTRA_ARGS+=(--max-band-rps 85)
+              ;;
+            75|60)
+              EXTRA_ARGS+=(--max-band-rps "$MAX_BAND_RPS" --disable-aimd)
+              ;;
+            *)
+              EXTRA_ARGS+=(--max-band-rps 90)
+              ;;
+          esac
+
           python3 scripts/fetch_antenas.py \
             --output public/data/antenas.json \
-            --delay 0.02 \
-            --workers 16 \
-            --max-band-rps 75 \
+            --scan-mode "$SCAN_MODE" \
+            --delay 0.0 \
+            --workers 24 \
+            --max-census-rps 25 \
             --census-workers 8 \
             --preserve-from public/data/antenas.json \
             --fetch-bands \
             --max-band-seconds 18000 \
             --rescan-since "$SCAN_STARTED_AT" \
+            --bands-checkpoint-file /tmp/scan-live/bands-checkpoint.json.gz \
+            --summary-output /tmp/scan-live/scan-summary.json \
             --novedades-output public/data/novedades.json \
             --novedades-mode append \
             --eliminaciones-output public/data/eliminaciones.json \
@@ -109,114 +167,232 @@ jobs:
           kill "$WATCH_PID" 2>/dev/null || true
           wait "$WATCH_PID" 2>/dev/null || true
 
+      - name: Leer resumen estructurado del escaneo (Parte 1/2)
+        id: scan_summary
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+
+          summary_path = Path("/tmp/scan-live/scan-summary.json")
+          if not summary_path.exists():
+              print(f"Error: no existe {summary_path}", file=sys.stderr)
+              sys.exit(1)
+          summary = json.loads(summary_path.read_text(encoding="utf-8"))
+          has_more = "true" if bool(summary.get("hasMore")) else "false"
+          has_data_changes = "true" if bool(summary.get("hasDataChanges")) else "false"
+          stop_reason = str(summary.get("stopReason") or "completed").strip() or "completed"
+          failed_gids_count = int(summary.get("failedGidsCount") or 0)
+          print(
+              f"Resumen Parte 1/2: mode={summary.get('scanMode')} has_more={has_more} "
+              f"has_data_changes={has_data_changes} stop_reason={stop_reason} "
+              f"failed_gids_count={failed_gids_count}"
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"has_more={has_more}\n")
+              out.write(f"has_data_changes={has_data_changes}\n")
+              out.write(f"stop_reason={stop_reason}\n")
+              out.write(f"failed_gids_count={failed_gids_count}\n")
+          PY
+
       - name: Confirmar y publicar avance sin conflictos (Parte 1/2)
+        if: steps.scan_summary.outputs.has_data_changes == 'true'
+        env:
+          HAS_MORE: ${{ steps.scan_summary.outputs.has_more }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          mkdir -p /tmp/scan-commit-backup
-          cp -f public/data/antenas.json /tmp/scan-commit-backup/antenas.json
-          if [ -f public/data/novedades.json ]; then
-            cp -f public/data/novedades.json /tmp/scan-commit-backup/novedades.json
+
+          VALIDATE_ARGS=(--data-dir public/data --expect-schema-version 2)
+          if [ "${HAS_MORE:-false}" = "true" ]; then
+            VALIDATE_ARGS+=(--allow-partial)
           fi
-          if [ -f public/data/eliminaciones.json ]; then
-            cp -f public/data/eliminaciones.json /tmp/scan-commit-backup/eliminaciones.json
-          fi
+          python3 scripts/validate_dataset.py "${VALIDATE_ARGS[@]}"
 
           PUSHED="false"
+          BACKUP_READY="false"
           for ATTEMPT in 1 2 3; do
-            git checkout -- public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/meta.json 2>/dev/null || true
             git fetch --depth=1 origin main
-            git reset --hard origin/main
-            cp -f /tmp/scan-commit-backup/antenas.json public/data/antenas.json
-            if [ -f /tmp/scan-commit-backup/novedades.json ]; then
+            REMOTE_SHA=$(git rev-parse origin/main)
+            if [ "$ATTEMPT" -eq 1 ] && [ -n "${BASE_SHA:-}" ] && [ "$REMOTE_SHA" = "$BASE_SHA" ]; then
+              echo "Camino rápido (REMOTE_SHA == BASE_SHA): omitiendo reset y re-sincronización redundante."
+              git add public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/meta.json
+              if git diff --cached --quiet; then
+                echo "Sin cambios en public/data/antenas.json, public/data/novedades.json, public/data/eliminaciones.json, public/data/unico-5g.json ni public/data/meta.json"
+                PUSHED="true"
+                break
+              fi
+              git commit -m "chore(data): escaneo forzado Infoantenas (parte 1/2)"
+              if git push origin HEAD:main; then
+                PUSHED="true"
+                break
+              fi
+              echo "Push rápido rechazado por avance concurrente en main; cambiando a respaldo y re-fusión..."
+              sleep 2
+            else
+              if [ "$BACKUP_READY" != "true" ]; then
+                mkdir -p /tmp/scan-commit-backup
+                cp -f public/data/antenas.json /tmp/scan-commit-backup/antenas.json
+                if [ -f public/data/novedades.json ]; then
+                  cp -f public/data/novedades.json /tmp/scan-commit-backup/novedades.json
+                fi
+                if [ -f public/data/eliminaciones.json ]; then
+                  cp -f public/data/eliminaciones.json /tmp/scan-commit-backup/eliminaciones.json
+                fi
+                BACKUP_READY="true"
+              fi
+              git checkout -- public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/meta.json 2>/dev/null || true
+              git reset --hard origin/main
+              cp -f /tmp/scan-commit-backup/antenas.json public/data/antenas.json
+              if [ -f /tmp/scan-commit-backup/novedades.json ]; then
+                python3 scripts/fetch_antenas.py \
+                  --merge-novedades-from /tmp/scan-commit-backup/novedades.json \
+                  --novedades-output public/data/novedades.json
+              fi
+              if [ -f /tmp/scan-commit-backup/eliminaciones.json ]; then
+                python3 scripts/fetch_antenas.py \
+                  --merge-eliminaciones-from /tmp/scan-commit-backup/eliminaciones.json \
+                  --eliminaciones-output public/data/eliminaciones.json \
+                  --output public/data/antenas.json
+              fi
+              if [ -f public/data/unico-5g.json ]; then
+                python3 scripts/build_unico_5g.py \
+                  --sync-antenas public/data/antenas.json \
+                  --unico-file public/data/unico-5g.json
+              fi
               python3 scripts/fetch_antenas.py \
-                --merge-novedades-from /tmp/scan-commit-backup/novedades.json \
-                --novedades-output public/data/novedades.json
-            fi
-            if [ -f /tmp/scan-commit-backup/eliminaciones.json ]; then
-              python3 scripts/fetch_antenas.py \
-                --merge-eliminaciones-from /tmp/scan-commit-backup/eliminaciones.json \
+                --build-meta \
+                --output public/data/antenas.json \
+                --novedades-output public/data/novedades.json \
                 --eliminaciones-output public/data/eliminaciones.json \
-                --output public/data/antenas.json
+                --unico-output public/data/unico-5g.json \
+                --meta-output public/data/meta.json \
+                --refresh-eliminaciones-census
+              python3 scripts/validate_dataset.py "${VALIDATE_ARGS[@]}"
+              git add public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/meta.json
+              if git diff --cached --quiet; then
+                echo "Sin cambios en public/data/antenas.json, public/data/novedades.json, public/data/eliminaciones.json, public/data/unico-5g.json ni public/data/meta.json"
+                PUSHED="true"
+                break
+              fi
+              git commit -m "chore(data): escaneo forzado Infoantenas (parte 1/2)"
+              if git push origin HEAD:main; then
+                PUSHED="true"
+                break
+              fi
+              echo "Reintentando push hacia main (intento $ATTEMPT/3)..."
+              sleep 2
             fi
-            if [ -f public/data/unico-5g.json ]; then
-              python3 scripts/build_unico_5g.py \
-                --sync-antenas public/data/antenas.json \
-                --unico-file public/data/unico-5g.json
-            fi
-            python3 scripts/fetch_antenas.py \
-              --build-meta \
-              --output public/data/antenas.json \
-              --novedades-output public/data/novedades.json \
-              --eliminaciones-output public/data/eliminaciones.json \
-              --unico-output public/data/unico-5g.json \
-              --meta-output public/data/meta.json \
-              --refresh-eliminaciones-census
-            git add public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/meta.json
-            if git diff --cached --quiet; then
-              echo "Sin cambios en public/data/antenas.json, public/data/novedades.json, public/data/eliminaciones.json, public/data/unico-5g.json ni public/data/meta.json"
-              PUSHED="true"
-              break
-            fi
-            git commit -m "chore(data): escaneo forzado Infoantenas (parte 1/2)"
-            if git push origin HEAD:main; then
-              PUSHED="true"
-              break
-            fi
-            echo "Reintentando push hacia main (intento $ATTEMPT/3)..."
-            sleep 2
           done
           if [ "$PUSHED" != "true" ]; then
             echo "Error: no fue posible publicar los cambios de Parte 1/2 tras 3 intentos." >&2
             exit 1
           fi
 
-      - name: Comprobar estaciones pendientes de escaneo de bandas
-        id: check_remaining
-        env:
-          SCAN_STARTED_AT: ${{ steps.scan_meta.outputs.scan_started_at }}
-        run: |
-          python3 - <<'PY'
-          import json, os
-          started = os.environ["SCAN_STARTED_AT"]
-          with open("public/data/antenas.json", encoding="utf-8") as fh:
-              data = json.load(fh)
-          remaining = sum(
-              1
-              for a in data.get("antenas", [])
-              if not isinstance(a.get("bandas"), list)
-              or not isinstance(a.get("concesiones"), list)
-              or not a.get("bandsScannedAt")
-              or str(a.get("bandsScannedAt")) < started
-          )
-          has_more = "true" if remaining > 0 else "false"
-          print(f"Estaciones pendientes tras Parte 1/2 (desde {started}): {remaining} -> has_more={has_more}")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"has_more={has_more}\n")
-          PY
+      - name: Subir checkpoint efímero de bandas para Parte 2/2
+        if: steps.scan_summary.outputs.has_more == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: scan-bands-checkpoint
+          path: /tmp/scan-live/bands-checkpoint.json.gz
+          retention-days: 1
+          if-no-files-found: error
 
       - name: Actualizar estado en vivo tras Parte 1/2
         if: always()
         env:
           SCAN_ID: ${{ github.run_id }}
           SCAN_STARTED_AT: ${{ steps.scan_meta.outputs.scan_started_at }}
+          SCAN_MODE: ${{ steps.scan_meta.outputs.scan_mode }}
           SCAN_TRIGGER: ${{ github.event_name }}
           RECORD_NOVEDADES: ${{ format('{0}', inputs.record_novedades) != 'false' }}
           JOB_STATUS: ${{ job.status }}
-          HAS_MORE: ${{ steps.check_remaining.outputs.has_more }}
+          HAS_MORE: ${{ steps.scan_summary.outputs.has_more }}
+          HAS_DATA_CHANGES: ${{ steps.scan_summary.outputs.has_data_changes }}
+          STOP_REASON: ${{ steps.scan_summary.outputs.stop_reason }}
+          FAILED_GIDS_COUNT: ${{ steps.scan_summary.outputs.failed_gids_count }}
         run: |
+          OVERALL_NO_CHANGES="false"
+          if [ "$JOB_STATUS" = "success" ] && [ "${HAS_MORE:-false}" != "true" ] && [ "${HAS_DATA_CHANGES:-false}" != "true" ]; then
+            OVERALL_NO_CHANGES="true"
+          fi
           python3 scripts/publish_scan_status.py \
             --status-file /tmp/scan-live/scan-status.json \
             --live-dir /tmp/scan-live \
             --mode finalize \
             --scan-id "$SCAN_ID" \
             --scan-trigger "$SCAN_TRIGGER" \
+            --scan-mode "${SCAN_MODE:-rapido}" \
             --record-novedades "$RECORD_NOVEDADES" \
             --part "1/2" \
             --started-at "$SCAN_STARTED_AT" \
             --antenas-file public/data/antenas.json \
             --job-status "$JOB_STATUS" \
-            --has-more "${HAS_MORE:-false}"
+            --has-more "${HAS_MORE:-false}" \
+            --no-changes "$OVERALL_NO_CHANGES" \
+            --failed-gids-count "${FAILED_GIDS_COUNT:-0}" \
+            --stop-reason "${STOP_REASON:-completed}"
+
+      - name: Publicar resumen de salud del escaneo en Step Summary (Parte 1/2)
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          summary_out = os.environ.get("GITHUB_STEP_SUMMARY")
+          if not summary_out:
+              raise SystemExit(0)
+
+          summary_path = Path("/tmp/scan-live/scan-summary.json")
+          lines = [f"## Escaneo Nacional MINETUR (Parte 1/2) — `{os.environ.get('JOB_STATUS', 'unknown')}`", ""]
+          s = None
+          if not summary_path.exists():
+              lines.append("_No se generó `/tmp/scan-live/scan-summary.json` (el escaneo terminó antes del cierre)._")
+          else:
+              try:
+                  parsed = json.loads(summary_path.read_text(encoding="utf-8"))
+                  if isinstance(parsed, dict):
+                      s = parsed
+                  else:
+                      lines.append("_`/tmp/scan-live/scan-summary.json` no contiene un objeto JSON válido._")
+              except (OSError, json.JSONDecodeError) as exc:
+                  lines.append(f"_No se pudo leer `/tmp/scan-live/scan-summary.json` ({type(exc).__name__}: {exc})._")
+          if s is not None:
+              empty_counts = s.get("emptyHtmlStatusCounts") or {}
+              empty_str = ", ".join(f"{k}={v}" for k, v in sorted(empty_counts.items())) or "ninguno"
+              failed_gids = s.get("failedGids") or []
+              failed_sample = ", ".join(str(g) for g in failed_gids[:20])
+              if len(failed_gids) > 20:
+                  failed_sample += f" (+{len(failed_gids) - 20} más)"
+              aimd_str = (
+                  f"activo (`start={s.get('aimdStartRps')}`, `peak={s.get('aimdPeakRps')}`, "
+                  f"`min={s.get('aimdMinRps')}`, `final={s.get('aimdFinalRps')}`, "
+                  f"`ceiling={s.get('aimdEffectiveCeilingRps')}`, `throttles={s.get('aimdThrottleEvents')}`)"
+                  if s.get("aimdEnabled")
+                  else f"desactivado (`ceiling={s.get('aimdEffectiveCeilingRps')}`)"
+              )
+              lines.extend([
+                  "| Métrica | Valor |",
+                  "| :--- | :--- |",
+                  f"| Modo de escaneo | `{s.get('scanMode')}` |",
+                  f"| Duración | `{s.get('durationSeconds')} s` |",
+                  f"| Antenas totales / con bandas | `{s.get('totalAntennas')}` / `{s.get('bandsPopulatedCount')}` |",
+                  f"| Peticiones censo / bandas | `{s.get('requestsCount')}` / `{s.get('bandRequestsCount')}` (`{s.get('requestsPerSecond')} req/s`) |",
+                  f"| Telemetría AIMD | {aimd_str} |",
+                  f"| Cambios semánticos (`hasDataChanges`) | `{s.get('hasDataChanges')}` (`+{s.get('newAntennas', 0)}` altas, `-{s.get('removedAntennas', 0)}` bajas, `+{s.get('newFrequencies', 0)}` freq+, `-{s.get('removedFrequencies', 0)}` freq-, `elimCensus={s.get('eliminacionesCensusChanged')}`, `unico={s.get('unicoMasksChanged')}`) |",
+                  f"| `failedGids` (`failedGidsCount`) | `{s.get('failedGidsCount', 0)}`" + (f" (`{failed_sample}`)" if failed_sample else "") + " |",
+                  f"| `cappedAtMaxDepthBoxes` | `{s.get('cappedAtMaxDepthBoxes', 0)}` |",
+                  f"| `emptyHtmlStatusCounts` | `{empty_str}` |",
+                  f"| Anomalías HTML / vaciados verificados | `{s.get('anomalousResponsesCount', 0)}` / `{s.get('verifiedEmptyRemovalsCount', 0)}` |",
+                  f"| `stopReason` / `hasMore` | `{s.get('stopReason')}` / `{s.get('hasMore')}` (pendientes=`{s.get('remainingPendingAntennas', 0)}`) |",
+              ])
+          lines.append("")
+          with open(summary_out, "a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines))
+          PY
 
   scan-part-2:
     name: Escaneo Nacional MINETUR (Parte 2/2 · Continuación Bandas RF)
@@ -224,27 +400,44 @@ jobs:
     if: needs.scan-part-1.result == 'success' && needs.scan-part-1.outputs.has_more == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 340
-    concurrency:
-      group: 'infoantenas-crawl-worker'
-      cancel-in-progress: false
+    permissions:
+      actions: write
+      contents: write
     outputs:
-      has_more: ${{ steps.check_remaining.outputs.has_more }}
+      has_more: ${{ steps.scan_summary.outputs.has_more }}
+      has_data_changes: ${{ steps.scan_summary.outputs.has_data_changes }}
     steps:
       - name: Descargar repositorio (rama main)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 1
 
+      - name: Registrar commit base de main
+        id: base_ref
+        run: |
+          BASE_SHA=$(git rev-parse HEAD)
+          echo "base_sha=${BASE_SHA}" >> "$GITHUB_OUTPUT"
+          echo "BASE_SHA=${BASE_SHA}" >> "$GITHUB_ENV"
+          echo "Commit base (HEAD): ${BASE_SHA}"
+
       - name: Configurar Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+
+      - name: Descargar checkpoint efímero de bandas desde Parte 1/2
+        uses: actions/download-artifact@v8
+        with:
+          name: scan-bands-checkpoint
+          path: /tmp/scan-live
 
       - name: Restaurar flujo en vivo y completar bandas pendientes (Parte 2/2)
         env:
           SCAN_ID: ${{ github.run_id }}
           SCAN_STARTED_AT: ${{ needs.scan-part-1.outputs.scan_started_at }}
+          SCAN_MODE: ${{ needs.scan-part-1.outputs.scan_mode }}
+          MAX_BAND_RPS: ${{ inputs.max_band_rps || 'auto' }}
           SCAN_TRIGGER: ${{ github.event_name }}
           RECORD_NOVEDADES: ${{ format('{0}', inputs.record_novedades) != 'false' }}
         run: |
@@ -259,13 +452,15 @@ jobs:
             --status-file /tmp/scan-live/scan-status.json \
             --live-dir /tmp/scan-live \
             --mode watch \
-            --interval 30 \
+            --interval 60 \
             --scan-id "$SCAN_ID" \
             --scan-trigger "$SCAN_TRIGGER" \
+            --scan-mode "$SCAN_MODE" \
             --record-novedades "$RECORD_NOVEDADES" \
             --part "2/2" \
             --started-at "$SCAN_STARTED_AT" \
-            --antenas-file public/data/antenas.json &
+            --antenas-file public/data/antenas.json \
+            --bands-checkpoint-file /tmp/scan-live/bands-checkpoint.json.gz &
           WATCH_PID=$!
           trap 'kill "$WATCH_PID" 2>/dev/null || true; wait "$WATCH_PID" 2>/dev/null || true' EXIT
 
@@ -273,15 +468,33 @@ jobs:
           if [ "$RECORD_NOVEDADES" = "false" ]; then
             EXTRA_ARGS+=(--skip-novedades)
           fi
+          case "${MAX_BAND_RPS:-auto}" in
+            auto)
+              EXTRA_ARGS+=(--max-band-rps 90)
+              ;;
+            85)
+              EXTRA_ARGS+=(--max-band-rps 85)
+              ;;
+            75|60)
+              EXTRA_ARGS+=(--max-band-rps "$MAX_BAND_RPS" --disable-aimd)
+              ;;
+            *)
+              EXTRA_ARGS+=(--max-band-rps 90)
+              ;;
+          esac
+
           python3 scripts/fetch_antenas.py \
             --enrich-bands-only \
             --input public/data/antenas.json \
             --output public/data/antenas.json \
-            --delay 0.02 \
-            --workers 16 \
-            --max-band-rps 75 \
+            --scan-mode "$SCAN_MODE" \
+            --delay 0.0 \
+            --workers 24 \
+            --max-census-rps 25 \
             --max-band-seconds 18000 \
             --rescan-since "$SCAN_STARTED_AT" \
+            --bands-checkpoint-file /tmp/scan-live/bands-checkpoint.json.gz \
+            --summary-output /tmp/scan-live/scan-summary.json \
             --novedades-output public/data/novedades.json \
             --novedades-mode append \
             --eliminaciones-output public/data/eliminaciones.json \
@@ -299,114 +512,248 @@ jobs:
           kill "$WATCH_PID" 2>/dev/null || true
           wait "$WATCH_PID" 2>/dev/null || true
 
+      - name: Leer resumen estructurado del escaneo (Parte 2/2)
+        id: scan_summary
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+
+          summary_path = Path("/tmp/scan-live/scan-summary.json")
+          if not summary_path.exists():
+              print(f"Error: no existe {summary_path}", file=sys.stderr)
+              sys.exit(1)
+          summary = json.loads(summary_path.read_text(encoding="utf-8"))
+          has_more = "true" if bool(summary.get("hasMore")) else "false"
+          has_data_changes = "true" if bool(summary.get("hasDataChanges")) else "false"
+          stop_reason = str(summary.get("stopReason") or "completed").strip() or "completed"
+          failed_gids_count = int(summary.get("failedGidsCount") or 0)
+          print(
+              f"Resumen Parte 2/2: mode={summary.get('scanMode')} has_more={has_more} "
+              f"has_data_changes={has_data_changes} stop_reason={stop_reason} "
+              f"failed_gids_count={failed_gids_count}"
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"has_more={has_more}\n")
+              out.write(f"has_data_changes={has_data_changes}\n")
+              out.write(f"stop_reason={stop_reason}\n")
+              out.write(f"failed_gids_count={failed_gids_count}\n")
+          PY
+
       - name: Confirmar y publicar avance sin conflictos (Parte 2/2)
+        if: steps.scan_summary.outputs.has_data_changes == 'true'
+        env:
+          HAS_MORE: ${{ steps.scan_summary.outputs.has_more }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          mkdir -p /tmp/scan-commit-backup
-          cp -f public/data/antenas.json /tmp/scan-commit-backup/antenas.json
-          if [ -f public/data/novedades.json ]; then
-            cp -f public/data/novedades.json /tmp/scan-commit-backup/novedades.json
+
+          VALIDATE_ARGS=(--data-dir public/data --expect-schema-version 2)
+          if [ "${HAS_MORE:-false}" = "true" ]; then
+            VALIDATE_ARGS+=(--allow-partial)
           fi
-          if [ -f public/data/eliminaciones.json ]; then
-            cp -f public/data/eliminaciones.json /tmp/scan-commit-backup/eliminaciones.json
-          fi
+          python3 scripts/validate_dataset.py "${VALIDATE_ARGS[@]}"
 
           PUSHED="false"
+          BACKUP_READY="false"
           for ATTEMPT in 1 2 3; do
-            git checkout -- public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/meta.json 2>/dev/null || true
             git fetch --depth=1 origin main
-            git reset --hard origin/main
-            cp -f /tmp/scan-commit-backup/antenas.json public/data/antenas.json
-            if [ -f /tmp/scan-commit-backup/novedades.json ]; then
+            REMOTE_SHA=$(git rev-parse origin/main)
+            if [ "$ATTEMPT" -eq 1 ] && [ -n "${BASE_SHA:-}" ] && [ "$REMOTE_SHA" = "$BASE_SHA" ]; then
+              echo "Camino rápido (REMOTE_SHA == BASE_SHA): omitiendo reset y re-sincronización redundante."
+              git add public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/meta.json
+              if git diff --cached --quiet; then
+                echo "Sin cambios en public/data/antenas.json, public/data/novedades.json, public/data/eliminaciones.json, public/data/unico-5g.json ni public/data/meta.json"
+                PUSHED="true"
+                break
+              fi
+              git commit -m "chore(data): escaneo forzado Infoantenas (parte 2/2)"
+              if git push origin HEAD:main; then
+                PUSHED="true"
+                break
+              fi
+              echo "Push rápido rechazado por avance concurrente en main; cambiando a respaldo y re-fusión..."
+              sleep 2
+            else
+              if [ "$BACKUP_READY" != "true" ]; then
+                mkdir -p /tmp/scan-commit-backup
+                cp -f public/data/antenas.json /tmp/scan-commit-backup/antenas.json
+                if [ -f public/data/novedades.json ]; then
+                  cp -f public/data/novedades.json /tmp/scan-commit-backup/novedades.json
+                fi
+                if [ -f public/data/eliminaciones.json ]; then
+                  cp -f public/data/eliminaciones.json /tmp/scan-commit-backup/eliminaciones.json
+                fi
+                BACKUP_READY="true"
+              fi
+              git checkout -- public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/meta.json 2>/dev/null || true
+              git reset --hard origin/main
+              cp -f /tmp/scan-commit-backup/antenas.json public/data/antenas.json
+              if [ -f /tmp/scan-commit-backup/novedades.json ]; then
+                python3 scripts/fetch_antenas.py \
+                  --merge-novedades-from /tmp/scan-commit-backup/novedades.json \
+                  --novedades-output public/data/novedades.json
+              fi
+              if [ -f /tmp/scan-commit-backup/eliminaciones.json ]; then
+                python3 scripts/fetch_antenas.py \
+                  --merge-eliminaciones-from /tmp/scan-commit-backup/eliminaciones.json \
+                  --eliminaciones-output public/data/eliminaciones.json \
+                  --output public/data/antenas.json
+              fi
+              if [ -f public/data/unico-5g.json ]; then
+                python3 scripts/build_unico_5g.py \
+                  --sync-antenas public/data/antenas.json \
+                  --unico-file public/data/unico-5g.json
+              fi
               python3 scripts/fetch_antenas.py \
-                --merge-novedades-from /tmp/scan-commit-backup/novedades.json \
-                --novedades-output public/data/novedades.json
-            fi
-            if [ -f /tmp/scan-commit-backup/eliminaciones.json ]; then
-              python3 scripts/fetch_antenas.py \
-                --merge-eliminaciones-from /tmp/scan-commit-backup/eliminaciones.json \
+                --build-meta \
+                --output public/data/antenas.json \
+                --novedades-output public/data/novedades.json \
                 --eliminaciones-output public/data/eliminaciones.json \
-                --output public/data/antenas.json
+                --unico-output public/data/unico-5g.json \
+                --meta-output public/data/meta.json \
+                --refresh-eliminaciones-census
+              python3 scripts/validate_dataset.py "${VALIDATE_ARGS[@]}"
+              git add public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/meta.json
+              if git diff --cached --quiet; then
+                echo "Sin cambios en public/data/antenas.json, public/data/novedades.json, public/data/eliminaciones.json, public/data/unico-5g.json ni public/data/meta.json"
+                PUSHED="true"
+                break
+              fi
+              git commit -m "chore(data): escaneo forzado Infoantenas (parte 2/2)"
+              if git push origin HEAD:main; then
+                PUSHED="true"
+                break
+              fi
+              echo "Reintentando push hacia main (intento $ATTEMPT/3)..."
+              sleep 2
             fi
-            if [ -f public/data/unico-5g.json ]; then
-              python3 scripts/build_unico_5g.py \
-                --sync-antenas public/data/antenas.json \
-                --unico-file public/data/unico-5g.json
-            fi
-            python3 scripts/fetch_antenas.py \
-              --build-meta \
-              --output public/data/antenas.json \
-              --novedades-output public/data/novedades.json \
-              --eliminaciones-output public/data/eliminaciones.json \
-              --unico-output public/data/unico-5g.json \
-              --meta-output public/data/meta.json \
-              --refresh-eliminaciones-census
-            git add public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/meta.json
-            if git diff --cached --quiet; then
-              echo "Sin cambios en public/data/antenas.json, public/data/novedades.json, public/data/eliminaciones.json, public/data/unico-5g.json ni public/data/meta.json"
-              PUSHED="true"
-              break
-            fi
-            git commit -m "chore(data): escaneo forzado Infoantenas (parte 2/2)"
-            if git push origin HEAD:main; then
-              PUSHED="true"
-              break
-            fi
-            echo "Reintentando push hacia main (intento $ATTEMPT/3)..."
-            sleep 2
           done
           if [ "$PUSHED" != "true" ]; then
             echo "Error: no fue posible publicar los cambios de Parte 2/2 tras 3 intentos." >&2
             exit 1
           fi
 
-      - name: Comprobar estaciones pendientes de escaneo de bandas
-        id: check_remaining
+      - name: Limpiar artefacto efímero scan-bands-checkpoint
+        if: always()
+        continue-on-error: true
         env:
-          SCAN_STARTED_AT: ${{ needs.scan-part-1.outputs.scan_started_at }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python3 - <<'PY'
-          import json, os
-          started = os.environ["SCAN_STARTED_AT"]
-          with open("public/data/antenas.json", encoding="utf-8") as fh:
-              data = json.load(fh)
-          remaining = sum(
-              1
-              for a in data.get("antenas", [])
-              if not isinstance(a.get("bandas"), list)
-              or not isinstance(a.get("concesiones"), list)
-              or not a.get("bandsScannedAt")
-              or str(a.get("bandsScannedAt")) < started
+          mapfile -t IDS < <(
+            curl -fsSL \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?name=scan-bands-checkpoint" \
+              | python3 -c "import json,sys; print('\n'.join(str(a['id']) for a in json.load(sys.stdin).get('artifacts', []) if not a.get('expired')))"
           )
-          has_more = "true" if remaining > 0 else "false"
-          print(f"Estaciones pendientes tras Parte 2/2 (desde {started}): {remaining} -> has_more={has_more}")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"has_more={has_more}\n")
-          PY
+          for ID in "${IDS[@]}"; do
+            [ -z "${ID}" ] && continue
+            STATUS=$(curl -sS -o /dev/null -w "%{http_code}" -X DELETE \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/${ID}")
+            echo "Eliminación artefacto scan-bands-checkpoint id=${ID} -> HTTP ${STATUS}"
+          done
 
       - name: Actualizar estado en vivo tras Parte 2/2
         if: always()
         env:
           SCAN_ID: ${{ github.run_id }}
           SCAN_STARTED_AT: ${{ needs.scan-part-1.outputs.scan_started_at }}
+          SCAN_MODE: ${{ needs.scan-part-1.outputs.scan_mode }}
           SCAN_TRIGGER: ${{ github.event_name }}
           RECORD_NOVEDADES: ${{ format('{0}', inputs.record_novedades) != 'false' }}
           JOB_STATUS: ${{ job.status }}
-          HAS_MORE: ${{ steps.check_remaining.outputs.has_more }}
+          HAS_MORE: ${{ steps.scan_summary.outputs.has_more }}
+          P1_HAS_DATA_CHANGES: ${{ needs.scan-part-1.outputs.has_data_changes }}
+          P2_HAS_DATA_CHANGES: ${{ steps.scan_summary.outputs.has_data_changes }}
+          STOP_REASON: ${{ steps.scan_summary.outputs.stop_reason }}
+          FAILED_GIDS_COUNT: ${{ steps.scan_summary.outputs.failed_gids_count }}
         run: |
+          OVERALL_NO_CHANGES="false"
+          if [ "$JOB_STATUS" = "success" ] && [ "${HAS_MORE:-false}" != "true" ] && [ "${P1_HAS_DATA_CHANGES:-false}" != "true" ] && [ "${P2_HAS_DATA_CHANGES:-false}" != "true" ]; then
+            OVERALL_NO_CHANGES="true"
+          fi
           python3 scripts/publish_scan_status.py \
             --status-file /tmp/scan-live/scan-status.json \
             --live-dir /tmp/scan-live \
             --mode finalize \
             --scan-id "$SCAN_ID" \
             --scan-trigger "$SCAN_TRIGGER" \
+            --scan-mode "${SCAN_MODE:-rapido}" \
             --record-novedades "$RECORD_NOVEDADES" \
             --part "2/2" \
             --started-at "$SCAN_STARTED_AT" \
             --antenas-file public/data/antenas.json \
             --job-status "$JOB_STATUS" \
-            --has-more "${HAS_MORE:-false}"
+            --has-more "${HAS_MORE:-false}" \
+            --no-changes "$OVERALL_NO_CHANGES" \
+            --failed-gids-count "${FAILED_GIDS_COUNT:-0}" \
+            --stop-reason "${STOP_REASON:-completed}"
+
+      - name: Publicar resumen de salud del escaneo en Step Summary (Parte 2/2)
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          summary_out = os.environ.get("GITHUB_STEP_SUMMARY")
+          if not summary_out:
+              raise SystemExit(0)
+
+          summary_path = Path("/tmp/scan-live/scan-summary.json")
+          lines = [f"## Escaneo Nacional MINETUR (Parte 2/2) — `{os.environ.get('JOB_STATUS', 'unknown')}`", ""]
+          s = None
+          if not summary_path.exists():
+              lines.append("_No se generó `/tmp/scan-live/scan-summary.json` (el escaneo terminó antes del cierre)._")
+          else:
+              try:
+                  parsed = json.loads(summary_path.read_text(encoding="utf-8"))
+                  if isinstance(parsed, dict):
+                      s = parsed
+                  else:
+                      lines.append("_`/tmp/scan-live/scan-summary.json` no contiene un objeto JSON válido._")
+              except (OSError, json.JSONDecodeError) as exc:
+                  lines.append(f"_No se pudo leer `/tmp/scan-live/scan-summary.json` ({type(exc).__name__}: {exc})._")
+          if s is not None:
+              empty_counts = s.get("emptyHtmlStatusCounts") or {}
+              empty_str = ", ".join(f"{k}={v}" for k, v in sorted(empty_counts.items())) or "ninguno"
+              failed_gids = s.get("failedGids") or []
+              failed_sample = ", ".join(str(g) for g in failed_gids[:20])
+              if len(failed_gids) > 20:
+                  failed_sample += f" (+{len(failed_gids) - 20} más)"
+              aimd_str = (
+                  f"activo (`start={s.get('aimdStartRps')}`, `peak={s.get('aimdPeakRps')}`, "
+                  f"`min={s.get('aimdMinRps')}`, `final={s.get('aimdFinalRps')}`, "
+                  f"`ceiling={s.get('aimdEffectiveCeilingRps')}`, `throttles={s.get('aimdThrottleEvents')}`)"
+                  if s.get("aimdEnabled")
+                  else f"desactivado (`ceiling={s.get('aimdEffectiveCeilingRps')}`)"
+              )
+              lines.extend([
+                  "| Métrica | Valor |",
+                  "| :--- | :--- |",
+                  f"| Modo de escaneo | `{s.get('scanMode')}` |",
+                  f"| Duración | `{s.get('durationSeconds')} s` |",
+                  f"| Antenas totales / con bandas | `{s.get('totalAntennas')}` / `{s.get('bandsPopulatedCount')}` |",
+                  f"| Peticiones censo / bandas | `{s.get('requestsCount')}` / `{s.get('bandRequestsCount')}` (`{s.get('requestsPerSecond')} req/s`) |",
+                  f"| Telemetría AIMD | {aimd_str} |",
+                  f"| Cambios semánticos (`hasDataChanges`) | `{s.get('hasDataChanges')}` (`+{s.get('newFrequencies', 0)}` freq+, `-{s.get('removedFrequencies', 0)}` freq-, `elimCensus={s.get('eliminacionesCensusChanged')}`, `unico={s.get('unicoMasksChanged')}`, `overallNoChanges={s.get('overallNoChanges')}`) |",
+                  f"| `failedGids` (`failedGidsCount`) | `{s.get('failedGidsCount', 0)}`" + (f" (`{failed_sample}`)" if failed_sample else "") + " |",
+                  f"| `cappedAtMaxDepthBoxes` | `{s.get('cappedAtMaxDepthBoxes', 0)}` |",
+                  f"| `emptyHtmlStatusCounts` | `{empty_str}` |",
+                  f"| Anomalías HTML / vaciados verificados | `{s.get('anomalousResponsesCount', 0)}` / `{s.get('verifiedEmptyRemovalsCount', 0)}` |",
+                  f"| `stopReason` / `hasMore` | `{s.get('stopReason')}` / `{s.get('hasMore')}` (pendientes=`{s.get('remainingPendingAntennas', 0)}`) |",
+              ])
+          lines.append("")
+          with open(summary_out, "a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines))
+          PY
 
   build-and-deploy:
     name: Compilar Aplicación y Preparar Artefacto Pages
@@ -415,7 +762,11 @@ jobs:
       always() && !cancelled() && (
         github.event_name == 'push' ||
         (github.event_name == 'workflow_dispatch' && format('{0}', inputs.refresh_data) == 'false') ||
-        needs.scan-part-1.result == 'success'
+        (
+          needs.scan-part-1.result == 'success' &&
+          (needs.scan-part-2.result == 'skipped' || needs.scan-part-2.result == 'success') &&
+          (needs.scan-part-1.outputs.has_data_changes == 'true' || needs.scan-part-2.outputs.has_data_changes == 'true')
+        )
       )
     runs-on: ubuntu-latest
     concurrency:
@@ -425,40 +776,80 @@ jobs:
       artifact_id: ${{ steps.upload_pages.outputs.artifact_id }}
     steps:
       - name: Descargar último estado del repositorio
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && 'main' || github.sha }}
 
       - name: Configurar Node.js 24 LTS
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'npm'
 
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
       - name: Instalar dependencias limpias
         run: npm ci
 
-      - name: Ejecutar pruebas automatizadas (Crawler Python + UNICO 5G + CNMC + Frontend Vitest)
-        run: |
-          python3 -m unittest scripts/test_fetch_antenas.py
-          python3 -m unittest scripts/test_build_unico_5g.py
-          python3 -m unittest scripts/test_fetch_cnmc_anual.py
-          npm test
+      - name: Validar invariantes del dataset (public/data)
+        id: validate_data
+        run: python3 scripts/validate_dataset.py --data-dir public/data --expect-schema-version auto --summary-output /tmp/validator-summary.md
+
+      - name: Ejecutar pruebas automatizadas Python (Crawler + UNICO 5G + CNMC + Validador)
+        id: py_tests
+        run: python3 -m unittest scripts/test_fetch_antenas.py scripts/test_build_unico_5g.py scripts/test_fetch_cnmc_anual.py scripts/test_validate_dataset.py
+
+      - name: Analizar código con Oxlint
+        id: lint
+        run: npm run lint
+
+      - name: Ejecutar pruebas unitarias Frontend (Vitest)
+        id: vitest
+        run: npm test
 
       - name: Compilar bundle de producción (TypeScript + Vite)
+        id: build
         run: npm run build
 
       - name: Copiar respaldo 404.html para alojamiento estático
         run: cp dist/index.html dist/404.html
 
       - name: Configurar entorno GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Subir artefacto estático
         id: upload_pages
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
-          path: ./dist
+          path: dist
+
+      - name: Publicar resumen de validación y compilación en Step Summary
+        if: always()
+        env:
+          VALIDATE_OUTCOME: ${{ steps.validate_data.outcome }}
+          PY_TESTS_OUTCOME: ${{ steps.py_tests.outcome }}
+          LINT_OUTCOME: ${{ steps.lint.outcome }}
+          VITEST_OUTCOME: ${{ steps.vitest.outcome }}
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+        run: |
+          {
+            echo "## Build & Verificación CI"
+            echo ""
+            echo "| Paso | Resultado |"
+            echo "| :--- | :--- |"
+            echo "| Validador de dataset | \`${VALIDATE_OUTCOME:-skipped}\` |"
+            echo "| Tests Python (4 suites) | \`${PY_TESTS_OUTCOME:-skipped}\` |"
+            echo "| Lint (\`oxlint\`) | \`${LINT_OUTCOME:-skipped}\` |"
+            echo "| Tests Frontend (Vitest) | \`${VITEST_OUTCOME:-skipped}\` |"
+            echo "| Compilación (\`tsc -b && vite build\`) | \`${BUILD_OUTCOME:-skipped}\` |"
+            echo ""
+            if [ -f /tmp/validator-summary.md ]; then
+              cat /tmp/validator-summary.md
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
   deploy-pages:
     name: Publicar en GitHub Pages
@@ -495,7 +886,7 @@ jobs:
 
       - name: Desplegar en GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
       - name: Limpiar artefacto github-pages tras despliegue exitoso
         if: success()

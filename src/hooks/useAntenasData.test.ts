@@ -52,6 +52,7 @@ import {
   shouldSkipExactCoordSameOperatorFusion,
   type AntennaRecord,
   type AntenasDataset,
+  type EliminacionesDataset,
   type LiveScanDeltaChunk,
   type NovedadRecord,
   type NovedadesDataset,
@@ -89,6 +90,12 @@ import {
   buildColocatedSiteIndex,
   groupColocatedAntennasForMap,
 } from '../utils/geo';
+import {
+  classifyCommercialBandFromFrequencyRange,
+  deriveBandasAndFrecuenciasFromConcesiones,
+  hydrateAntennaRecordBands,
+} from '../utils/rfBands';
+import { EliminacionesView } from '../views/EliminacionesView';
 import { MapaView } from '../views/MapaView';
 import { NovedadesView } from '../views/NovedadesView';
 import { WorkspaceProvider } from './WorkspaceProvider';
@@ -120,11 +127,17 @@ import {
   normalizeAntennaCodeInput,
   normalizeCommercialBandLabel,
   normalizeOperatorKeyInput,
+  parseBandMhzSortValue,
   parseCustomAntenasJson,
+  parseFrequencyRangeSortBounds,
   resolveAntennaRfBandCodes,
   useAntenasData,
   useFilteredAntenas,
 } from './useAntenasData';
+import {
+  matchUnicoDeclaredAntennasMasks,
+  parseCustomUnico5gJson,
+} from './useUnico5gData';
 import {
   NOVEDADES_OPERATOR_ROW_COLORS,
   NOVEDADES_PAGE_SIZE_OPTIONS,
@@ -163,6 +176,7 @@ import {
   parseScanStatusPayload,
   resetScanProgressInternalCacheForTests,
   setStoredScanDispatchToken,
+  shouldAdoptCompletedOptimisticScan,
   shouldIgnoreScheduleWorkflowRun,
   triggerForcedAntennasScan,
   type LiveScanMergedDelta,
@@ -5043,7 +5057,7 @@ describe('Control circular discreto en esquina inferior de NovedadesView y trigg
     fetchSpy.mockRestore();
   });
 
-  it('Cambio #5 y #4c: 0 llamadas a api.github.com en reposo, raw sin ?t= (cache: no-cache), refetchInterval=false con/sin PAT, escalado inmediato en running, fallback ante fallo de raw, latido estancado > 6 min y topes de interpolación 25 s / 35 s', async () => {
+  it('Cambio #5 y #4c: 0 llamadas a api.github.com en reposo, raw sin ?t= (cache: no-cache), refetchInterval=false con/sin PAT, escalado inmediato en running, fallback ante fallo de raw, latido estancado > 6 min y topes de interpolación 25 s / 60 s', async () => {
     installMockLocalStorage();
     resetScanProgressInternalCacheForTests();
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
@@ -5287,7 +5301,7 @@ describe('Control circular discreto en esquina inferior de NovedadesView y trigg
     expect(staleUrls.some((u) => u.includes('api.github.com'))).toBe(false);
     expect(computeScanStatusRefetchInterval(refocusedStopped)).toBe(false);
 
-    // 7. Topes de interpolación a 1 Hz ampliados a 25 s (censo, schemaVersion >= 2) y 35 s (frecuencias, requestsPerSecond > 0)
+    // 7. Topes de interpolación a 1 Hz ampliados a 25 s (censo, schemaVersion >= 2) y 60 s (frecuencias, requestsPerSecond > 0)
     const t0 = Date.parse('2026-11-30T10:00:00Z');
     const censoV2Doc: ScanStatusPayload = {
       schemaVersion: 2,
@@ -5323,11 +5337,11 @@ describe('Control circular discreto en esquina inferior de NovedadesView y trigg
       requestsPerSecond: 100, // 100 * 0.9 = 90 antenas/s
     };
     const freqAt25 = computeInterpolatedScanMetrics(freqFastDoc, t0 + 25_000, 61170);
-    const freqAt35 = computeInterpolatedScanMetrics(freqFastDoc, t0 + 35_000, 61170);
-    const freqAt50 = computeInterpolatedScanMetrics(freqFastDoc, t0 + 50_000, 61170);
+    const freqAt60 = computeInterpolatedScanMetrics(freqFastDoc, t0 + 60_000, 61170);
+    const freqAt75 = computeInterpolatedScanMetrics(freqFastDoc, t0 + 75_000, 61170);
     expect(freqAt25.scannedAntennas).toBe(3250); // 1000 + 25 * 90
-    expect(freqAt35.scannedAntennas).toBe(4150); // 1000 + 35 * 90
-    expect(freqAt50.scannedAntennas).toBe(4150); // Tope estricto en 35 s
+    expect(freqAt60.scannedAntennas).toBe(6400); // 1000 + 60 * 90
+    expect(freqAt75.scannedAntennas).toBe(6400); // Tope estricto en 60 s
 
     fetchSpy.mockRestore();
   });
@@ -12839,4 +12853,1702 @@ describe('Mapa — FilterPanel: opción "Excluir" debajo de "Exclusivamente" (l�
     expect(mapaViewSource).toContain('onExcludeBandsChange={setExcludeBands}');
   });
 });
+
+describe('Bloques 1A y 5B-hooks — Esquema compacto v2, hidratación copy-on-write, paridad real 61.203, live deltas y scanMode/196/60s', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    resetScanProgressInternalCacheForTests();
+  });
+
+  it('clasifica rangos comerciales con paridad Python (incluyendo invertidos, 26 GHz, 1500 MHz pasivo sin tocar ALL_RF_BAND_CODES y rechazo de legado ;) y re-exporta los 5 comparadores puros', () => {
+    // Re-exportaciones desde useAntenasData.ts intactas
+    expect(parseBandMhzSortValue('3500 MHz')).toBe(3500);
+    expect(parseBandMhzSortValue('26 GHz')).toBe(26000);
+    expect(parseFrequencyRangeSortBounds('25.70 - 26.70')).toEqual([
+      25700, 26700,
+    ]);
+    expect(compareBandLabels('3500 MHz', '26 GHz')).toBeLessThan(0);
+    expect(
+      compareFrequencyRanges('3460.00 - 3600.00', '25.70 - 26.70'),
+    ).toBeLessThan(0);
+
+    // Paridad exacta de classifyCommercialBandFromFrequencyRange con scripts/fetch_antenas.py
+    expect(classifyCommercialBandFromFrequencyRange('758.00 - 788.00')).toBe(
+      '700 MHz',
+    );
+    expect(classifyCommercialBandFromFrequencyRange('842.00 - 832.00')).toBe(
+      '800 MHz',
+    ); // normalización defensiva lo <= hi
+    expect(classifyCommercialBandFromFrequencyRange('925.10 - 935.10')).toBe(
+      '900 MHz',
+    );
+    expect(classifyCommercialBandFromFrequencyRange('1452.00 - 1492.00')).toBe(
+      '1500 MHz',
+    );
+    expect(classifyCommercialBandFromFrequencyRange('1805.10 - 1825.10')).toBe(
+      '1800 MHz',
+    );
+    expect(classifyCommercialBandFromFrequencyRange('2110.00 - 2140.00')).toBe(
+      '2100 MHz',
+    );
+    expect(classifyCommercialBandFromFrequencyRange('2575.00 - 2595.00')).toBe(
+      '2600 MHz',
+    );
+    expect(classifyCommercialBandFromFrequencyRange('3460.00 - 3600.00')).toBe(
+      '3500 MHz',
+    );
+    expect(classifyCommercialBandFromFrequencyRange('26.70 - 25.70')).toBe(
+      '26 GHz',
+    );
+    expect(classifyCommercialBandFromFrequencyRange('2300.00 - 2350.00')).toBe(
+      '2325 MHz',
+    );
+    // Decisión Q3: concesiones legacy separadas por ';' se rechazan y 1500 MHz NO entra en ALL_RF_BAND_CODES ni máscara RF
+    expect(classifyCommercialBandFromFrequencyRange('900;1800')).toBeNull();
+    expect(ALL_RF_BAND_CODES).toHaveLength(11);
+    expect(ALL_RF_BAND_CODES as readonly string[]).not.toContain('B32');
+    expect(
+      computeAntennaRfBandMask({
+        bandas: ['1500 MHz'],
+        frecuencias: ['1452.00 - 1492.00'],
+      }),
+    ).toBe(0);
+
+    // deriveBandasAndFrecuenciasFromConcesiones ordena 26 GHz al final y deduplica
+    expect(deriveBandasAndFrecuenciasFromConcesiones([])).toEqual({
+      bandas: [],
+      frecuencias: [],
+    });
+    const derived = deriveBandasAndFrecuenciasFromConcesiones([
+      { ref: 'R-26', freq: '25.70 - 26.70' },
+      { ref: 'R-N78', freq: '3460.00 - 3600.00' },
+      { ref: 'R-N78-DUP', freq: '3460.00 - 3600.00' },
+      { ref: 'R-B20', freq: '832.00 - 842.00' },
+      { ref: 'R-1500', freq: '1452.00 - 1492.00' },
+    ]);
+    expect(derived.bandas).toEqual([
+      '800 MHz',
+      '1500 MHz',
+      '3500 MHz',
+      '26 GHz',
+    ]);
+    expect(derived.frecuencias).toEqual([
+      '832.00 - 842.00',
+      '1452.00 - 1492.00',
+      '3460.00 - 3600.00',
+      '25.70 - 26.70',
+    ]);
+
+    // hydrateAntennaRecordBands: copy-on-write sobre congelado, vacío [], nunca escaneada undefined, y v1 explícito
+    const baseRec = createSampleCustomDataset().antenas[0];
+    const frozenV2: AntennaRecord = Object.freeze({
+      ...baseRec,
+      concesiones: Object.freeze([
+        Object.freeze({ ref: 'M-1', freq: '25.70 - 26.70' }),
+        Object.freeze({ ref: 'M-2', freq: '3500.00 - 3600.00' }),
+      ]) as unknown as AntennaRecord['concesiones'],
+    });
+    const hydratedV2 = hydrateAntennaRecordBands(frozenV2);
+    expect(hydratedV2).not.toBe(frozenV2);
+    expect(frozenV2.bandas).toBeUndefined();
+    expect(hydratedV2.bandas).toEqual(['3500 MHz', '26 GHz']);
+    expect(hydratedV2.frecuencias).toEqual([
+      '3500.00 - 3600.00',
+      '25.70 - 26.70',
+    ]);
+
+    const emptyLegacy = Object.freeze({ ...baseRec, concesiones: [] });
+    const hydratedEmpty = hydrateAntennaRecordBands(emptyLegacy);
+    expect(hydratedEmpty.bandas).toEqual([]);
+    expect(hydratedEmpty.frecuencias).toEqual([]);
+
+    const neverScanned = Object.freeze({ ...baseRec });
+    expect(hydrateAntennaRecordBands(neverScanned)).toBe(neverScanned);
+    expect(hydrateAntennaRecordBands(neverScanned).bandas).toBeUndefined();
+
+    const explicitV1Unnormalized: AntennaRecord = Object.freeze({
+      ...baseRec,
+      bandas: ['26 MHz', '3500 MHz'],
+      frecuencias: ['3500.00 - 3600.00', '25.70 - 26.70'],
+    });
+    const hydratedV1 = hydrateAntennaRecordBands(explicitV1Unnormalized);
+    expect(hydratedV1.bandas).toEqual(['3500 MHz', '26 GHz']);
+    expect(hydratedV1.frecuencias).toEqual([
+      '3500.00 - 3600.00',
+      '25.70 - 26.70',
+    ]);
+  });
+
+  it('hidrata v2 copy-on-write en parseCustomAntenasJson y buildDerivedAntenasStructures directa (Object.freeze, fusión previa, bandsPopulatedCount, StationDetailDrawer y exportaciones CSV/GeoJSON/JSON)', () => {
+    const sample = createSampleCustomDataset();
+    const rawV2: AntenasDataset = {
+      ...sample,
+      schemaVersion: 2,
+      total: 4,
+      crawlStats: {
+        ...sample.crawlStats,
+        cappedAtMaxDepthBoxes: 0,
+        failedGids: [],
+        stopReason: 'completed',
+      },
+      antenas: [
+        // 0 & 1: dos Vodafone a < 35 m que deben fusionarse conservando bandas hidratadas ANTES de la fusión
+        {
+          id: 'VODAFONE ESPAÑA, S.A.U. - 700001',
+          gid: '700001',
+          op: 'vodafone',
+          opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+          lat: 40.4168,
+          lon: -3.7038,
+          dir: 'SOL 1',
+          mun: 'MADRID',
+          prov: 'MADRID',
+          concesiones: [{ ref: 'VF-1', freq: '25.70 - 26.70' }],
+        },
+        {
+          id: 'VODAFONE ESPAÑA, S.A.U. - 700002',
+          gid: '700002',
+          op: 'vodafone',
+          opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+          lat: 40.41685,
+          lon: -3.70382,
+          dir: 'SOL 1B',
+          mun: 'MADRID',
+          prov: 'MADRID',
+          concesiones: [{ ref: 'VF-2', freq: '3500.00 - 3600.00' }],
+        },
+        // 2: estación vacía legacy (concesiones: []) -> "Sin detalle"
+        {
+          id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 700003',
+          gid: '700003',
+          op: 'movistar',
+          opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+          lat: 41.3874,
+          lon: 2.1686,
+          dir: 'CATALUNYA 1',
+          mun: 'BARCELONA',
+          prov: 'BARCELONA',
+          concesiones: [],
+        },
+        // 3: estación nunca escaneada (sin concesiones) -> "Sinc. incremental"
+        {
+          id: 'ORANGE ESPAGNE, S.A.U. - 700004',
+          gid: '700004',
+          op: 'orange',
+          opRaw: 'ORANGE ESPAGNE, S.A.U.',
+          lat: 39.4699,
+          lon: -0.3763,
+          dir: 'AYUNTAMIENTO 1',
+          mun: 'VALENCIA',
+          prov: 'VALENCIA',
+        },
+      ],
+    };
+
+    // Validación de schemaVersion en parseCustomAntenasJson
+    expect(() =>
+      parseCustomAntenasJson({ ...rawV2, schemaVersion: 3 }),
+    ).toThrow(/schemaVersion/i);
+    expect(() =>
+      parseCustomAntenasJson({ ...rawV2, schemaVersion: '2' }),
+    ).toThrow(/schemaVersion/i);
+
+    // Congelar profundamente rawV2 para demostrar copy-on-write estricto (0 mutaciones in-place)
+    const frozenV2: AntenasDataset = Object.freeze({
+      ...rawV2,
+      crawlStats: Object.freeze({ ...rawV2.crawlStats }),
+      operators: Object.freeze({ ...rawV2.operators }),
+      provinces: Object.freeze([
+        ...rawV2.provinces,
+      ]) as unknown as AntenasDataset['provinces'],
+      antenas: Object.freeze(
+        rawV2.antenas.map((a) =>
+          Object.freeze({
+            ...a,
+            ...(a.concesiones
+              ? {
+                  concesiones: Object.freeze(
+                    a.concesiones.map((c) => Object.freeze({ ...c })),
+                  ) as unknown as AntennaRecord['concesiones'],
+                }
+              : {}),
+          }),
+        ),
+      ) as unknown as AntennaRecord[],
+    });
+
+    // 1. Camino directo buildDerivedAntenasStructures(frozenV2) sin parseCustomAntenasJson
+    const directDerived = buildDerivedAntenasStructures(frozenV2);
+    expect(directDerived.dataset.schemaVersion).toBe(2);
+    expect(directDerived.dataset.total).toBe(3); // 2 Vodafone fusionadas + 1 Movistar + 1 Orange
+    expect(directDerived.bandsPopulatedCount).toBe(2); // Vodafone fusionada + Movistar vacía []
+    expect(directDerived.dataset.crawlStats.bandsPopulatedCount).toBe(2);
+    // Input congelado permanece 100 % inalterado
+    expect(frozenV2.antenas[0].bandas).toBeUndefined();
+    expect(frozenV2.antenas[2].bandas).toBeUndefined();
+
+    const fusedVf = directDerived.byGid.get('700001');
+    expect(fusedVf?.mergedGids).toEqual(['700001', '700002']);
+    expect(fusedVf?.bandas).toEqual(['3500 MHz', '26 GHz']);
+    expect(fusedVf?.frecuencias).toEqual([
+      '3500.00 - 3600.00',
+      '25.70 - 26.70',
+    ]);
+
+    const emptyMov = directDerived.byGid.get('700003');
+    expect(emptyMov?.bandas).toEqual([]);
+    expect(emptyMov?.frecuencias).toEqual([]);
+
+    const unscannedOra = directDerived.byGid.get('700004');
+    expect(unscannedOra?.bandas).toBeUndefined();
+    expect(unscannedOra?.frecuencias).toBeUndefined();
+
+    // getSharedMergedAndDerivedForBaseAndDelta expone mergedData === derived.dataset hidratado
+    const sharedEntry = getSharedMergedAndDerivedForBaseAndDelta(
+      frozenV2,
+      null,
+    );
+    expect(sharedEntry.mergedData).toBe(sharedEntry.derived.dataset);
+    expect(sharedEntry.mergedData.antenas[0].bandas).toEqual([
+      '3500 MHz',
+      '26 GHz',
+    ]);
+
+    // 2. Camino parseCustomAntenasJson(frozenV2) preserva schemaVersion y produce idéntico resultado
+    const parsedV2 = parseCustomAntenasJson(frozenV2);
+    expect(parsedV2.schemaVersion).toBe(2);
+    expect(parsedV2.antenas[0].bandas).toEqual(['3500 MHz', '26 GHz']);
+    expect(parsedV2.antenas[1].bandas).toEqual([]);
+    expect(parsedV2.antenas[2].bandas).toBeUndefined();
+
+    // 3. Renderizado SSR de StationDetailDrawer en los 3 estados (poblada 26 GHz, vacía [], nunca escaneada)
+    const renderDrawer = (ant: AntennaRecord) =>
+      renderToStaticMarkup(
+        createElement(StationDetailDrawer, {
+          antenna: ant,
+          allAntenas: directDerived.dataset.antenas,
+          onClose: () => {},
+          onSelectAntenna: () => {},
+        }),
+      );
+    const vfDrawerHtml = renderDrawer(fusedVf!);
+    expect(vfDrawerHtml).toContain('3500 MHz');
+    expect(vfDrawerHtml).toContain('26 GHz');
+    expect(vfDrawerHtml).toContain('3500.00 - 3600.00');
+    expect(vfDrawerHtml).toContain('25.70 - 26.70');
+    expect(vfDrawerHtml.indexOf('3500.00 - 3600.00')).toBeLessThan(
+      vfDrawerHtml.indexOf('25.70 - 26.70'),
+    );
+    expect(renderDrawer(emptyMov!)).toContain('Sin detalle');
+    expect(renderDrawer(unscannedOra!)).toContain('Sinc. incremental');
+
+    // 4. Exportaciones JSON, GeoJSON y CSV contienen bandas y frecuencias hidratadas
+    const jsonExport = buildCustomJsonExportPayload(
+      directDerived.dataset.antenas,
+    );
+    expect(jsonExport.antenas[0].bandas).toEqual(['3500 MHz', '26 GHz']);
+    expect(jsonExport.antenas[0].frecuencias).toEqual([
+      '3500.00 - 3600.00',
+      '25.70 - 26.70',
+    ]);
+    const geoExport = buildGeoJsonExportCollection(
+      directDerived.dataset.antenas,
+    );
+    expect(geoExport.features[0].properties?.bandas).toEqual([
+      '3500 MHz',
+      '26 GHz',
+    ]);
+    expect(geoExport.features[0].properties?.frecuencias).toEqual([
+      '3500.00 - 3600.00',
+      '25.70 - 26.70',
+    ]);
+    const csvExport = buildCsvExportContent(directDerived.dataset.antenas);
+    expect(csvExport).toContain('"3500 MHz; 26 GHz"');
+    expect(csvExport).toContain('"3500.00 - 3600.00; 25.70 - 26.70"');
+  });
+
+  it('mantiene paridad 100 % en memoria al despojar bandas/frecuencias/bandsScannedAt sobre las 61.203 estaciones reales de public/data/antenas.json (bandas, frecuencias, bandCodeMasks, StationDetailDrawer y UNICO 5G)', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const rawV1 = JSON.parse(
+      readFileSync(
+        new URL('../../public/data/antenas.json', import.meta.url),
+        'utf-8',
+      ),
+    ) as AntenasDataset;
+    const rawUnico = parseCustomUnico5gJson(
+      JSON.parse(
+        readFileSync(
+          new URL('../../public/data/unico-5g.json', import.meta.url),
+          'utf-8',
+        ),
+      ),
+    );
+
+    // Construir copia v2 estrictamente en memoria (sin modificar el disco)
+    const strippedV2: AntenasDataset = {
+      ...rawV1,
+      schemaVersion: 2,
+      antenas: rawV1.antenas.map((ant) => {
+        const {
+          bandas: _b,
+          frecuencias: _f,
+          bandsScannedAt: _s,
+          ...rest
+        } = ant;
+        return rest;
+      }),
+    };
+    expect(strippedV2.antenas).toHaveLength(rawV1.antenas.length);
+    expect(strippedV2.antenas[0].bandas).toBeUndefined();
+    expect(strippedV2.antenas[0].frecuencias).toBeUndefined();
+    expect(strippedV2.antenas[0].bandsScannedAt).toBeUndefined();
+
+    const derivedV1 = buildDerivedAntenasStructures(parseCustomAntenasJson(rawV1));
+    const derivedV2Parsed = buildDerivedAntenasStructures(
+      parseCustomAntenasJson(strippedV2),
+    );
+    const derivedV2Direct = buildDerivedAntenasStructures(strippedV2);
+
+    expect(derivedV2Parsed.dataset.antenas).toHaveLength(
+      derivedV1.dataset.antenas.length,
+    );
+    expect(derivedV2Direct.dataset.antenas).toHaveLength(
+      derivedV1.dataset.antenas.length,
+    );
+    expect(derivedV2Parsed.availableBands).toEqual(derivedV1.availableBands);
+    expect(derivedV2Direct.availableBands).toEqual(derivedV1.availableBands);
+    expect(derivedV2Parsed.bandsPopulatedCount).toBe(
+      derivedV1.bandsPopulatedCount,
+    );
+    expect(derivedV2Direct.bandsPopulatedCount).toBe(
+      derivedV1.bandsPopulatedCount,
+    );
+
+    let bandDiffs = 0;
+    let freqSetDiffs = 0;
+    let maskDiffs = 0;
+    for (let i = 0; i < derivedV1.dataset.antenas.length; i++) {
+      const a1 = derivedV1.dataset.antenas[i];
+      const a2 = derivedV2Parsed.dataset.antenas[i];
+      const a3 = derivedV2Direct.dataset.antenas[i];
+
+      const b1 = a1.bandas ?? [];
+      const b2 = a2.bandas ?? [];
+      const b3 = a3.bandas ?? [];
+      if (
+        b1.length !== b2.length ||
+        b1.length !== b3.length ||
+        b1.some((val, idx) => val !== b2[idx] || val !== b3[idx])
+      ) {
+        bandDiffs += 1;
+      }
+
+      const f1 = [...(a1.frecuencias ?? [])].sort(compareFrequencyRanges);
+      const f2 = a2.frecuencias ?? [];
+      const f3 = a3.frecuencias ?? [];
+      if (
+        f1.length !== f2.length ||
+        f1.length !== f3.length ||
+        f1.some((val, idx) => val !== f2[idx] || val !== f3[idx])
+      ) {
+        freqSetDiffs += 1;
+      }
+
+      if (
+        derivedV1.bandCodeMasks[i] !== derivedV2Parsed.bandCodeMasks[i] ||
+        derivedV1.bandCodeMasks[i] !== derivedV2Direct.bandCodeMasks[i]
+      ) {
+        maskDiffs += 1;
+      }
+    }
+
+    expect(bandDiffs).toBe(0);
+    expect(freqSetDiffs).toBe(0);
+    expect(maskDiffs).toBe(0);
+
+    // Paridad exacta de StationDetailDrawer en estaciones reales (26 GHz, multibanda y vacía [])
+    const real26Idx = derivedV1.dataset.antenas.findIndex((a) =>
+      a.bandas?.includes('26 GHz'),
+    );
+    const realEmptyIdx = derivedV1.dataset.antenas.findIndex(
+      (a) => Array.isArray(a.concesiones) && a.concesiones.length === 0,
+    );
+    expect(real26Idx).toBeGreaterThanOrEqual(0);
+    expect(realEmptyIdx).toBeGreaterThanOrEqual(0);
+    for (const idx of [0, real26Idx, realEmptyIdx]) {
+      const htmlV1 = renderToStaticMarkup(
+        createElement(StationDetailDrawer, {
+          antenna: derivedV1.dataset.antenas[idx],
+          allAntenas: derivedV1.dataset.antenas,
+          onClose: () => {},
+          onSelectAntenna: () => {},
+        }),
+      );
+      const htmlV2 = renderToStaticMarkup(
+        createElement(StationDetailDrawer, {
+          antenna: derivedV2Parsed.dataset.antenas[idx],
+          allAntenas: derivedV2Parsed.dataset.antenas,
+          onClose: () => {},
+          onSelectAntenna: () => {},
+        }),
+      );
+      expect(htmlV2).toBe(htmlV1);
+    }
+
+    // Paridad exacta bit a bit de UNICO 5G declaredMasks sobre dataset v2 hidratado
+    const liveUnicoMasksV2 = matchUnicoDeclaredAntennasMasks(
+      rawUnico.antenas,
+      derivedV2Parsed.dataset.antenas,
+      derivedV2Parsed.bandCodeMasks,
+    );
+    expect(Array.from(liveUnicoMasksV2)).toEqual(rawUnico.declaredMasks);
+  }, 20_000);
+
+  it('protege mergeLiveDeltaIntoAntenasDataset con fallback baseDataset.updatedAt en ambos puntos (conservando antenas al rechazar parches obsoletos) y tolera parches/antenas live en formato v2', () => {
+    // 1. parseLiveScanDeltaChunk tolera bandPatches y newAntennas v2 (sin bandas/frecuencias pero con concesiones)
+    const parsedV2Chunk = parseLiveScanDeltaChunk({
+      schemaVersion: 2,
+      scanId: 'scan-v2-live',
+      seq: 1,
+      chunkIndex: 0,
+      isTail: true,
+      updatedAt: '2026-12-02T01:00:00Z',
+      recordNovedades: true,
+      previousScanAt: '2026-12-01T23:24:46Z',
+      newAntennas: [
+        {
+          id: 'DIGI SPAIN TELECOM, S.L.U. - 990001',
+          gid: '990001',
+          op: 'digi',
+          opRaw: 'DIGI SPAIN TELECOM, S.L.U.',
+          lat: 40.42,
+          lon: -3.7,
+          dir: 'NUEVA V2',
+          mun: 'MADRID',
+          prov: 'MADRID',
+          concesiones: [{ ref: 'DG-1', freq: '3500.00 - 3600.00' }],
+          bandsScannedAt: '2026-12-02T01:00:00Z',
+        },
+      ],
+      bandPatches: [
+        {
+          id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2800001',
+          gid: '2800001',
+          concesiones: [{ ref: 'MV-NEW', freq: '758.00 - 768.00' }],
+          bandsScannedAt: '2026-12-02T01:00:00Z',
+        },
+        {
+          id: 'ORANGE ESPAGNE, S.A.U. - 2800002',
+          gid: '2800002',
+          concesiones: [],
+          bandsScannedAt: '2026-12-02T01:00:00Z',
+        },
+      ],
+      novedades: [],
+    });
+    expect(parsedV2Chunk).not.toBeNull();
+    expect(parsedV2Chunk?.newAntennas[0].bandas).toEqual(['3500 MHz']);
+    expect(parsedV2Chunk?.newAntennas[0].frecuencias).toEqual([
+      '3500.00 - 3600.00',
+    ]);
+    expect(parsedV2Chunk?.bandPatches[0].bandas).toEqual(['700 MHz']);
+    expect(parsedV2Chunk?.bandPatches[0].frecuencias).toEqual([
+      '758.00 - 768.00',
+    ]);
+    expect(parsedV2Chunk?.bandPatches[1].bandas).toEqual([]);
+    expect(parsedV2Chunk?.bandPatches[1].frecuencias).toEqual([]);
+
+    // Rechaza parche sin bandas NI concesiones
+    expect(
+      parseLiveScanDeltaChunk({
+        schemaVersion: 2,
+        scanId: 'scan-v2-bad',
+        seq: 1,
+        bandPatches: [{ id: 'X', gid: '1', bandsScannedAt: '2026-12-02T00:00:00Z' }],
+      }),
+    ).toBeNull();
+
+    // 2. Fallback baseDataset.updatedAt en :2526 (bandPatches) y :2637 (newAntennas existentes)
+    const sample = createSampleCustomDataset();
+    const baseV2 = parseCustomAntenasJson({
+      ...sample,
+      schemaVersion: 2,
+      updatedAt: '2026-12-01T23:24:46Z',
+      antenas: [
+        // ant[0]: escaneada v2 (sin bandsScannedAt) -> protegida contra parches < 2026-12-01T23:24:46Z
+        {
+          ...sample.antenas[0],
+          concesiones: [{ ref: 'OLD-KEEP', freq: '3500.00 - 3600.00' }],
+        },
+        // ant[1]: escaneada v2 (sin bandsScannedAt) -> recibirá un newAntennas obsoleto (debe rechazarse)
+        {
+          ...sample.antenas[1],
+          concesiones: [{ ref: 'ORA-KEEP', freq: '1805.10 - 1825.10' }],
+        },
+        // ant[2]: nunca escaneada (bandas/concesiones undefined) -> acepta cualquier parche
+        {
+          ...sample.antenas[2],
+        },
+      ],
+    });
+    expect(baseV2.antenas[0].bandsScannedAt).toBeUndefined();
+    expect(baseV2.antenas[1].bandsScannedAt).toBeUndefined();
+
+    const staleAndMixedDelta = accumulateLiveDeltaChunks(
+      [
+        {
+          schemaVersion: 2,
+          scanId: 'scan-stale-guard',
+          seq: 2,
+          chunkIndex: 0,
+          isTail: true,
+          updatedAt: '2026-12-02T00:10:00Z',
+          recordNovedades: false,
+          previousScanAt: '2026-11-30T00:00:00Z',
+          newAntennas: [
+            // Intento obsoleto de sobrescribir ant[1] vía newAntennas (:2637)
+            {
+              ...sample.antenas[1],
+              bandas: ['900 MHz'],
+              frecuencias: ['925.10 - 935.10'],
+              concesiones: [{ ref: 'STALE-NEW', freq: '925.10 - 935.10' }],
+              bandsScannedAt: '2026-11-30T12:00:00Z',
+            },
+            // Alta nueva pura en formato v2 (sin bandas/frecuencias) que mergeLiveDelta debe hidratar (:2576)
+            {
+              id: 'DIGI SPAIN TELECOM, S.L.U. - 990099',
+              gid: '990099',
+              op: 'digi',
+              opRaw: 'DIGI SPAIN TELECOM, S.L.U.',
+              lat: 40.5,
+              lon: -3.6,
+              dir: 'ALTA V2',
+              mun: 'MADRID',
+              prov: 'MADRID',
+              concesiones: [{ ref: 'DG-V2', freq: '2110.00 - 2120.00' }],
+              bandsScannedAt: '2026-12-02T00:10:00Z',
+            },
+          ],
+          bandPatches: [
+            // Parche obsoleto para ant[0] (:2526) -> debe rechazarse SIN eliminar ant[0]
+            {
+              id: sample.antenas[0].id,
+              gid: sample.antenas[0].gid,
+              bandas: ['900 MHz'],
+              frecuencias: ['925.10 - 935.10'],
+              concesiones: [{ ref: 'STALE-PATCH', freq: '925.10 - 935.10' }],
+              bandsScannedAt: '2026-11-30T10:00:00Z',
+            },
+            // Parche para ant[2] (nunca escaneada) -> debe aplicarse aunque sea anterior
+            {
+              id: sample.antenas[2].id,
+              gid: sample.antenas[2].gid,
+              bandas: ['800 MHz'],
+              frecuencias: ['832.00 - 842.00'],
+              concesiones: [{ ref: 'UNSCANNED-OK', freq: '832.00 - 842.00' }],
+              bandsScannedAt: '2026-11-30T10:00:00Z',
+            },
+          ],
+          novedades: [],
+        },
+      ],
+      'scan-stale-guard',
+    );
+
+    const merged = mergeLiveDeltaIntoAntenasDataset(baseV2, staleAndMixedDelta);
+    // Todas las 3 antenas base se conservan + 1 alta nueva = 4 (ninguna descartada por parche obsoleto!)
+    expect(merged.antenas).toHaveLength(4);
+    const merged0 = merged.antenas.find((a) => a.id === sample.antenas[0].id);
+    expect(merged0?.bandas).toEqual(['3500 MHz']); // conservó datos frescos v2
+    const merged1 = merged.antenas.find((a) => a.id === sample.antenas[1].id);
+    expect(merged1?.bandas).toEqual(['1800 MHz']); // rechazó newAntennas obsoleto en :2637
+    const merged2 = merged.antenas.find((a) => a.id === sample.antenas[2].id);
+    expect(merged2?.bandas).toEqual(['800 MHz']); // aplicó sobre nunca escaneada
+    const mergedNewV2 = merged.antenas.find((a) => a.gid === '990099');
+    expect(mergedNewV2?.bandas).toEqual(['2100 MHz']); // hidrató rawNew v2
+    expect(mergedNewV2?.frecuencias).toEqual(['2110.00 - 2120.00']);
+
+    // Parche más reciente (>= baseDataset.updatedAt) SÍ sobrescribe ant[0] y newAntennas más reciente SÍ sobrescribe ant[1]
+    const freshDelta = accumulateLiveDeltaChunks(
+      [
+        {
+          schemaVersion: 2,
+          scanId: 'scan-fresh-ok',
+          seq: 3,
+          chunkIndex: 0,
+          isTail: true,
+          updatedAt: '2026-12-02T02:00:00Z',
+          recordNovedades: true,
+          previousScanAt: '2026-12-01T23:24:46Z',
+          newAntennas: [
+            {
+              ...sample.antenas[1],
+              concesiones: [{ ref: 'ORA-FRESH', freq: '3500.00 - 3600.00' }],
+              bandsScannedAt: '2026-12-02T02:00:00Z',
+            },
+          ],
+          bandPatches: [
+            {
+              id: sample.antenas[0].id,
+              gid: sample.antenas[0].gid,
+              bandas: ['700 MHz', '3500 MHz'],
+              frecuencias: ['758.00 - 768.00', '3500.00 - 3600.00'],
+              concesiones: [
+                { ref: 'MV-700', freq: '758.00 - 768.00' },
+                { ref: 'MV-N78', freq: '3500.00 - 3600.00' },
+              ],
+              bandsScannedAt: '2026-12-02T02:00:00Z',
+            },
+          ],
+          novedades: [],
+        },
+      ],
+      'scan-fresh-ok',
+    );
+    const mergedFresh = mergeLiveDeltaIntoAntenasDataset(baseV2, freshDelta);
+    expect(
+      mergedFresh.antenas.find((a) => a.id === sample.antenas[0].id)?.bandas,
+    ).toEqual(['700 MHz', '3500 MHz']);
+    expect(
+      mergedFresh.antenas.find((a) => a.id === sample.antenas[1].id)?.bandas,
+    ).toEqual(['3500 MHz']);
+  });
+
+  it('soporta scanMode (rapido/completo/omitido) en triggerForcedAntennasScan, parsea nuevos campos en parseScanStatusPayload y usa 196 cuadrículas sin clamping a 239 + topes 60 s / 65 s', async () => {
+    const storageMap = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => storageMap.get(key) ?? null,
+        setItem: (key: string, val: string) => {
+          storageMap.set(key, String(val));
+        },
+        removeItem: (key: string) => {
+          storageMap.delete(key);
+        },
+      },
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    // 1. parseScanStatusPayload con nuevos campos opcionales y default 196 cuadrículas
+    const parsedStatus = parseScanStatusPayload({
+      schemaVersion: 2,
+      state: 'completed',
+      scanId: 'scan-5b-1',
+      trigger: 'workflow_dispatch',
+      recordNovedades: true,
+      part: '1/2',
+      phase: 'frecuencias',
+      startedAt: '2026-12-02T10:00:00Z',
+      updatedAt: '2026-12-02T10:01:20Z',
+      censusBoxesVisited: 196,
+      discoveredAntennas: 61203,
+      scannedAntennas: 61203,
+      totalAntennas: 61203,
+      percent: 100,
+      scanMode: 'rapido',
+      noChanges: true,
+      checkedAt: '2026-12-02T10:01:20Z',
+      failedGidsCount: 2,
+      stopReason: 'partial_isolated_failures',
+    });
+    expect(parsedStatus).toMatchObject({
+      state: 'completed',
+      estimatedCensusBoxes: 196,
+      scanMode: 'rapido',
+      noChanges: true,
+      checkedAt: '2026-12-02T10:01:20Z',
+      failedGidsCount: 2,
+      stopReason: 'partial_isolated_failures',
+    });
+
+    // Rechaza valores inválidos en scanMode pero conserva resto válido
+    const parsedInvalidMode = parseScanStatusPayload({
+      state: 'completed',
+      scanId: 'scan-5b-2',
+      scanMode: 'rotativo',
+      failedGidsCount: -5,
+    });
+    expect(parsedInvalidMode?.scanMode).toBeUndefined();
+    expect(parsedInvalidMode?.failedGidsCount).toBeUndefined();
+    expect(parsedInvalidMode?.estimatedCensusBoxes).toBe(196);
+
+    // 2. computeInterpolatedScanMetrics con 196 cajas (sin clamping a 239) y topes 60 s / 65 s
+    expect(computeInterpolatedScanMetrics(null, Date.now()).estimatedCensusBoxes).toBe(
+      196,
+    );
+    const t0 = Date.parse('2026-12-02T10:00:00Z');
+    const censo196 = computeInterpolatedScanMetrics(
+      {
+        schemaVersion: 2,
+        state: 'running',
+        scanId: 'scan-196',
+        trigger: 'workflow_dispatch',
+        recordNovedades: true,
+        part: '1/2',
+        phase: 'censo',
+        startedAt: '2026-12-02T09:59:50Z',
+        updatedAt: '2026-12-02T10:00:00Z',
+        censusBoxesVisited: 156,
+        estimatedCensusBoxes: 196,
+        discoveredAntennas: 40000,
+        scannedAntennas: 0,
+        totalAntennas: 61203,
+        percent: 0.3,
+        requestsPerSecond: 10,
+      },
+      t0 + 5_000,
+      61203,
+    );
+    expect(censo196.estimatedCensusBoxes).toBe(196);
+    expect(censo196.censusBoxesVisited).toBe(196);
+    expect(censo196.percent).toBe(0.39);
+
+    const slowFreqDoc: ScanStatusPayload = {
+      schemaVersion: 1,
+      state: 'running',
+      scanId: 'scan-slow-cap',
+      trigger: 'schedule',
+      recordNovedades: true,
+      part: '1/2',
+      phase: 'frecuencias',
+      startedAt: '2026-12-02T09:59:00Z',
+      updatedAt: '2026-12-02T10:00:00Z',
+      censusBoxesVisited: 196,
+      estimatedCensusBoxes: 196,
+      discoveredAntennas: 61203,
+      scannedAntennas: 1000,
+      totalAntennas: 61203,
+      percent: 1.63,
+    };
+    const slowAt65 = computeInterpolatedScanMetrics(
+      slowFreqDoc,
+      t0 + 65_000,
+      61203,
+    );
+    const slowAt90 = computeInterpolatedScanMetrics(
+      slowFreqDoc,
+      t0 + 90_000,
+      61203,
+    );
+    expect(slowAt65.scannedAntennas).toBe(1000 + Math.floor(65 * 0.9));
+    expect(slowAt90.scannedAntennas).toBe(slowAt65.scannedAntennas);
+
+    // 3. triggerForcedAntennasScan con scanMode: 'rapido', 'completo' y omitido
+    for (const mode of ['rapido', 'completo', undefined] as const) {
+      resetScanProgressInternalCacheForTests();
+      fetchSpy.mockResolvedValueOnce(new Response(null, { status: 204 }));
+      const qc = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const res = await triggerForcedAntennasScan({
+        token: 'ghp_mode_test_token',
+        scanMode: mode,
+        totalAntennas: 61203,
+        queryClient: qc,
+      });
+      expect(res).toEqual({ status: 'dispatched', httpStatus: 204 });
+      const lastCall = fetchSpy.mock.calls.at(-1);
+      const sentBody = JSON.parse(String(lastCall?.[1]?.body)) as Record<
+        string,
+        unknown
+      >;
+      if (mode === undefined) {
+        expect(sentBody).toEqual({ ref: 'main' });
+      } else {
+        expect(sentBody).toEqual({
+          ref: 'main',
+          inputs: { scan_mode: mode },
+        });
+      }
+      const optimistic = qc.getQueryData<ScanStatusPayload>(['scan-status']);
+      expect(optimistic?.estimatedCensusBoxes).toBe(196);
+      expect(optimistic?.scanMode).toBe(mode);
+    }
+  });
+});
+
+describe('Bloque 5B-UI — Opción B en NovedadesView, monitor 0 cambios y EliminacionesView', () => {
+  afterEach(() => {
+    resetScanProgressInternalCacheForTests();
+    vi.restoreAllMocks();
+  });
+
+  it('mantiene estado stealth en reposo (ambos popovers desmontados) y verifica contratos Opción B y CSS responsive', async () => {
+    const sample = createSampleCustomDataset();
+    const sampleNovedades: NovedadesDataset = {
+      updatedAt: '2026-12-01T23:24:46Z',
+      scanId: 'scan-2026-12-01',
+      previousScanAt: '2026-12-01T01:48:32Z',
+      isBaselineScan: false,
+      total: 0,
+      antenasNuevas: 0,
+      frecuenciasNuevas: 0,
+      novedades: [],
+    };
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(['antenas-dataset'], sample);
+    queryClient.setQueryData(['novedades-dataset'], sampleNovedades);
+    queryClient.setQueryData(['scan-status'], null);
+
+    const root = createRootRoute({ component: Outlet });
+    const novR = createRoute({
+      getParentRoute: () => root,
+      path: '/novedades',
+      component: NovedadesView,
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([novR]),
+      history: createMemoryHistory({ initialEntries: ['/novedades'] }),
+    });
+    await router.load();
+
+    const idleHtml = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(
+          WorkspaceProvider,
+          null,
+          createElement(RouterProvider, { router }),
+        ),
+      ),
+    );
+
+    // En reposo: 1 único botón stealth sin texto ni title=, y AMBOS popovers desmontados
+    expect(idleHtml).toContain('id="novedades-corner-scan-btn"');
+    expect(idleHtml).not.toContain('id="novedades-corner-mode-popover"');
+    expect(idleHtml).not.toContain('id="novedades-corner-key-popover"');
+    expect(idleHtml).not.toContain('Rápido (~1m)');
+    expect(idleHtml).not.toContain('Completo (~14m)');
+
+    const cornerWrapIdx = idleHtml.indexOf('class="novedades-corner-wrap"');
+    const mainEndIdx = idleHtml.lastIndexOf('</main>');
+    const cornerWrapStart = idleHtml.lastIndexOf('<div', cornerWrapIdx);
+    const cornerSegment = idleHtml.slice(cornerWrapStart, mainEndIdx);
+    expect(cornerSegment.replace(/<[^>]+>/g, '').trim()).toBe('');
+    expect(cornerSegment).toContain('aria-label="Control"');
+    expect(cornerSegment).not.toContain('title=');
+
+    // Contratos de código de Opción B en NovedadesView.tsx y reglas CSS en index.css
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const novedadesSrc = readFileSync(
+      new URL('../views/NovedadesView.tsx', import.meta.url),
+      'utf-8',
+    );
+    const indexCssSource = readFileSync(
+      new URL('../styles/index.css', import.meta.url),
+      'utf-8',
+    );
+
+    expect(novedadesSrc).toContain('KeyRound');
+    expect(novedadesSrc).toContain('Zap');
+    expect(novedadesSrc).not.toContain('getStoredScanDispatchToken');
+    expect(novedadesSrc).toContain('isModePopoverVisible');
+    expect(novedadesSrc).toContain('dispatchInFlightRef');
+    expect(novedadesSrc).toContain('tokenDraft.trim().length > 0');
+    expect(novedadesSrc).toContain('id="novedades-corner-mode-popover"');
+    expect(novedadesSrc).toContain('Rápido (~1m)');
+    expect(novedadesSrc).toContain('Completo (~14m)');
+    expect(novedadesSrc).toContain('aria-label="Configurar clave"');
+    expect(novedadesSrc).toContain('pendingScanMode');
+    expect(novedadesSrc).toContain('setPendingScanMode');
+    expect(novedadesSrc).toContain("pendingScanMode ?? 'rapido'");
+    expect(novedadesSrc).toContain('event.shiftKey || event.altKey');
+    expect(novedadesSrc).toContain("event.key === 'Escape'");
+    expect(novedadesSrc).toContain('!wrapEl.contains(event.target)');
+    expect(novedadesSrc).toContain(
+      'scanProgress.forceScan(tokenOverride, effectiveMode)',
+    );
+    expect(novedadesSrc).not.toMatch(/useAntenasData/);
+
+    // Preserva los 6 selectores/keyframes históricos + añade estilos Opción B y responsive móvil
+    expect(indexCssSource).toContain('.novedades-corner-wrap');
+    expect(indexCssSource).toContain('.novedades-corner-scan-btn');
+    expect(indexCssSource).toContain('@keyframes novedadesCornerSpin');
+    expect(indexCssSource).toContain('.novedades-corner-key-popover');
+    expect(indexCssSource).toContain('.novedades-corner-key-input');
+    expect(indexCssSource).toContain('.novedades-corner-key-submit');
+    expect(indexCssSource).toContain('.novedades-corner-mode-popover');
+    expect(indexCssSource).toContain(
+      "[data-theme='dark'] .novedades-corner-mode-popover",
+    );
+    expect(indexCssSource).toContain('.novedades-corner-mode-btn');
+    expect(indexCssSource).toContain('.novedades-corner-mode-key-btn');
+    expect(indexCssSource).toContain(
+      '.novedades-corner-mode-btn:focus-visible',
+    );
+    expect(indexCssSource).toContain(
+      "html[data-view-mode='mobile'] .novedades-corner-mode-popover",
+    );
+    expect(indexCssSource).toMatch(
+      /@media\s*\(max-width:\s*520px\)\s*\{[\s\S]*?\.novedades-corner-mode-popover/,
+    );
+  });
+
+  it('renderiza en SSR NovedadesView y EliminacionesView con estado completed + noChanges (rapido/completo), fallback updatedAt, estado normal y badge >Forzado< intacto', async () => {
+    const sample = createSampleCustomDataset();
+    const datasetUpdatedAt = '2026-12-01T23:24:46Z';
+    const expectedDatasetFormatted = formatScanDateTimeDmyHms(datasetUpdatedAt);
+    const checkedIso = '2026-12-02T10:05:30Z';
+    const expectedCheckedFormatted = formatScanDateTimeDmyHms(checkedIso);
+    const fallbackUpdatedIso = '2026-12-02T11:30:00Z';
+    const expectedFallbackFormatted =
+      formatScanDateTimeDmyHms(fallbackUpdatedIso);
+
+    const makeNovedadesDoc = (
+      overrides: Partial<NovedadesDataset> = {},
+    ): NovedadesDataset => ({
+      updatedAt: datasetUpdatedAt,
+      scanId: 'scan-2026-12-01',
+      previousScanAt: '2026-12-01T01:48:32Z',
+      isBaselineScan: false,
+      total: 0,
+      antenasNuevas: 0,
+      frecuenciasNuevas: 0,
+      novedades: [],
+      ...overrides,
+    });
+
+    const makeEliminacionesDoc = (
+      overrides: Partial<EliminacionesDataset> = {},
+    ): EliminacionesDataset => ({
+      updatedAt: datasetUpdatedAt,
+      scanId: 'scan-2026-12-01',
+      previousScanAt: '2026-12-01T01:48:32Z',
+      isBaselineScan: false,
+      total: 0,
+      antenasEliminadas: 0,
+      frecuenciasEliminadas: 0,
+      eliminaciones: [],
+      ...overrides,
+    });
+
+    async function renderBothViews(
+      scanStatus: ScanStatusPayload | null,
+      isBaselineScan = false,
+    ): Promise<{ novHtml: string; elimHtml: string }> {
+      const qc = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      qc.setQueryData(['antenas-dataset'], sample);
+      qc.setQueryData(
+        ['novedades-dataset'],
+        makeNovedadesDoc({ isBaselineScan }),
+      );
+      qc.setQueryData(
+        ['eliminaciones-dataset'],
+        makeEliminacionesDoc({ isBaselineScan }),
+      );
+      qc.setQueryData(['scan-status'], scanStatus);
+
+      const renderPath = async (
+        path: '/novedades' | '/eliminaciones',
+      ): Promise<string> => {
+        const root = createRootRoute({ component: Outlet });
+        const novRoute = createRoute({
+          getParentRoute: () => root,
+          path: '/novedades',
+          component: NovedadesView,
+        });
+        const elimRoute = createRoute({
+          getParentRoute: () => root,
+          path: '/eliminaciones',
+          component: EliminacionesView,
+        });
+        const router = createRouter({
+          routeTree: root.addChildren([novRoute, elimRoute]),
+          history: createMemoryHistory({ initialEntries: [path] }),
+        });
+        await router.load();
+        return renderToStaticMarkup(
+          createElement(
+            QueryClientProvider,
+            { client: qc },
+            createElement(
+              WorkspaceProvider,
+              null,
+              createElement(RouterProvider, { router }),
+            ),
+          ),
+        );
+      };
+
+      const [novHtml, elimHtml] = await Promise.all([
+        renderPath('/novedades'),
+        renderPath('/eliminaciones'),
+      ]);
+      return { novHtml, elimHtml };
+    }
+
+    const baseStatus: ScanStatusPayload = {
+      schemaVersion: 2,
+      state: 'completed',
+      scanId: 'scan-no-changes-ui',
+      trigger: 'workflow_dispatch',
+      recordNovedades: true,
+      part: '1/2',
+      phase: 'frecuencias',
+      startedAt: '2026-12-02T10:04:00Z',
+      updatedAt: checkedIso,
+      checkedAt: checkedIso,
+      censusBoxesVisited: 196,
+      estimatedCensusBoxes: 196,
+      discoveredAntennas: 61203,
+      scannedAntennas: 61203,
+      totalAntennas: 61203,
+      percent: 100,
+      scanMode: 'rapido',
+      noChanges: true,
+      completedDatasetUpdatedAt: datasetUpdatedAt,
+    };
+
+    // 1. completed + noChanges: true + scanMode: 'rapido' + checkedAt más reciente
+    const rapidoRes = await renderBothViews(baseStatus);
+    for (const html of [rapidoRes.novHtml, rapidoRes.elimHtml]) {
+      expect(html).toContain(
+        'Último escaneo completado · Sin cambios (Rápido)',
+      );
+      expect(html).toContain(expectedDatasetFormatted);
+      expect(html).toContain(
+        `Datos sin cambios · Comprobado el ${expectedCheckedFormatted}`,
+      );
+    }
+
+    // 2. completed + noChanges: true + scanMode: 'completo' sin checkedAt (usa fallback updatedAt)
+    const completoFallbackRes = await renderBothViews({
+      ...baseStatus,
+      scanMode: 'completo',
+      checkedAt: undefined,
+      updatedAt: fallbackUpdatedIso,
+    });
+    for (const html of [
+      completoFallbackRes.novHtml,
+      completoFallbackRes.elimHtml,
+    ]) {
+      expect(html).toContain(
+        'Último escaneo completado · Sin cambios (Completo)',
+      );
+      expect(html).toContain(
+        `Datos sin cambios · Comprobado el ${expectedFallbackFormatted}`,
+      );
+    }
+
+    // 3. Si checkedAt <= dataset.updatedAt, NO muestra subtítulo "Datos sin cambios · Comprobado el"
+    const staleCheckedRes = await renderBothViews({
+      ...baseStatus,
+      checkedAt: '2026-12-01T20:00:00Z',
+      updatedAt: '2026-12-01T20:00:00Z',
+    });
+    for (const html of [staleCheckedRes.novHtml, staleCheckedRes.elimHtml]) {
+      expect(html).not.toContain('Datos sin cambios · Comprobado el');
+      expect(html).toContain('Día/Mes/Año y hora exacta (Europe/Madrid)');
+    }
+
+    // 4. Escaneo completado normal (noChanges: false) con scanMode: 'completo'
+    const normalForcedRes = await renderBothViews({
+      ...baseStatus,
+      noChanges: false,
+      scanMode: 'completo',
+    });
+    for (const html of [normalForcedRes.novHtml, normalForcedRes.elimHtml]) {
+      expect(html).toContain(
+        'Último escaneo forzado completado (100 %) · Completo',
+      );
+      expect(html).not.toContain('Sin cambios');
+      expect(html).toContain('Día/Mes/Año y hora exacta (Europe/Madrid)');
+    }
+
+    // 5. Escaneo completado diario legado (sin noChanges ni scanMode) conserva texto exacto
+    const legacyDailyRes = await renderBothViews({
+      ...baseStatus,
+      trigger: 'schedule',
+      noChanges: undefined,
+      scanMode: undefined,
+      checkedAt: undefined,
+    });
+    for (const html of [legacyDailyRes.novHtml, legacyDailyRes.elimHtml]) {
+      expect(html).toContain(
+        'Último escaneo completado (100 %) · Diario 00:05 h',
+      );
+      expect(html).not.toContain('Sin cambios');
+    }
+
+    // 6. En ejecución (forzado + rapido): badge literal >Forzado< intacto y modo en .scan-monitor-sub
+    const liveNowIso = new Date().toISOString();
+    const runningForcedRes = await renderBothViews({
+      ...baseStatus,
+      state: 'running',
+      startedAt: liveNowIso,
+      updatedAt: liveNowIso,
+      checkedAt: undefined,
+      phase: 'censo',
+      censusBoxesVisited: 24,
+      estimatedCensusBoxes: 196,
+      scannedAntennas: 0,
+      percent: 0.1,
+      noChanges: undefined,
+      scanMode: 'rapido',
+    });
+    for (const html of [runningForcedRes.novHtml, runningForcedRes.elimHtml]) {
+      expect(html).toContain('>Forzado<');
+      expect(html).toContain(
+        'Barrido inicial del censo (24/196 cuadrículas) · Rápido',
+      );
+    }
+
+    const runningCompletoFreqRes = await renderBothViews({
+      ...baseStatus,
+      state: 'running',
+      startedAt: liveNowIso,
+      updatedAt: liveNowIso,
+      checkedAt: undefined,
+      phase: 'frecuencias',
+      part: '1/2',
+      censusBoxesVisited: 196,
+      estimatedCensusBoxes: 196,
+      scannedAntennas: 12000,
+      totalAntennas: 61203,
+      percent: 19.61,
+      noChanges: undefined,
+      scanMode: 'completo',
+    });
+    for (const html of [
+      runningCompletoFreqRes.novHtml,
+      runningCompletoFreqRes.elimHtml,
+    ]) {
+      expect(html).toContain('>Forzado<');
+      expect(html).toContain('· Parte 1/2 · Completo');
+    }
+
+    // 7. En línea base (isBaselineScan: true) no sobrescribe el subtítulo de línea base
+    const baselineRes = await renderBothViews(baseStatus, true);
+    for (const html of [baselineRes.novHtml, baselineRes.elimHtml]) {
+      expect(html).toContain('Línea base inicial');
+      expect(html).not.toContain('Datos sin cambios · Comprobado el');
+    }
+  });
+});
+
+describe('M6 R2 — Regresiones Opción B (Findings 1-3), relevo rápido optimista (Finding 4) y newAntennas v2 sin bandsScannedAt (Challenge 4)', () => {
+  afterEach(() => {
+    resetScanProgressInternalCacheForTests();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('NovedadesView aplica correcciones de máquina de estados Opción B (Findings 1, 2 y 3) sin exportar símbolos no-componente', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const novedadesSrc = readFileSync(
+      new URL('../views/NovedadesView.tsx', import.meta.url),
+      'utf-8',
+    );
+
+    // Finding 1: isModePopoverVisible unificado + reset de modePopoverOpen cuando arranca un escaneo
+    expect(novedadesSrc).toMatch(
+      /const isModePopoverVisible\s*=\s*modePopoverOpen\s*&&\s*!scanProgress\.isScanning\s*&&\s*!isDispatching;/,
+    );
+    expect(novedadesSrc).toMatch(
+      /if\s*\(prevIsScanning\s*!==\s*scanProgress\.isScanning\)\s*\{\s*setPrevIsScanning\(scanProgress\.isScanning\);\s*if\s*\(scanProgress\.isScanning\s*&&\s*modePopoverOpen\)\s*\{\s*setModePopoverOpen\(false\);\s*\}\s*\}/,
+    );
+    expect(novedadesSrc).toContain(
+      'if (!keyPopoverOpen && !isModePopoverVisible)',
+    );
+    expect(novedadesSrc).toContain('}, [keyPopoverOpen, isModePopoverVisible]);');
+    expect(novedadesSrc).toContain('{isModePopoverVisible && (');
+    expect(novedadesSrc).toContain("isModePopoverVisible ? ' is-open' : ''");
+    expect(novedadesSrc).toContain(
+      'aria-expanded={isModePopoverVisible || keyPopoverOpen}',
+    );
+
+    // Finding 2: error transitorio mantiene pendingScanMode si #novedades-corner-key-popover sigue abierto
+    expect(novedadesSrc).toContain('const keyPopoverOpenRef = useRef(keyPopoverOpen);');
+    expect(novedadesSrc).toMatch(
+      /useEffect\(\(\)\s*=>\s*\{\s*keyPopoverOpenRef\.current\s*=\s*keyPopoverOpen;\s*\},\s*\[keyPopoverOpen\]\);/,
+    );
+    expect(novedadesSrc).toMatch(
+      /if\s*\(!keyPopoverOpenRef\.current\)\s*\{\s*setPendingScanMode\(null\);\s*\}\s*showCornerFeedback\('err',\s*3000\);/,
+    );
+
+    // Finding 3: guardia síncrona dispatchInFlightRef + envío estricto con tokenDraft no vacío
+    expect(novedadesSrc).toContain('const dispatchInFlightRef = useRef(false);');
+    expect(novedadesSrc).toMatch(
+      /if\s*\(dispatchInFlightRef\.current\)\s*\{\s*return;\s*\}\s*dispatchInFlightRef\.current\s*=\s*true;/,
+    );
+    expect(novedadesSrc).toMatch(
+      /finally\s*\{\s*dispatchInFlightRef\.current\s*=\s*false;\s*setIsDispatching\(false\);\s*\}/,
+    );
+    expect(novedadesSrc).toContain(
+      'const canSubmitKeyPopover = tokenDraft.trim().length > 0 && !isDispatching;',
+    );
+    expect(novedadesSrc).toContain(
+      "void runForcedScanDispatch(trimmed, pendingScanMode ?? 'rapido');",
+    );
+    expect(novedadesSrc).not.toContain('getStoredScanDispatchToken');
+    expect(novedadesSrc).not.toContain('canUseStoredToken');
+
+    // Garantizar que NovedadesView.tsx solo exporta el componente (sin avisos react/only-export-components)
+    const exportedDecls = novedadesSrc.match(/^export\s+/gm) ?? [];
+    expect(exportedDecls).toHaveLength(1);
+    expect(novedadesSrc).toContain('export function NovedadesView()');
+
+    // SSR durante escaneo activo: botón sin .is-open, aria-expanded="false" y popover desmontado
+    const sample = createSampleCustomDataset();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(['antenas-dataset'], sample);
+    queryClient.setQueryData<NovedadesDataset>(['novedades-dataset'], {
+      updatedAt: '2026-12-01T23:24:46Z',
+      scanId: 'scan-r2-base',
+      previousScanAt: '2026-12-01T01:48:32Z',
+      isBaselineScan: false,
+      total: 0,
+      antenasNuevas: 0,
+      frecuenciasNuevas: 0,
+      novedades: [],
+    });
+    const nowIso = new Date().toISOString();
+    queryClient.setQueryData<ScanStatusPayload>(['scan-status'], {
+      schemaVersion: 2,
+      state: 'running',
+      scanId: 'scan-r2-active',
+      trigger: 'workflow_dispatch',
+      recordNovedades: true,
+      part: '1/2',
+      phase: 'censo',
+      startedAt: nowIso,
+      updatedAt: nowIso,
+      censusBoxesVisited: 10,
+      estimatedCensusBoxes: 196,
+      discoveredAntennas: 0,
+      scannedAntennas: 0,
+      totalAntennas: 61203,
+      percent: 0.05,
+      scanMode: 'rapido',
+    });
+
+    const root = createRootRoute({ component: Outlet });
+    const novR = createRoute({
+      getParentRoute: () => root,
+      path: '/novedades',
+      component: NovedadesView,
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([novR]),
+      history: createMemoryHistory({ initialEntries: ['/novedades'] }),
+    });
+    await router.load();
+    const html = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(
+          WorkspaceProvider,
+          null,
+          createElement(RouterProvider, { router }),
+        ),
+      ),
+    );
+
+    expect(html).not.toContain('id="novedades-corner-mode-popover"');
+    const btnIdIdx = html.indexOf('id="novedades-corner-scan-btn"');
+    const btnStart = html.lastIndexOf('<button', btnIdIdx);
+    const btnEnd = html.indexOf('</button>', btnIdIdx) + '</button>'.length;
+    const btnSegment = html.slice(btnStart, btnEnd);
+    expect(btnSegment).toContain('class="novedades-corner-scan-btn is-scanning"');
+    expect(btnSegment).not.toContain('is-open');
+    expect(btnSegment).toContain('aria-expanded="false"');
+  });
+
+  it('shouldAdoptCompletedOptimisticScan y fetchLiveScanStatus relevan de inmediato un escaneo rapido completado/detenido <35 s y rechazan históricos obsoletos', async () => {
+    const dispatchedAtMs = Date.parse('2026-12-02T12:00:00Z');
+    const baseOptimistic = {
+      baselineScanId: 'scan-prev-100',
+      adoptedRunId: '',
+      dispatchedAtMs,
+    };
+
+    const makePayload = (
+      overrides: Partial<ScanStatusPayload>,
+    ): ScanStatusPayload => ({
+      schemaVersion: 2,
+      state: 'completed',
+      scanId: 'scan-fast-200',
+      trigger: 'workflow_dispatch',
+      recordNovedades: true,
+      part: '1/1',
+      phase: 'frecuencias',
+      startedAt: '2026-12-02T12:00:02Z',
+      updatedAt: '2026-12-02T12:00:25Z',
+      censusBoxesVisited: 196,
+      estimatedCensusBoxes: 196,
+      discoveredAntennas: 61203,
+      scannedAntennas: 61203,
+      totalAntennas: 61203,
+      percent: 100,
+      scanMode: 'rapido',
+      noChanges: true,
+      ...overrides,
+    });
+
+    // 1. Pruebas unitarias puras de shouldAdoptCompletedOptimisticScan
+    expect(
+      shouldAdoptCompletedOptimisticScan(
+        makePayload({ state: 'completed', startedAt: '2026-12-02T12:00:02Z' }),
+        baseOptimistic,
+      ),
+    ).toBe(true);
+    expect(
+      shouldAdoptCompletedOptimisticScan(
+        makePayload({ state: 'stopped', startedAt: '2026-12-02T11:59:30Z' }), // límite exacto -30_000 ms
+        baseOptimistic,
+      ),
+    ).toBe(true);
+    // Rechaza histórico obsoleto (< dispatchedAtMs - 30_000), incluso si baselineScanId estaba vacío
+    expect(
+      shouldAdoptCompletedOptimisticScan(
+        makePayload({
+          state: 'completed',
+          scanId: 'scan-old-050',
+          startedAt: new Date(dispatchedAtMs - 30_001).toISOString(),
+        }),
+        { ...baseOptimistic, baselineScanId: '' },
+      ),
+    ).toBe(false);
+    expect(
+      shouldAdoptCompletedOptimisticScan(
+        makePayload({
+          state: 'stopped',
+          scanId: 'scan-old-049',
+          startedAt: '2026-12-02T11:50:00Z',
+        }),
+        { ...baseOptimistic, baselineScanId: '' },
+      ),
+    ).toBe(false);
+    // Rechaza mismo baselineScanId, startedAt inválido, estado running/idle y null
+    expect(
+      shouldAdoptCompletedOptimisticScan(
+        makePayload({ scanId: 'scan-prev-100' }),
+        baseOptimistic,
+      ),
+    ).toBe(false);
+    expect(
+      shouldAdoptCompletedOptimisticScan(
+        makePayload({ startedAt: '' }),
+        baseOptimistic,
+      ),
+    ).toBe(false);
+    expect(
+      shouldAdoptCompletedOptimisticScan(
+        makePayload({ state: 'running' }),
+        baseOptimistic,
+      ),
+    ).toBe(false);
+    expect(shouldAdoptCompletedOptimisticScan(null, baseOptimistic)).toBe(
+      false,
+    );
+    // Mantiene adopción explícita por adoptedRunId
+    expect(
+      shouldAdoptCompletedOptimisticScan(
+        makePayload({
+          scanId: 'run-adopted-777',
+          startedAt: '2026-12-02T11:00:00Z',
+        }),
+        { ...baseOptimistic, adoptedRunId: 'run-adopted-777' },
+      ),
+    ).toBe(true);
+
+    // 2. End-to-end con triggerForcedAntennasScan + fetchLiveScanStatus (<35 s, sin adoptedRunId)
+    const storageMap = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => storageMap.get(key) ?? null,
+        setItem: (key: string, val: string) => {
+          storageMap.set(key, String(val));
+        },
+        removeItem: (key: string) => {
+          storageMap.delete(key);
+        },
+      },
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const nowMs = Date.now();
+    const fastCompletedDoc = makePayload({
+      scanId: 'scan-rapido-fast-901',
+      state: 'completed',
+      startedAt: new Date(nowMs - 2_000).toISOString(),
+      updatedAt: new Date(nowMs + 12_000).toISOString(),
+      checkedAt: new Date(nowMs + 12_000).toISOString(),
+    });
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    qc.setQueryData<ScanStatusPayload>(
+      ['scan-status'],
+      makePayload({
+        scanId: 'scan-baseline-900',
+        startedAt: new Date(nowMs - 600_000).toISOString(),
+        updatedAt: new Date(nowMs - 540_000).toISOString(),
+      }),
+    );
+
+    fetchSpy.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const dispRes = await triggerForcedAntennasScan({
+      token: 'ghp_fast_handoff_test',
+      scanMode: 'rapido',
+      totalAntennas: 61203,
+      queryClient: qc,
+    });
+    expect(dispRes.status).toBe('dispatched');
+
+    const seenUrls: string[] = [];
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      seenUrls.push(url);
+      if (url.includes('/git/ref/heads/scan-status')) {
+        return new Response(
+          JSON.stringify({ object: { sha: 'sha-fast-901' } }),
+          {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json',
+              ETag: '"etag-fast-901"',
+              'X-RateLimit-Remaining': '4999',
+            },
+          },
+        );
+      }
+      if (url.includes('/sha-fast-901/scan-status.json')) {
+        return new Response(JSON.stringify(fastCompletedDoc), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('Not found', { status: 404 });
+    });
+
+    const adoptedFast = await fetchLiveScanStatus();
+    expect(adoptedFast).toMatchObject({
+      state: 'completed',
+      scanId: 'scan-rapido-fast-901',
+      scanMode: 'rapido',
+      noChanges: true,
+    });
+    // Relevo inmediato sin tener que esperar ni sondear /actions/runs
+    expect(seenUrls.some((u) => u.includes('/actions/workflows/'))).toBe(false);
+
+    // 3. Si baselineScanId estaba vacío y scan-status.json trae un histórico completed antiguo (>30 s antes), NO sale del estado optimista
+    resetScanProgressInternalCacheForTests();
+    fetchSpy.mockReset();
+    fetchSpy.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const dispNoBaseline = await triggerForcedAntennasScan({
+      token: 'ghp_fast_handoff_test',
+      scanMode: 'rapido',
+      totalAntennas: 61203,
+    });
+    expect(dispNoBaseline.status).toBe('dispatched');
+
+    const staleHistoricalDoc = makePayload({
+      scanId: 'scan-ancient-001',
+      state: 'completed',
+      startedAt: new Date(Date.now() - 600_000).toISOString(),
+      updatedAt: new Date(Date.now() - 580_000).toISOString(),
+    });
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/git/ref/heads/scan-status')) {
+        return new Response(
+          JSON.stringify({ object: { sha: 'sha-ancient-001' } }),
+          {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json',
+              ETag: '"etag-ancient-001"',
+              'X-RateLimit-Remaining': '4998',
+            },
+          },
+        );
+      }
+      if (url.includes('/sha-ancient-001/scan-status.json')) {
+        return new Response(JSON.stringify(staleHistoricalDoc), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/actions/workflows/update-and-deploy.yml/runs')) {
+        return new Response(JSON.stringify({ workflow_runs: [] }), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-RateLimit-Remaining': '4997',
+          },
+        });
+      }
+      return new Response('Not found', { status: 404 });
+    });
+
+    const stillOptimistic = await fetchLiveScanStatus();
+    expect(stillOptimistic?.state).toBe('running');
+    expect(stillOptimistic?.scanId).not.toBe('scan-ancient-001');
+  });
+
+  it('mergeLiveDeltaIntoAntenasDataset rechaza newAntennas v2 sin bandsScannedAt cuando delta.updatedAt < baseDataset.updatedAt y acepta cuando >=', () => {
+    const sample = createSampleCustomDataset();
+    const baseUpdatedAt = '2026-12-01T23:24:46Z';
+    const baseV2: AntenasDataset = {
+      ...sample,
+      schemaVersion: 2,
+      updatedAt: baseUpdatedAt,
+      antenas: [
+        {
+          ...sample.antenas[1],
+          bandas: ['1800 MHz'],
+          frecuencias: ['1805.10 - 1825.10'],
+          concesiones: [{ ref: 'ORA-FRESH-V2', freq: '1805.10 - 1825.10' }],
+          bandsScannedAt: undefined,
+        },
+      ],
+    };
+
+    // 1. Delta obsoleto (delta.updatedAt < baseDataset.updatedAt) con newAntennas v2 sin bandsScannedAt coincidiendo por (op, gid)
+    const staleDeltaWithoutScannedAt = accumulateLiveDeltaChunks(
+      [
+        {
+          schemaVersion: 2,
+          scanId: 'scan-stale-v2-new',
+          seq: 1,
+          chunkIndex: 0,
+          isTail: true,
+          updatedAt: '2026-11-30T12:00:00Z',
+          recordNovedades: false,
+          previousScanAt: '2026-11-29T00:00:00Z',
+          newAntennas: [
+            {
+              ...sample.antenas[1],
+              id: 'ORANGE ESPAGNE, S.A.U. - ALIAS-SAME-GID',
+              bandas: undefined,
+              frecuencias: undefined,
+              concesiones: [{ ref: 'ORA-STALE-V2', freq: '925.10 - 935.10' }],
+              bandsScannedAt: undefined,
+            },
+          ],
+          bandPatches: [],
+          novedades: [],
+        },
+      ],
+      'scan-stale-v2-new',
+    );
+
+    const mergedStale = mergeLiveDeltaIntoAntenasDataset(
+      baseV2,
+      staleDeltaWithoutScannedAt,
+    );
+    expect(mergedStale).toBe(baseV2);
+    expect(mergedStale.antenas).toHaveLength(1);
+    expect(mergedStale.antenas[0].bandas).toEqual(['1800 MHz']);
+    expect(mergedStale.antenas[0].concesiones).toEqual([
+      { ref: 'ORA-FRESH-V2', freq: '1805.10 - 1825.10' },
+    ]);
+
+    // 2. Delta más reciente (delta.updatedAt > baseDataset.updatedAt) con newAntennas v2 sin bandsScannedAt -> SÍ aplica e hidrata
+    const freshDeltaWithoutScannedAt = accumulateLiveDeltaChunks(
+      [
+        {
+          schemaVersion: 2,
+          scanId: 'scan-fresh-v2-new',
+          seq: 2,
+          chunkIndex: 0,
+          isTail: true,
+          updatedAt: '2026-12-02T03:00:00Z',
+          recordNovedades: true,
+          previousScanAt: baseUpdatedAt,
+          newAntennas: [
+            {
+              ...sample.antenas[1],
+              id: 'ORANGE ESPAGNE, S.A.U. - ALIAS-SAME-GID',
+              bandas: undefined,
+              frecuencias: undefined,
+              concesiones: [
+                { ref: 'ORA-700', freq: '758.00 - 768.00' },
+                { ref: 'ORA-3500', freq: '3500.00 - 3600.00' },
+              ],
+              bandsScannedAt: undefined,
+            },
+          ],
+          bandPatches: [],
+          novedades: [],
+        },
+      ],
+      'scan-fresh-v2-new',
+    );
+
+    const mergedFresh = mergeLiveDeltaIntoAntenasDataset(
+      baseV2,
+      freshDeltaWithoutScannedAt,
+    );
+    expect(mergedFresh.antenas).toHaveLength(1);
+    expect(mergedFresh.antenas[0].bandas).toEqual(['700 MHz', '3500 MHz']);
+    expect(mergedFresh.antenas[0].frecuencias).toEqual([
+      '758.00 - 768.00',
+      '3500.00 - 3600.00',
+    ]);
+    expect(mergedFresh.antenas[0].concesiones).toEqual([
+      { ref: 'ORA-700', freq: '758.00 - 768.00' },
+      { ref: 'ORA-3500', freq: '3500.00 - 3600.00' },
+    ]);
+
+    // 3. Límite exacto (delta.updatedAt === baseDataset.updatedAt) -> SÍ acepta (isPatchNewerOrEqual)
+    const equalDeltaWithoutScannedAt = accumulateLiveDeltaChunks(
+      [
+        {
+          schemaVersion: 2,
+          scanId: 'scan-equal-v2-new',
+          seq: 3,
+          chunkIndex: 0,
+          isTail: true,
+          updatedAt: baseUpdatedAt,
+          recordNovedades: false,
+          previousScanAt: '2026-11-30T00:00:00Z',
+          newAntennas: [
+            {
+              ...sample.antenas[1],
+              id: 'ORANGE ESPAGNE, S.A.U. - ALIAS-SAME-GID',
+              bandas: undefined,
+              frecuencias: undefined,
+              concesiones: [{ ref: 'ORA-EQUAL', freq: '2110.00 - 2120.00' }],
+              bandsScannedAt: undefined,
+            },
+          ],
+          bandPatches: [],
+          novedades: [],
+        },
+      ],
+      'scan-equal-v2-new',
+    );
+
+    const mergedEqual = mergeLiveDeltaIntoAntenasDataset(
+      baseV2,
+      equalDeltaWithoutScannedAt,
+    );
+    expect(mergedEqual.antenas).toHaveLength(1);
+    expect(mergedEqual.antenas[0].bandas).toEqual(['2100 MHz']);
+  });
+});
+
+
+
 

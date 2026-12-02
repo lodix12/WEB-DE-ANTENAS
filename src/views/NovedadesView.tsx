@@ -15,6 +15,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Clock,
+  KeyRound,
   RadioTower,
   RefreshCw,
   RotateCcw,
@@ -22,6 +23,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   useDatasetMeta,
@@ -63,9 +65,16 @@ import {
   type AntenasDataset,
   type NovedadTipo,
   type OperatorKey,
+  type ScanMode,
 } from '../types/antena';
 
 const ANTENAS_DATASET_QUERY_KEY = ['antenas-dataset'] as const;
+
+function formatScanModeLabel(mode: ScanMode | undefined): string {
+  if (mode === 'rapido') return 'Rápido';
+  if (mode === 'completo') return 'Completo';
+  return '';
+}
 
 export function NovedadesView() {
   const navigate = useNavigate();
@@ -99,14 +108,29 @@ export function NovedadesView() {
   const pendingSearchQueryRef = useRef<string | null>(null);
   const latestCommittedStateRef = useRef<NovedadesTableViewState>(urlState);
   const pendingCommitCountRef = useRef(0);
+  const dispatchInFlightRef = useRef(false);
 
   const [isDispatching, setIsDispatching] = useState(false);
   const [cornerFeedback, setCornerFeedback] = useState<'ok' | 'err' | null>(
     null,
   );
+  const [modePopoverOpen, setModePopoverOpen] = useState(false);
+  const [prevIsScanning, setPrevIsScanning] = useState(scanProgress.isScanning);
   const [keyPopoverOpen, setKeyPopoverOpen] = useState(false);
+  const [pendingScanMode, setPendingScanMode] = useState<ScanMode | null>(null);
   const [tokenDraft, setTokenDraft] = useState('');
   const [keyError, setKeyError] = useState(false);
+  const keyPopoverOpenRef = useRef(keyPopoverOpen);
+
+  if (prevIsScanning !== scanProgress.isScanning) {
+    setPrevIsScanning(scanProgress.isScanning);
+    if (scanProgress.isScanning && modePopoverOpen) {
+      setModePopoverOpen(false);
+    }
+  }
+
+  const isModePopoverVisible =
+    modePopoverOpen && !scanProgress.isScanning && !isDispatching;
 
   const [localSearchQuery, setLocalSearchQuery] = useState(
     urlState.searchQuery,
@@ -160,45 +184,61 @@ export function NovedadesView() {
   }, [urlState.searchQuery]);
 
   useEffect(() => {
-    if (!keyPopoverOpen) {
+    keyPopoverOpenRef.current = keyPopoverOpen;
+  }, [keyPopoverOpen]);
+
+  useEffect(() => {
+    if (!keyPopoverOpen && !isModePopoverVisible) {
       return;
     }
-    const focusFrame = window.requestAnimationFrame(() => {
-      const inputEl =
-        cornerKeyInputRef.current ??
-        (document.getElementById(
-          'novedades-corner-key-input',
-        ) as HTMLInputElement | null);
-      inputEl?.focus();
-    });
 
-    const handleOutsideMouseDown = (event: globalThis.MouseEvent) => {
+    let focusFrame: number | null = null;
+    if (keyPopoverOpen) {
+      focusFrame = window.requestAnimationFrame(() => {
+        const inputEl =
+          cornerKeyInputRef.current ??
+          (document.getElementById(
+            'novedades-corner-key-input',
+          ) as HTMLInputElement | null);
+        inputEl?.focus();
+      });
+    }
+
+    const handleOutsideInteraction = (event: Event) => {
       const wrapEl = cornerPopoverRef.current;
       if (
         wrapEl &&
         event.target instanceof Node &&
         !wrapEl.contains(event.target)
       ) {
+        setModePopoverOpen(false);
         setKeyPopoverOpen(false);
         setKeyError(false);
+        setPendingScanMode(null);
       }
     };
 
     const handleGlobalKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') {
+        setModePopoverOpen(false);
         setKeyPopoverOpen(false);
         setKeyError(false);
+        setPendingScanMode(null);
       }
     };
 
-    document.addEventListener('mousedown', handleOutsideMouseDown);
+    document.addEventListener('mousedown', handleOutsideInteraction);
+    document.addEventListener('pointerdown', handleOutsideInteraction);
     document.addEventListener('keydown', handleGlobalKeyDown);
     return () => {
-      window.cancelAnimationFrame(focusFrame);
-      document.removeEventListener('mousedown', handleOutsideMouseDown);
+      if (focusFrame !== null) {
+        window.cancelAnimationFrame(focusFrame);
+      }
+      document.removeEventListener('mousedown', handleOutsideInteraction);
+      document.removeEventListener('pointerdown', handleOutsideInteraction);
       document.removeEventListener('keydown', handleGlobalKeyDown);
     };
-  }, [keyPopoverOpen]);
+  }, [keyPopoverOpen, isModePopoverVisible]);
 
   const {
     tipoFilter,
@@ -668,20 +708,55 @@ export function NovedadesView() {
       ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
-  async function runForcedScanDispatch(tokenOverride?: string) {
+  const scanModeLabel = formatScanModeLabel(scanProgress.status?.scanMode);
+  const noChangesCheckedFormatted = (() => {
+    if (
+      dataset.isBaselineScan ||
+      scanProgress.status?.state !== 'completed' ||
+      scanProgress.status.noChanges !== true
+    ) {
+      return null;
+    }
+    const checkedRaw =
+      scanProgress.status.checkedAt ?? scanProgress.status.updatedAt;
+    if (!checkedRaw) return null;
+    const checkedMs = Date.parse(checkedRaw);
+    const datasetMs = Date.parse(dataset.updatedAt);
+    if (!Number.isFinite(checkedMs) || !Number.isFinite(datasetMs)) {
+      return null;
+    }
+    if (checkedMs <= datasetMs) return null;
+    const formatted = formatScanDateTimeDmyHms(checkedRaw);
+    return formatted && formatted !== '—' ? formatted : null;
+  })();
+
+  const canSubmitKeyPopover = tokenDraft.trim().length > 0 && !isDispatching;
+
+  async function runForcedScanDispatch(
+    tokenOverride?: string,
+    scanMode?: ScanMode,
+  ) {
+    if (dispatchInFlightRef.current) {
+      return;
+    }
+    dispatchInFlightRef.current = true;
+    const effectiveMode: ScanMode = scanMode ?? pendingScanMode ?? 'rapido';
     setIsDispatching(true);
     let res: ForceScanDispatchResult;
     try {
-      res = await scanProgress.forceScan(tokenOverride);
+      res = await scanProgress.forceScan(tokenOverride, effectiveMode);
     } catch {
       res = { status: 'error' };
     } finally {
+      dispatchInFlightRef.current = false;
       setIsDispatching(false);
     }
 
     if (res.status === 'dispatched' || res.status === 'already_scanning') {
+      setModePopoverOpen(false);
       setKeyPopoverOpen(false);
       setKeyError(false);
+      setPendingScanMode(null);
       setTokenDraft('');
       showCornerFeedback('ok', 3500);
       scrollScanMonitorIntoView();
@@ -689,6 +764,8 @@ export function NovedadesView() {
     }
 
     if (res.status === 'needs_token' || res.status === 'unauthorized') {
+      setModePopoverOpen(false);
+      setPendingScanMode(effectiveMode);
       setKeyError(res.status === 'unauthorized');
       setKeyPopoverOpen(true);
       window.requestAnimationFrame(() => {
@@ -702,29 +779,64 @@ export function NovedadesView() {
       return;
     }
 
+    if (!keyPopoverOpenRef.current) {
+      setPendingScanMode(null);
+    }
     showCornerFeedback('err', 3000);
   }
 
   function handleCornerScanClick(event: MouseEvent<HTMLButtonElement>) {
     if (event.shiftKey || event.altKey) {
+      setModePopoverOpen(false);
       setKeyError(false);
+      setPendingScanMode(null);
       setKeyPopoverOpen((prev) => !prev);
       return;
     }
-    if (scanProgress.isScanning || isDispatching) {
+    if (
+      scanProgress.isScanning ||
+      isDispatching ||
+      dispatchInFlightRef.current
+    ) {
+      setModePopoverOpen(false);
       scrollScanMonitorIntoView();
       return;
     }
-    void runForcedScanDispatch();
+    if (keyPopoverOpen) {
+      setKeyPopoverOpen(false);
+      setKeyError(false);
+      setPendingScanMode(null);
+    }
+    setModePopoverOpen((prev) => !prev);
+  }
+
+  function handleModeSelectClick(chosenMode: ScanMode) {
+    setModePopoverOpen(false);
+    if (
+      scanProgress.isScanning ||
+      isDispatching ||
+      dispatchInFlightRef.current
+    ) {
+      scrollScanMonitorIntoView();
+      return;
+    }
+    void runForcedScanDispatch(undefined, chosenMode);
+  }
+
+  function handleOpenKeyPopoverClick() {
+    setModePopoverOpen(false);
+    setKeyError(false);
+    setPendingScanMode(null);
+    setKeyPopoverOpen(true);
   }
 
   function handleKeySubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = tokenDraft.trim();
-    if (!trimmed || isDispatching) {
+    if (!trimmed || isDispatching || dispatchInFlightRef.current) {
       return;
     }
-    void runForcedScanDispatch(trimmed);
+    void runForcedScanDispatch(trimmed, pendingScanMode ?? 'rapido');
   }
 
   return (
@@ -806,16 +918,28 @@ export function NovedadesView() {
           <span className="metric-sub scan-monitor-sub">
             {scanProgress.isScanning
               ? scanProgress.phase === 'censo'
-                ? `Barrido inicial del censo (${scanProgress.censusBoxesVisited}/${scanProgress.estimatedCensusBoxes} cuadrículas)`
+                ? `Barrido inicial del censo (${scanProgress.censusBoxesVisited}/${scanProgress.estimatedCensusBoxes} cuadrículas)${
+                    scanModeLabel ? ` · ${scanModeLabel}` : ''
+                  }`
                 : `${scanProgress.scannedAntennas.toLocaleString('es-ES')} / ${scanProgress.totalAntennas.toLocaleString('es-ES')} antenas${
                     scanProgress.part ? ` · Parte ${scanProgress.part}` : ''
-                  }`
+                  }${scanModeLabel ? ` · ${scanModeLabel}` : ''}`
               : scanProgress.status?.state === 'completed'
-                ? scanProgress.status.trigger === 'schedule'
-                  ? 'Último escaneo completado (100 %) · Diario 00:05 h'
-                  : 'Último escaneo forzado completado (100 %)'
+                ? scanProgress.status.noChanges === true
+                  ? `Último escaneo completado · Sin cambios${
+                      scanModeLabel ? ` (${scanModeLabel})` : ''
+                    }`
+                  : scanProgress.status.trigger === 'schedule'
+                    ? `Último escaneo completado (100 %) · Diario 00:05 h${
+                        scanModeLabel ? ` · ${scanModeLabel}` : ''
+                      }`
+                    : `Último escaneo forzado completado (100 %)${
+                        scanModeLabel ? ` · ${scanModeLabel}` : ''
+                      }`
                 : scanProgress.status?.state === 'stopped'
-                  ? 'Último escaneo interrumpido · Listo para reintentar'
+                  ? `Último escaneo interrumpido${
+                      scanModeLabel ? ` (${scanModeLabel})` : ''
+                    } · Listo para reintentar`
                   : 'Se activa durante el escaneo diario (00:05) o forzado'}
           </span>
         </div>
@@ -842,7 +966,9 @@ export function NovedadesView() {
           <span className="metric-sub">
             {dataset.isBaselineScan
               ? 'Línea base inicial · Próximo ciclo diario 00:05 h'
-              : 'Día/Mes/Año y hora exacta (Europe/Madrid)'}
+              : noChangesCheckedFormatted
+                ? `Datos sin cambios · Comprobado el ${noChangesCheckedFormatted}`
+                : 'Día/Mes/Año y hora exacta (Europe/Madrid)'}
           </span>
         </div>
       </section>
@@ -1569,10 +1695,50 @@ export function NovedadesView() {
       </section>
 
       <div className="novedades-corner-wrap" ref={cornerPopoverRef}>
+        {isModePopoverVisible && (
+          <div
+            className="novedades-corner-mode-popover"
+            id="novedades-corner-mode-popover"
+            role="group"
+            aria-label="Seleccionar modo de escaneo"
+          >
+            <button
+              id="novedades-corner-mode-rapido"
+              type="button"
+              className="novedades-corner-mode-btn is-rapido"
+              onClick={() => handleModeSelectClick('rapido')}
+              disabled={isDispatching}
+            >
+              <Zap size={12} strokeWidth={2} aria-hidden="true" />
+              <span>Rápido (~1m)</span>
+            </button>
+            <button
+              id="novedades-corner-mode-completo"
+              type="button"
+              className="novedades-corner-mode-btn is-completo"
+              onClick={() => handleModeSelectClick('completo')}
+              disabled={isDispatching}
+            >
+              <RefreshCw size={12} strokeWidth={2} aria-hidden="true" />
+              <span>Completo (~14m)</span>
+            </button>
+            <button
+              id="novedades-corner-key-open-btn"
+              type="button"
+              className="novedades-corner-mode-key-btn"
+              onClick={handleOpenKeyPopoverClick}
+              aria-label="Configurar clave"
+            >
+              <KeyRound size={12} strokeWidth={2} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
         {keyPopoverOpen && (
           <form
             className="novedades-corner-key-popover"
             id="novedades-corner-key-popover"
+            data-pending-mode={pendingScanMode ?? undefined}
             onSubmit={handleKeySubmit}
           >
             <input
@@ -1598,7 +1764,7 @@ export function NovedadesView() {
               id="novedades-corner-key-submit"
               type="submit"
               className="novedades-corner-key-submit"
-              disabled={!tokenDraft.trim() || isDispatching}
+              disabled={!canSubmitKeyPopover}
               aria-label="OK"
             >
               <Check size={12} aria-hidden="true" />
@@ -1612,9 +1778,12 @@ export function NovedadesView() {
           className={`novedades-corner-scan-btn${
             isDispatching ? ' is-dispatching' : ''
           }${scanProgress.isScanning ? ' is-scanning' : ''}${
-            cornerFeedback === 'ok' ? ' is-ok' : ''
-          }${cornerFeedback === 'err' ? ' is-err' : ''}`}
+            isModePopoverVisible ? ' is-open' : ''
+          }${cornerFeedback === 'ok' ? ' is-ok' : ''}${
+            cornerFeedback === 'err' ? ' is-err' : ''
+          }`}
           aria-label="Control"
+          aria-expanded={isModePopoverVisible || keyPopoverOpen}
           onClick={handleCornerScanClick}
         >
           <RefreshCw size={10} strokeWidth={1.8} aria-hidden="true" />

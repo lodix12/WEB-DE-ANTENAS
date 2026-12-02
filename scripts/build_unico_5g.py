@@ -976,6 +976,70 @@ def _write_compact_json_atomic(path: Path, payload: dict[str, Any]) -> None:
     os.replace(tmp_path, path)
 
 
+def unico_declarations_need_update(
+    unico_dataset: dict[str, Any],
+    antenas_dataset: dict[str, Any],
+    prior_updated_at: str | None = None,
+) -> bool:
+    """
+    Compara en memoria (sin escribir a disco) si las declaraciones 5G (`declaredMasks`,
+    `declaredSummary` o la coherencia previa de `declaredUpdatedAt`) requieren actualizarse
+    frente a `antenas_dataset` (compatible con registros v1 y v2 sin `bandas`/`frecuencias`).
+    """
+    unico_antenas = unico_dataset.get("antenas") or []
+    real_antenas = antenas_dataset.get("antenas") or []
+    expected_masks = match_unico_declared_antennas_masks(unico_antenas, real_antenas)
+    if unico_dataset.get("declaredMasks") != expected_masks:
+        return True
+
+    expected_summary = compute_declared_summary(unico_antenas, expected_masks)
+    if unico_dataset.get("declaredSummary") != expected_summary:
+        return True
+
+    raw_existing_at = unico_dataset.get("declaredUpdatedAt")
+    existing_at = (
+        raw_existing_at.strip()
+        if isinstance(raw_existing_at, str) and raw_existing_at.strip()
+        else ""
+    )
+    if not existing_at:
+        return True
+
+    if prior_updated_at is not None:
+        norm_prior = (
+            prior_updated_at.strip()
+            if isinstance(prior_updated_at, str) and prior_updated_at.strip()
+            else ""
+        )
+        if norm_prior and existing_at != norm_prior:
+            return True
+
+    return False
+
+
+def compute_unico_declarations_changed(
+    unico_path: Path | str,
+    antenas_dataset: dict[str, Any],
+    prior_updated_at: str | None = None,
+) -> bool:
+    """
+    Carga `unico_path` en solo lectura y determina en memoria si las declaraciones 5G
+    han cambiado respecto a `antenas_dataset` o si `declaredUpdatedAt` estaba desincronizado
+    respecto a `prior_updated_at`. Nunca modifica archivos en disco.
+    """
+    target_path = Path(unico_path)
+    if not target_path.exists():
+        return False
+    existing_unico = json.loads(target_path.read_text(encoding="utf-8"))
+    if not isinstance(existing_unico, dict):
+        return True
+    return unico_declarations_need_update(
+        existing_unico,
+        antenas_dataset,
+        prior_updated_at=prior_updated_at,
+    )
+
+
 def sync_unico_5g_declarations_file(
     unico_path: Path,
     antenas_source: Path | dict[str, Any],

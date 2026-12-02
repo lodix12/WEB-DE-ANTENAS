@@ -30,7 +30,7 @@ Aplicación web cartográfica de ingeniería RF y explorador de datos abiertos p
 | **Enrutamiento SPA** | `@tanstack/react-router` (`createHashHistory`) | Rutas `#/`, `#/novedades`, `#/eliminaciones`, `#/unico-5g` y `#/cnmc` sin errores 404 en GitHub Pages |
 | **Datos y Caché** | `@tanstack/react-query` v5 + JSON Propio + API CKAN CNMC | Importación de `public/data/*.json` y consulta en vivo en 2 pasos contra `catalogodatos.cnmc.es` con respaldo local y estático (`public/data/cnmc-anual.json`) |
 | **Motor Cartográfico** | `maplibre-gl` v6 + OpenFreeMap + OSM Retina + Google Maps | 8 estilos cartográficos (vectoriales, OSM Retina y Google Estándar / Satélite Híbrido) con renderizado WebGL en GPU |
-| **Escaneo y Procesamiento** | Python 3.12 (`scripts/fetch_antenas.py`, `scripts/build_unico_5g.py`, `scripts/fetch_cnmc_anual.py`) | Recolección bajo demanda desde MINETUR, generación UNICO 5G y regeneración del respaldo CNMC (`npm run update:cnmc`) |
+| **Escaneo y Procesamiento** | Python 3.12 (`scripts/fetch_antenas.py`, `scripts/build_unico_5g.py`, `scripts/fetch_cnmc_anual.py`, `scripts/validate_dataset.py`) | Recolección bajo demanda desde MINETUR, generación UNICO 5G, respaldo CNMC (`npm run update:cnmc`) y validación rápida de invariantes (`npm run validate:data`) |
 | **CI/CD y Hosting** | GitHub Actions (`.github/workflows/update-and-deploy.yml`) + GitHub Pages | Escaneo forzado manual (`workflow_dispatch`) y despliegue estático en cada `push` a `main` |
 
 ---
@@ -50,18 +50,25 @@ npm install
 # 2. Iniciar servidor de desarrollo en caliente (Vite)
 npm run dev
 
-# 3. Ejecutar pruebas unitarias (Vitest + pruebas de recolectores Python)
+# 3. Validar invariantes del dataset (public/data)
+npm run validate:data
+# Equivalente directo:
+python3 scripts/validate_dataset.py --data-dir public/data --expect-schema-version auto
+
+# 4. Ejecutar pruebas unitarias (Vitest + las 4 suites de pruebas Python)
 npm test
 python3 -m unittest scripts/test_fetch_antenas.py
 python3 -m unittest scripts/test_build_unico_5g.py
+python3 -m unittest scripts/test_fetch_cnmc_anual.py
+python3 -m unittest scripts/test_validate_dataset.py
 
-# 4. Analizar código con Oxlint
+# 5. Analizar código con Oxlint
 npm run lint
 
-# 5. Compilar versión estática de producción en ./dist
+# 6. Compilar versión estática de producción en ./dist
 npm run build
 
-# 6. Previsualizar compilación de producción
+# 7. Previsualizar compilación de producción
 npm run preview
 ```
 
@@ -71,17 +78,27 @@ npm run preview
 
 El flujo `.github/workflows/update-and-deploy.yml` **no tiene ningún cron ni escaneo automático diario programado**. Se ejecuta exclusivamente bajo demanda o al subir cambios:
 
-- **Despliegue automático en cada `push` a `main`**: ejecuta las pruebas, compila `dist/` (con respaldo `404.html`) y publica en GitHub Pages sin lanzar escaneos.
+- **Despliegue automático en cada `push` a `main`**: valida el dataset (`scripts/validate_dataset.py`), ejecuta las 4 suites de pruebas Python, `npm run lint`, Vitest, compila `dist/` (con respaldo `404.html`) y publica en GitHub Pages sin lanzar escaneos.
 - **Escaneo forzado manual (`workflow_dispatch`)**:
-  - Desde el botón de **escaneo forzado** de la propia web (`#/novedades`).
+  - Desde el botón de **escaneo forzado** de la propia web (`#/novedades`), con selector de modo **Rápido** (`~1 min`) o **Completo** (`~14 min`).
   - Desde GitHub Actions: **Actions → «Actualizar Censo Infoantenas y Desplegar en GitHub Pages» → Run workflow**.
+  - Parámetros principales:
+    - `scan_mode`: `rapido` *(por defecto; censo completo + solo antenas nuevas/sin concesiones/cambios de `mergedGids`)* o `completo` *(100% de bandas RF)*.
+    - `max_band_rps`: `auto` *(por defecto; controlador AIMD conservador `22→90 req/s`)*, `85` *(AIMD `22→85 req/s`)*, o `75` / `60` *(tope fijo sin AIMD para rollback inmediato)*.
+    - Si el escaneo no detecta cambios semánticos en los datos, omite el `commit`, `push` y redespliegue en GitHub Pages (actualizando igualmente el estado en vivo `scan-status.json`).
   - Desde GitHub CLI:
     ```bash
-    # Escaneo forzado contabilizando novedades
-    gh workflow run update-and-deploy.yml -f refresh_data=true -f record_novedades=true
+    # Escaneo forzado rápido (por defecto) contabilizando novedades
+    gh workflow run update-and-deploy.yml -f refresh_data=true -f scan_mode=rapido -f record_novedades=true
+
+    # Escaneo forzado completo (100% bandas RF con AIMD auto 22->90 req/s)
+    gh workflow run update-and-deploy.yml -f refresh_data=true -f scan_mode=completo -f max_band_rps=auto -f record_novedades=true
+
+    # Escaneo completo con límite conservador o tope fijo de rollback (85 AIMD, o 75/60 fijo)
+    gh workflow run update-and-deploy.yml -f refresh_data=true -f scan_mode=completo -f max_band_rps=75 -f record_novedades=true
 
     # Escaneo forzado de línea base (sin contabilizar en Novedades)
-    gh workflow run update-and-deploy.yml -f refresh_data=true -f record_novedades=false
+    gh workflow run update-and-deploy.yml -f refresh_data=true -f scan_mode=completo -f record_novedades=false
     ```
 
 ---

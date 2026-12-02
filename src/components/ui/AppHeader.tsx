@@ -25,6 +25,7 @@ import type {
   AntenasDataset,
   EliminacionesDataset,
   NovedadesDataset,
+  ScanStatusPayload,
 } from '../../types/antena';
 import type { UnicoDataset } from '../../types/unico5g';
 import {
@@ -37,6 +38,7 @@ const ANTENAS_DATASET_QUERY_KEY = ['antenas-dataset'] as const;
 const NOVEDADES_DATASET_QUERY_KEY = ['novedades-dataset'] as const;
 const ELIMINACIONES_DATASET_QUERY_KEY = ['eliminaciones-dataset'] as const;
 const UNICO_5G_DATASET_QUERY_KEY = ['unico-5g-dataset'] as const;
+const SCAN_STATUS_QUERY_KEY = ['scan-status'] as const;
 
 export function AppHeader() {
   const { data: datasetMeta } = useDatasetMeta();
@@ -51,6 +53,9 @@ export function AppHeader() {
   );
   const cachedUnico = usePassiveQueryData<UnicoDataset>(
     UNICO_5G_DATASET_QUERY_KEY,
+  );
+  const cachedScanStatus = usePassiveQueryData<ScanStatusPayload | null>(
+    SCAN_STATUS_QUERY_KEY,
   );
   const {
     theme,
@@ -110,6 +115,25 @@ export function AppHeader() {
     ? formatRelativeDateEs(antenasUpdatedAt)
     : '';
   const exactDate = antenasUpdatedAt ? formatDateTimeEs(antenasUpdatedAt) : '';
+  const noChangesCheckedDate = (() => {
+    if (
+      !antenasUpdatedAt ||
+      !cachedScanStatus ||
+      cachedScanStatus.state !== 'completed' ||
+      cachedScanStatus.noChanges !== true
+    ) {
+      return '';
+    }
+    const checkedRaw = cachedScanStatus.checkedAt ?? cachedScanStatus.updatedAt;
+    if (!checkedRaw) return '';
+    const checkedMs = Date.parse(checkedRaw);
+    const antenasMs = Date.parse(antenasUpdatedAt);
+    if (!Number.isFinite(checkedMs) || !Number.isFinite(antenasMs)) {
+      return '';
+    }
+    if (checkedMs <= antenasMs) return '';
+    return formatDateTimeEs(checkedRaw);
+  })();
 
   return (
     <>
@@ -444,6 +468,11 @@ export function AppHeader() {
                     <span className="dataset-live-date">
                       {relativeDate}
                       {exactDate ? ` · ${exactDate}` : ''}
+                    </span>
+                  )}
+                  {noChangesCheckedDate && (
+                    <span className="dataset-live-date dataset-live-checked">
+                      Sin cambios · Comprobado {noChangesCheckedDate}
                     </span>
                   )}
                 </div>

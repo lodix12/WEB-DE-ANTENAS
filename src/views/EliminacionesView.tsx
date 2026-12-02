@@ -62,9 +62,16 @@ import {
   type AntennaRecord,
   type EliminacionTipo,
   type OperatorKey,
+  type ScanMode,
 } from '../types/antena';
 
 const ANTENAS_DATASET_QUERY_KEY = ['antenas-dataset'] as const;
+
+function formatScanModeLabel(mode: ScanMode | undefined): string {
+  if (mode === 'rapido') return 'Rápido';
+  if (mode === 'completo') return 'Completo';
+  return '';
+}
 
 interface CachedCensusLookupSets {
   antenasRef: readonly AntennaRecord[];
@@ -665,6 +672,28 @@ export function EliminacionesView() {
     inputEl.select();
   }
 
+  const scanModeLabel = formatScanModeLabel(scanProgress.status?.scanMode);
+  const noChangesCheckedFormatted = (() => {
+    if (
+      dataset.isBaselineScan ||
+      scanProgress.status?.state !== 'completed' ||
+      scanProgress.status.noChanges !== true
+    ) {
+      return null;
+    }
+    const checkedRaw =
+      scanProgress.status.checkedAt ?? scanProgress.status.updatedAt;
+    if (!checkedRaw) return null;
+    const checkedMs = Date.parse(checkedRaw);
+    const datasetMs = Date.parse(dataset.updatedAt);
+    if (!Number.isFinite(checkedMs) || !Number.isFinite(datasetMs)) {
+      return null;
+    }
+    if (checkedMs <= datasetMs) return null;
+    const formatted = formatScanDateTimeDmyHms(checkedRaw);
+    return formatted && formatted !== '—' ? formatted : null;
+  })();
+
   return (
     <main className="page-container novedades-page eliminaciones-page">
       <header className="page-hero novedades-hero">
@@ -744,16 +773,28 @@ export function EliminacionesView() {
           <span className="metric-sub scan-monitor-sub">
             {scanProgress.isScanning
               ? scanProgress.phase === 'censo'
-                ? `Barrido inicial del censo (${scanProgress.censusBoxesVisited}/${scanProgress.estimatedCensusBoxes} cuadrículas)`
+                ? `Barrido inicial del censo (${scanProgress.censusBoxesVisited}/${scanProgress.estimatedCensusBoxes} cuadrículas)${
+                    scanModeLabel ? ` · ${scanModeLabel}` : ''
+                  }`
                 : `${scanProgress.scannedAntennas.toLocaleString('es-ES')} / ${scanProgress.totalAntennas.toLocaleString('es-ES')} antenas${
                     scanProgress.part ? ` · Parte ${scanProgress.part}` : ''
-                  }`
+                  }${scanModeLabel ? ` · ${scanModeLabel}` : ''}`
               : scanProgress.status?.state === 'completed'
-                ? scanProgress.status.trigger === 'schedule'
-                  ? 'Último escaneo completado (100 %) · Diario 00:05 h'
-                  : 'Último escaneo forzado completado (100 %)'
+                ? scanProgress.status.noChanges === true
+                  ? `Último escaneo completado · Sin cambios${
+                      scanModeLabel ? ` (${scanModeLabel})` : ''
+                    }`
+                  : scanProgress.status.trigger === 'schedule'
+                    ? `Último escaneo completado (100 %) · Diario 00:05 h${
+                        scanModeLabel ? ` · ${scanModeLabel}` : ''
+                      }`
+                    : `Último escaneo forzado completado (100 %)${
+                        scanModeLabel ? ` · ${scanModeLabel}` : ''
+                      }`
                 : scanProgress.status?.state === 'stopped'
-                  ? 'Último escaneo interrumpido · Listo para reintentar'
+                  ? `Último escaneo interrumpido${
+                      scanModeLabel ? ` (${scanModeLabel})` : ''
+                    } · Listo para reintentar`
                   : 'Se activa durante el escaneo diario (00:05) o forzado'}
           </span>
         </div>
@@ -780,7 +821,9 @@ export function EliminacionesView() {
           <span className="metric-sub">
             {dataset.isBaselineScan
               ? 'Línea base inicial · Próximo ciclo de escaneo'
-              : 'Día/Mes/Año y hora exacta (Europe/Madrid)'}
+              : noChangesCheckedFormatted
+                ? `Datos sin cambios · Comprobado el ${noChangesCheckedFormatted}`
+                : 'Día/Mes/Año y hora exacta (Europe/Madrid)'}
           </span>
         </div>
       </section>

@@ -20,12 +20,14 @@ from scripts.build_unico_5g import (
     compute_antenna_rf_band_mask,
     compute_antenna_unico_5g_mask,
     compute_declared_summary,
+    compute_unico_declarations_changed,
     haversine_distance_km,
     match_unico_declared_antennas_masks,
     normalize_province_and_ccaa,
     normalize_unico_operator,
     resolve_real_station_unico_op,
     sync_unico_5g_declarations_file,
+    unico_declarations_need_update,
 )
 
 
@@ -974,6 +976,162 @@ class TestBuildUnico5g(unittest.TestCase):
             )
             self.assertEqual(with_bad_ant["antenas"], {"total": 5, "updatedAt": ""})
             self.assertEqual(with_bad_ant["unico5g"], {"total": 3, "declaredUpdatedAt": None})
+
+    def test_compute_unico_declarations_changed_v1_v2_and_zero_disk_touch(self) -> None:
+        prior_ts = "2026-12-01T23:24:46Z"
+        new_scan_ts = "2026-12-02T12:00:00Z"
+
+        v1_antenas_doc = {
+            "updatedAt": prior_ts,
+            "total": 2,
+            "antenas": [
+                {
+                    "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 280001",
+                    "gid": "280001",
+                    "op": "movistar",
+                    "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                    "lat": 40.4170,
+                    "lon": -3.7038,
+                    "bandas": ["700 MHz", "3500 MHz"],
+                    "frecuencias": ["758.00 - 768.00", "3600.00 - 3700.00"],
+                    "concesiones": [
+                        {"ref": "M-700", "freq": "758.00 - 768.00"},
+                        {"ref": "M-N78", "freq": "3600.00 - 3700.00"},
+                    ],
+                    "bandsScannedAt": prior_ts,
+                },
+                {
+                    "id": "AVATEL TELECOM, S.A. - 280002",
+                    "gid": "280002",
+                    "op": "otros",
+                    "opRaw": "AVATEL TELECOM, S.A.",
+                    "lat": 40.4820,
+                    "lon": -3.3635,
+                    "bandas": ["700 MHz"],
+                    "frecuencias": ["758.00 - 788.00"],
+                    "concesiones": [
+                        {"ref": "A-700", "freq": "758.00 - 788.00"},
+                    ],
+                    "bandsScannedAt": prior_ts,
+                },
+            ],
+        }
+        v2_antenas_doc = {
+            "schemaVersion": 2,
+            "updatedAt": new_scan_ts,
+            "total": 2,
+            "antenas": [
+                {
+                    k: v
+                    for k, v in rec.items()
+                    if k not in ("bandas", "frecuencias", "bandsScannedAt")
+                }
+                for rec in v1_antenas_doc["antenas"]
+            ],
+        }
+
+        # Paridad exacta de máscaras RF entre v1 y v2 despojado
+        for v1_rec, v2_rec in zip(
+            v1_antenas_doc["antenas"], v2_antenas_doc["antenas"], strict=True
+        ):
+            self.assertEqual(
+                compute_antenna_rf_band_mask(v1_rec),
+                compute_antenna_rf_band_mask(v2_rec),
+            )
+            self.assertEqual(
+                compute_antenna_unico_5g_mask(v1_rec),
+                compute_antenna_unico_5g_mask(v2_rec),
+            )
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            unico_file = tmp_path / "unico-5g.json"
+            missing_file = tmp_path / "missing-unico-5g.json"
+
+            # 1) Si el fichero unico-5g.json no existe -> False
+            self.assertFalse(
+                compute_unico_declarations_changed(
+                    missing_file, v2_antenas_doc, prior_updated_at=prior_ts
+                )
+            )
+
+            # 2) Sincronizar inicialmente con v1 (declaredUpdatedAt == prior_ts)
+            unico_file.write_text(json.dumps(_sample_unico_dataset()), encoding="utf-8")
+            synced = sync_unico_5g_declarations_file(unico_file, v1_antenas_doc)
+            self.assertEqual(synced["declaredUpdatedAt"], prior_ts)
+            self.assertEqual(synced["declaredMasks"], [BIT_N28 | BIT_N78, BIT_N28_PLUS, 0])
+
+            raw_bytes_before = unico_file.read_bytes()
+            mtime_ns_before = unico_file.stat().st_mtime_ns
+
+            # 3) Escaneo 0-cambios con dataset v2 (updatedAt nuevo en memoria, pero prior_updated_at == declaredUpdatedAt):
+            #    devuelve False y NO toca ni bytes ni mtime del archivo en disco
+            self.assertFalse(
+                compute_unico_declarations_changed(
+                    unico_file, v2_antenas_doc, prior_updated_at=prior_ts
+                )
+            )
+            self.assertFalse(
+                compute_unico_declarations_changed(
+                    unico_file, v1_antenas_doc, prior_updated_at=prior_ts
+                )
+            )
+            self.assertEqual(unico_file.read_bytes(), raw_bytes_before)
+            self.assertEqual(unico_file.stat().st_mtime_ns, mtime_ns_before)
+
+            # 4) Si declaredUpdatedAt en disco estaba desincronizado respecto a prior_updated_at -> True
+            self.assertTrue(
+                compute_unico_declarations_changed(
+                    unico_file,
+                    v2_antenas_doc,
+                    prior_updated_at="2026-12-01T23:59:59Z",
+                )
+            )
+            self.assertEqual(unico_file.read_bytes(), raw_bytes_before)
+
+            # 5) Si cambia una máscara RF en v2 (Vodafone gana N78 cerca del punto UNICO #3) -> True sin tocar disco
+            v2_changed_masks = {
+                "schemaVersion": 2,
+                "updatedAt": new_scan_ts,
+                "total": 3,
+                "antenas": [
+                    *v2_antenas_doc["antenas"],
+                    {
+                        "id": "VODAFONE ESPAÑA, S.A.U. - 280003",
+                        "gid": "280003",
+                        "op": "vodafone",
+                        "opRaw": "VODAFONE ESPAÑA, S.A.U.",
+                        "lat": 41.3852,
+                        "lon": 2.1735,
+                        "concesiones": [
+                            {"ref": "V-N78", "freq": "3500.00 - 3600.00"},
+                        ],
+                    },
+                ],
+            }
+            self.assertTrue(
+                compute_unico_declarations_changed(
+                    unico_file, v2_changed_masks, prior_updated_at=prior_ts
+                )
+            )
+            self.assertEqual(unico_file.read_bytes(), raw_bytes_before)
+            self.assertEqual(unico_file.stat().st_mtime_ns, mtime_ns_before)
+
+            # 6) Si declaredSummary diverge o falta declaredUpdatedAt -> True
+            tampered_summary = dict(synced)
+            tampered_summary["declaredSummary"] = {
+                **synced["declaredSummary"],
+                "declared": 0,
+            }
+            self.assertTrue(
+                unico_declarations_need_update(
+                    tampered_summary, v2_antenas_doc, prior_updated_at=prior_ts
+                )
+            )
+            missing_decl_at = {k: v for k, v in synced.items() if k != "declaredUpdatedAt"}
+            self.assertTrue(
+                unico_declarations_need_update(missing_decl_at, v2_antenas_doc)
+            )
 
 
 if __name__ == "__main__":

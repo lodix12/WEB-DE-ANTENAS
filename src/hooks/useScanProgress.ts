@@ -16,9 +16,11 @@ import {
   type NovedadRecord,
   type NovedadTipo,
   type ScanLifecycleState,
+  type ScanMode,
   type ScanPhase,
   type ScanStatusPayload,
 } from '../types/antena';
+import { deriveBandasAndFrecuenciasFromConcesiones } from '../utils/rfBands';
 
 const GITHUB_GIT_REF_STATUS_URL =
   'https://api.github.com/repos/lodix12/WEB-DE-ANTENAS/git/ref/heads/scan-status';
@@ -42,6 +44,8 @@ const GITHUB_WORKFLOW_DISPATCH_URL =
   'https://api.github.com/repos/lodix12/WEB-DE-ANTENAS/actions/workflows/update-and-deploy.yml/dispatches';
 
 const SCAN_DISPATCH_TOKEN_STORAGE_KEY = 'radiomapa-gh-dispatch-token';
+
+const DEFAULT_ESTIMATED_CENSUS_BOXES = 196;
 
 /** Ventana optimista tras un disparo forzado mientras arranca el runner de GitHub Actions */
 const OPTIMISTIC_DISPATCH_WINDOW_MS = 150_000;
@@ -73,6 +77,7 @@ const VALID_STATES = new Set<string>([
 ]);
 
 const VALID_PHASES = new Set<string>(['censo', 'frecuencias']);
+const VALID_SCAN_MODES = new Set<string>(['rapido', 'completo']);
 const VALID_NOVEDAD_TIPOS = new Set<string>(['antena', 'frecuencia']);
 
 const PERCENT_FORMATTER_ES = new Intl.NumberFormat('es-ES', {
@@ -131,6 +136,42 @@ interface OptimisticDispatchState {
   baselineScanId: string;
   adoptedRunId: string;
   payload: ScanStatusPayload;
+}
+
+const OPTIMISTIC_COMPLETED_START_SKEW_MS = 30_000;
+
+export function shouldAdoptCompletedOptimisticScan(
+  payload: ScanStatusPayload | null | undefined,
+  optimistic: Pick<
+    OptimisticDispatchState,
+    'baselineScanId' | 'adoptedRunId' | 'dispatchedAtMs'
+  >,
+): boolean {
+  if (!payload || !payload.scanId) {
+    return false;
+  }
+  if (payload.scanId === optimistic.baselineScanId) {
+    return false;
+  }
+  if (payload.state !== 'completed' && payload.state !== 'stopped') {
+    return false;
+  }
+  if (
+    optimistic.adoptedRunId &&
+    payload.scanId === optimistic.adoptedRunId
+  ) {
+    return true;
+  }
+  const startedMs = Date.parse(payload.startedAt);
+  if (
+    !Number.isFinite(startedMs) ||
+    !Number.isFinite(optimistic.dispatchedAtMs)
+  ) {
+    return false;
+  }
+  return (
+    startedMs >= optimistic.dispatchedAtMs - OPTIMISTIC_COMPLETED_START_SKEW_MS
+  );
 }
 
 let optimisticDispatchState: OptimisticDispatchState | null = null;
@@ -373,6 +414,27 @@ export function parseScanStatusPayload(raw: unknown): ScanStatusPayload | null {
     raw.completedDatasetUpdatedAt.trim().length > 0
       ? raw.completedDatasetUpdatedAt.trim()
       : undefined;
+  const rawScanMode =
+    typeof raw.scanMode === 'string' ? raw.scanMode.trim().toLowerCase() : '';
+  const scanMode: ScanMode | undefined = VALID_SCAN_MODES.has(rawScanMode)
+    ? (rawScanMode as ScanMode)
+    : undefined;
+  const noChanges =
+    typeof raw.noChanges === 'boolean' ? raw.noChanges : undefined;
+  const checkedAt =
+    typeof raw.checkedAt === 'string' && raw.checkedAt.trim().length > 0
+      ? raw.checkedAt.trim()
+      : undefined;
+  const failedGidsCount =
+    typeof raw.failedGidsCount === 'number' &&
+    Number.isFinite(raw.failedGidsCount) &&
+    raw.failedGidsCount >= 0
+      ? Math.round(raw.failedGidsCount)
+      : undefined;
+  const stopReason =
+    typeof raw.stopReason === 'string' && raw.stopReason.trim().length > 0
+      ? raw.stopReason.trim()
+      : undefined;
 
   return {
     schemaVersion:
@@ -399,7 +461,7 @@ export function parseScanStatusPayload(raw: unknown): ScanStatusPayload | null {
       Number.isFinite(raw.estimatedCensusBoxes) &&
       raw.estimatedCensusBoxes > 0
         ? Math.round(raw.estimatedCensusBoxes)
-        : 239,
+        : DEFAULT_ESTIMATED_CENSUS_BOXES,
     discoveredAntennas:
       typeof raw.discoveredAntennas === 'number' &&
       Number.isFinite(raw.discoveredAntennas)
@@ -420,6 +482,11 @@ export function parseScanStatusPayload(raw: unknown): ScanStatusPayload | null {
     ...(completedDatasetUpdatedAt !== undefined
       ? { completedDatasetUpdatedAt }
       : {}),
+    ...(scanMode !== undefined ? { scanMode } : {}),
+    ...(noChanges !== undefined ? { noChanges } : {}),
+    ...(checkedAt !== undefined ? { checkedAt } : {}),
+    ...(failedGidsCount !== undefined ? { failedGidsCount } : {}),
+    ...(stopReason !== undefined ? { stopReason } : {}),
   };
 }
 
@@ -493,6 +560,25 @@ function validateLiveAntennaRecord(item: unknown): AntennaRecord | null {
     return null;
   }
 
+  const itemBandas: string[] | undefined = Array.isArray(item.bandas)
+    ? item.bandas
+    : undefined;
+  const itemFreqs: string[] | undefined = Array.isArray(item.frecuencias)
+    ? item.frecuencias
+    : undefined;
+  const itemConcesiones: ConcesionBanda[] | undefined = Array.isArray(
+    item.concesiones,
+  )
+    ? item.concesiones
+    : undefined;
+  const derived =
+    itemConcesiones !== undefined &&
+    (itemBandas === undefined || itemFreqs === undefined)
+      ? deriveBandasAndFrecuenciasFromConcesiones(itemConcesiones)
+      : null;
+  const resolvedBandas = itemBandas ?? derived?.bandas;
+  const resolvedFrecuencias = itemFreqs ?? derived?.frecuencias;
+
   return {
     id: item.id,
     gid: item.gid,
@@ -504,13 +590,11 @@ function validateLiveAntennaRecord(item: unknown): AntennaRecord | null {
     mun: item.mun,
     prov: item.prov,
     ...(item.mergedGids !== undefined ? { mergedGids: item.mergedGids } : {}),
-    ...(item.bandas !== undefined ? { bandas: item.bandas } : {}),
-    ...(item.frecuencias !== undefined
-      ? { frecuencias: item.frecuencias }
+    ...(resolvedBandas !== undefined ? { bandas: resolvedBandas } : {}),
+    ...(resolvedFrecuencias !== undefined
+      ? { frecuencias: resolvedFrecuencias }
       : {}),
-    ...(item.concesiones !== undefined
-      ? { concesiones: item.concesiones }
-      : {}),
+    ...(itemConcesiones !== undefined ? { concesiones: itemConcesiones } : {}),
     ...(item.bandsScannedAt !== undefined
       ? { bandsScannedAt: item.bandsScannedAt }
       : {}),
@@ -526,9 +610,15 @@ function validateLiveBandPatch(item: unknown): LiveBandPatch | null {
   if (
     typeof item.id !== 'string' ||
     item.id.length === 0 ||
-    typeof item.gid !== 'string' ||
-    !Array.isArray(item.bandas) ||
-    !item.bandas.every((band): band is string => typeof band === 'string')
+    typeof item.gid !== 'string'
+  ) {
+    return null;
+  }
+
+  if (
+    item.bandas !== undefined &&
+    (!Array.isArray(item.bandas) ||
+      !item.bandas.every((band): band is string => typeof band === 'string'))
   ) {
     return null;
   }
@@ -568,13 +658,33 @@ function validateLiveBandPatch(item: unknown): LiveBandPatch | null {
     return null;
   }
 
+  const itemBandas: string[] | undefined = Array.isArray(item.bandas)
+    ? item.bandas
+    : undefined;
+  const itemFreqs: string[] | undefined = Array.isArray(item.frecuencias)
+    ? item.frecuencias
+    : undefined;
+  const itemConcesiones: ConcesionBanda[] | undefined = Array.isArray(
+    item.concesiones,
+  )
+    ? item.concesiones
+    : undefined;
+  if (itemBandas === undefined && itemConcesiones === undefined) {
+    return null;
+  }
+  const derived =
+    itemConcesiones !== undefined &&
+    (itemBandas === undefined || itemFreqs === undefined)
+      ? deriveBandasAndFrecuenciasFromConcesiones(itemConcesiones)
+      : null;
+
   return {
     id: item.id,
     gid: item.gid,
     ...(item.mergedGids !== undefined ? { mergedGids: item.mergedGids } : {}),
-    bandas: item.bandas,
-    frecuencias: item.frecuencias ?? [],
-    concesiones: item.concesiones ?? [],
+    bandas: itemBandas ?? derived?.bandas ?? [],
+    frecuencias: itemFreqs ?? derived?.frecuencias ?? [],
+    concesiones: itemConcesiones ?? [],
     bandsScannedAt: item.bandsScannedAt ?? '',
   };
 }
@@ -1038,7 +1148,7 @@ export function computeInterpolatedScanMetrics(
       scannedAntennas: 0,
       totalAntennas: fallbackTotalAntennas,
       censusBoxesVisited: 0,
-      estimatedCensusBoxes: 239,
+      estimatedCensusBoxes: DEFAULT_ESTIMATED_CENSUS_BOXES,
       phase: 'frecuencias',
       trigger: 'schedule',
       recordNovedades: true,
@@ -1081,7 +1191,10 @@ export function computeInterpolatedScanMetrics(
         : status.schemaVersion >= 2
           ? 8
           : 0.85;
-    const estBoxes = Math.max(239, status.estimatedCensusBoxes);
+    const estBoxes =
+      status.estimatedCensusBoxes > 0
+        ? status.estimatedCensusBoxes
+        : DEFAULT_ESTIMATED_CENSUS_BOXES;
     const liveBoxes = Math.min(
       estBoxes,
       status.censusBoxesVisited + Math.floor(boundedElapsedSec * rate),
@@ -1110,7 +1223,7 @@ export function computeInterpolatedScanMetrics(
     status.requestsPerSecond > 0;
   const boundedElapsedSec =
     status.state === 'running'
-      ? Math.min(hasFastRate ? 35 : 55, rawElapsedSec)
+      ? Math.min(hasFastRate ? 60 : 65, rawElapsedSec)
       : 0;
   const extraAntennas = hasFastRate
     ? Math.floor(
@@ -1625,6 +1738,7 @@ function buildActiveWorkflowScanPayload(
   runCheck: ActiveWorkflowRunInfo,
   nowMs: number,
   fallbackTotalAntennas: number,
+  scanMode?: ScanMode,
 ): ScanStatusPayload {
   return {
     schemaVersion: 2,
@@ -1637,16 +1751,18 @@ function buildActiveWorkflowScanPayload(
     startedAt: runCheck.startedAt,
     updatedAt: new Date(nowMs).toISOString(),
     censusBoxesVisited: 0,
-    estimatedCensusBoxes: 239,
+    estimatedCensusBoxes: DEFAULT_ESTIMATED_CENSUS_BOXES,
     discoveredAntennas: 0,
     scannedAntennas: 0,
     totalAntennas: fallbackTotalAntennas > 0 ? fallbackTotalAntennas : 62230,
     percent: 0,
+    ...(scanMode !== undefined ? { scanMode } : {}),
   };
 }
 
 export async function triggerForcedAntennasScan(options?: {
   token?: string;
+  scanMode?: ScanMode;
   totalAntennas?: number;
   queryClient?: QueryClient;
   isCurrentlyScanning?: boolean;
@@ -1683,6 +1799,10 @@ export async function triggerForcedAntennasScan(options?: {
 
   const dispatchUrl =
     getCustomDispatchOverrideUrl() ?? GITHUB_WORKFLOW_DISPATCH_URL;
+  const dispatchBody: { ref: string; inputs?: { scan_mode: ScanMode } } =
+    options?.scanMode !== undefined
+      ? { ref: 'main', inputs: { scan_mode: options.scanMode } }
+      : { ref: 'main' };
 
   let resp: Response;
   try {
@@ -1694,7 +1814,7 @@ export async function triggerForcedAntennasScan(options?: {
         'Content-Type': 'application/json',
         'X-GitHub-Api-Version': '2022-11-28',
       },
-      body: JSON.stringify({ ref: 'main' }),
+      body: JSON.stringify(dispatchBody),
     });
   } catch {
     return { status: 'error' };
@@ -1734,11 +1854,12 @@ export async function triggerForcedAntennasScan(options?: {
     startedAt: nowIso,
     updatedAt: nowIso,
     censusBoxesVisited: 0,
-    estimatedCensusBoxes: 239,
+    estimatedCensusBoxes: DEFAULT_ESTIMATED_CENSUS_BOXES,
     discoveredAntennas: 0,
     scannedAntennas: 0,
     totalAntennas: resolvedTotal,
     percent: 0,
+    ...(options?.scanMode !== undefined ? { scanMode: options.scanMode } : {}),
   };
 
   optimisticDispatchState = {
@@ -1792,9 +1913,13 @@ export async function fetchLiveScanStatus(): Promise<ScanStatusPayload | null> {
     ) {
       if (
         customPayload &&
-        (customPayload.state === 'running' ||
+        (((customPayload.state === 'running' ||
           customPayload.state === 'handoff') &&
-        customPayload.scanId !== optimisticDispatchState.baselineScanId
+          customPayload.scanId !== optimisticDispatchState.baselineScanId) ||
+          shouldAdoptCompletedOptimisticScan(
+            customPayload,
+            optimisticDispatchState,
+          ))
       ) {
         optimisticDispatchState = null;
         return customPayload;
@@ -1954,9 +2079,7 @@ export async function fetchLiveScanStatus(): Promise<ScanStatusPayload | null> {
           return payload;
         }
       } else if (
-        optimisticDispatchState.adoptedRunId &&
-        payload.scanId === optimisticDispatchState.adoptedRunId &&
-        (payload.state === 'completed' || payload.state === 'stopped')
+        shouldAdoptCompletedOptimisticScan(payload, optimisticDispatchState)
       ) {
         optimisticDispatchState = null;
         return payload;
@@ -1982,6 +2105,7 @@ export async function fetchLiveScanStatus(): Promise<ScanStatusPayload | null> {
           runCheck,
           now,
           fallbackTotal,
+          optimisticDispatchState.payload.scanMode,
         );
         optimisticDispatchState = {
           ...optimisticDispatchState,
@@ -2197,6 +2321,22 @@ function useSharedScanStatusQuery(enabled = true) {
   });
 }
 
+export function shouldInvalidateDatasetsOnScanCompletion(
+  prevActiveScanId: string | null,
+  status:
+    | Pick<ScanStatusPayload, 'state' | 'scanId' | 'noChanges'>
+    | null
+    | undefined,
+): boolean {
+  return Boolean(
+    status &&
+      status.state === 'completed' &&
+      !status.noChanges &&
+      prevActiveScanId &&
+      prevActiveScanId === status.scanId,
+  );
+}
+
 function useInvalidateDatasetsOnScanCompletion(
   status: ScanStatusPayload | null,
   enabled = true,
@@ -2217,19 +2357,40 @@ function useInvalidateDatasetsOnScanCompletion(
       prevActiveScanIdRef.current &&
       prevActiveScanIdRef.current === status.scanId
     ) {
+      const prevActiveScanId = prevActiveScanIdRef.current;
       prevActiveScanIdRef.current = null;
-      if (invalidatedCompletedScanByClient.get(queryClient) !== status.scanId) {
-        invalidatedCompletedScanByClient.set(queryClient, status.scanId);
-        void queryClient.invalidateQueries({ queryKey: ['dataset-meta'] });
-        void queryClient.invalidateQueries({ queryKey: ['novedades-dataset'] });
-        void queryClient.invalidateQueries({
-          queryKey: ['eliminaciones-dataset'],
-        });
-        void queryClient.invalidateQueries({ queryKey: ['antenas-dataset'] });
-        void queryClient.invalidateQueries({ queryKey: ['unico-5g-dataset'] });
+      if (!status.noChanges) {
+        if (
+          shouldInvalidateDatasetsOnScanCompletion(prevActiveScanId, {
+            state: status.state,
+            scanId: status.scanId,
+            noChanges: status.noChanges,
+          }) &&
+          invalidatedCompletedScanByClient.get(queryClient) !== status.scanId
+        ) {
+          invalidatedCompletedScanByClient.set(queryClient, status.scanId);
+          void queryClient.invalidateQueries({ queryKey: ['dataset-meta'] });
+          void queryClient.invalidateQueries({
+            queryKey: ['novedades-dataset'],
+          });
+          void queryClient.invalidateQueries({
+            queryKey: ['eliminaciones-dataset'],
+          });
+          void queryClient.invalidateQueries({ queryKey: ['antenas-dataset'] });
+          void queryClient.invalidateQueries({
+            queryKey: ['unico-5g-dataset'],
+          });
+        }
       }
     }
-  }, [enabled, isActive, status?.scanId, status?.state, queryClient]);
+  }, [
+    enabled,
+    isActive,
+    status?.noChanges,
+    status?.scanId,
+    status?.state,
+    queryClient,
+  ]);
 }
 
 export interface UseLiveScanDeltaOptions {
@@ -2258,6 +2419,10 @@ export function shouldFetchLiveScanDelta(
 
   if (status.state === 'running' || status.state === 'handoff') {
     return true;
+  }
+
+  if (status.state === 'completed' && status.noChanges === true) {
+    return false;
   }
 
   const completedDatasetUpdatedAt = status.completedDatasetUpdatedAt ?? '';
@@ -2393,6 +2558,7 @@ export function useLiveScanDelta(
   const hasLiveStream = shouldFetchLiveScanDelta(status, options);
   const isDeferredPendingReference =
     status?.state === 'completed' &&
+    !status.noChanges &&
     completedDatasetUpdatedAt.length > 0 &&
     options?.referenceUpdatedAt === null;
 
@@ -2465,7 +2631,10 @@ export interface UseScanProgressResult extends InterpolatedScanMetrics {
   status: ScanStatusPayload | null;
   isLoadingInitial: boolean;
   formattedPercent: string;
-  forceScan: (tokenOverride?: string) => Promise<ForceScanDispatchResult>;
+  forceScan: (
+    tokenOverride?: string,
+    scanMode?: ScanMode,
+  ) => Promise<ForceScanDispatchResult>;
 }
 
 export function useScanProgress(
@@ -2478,9 +2647,10 @@ export function useScanProgress(
     status?.state === 'running' || status?.state === 'handoff';
 
   const forceScan = useCallback(
-    (tokenOverride?: string) =>
+    (tokenOverride?: string, scanMode?: ScanMode) =>
       triggerForcedAntennasScan({
         token: tokenOverride,
+        scanMode,
         totalAntennas: fallbackTotalAntennas,
         queryClient,
         isCurrentlyScanning: isActive,

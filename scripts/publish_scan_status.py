@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import gzip
 import io
 import json
 import os
@@ -33,13 +34,72 @@ GIT_ENV = {
 }
 
 LIVE_CHUNK_RE = re.compile(r"^live-chunk-(\d+)\.json$")
-MIN_PUSH_COOLDOWN_SECONDS = 25.0
+_PART_FRACTION_RE = re.compile(r"^\s*(\d+)\s*/\s*(\d+)\s*$")
+MIN_PUSH_COOLDOWN_SECONDS = 60.0
 MAX_HEARTBEAT_IDLE_SECONDS = 60.0
 POLL_STEP_SECONDS = 0.5
+DEFAULT_ESTIMATED_CENSUS_BOXES = 196
+TERMINAL_WATCH_STATES = frozenset({"completed", "handoff", "stopped"})
+VALID_SCAN_MODES = frozenset({"rapido", "completo"})
+HARD_ABORT_STOP_REASONS = frozenset(
+    {
+        "time_budget",
+        "consecutive_failures",
+        "too_many_failed_gids",
+        "unscanned_failed_gids",
+    }
+)
 
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _is_final_part(part: str | None) -> bool:
+    """Devuelve True cuando `part` corresponde al tramo final (p. ej. `'2/2'` o `n >= total`)."""
+    cleaned = str(part or "").strip()
+    if not cleaned:
+        return False
+    m = _PART_FRACTION_RE.match(cleaned)
+    if not m:
+        return False
+    cur_num = int(m.group(1))
+    total_num = int(m.group(2))
+    return total_num > 0 and cur_num >= total_num
+
+
+def _load_checkpoint_scanned_count(
+    checkpoint_path: str | Path | None,
+    started_at: str = "",
+) -> int | None:
+    """
+    Lee `scannedAtById` desde `--bands-checkpoint-file` (`.json` o `.json.gz`) para
+    sembrar el progreso en Parte 2 sin depender de `bandsScannedAt` en `antenas.json` v2.
+    """
+    if not checkpoint_path:
+        return None
+    target = Path(checkpoint_path)
+    if not target.exists():
+        return None
+    try:
+        raw_bytes = target.read_bytes()
+        if raw_bytes[:2] == b"\x1f\x8b":
+            raw_bytes = gzip.decompress(raw_bytes)
+        doc = json.loads(raw_bytes.decode("utf-8"))
+        if not isinstance(doc, dict):
+            return None
+        scanned_map = doc.get("scannedAtById")
+        if not isinstance(scanned_map, dict):
+            return None
+        if started_at:
+            return sum(
+                1
+                for ts in scanned_map.values()
+                if isinstance(ts, str) and ts >= started_at
+            )
+        return sum(1 for ts in scanned_map.values() if isinstance(ts, str) and ts.strip())
+    except Exception:
+        return None
 
 
 def read_json_safe(path: Path) -> dict[str, Any] | None:
@@ -148,10 +208,17 @@ def push_status_to_branch(
     blob_sha_cache: dict[str, str] | None = None,
     cwd: Path | str | None = None,
     tail_sha_cache: dict[str, tuple[int, int, str]] | None = None,
+    default_scan_mode: str | None = None,
 ) -> bool:
     payload = read_json_safe(status_path)
     if payload is None:
         return False
+
+    if (
+        default_scan_mode in VALID_SCAN_MODES
+        and payload.get("scanMode") not in VALID_SCAN_MODES
+    ):
+        payload["scanMode"] = default_scan_mode
 
     eff_live_dir = resolve_live_dir(status_path, live_dir)
     tail_path, chunk_files = _collect_live_files(eff_live_dir)
@@ -452,9 +519,24 @@ def should_push_watch_update(
     idle_heartbeat_interval: float,
     min_cooldown: float = MIN_PUSH_COOLDOWN_SECONDS,
 ) -> bool:
-    transition_changed = cur_sig[2] != last_sig[2] or cur_sig[3] != last_sig[3]
-    urgent_changed = cur_sig[:5] != last_sig[:5]
-    any_changed = cur_sig != last_sig
+    # Los estados terminales ("completed", "handoff", "stopped") pertenecen en exclusiva
+    # a `--mode finalize`: nunca los empuja `--mode watch` para evitar carreras antes del commit/push.
+    if cur_sig[3] in TERMINAL_WATCH_STATES:
+        return False
+    phase_changed = cur_sig[2] != last_sig[2]
+    state_changed_non_terminal = cur_sig[3] != last_sig[3]
+    transition_changed = phase_changed or state_changed_non_terminal
+    urgent_changed = (
+        cur_sig[0] != last_sig[0]
+        or cur_sig[1] != last_sig[1]
+        or cur_sig[4] != last_sig[4]
+        or transition_changed
+    )
+    any_changed = (
+        urgent_changed
+        or cur_sig[5] != last_sig[5]
+        or cur_sig[6] != last_sig[6]
+    )
     return (
         transition_changed
         or (urgent_changed and elapsed >= min_cooldown)
@@ -476,22 +558,29 @@ def main(argv: list[str] | None = None) -> int:
         choices=("watch", "finalize", "restore"),
         required=True,
     )
-    parser.add_argument("--interval", type=float, default=30.0)
+    parser.add_argument("--interval", type=float, default=60.0)
     parser.add_argument("--branch", default="scan-status")
     parser.add_argument("--scan-id", default="")
     parser.add_argument("--scan-trigger", default="workflow_dispatch")
+    parser.add_argument("--scan-mode", default="")
     parser.add_argument("--record-novedades", default="true")
     parser.add_argument("--part", default="1/2")
     parser.add_argument("--started-at", default="")
     parser.add_argument("--antenas-file", default="public/data/antenas.json")
+    parser.add_argument("--bands-checkpoint-file", default=None)
     parser.add_argument("--job-status", default="success")
     parser.add_argument("--has-more", default="false")
+    parser.add_argument("--no-changes", default="false")
+    parser.add_argument("--failed-gids-count", type=int, default=0)
+    parser.add_argument("--stop-reason", default="")
     parser.add_argument("--cwd", default=None)
     args = parser.parse_args(argv)
 
     status_path = Path(args.status_file)
     eff_live_dir = Path(args.live_dir) if args.live_dir else resolve_live_dir(status_path, None)
     is_first_part = not args.part or args.part.startswith("1/")
+    scan_mode_clean = str(args.scan_mode or "").strip()
+    effective_scan_mode = scan_mode_clean if scan_mode_clean in VALID_SCAN_MODES else None
 
     if args.mode == "restore":
         restore_from_branch(
@@ -512,8 +601,8 @@ def main(argv: list[str] | None = None) -> int:
             "part": args.part,
             "phase": "frecuencias",
             "startedAt": args.started_at or utc_now_iso(),
-            "censusBoxesVisited": 239,
-            "estimatedCensusBoxes": 239,
+            "censusBoxesVisited": DEFAULT_ESTIMATED_CENSUS_BOXES,
+            "estimatedCensusBoxes": DEFAULT_ESTIMATED_CENSUS_BOXES,
             "discoveredAntennas": 0,
             "scannedAntennas": 0,
             "totalAntennas": 62230,
@@ -528,6 +617,8 @@ def main(argv: list[str] | None = None) -> int:
         payload["schemaVersion"] = 2
         if args.part:
             payload["part"] = args.part
+        if effective_scan_mode is not None:
+            payload["scanMode"] = effective_scan_mode
         payload.setdefault("deltaSeq", 0)
         payload.setdefault("chunkCount", 0)
         payload.setdefault("liveNewAntennasCount", 0)
@@ -537,11 +628,25 @@ def main(argv: list[str] | None = None) -> int:
 
         job_ok = args.job_status.lower() == "success"
         has_more = args.has_more.lower() == "true"
-        if job_ok and has_more:
+        is_final_part = _is_final_part(args.part)
+        stop_reason = str(args.stop_reason or "").strip()
+        failed_gids_count = max(0, int(args.failed_gids_count or 0))
+        no_changes_flag = str(args.no_changes or "").strip().lower() == "true"
+
+        if job_ok and has_more and not is_final_part:
             payload["state"] = "handoff"
             payload.pop("completedDatasetUpdatedAt", None)
-        elif job_ok and not has_more:
+        elif is_final_part:
+            if (not job_ok) or has_more or (stop_reason in HARD_ABORT_STOP_REASONS):
+                payload["state"] = "stopped"
+            else:
+                payload["state"] = "completed"
+        elif job_ok and not has_more and stop_reason not in HARD_ABORT_STOP_REASONS:
             payload["state"] = "completed"
+        else:
+            payload["state"] = "stopped"
+
+        if payload["state"] == "completed":
             ant_path = Path(args.antenas_file)
             if ant_path.exists():
                 ant_doc = read_json_safe(ant_path)
@@ -554,16 +659,33 @@ def main(argv: list[str] | None = None) -> int:
             if total_ant > 0:
                 payload["scannedAntennas"] = total_ant
             payload["percent"] = 100.0
-        else:
-            payload["state"] = "stopped"
+        elif payload["state"] == "stopped":
+            payload.pop("completedDatasetUpdatedAt", None)
 
-        payload["updatedAt"] = utc_now_iso()
+        if payload["state"] == "completed" and no_changes_flag:
+            payload["noChanges"] = True
+        else:
+            payload.pop("noChanges", None)
+
+        now_iso = utc_now_iso()
+        payload["checkedAt"] = now_iso
+        if failed_gids_count > 0:
+            payload["failedGidsCount"] = failed_gids_count
+        else:
+            payload.pop("failedGidsCount", None)
+        if stop_reason and stop_reason != "completed":
+            payload["stopReason"] = stop_reason
+        else:
+            payload.pop("stopReason", None)
+
+        payload["updatedAt"] = now_iso
         write_json_atomic(payload, status_path)
         push_status_to_branch(
             status_path,
             live_dir=eff_live_dir,
             branch=args.branch,
             cwd=args.cwd,
+            default_scan_mode=effective_scan_mode,
         )
         return 0
 
@@ -573,6 +695,11 @@ def main(argv: list[str] | None = None) -> int:
     if existing_doc is None:
         fallback_total = 62230
         seeded_scanned = 0
+        ckpt_seeded = (
+            _load_checkpoint_scanned_count(args.bands_checkpoint_file, args.started_at)
+            if not is_first_part
+            else None
+        )
         ant_path = Path(args.antenas_file)
         if ant_path.exists():
             ant_doc = read_json_safe(ant_path)
@@ -582,20 +709,25 @@ def main(argv: list[str] | None = None) -> int:
                     fallback_total = ant_doc["total"]
                 elif isinstance(ant_list, list):
                     fallback_total = len(ant_list)
-                if not is_first_part and isinstance(ant_list, list) and args.started_at:
-                    seeded_scanned = sum(
-                        1
-                        for a in ant_list
-                        if isinstance(a, dict)
-                        and isinstance(a.get("bandsScannedAt"), str)
-                        and a["bandsScannedAt"] >= args.started_at
-                    )
+                if not is_first_part:
+                    if ckpt_seeded is not None:
+                        seeded_scanned = ckpt_seeded
+                    elif isinstance(ant_list, list) and args.started_at:
+                        seeded_scanned = sum(
+                            1
+                            for a in ant_list
+                            if isinstance(a, dict)
+                            and isinstance(a.get("bandsScannedAt"), str)
+                            and a["bandsScannedAt"] >= args.started_at
+                        )
+        elif ckpt_seeded is not None:
+            seeded_scanned = ckpt_seeded
         seeded_pct = (
             round((seeded_scanned / float(fallback_total)) * 100.0, 2)
             if fallback_total > 0 and seeded_scanned > 0
             else 0.0
         )
-        seed = {
+        seed: dict[str, Any] = {
             "schemaVersion": 2,
             "state": "running",
             "scanId": args.scan_id,
@@ -605,8 +737,8 @@ def main(argv: list[str] | None = None) -> int:
             "phase": "censo" if is_first_part else "frecuencias",
             "startedAt": args.started_at or utc_now_iso(),
             "updatedAt": utc_now_iso(),
-            "censusBoxesVisited": 0 if is_first_part else 239,
-            "estimatedCensusBoxes": 239,
+            "censusBoxesVisited": 0 if is_first_part else DEFAULT_ESTIMATED_CENSUS_BOXES,
+            "estimatedCensusBoxes": DEFAULT_ESTIMATED_CENSUS_BOXES,
             "discoveredAntennas": 0,
             "scannedAntennas": seeded_scanned,
             "totalAntennas": fallback_total,
@@ -618,12 +750,17 @@ def main(argv: list[str] | None = None) -> int:
             "liveNovedadesCount": 0,
             "requestsPerSecond": 0.0,
         }
+        if effective_scan_mode is not None:
+            seed["scanMode"] = effective_scan_mode
         write_json_atomic(seed, status_path)
     else:
         existing_doc["schemaVersion"] = 2
         existing_doc["state"] = "running"
+        existing_doc.pop("noChanges", None)
         if args.part:
             existing_doc["part"] = args.part
+        if effective_scan_mode is not None:
+            existing_doc["scanMode"] = effective_scan_mode
         if not is_first_part:
             existing_doc["phase"] = "frecuencias"
         existing_doc["updatedAt"] = utc_now_iso()
@@ -650,6 +787,7 @@ def main(argv: list[str] | None = None) -> int:
         blob_sha_cache=blob_sha_cache,
         cwd=args.cwd,
         tail_sha_cache=tail_sha_cache,
+        default_scan_mode=effective_scan_mode,
     )
     last_push_ts = time.monotonic()
     last_sig = _snapshot_watch_signature(status_path, eff_live_dir)
@@ -678,6 +816,7 @@ def main(argv: list[str] | None = None) -> int:
                 blob_sha_cache=blob_sha_cache,
                 cwd=args.cwd,
                 tail_sha_cache=tail_sha_cache,
+                default_scan_mode=effective_scan_mode,
             )
             last_push_ts = time.monotonic()
             last_sig = _snapshot_watch_signature(status_path, eff_live_dir)

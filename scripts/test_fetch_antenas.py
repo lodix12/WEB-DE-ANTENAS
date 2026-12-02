@@ -147,8 +147,9 @@ class FetchAntenasUnitTests(unittest.TestCase):
 
     def test_grid_covers_all_spanish_borders_and_archipelagos(self) -> None:
         boxes = fa.build_initial_grid("all")
-        self.assertGreaterEqual(len(boxes), 55)
-        self.assertLessEqual(len(boxes), 80)
+        self.assertGreaterEqual(len(boxes), 180)
+        self.assertLessEqual(len(boxes), 220)
+        self.assertEqual(len(boxes), 196)
 
         must_cover_points = {
             "Estaca de Bares (Galicia N)": (-7.679, 43.789),
@@ -257,8 +258,18 @@ class FetchAntenasUnitTests(unittest.TestCase):
             loaded = json.loads(out_path.read_text(encoding="utf-8"))
             self.assertEqual(
                 set(loaded.keys()),
-                {"updatedAt", "sourceUrl", "total", "crawlStats", "operators", "provinces", "antenas"},
+                {
+                    "schemaVersion",
+                    "updatedAt",
+                    "sourceUrl",
+                    "total",
+                    "crawlStats",
+                    "operators",
+                    "provinces",
+                    "antenas",
+                },
             )
+            self.assertEqual(loaded["schemaVersion"], fa.ANTENAS_SCHEMA_VERSION)
             self.assertEqual(loaded["total"], len(loaded["antenas"]))
             self.assertTrue(loaded["crawlStats"]["isPartialSeed"])
             self.assertEqual(set(loaded["operators"].keys()), set(fa.OPERATOR_ORDER))
@@ -1870,6 +1881,12 @@ class FetchAntenasUnitTests(unittest.TestCase):
             tmp = Path(tmpdir)
             ant_path = tmp / "antenas.json"
             nov_path = tmp / "novedades.json"
+            ckpt_path = tmp / "bands-checkpoint.json.gz"
+            initial_scanned_at_by_id = {
+                a["id"]: a["bandsScannedAt"]
+                for a in dataset["antenas"]
+                if isinstance(a.get("bandsScannedAt"), str) and a.get("bandsScannedAt")
+            }
             fa.write_compact_dataset(dataset, ant_path)
 
             initial_ant_nov = [
@@ -1904,6 +1921,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
                 max_band_requests=3,
                 checkpoint_path=ant_path,
                 rescan_since="2026-11-16T17:00:00Z",
+                scanned_at_by_id=initial_scanned_at_by_id,
                 new_antenna_ids=seeded_1,
                 record_novedades=True,
                 novedades_checkpoint_fn=nov_writer_1,
@@ -1915,6 +1933,15 @@ class FetchAntenasUnitTests(unittest.TestCase):
             enr1.enrich_dataset(ds_part1)
             assert nov_writer_1 is not None
             nov_writer_1(enr1.discovered_novedades)
+            fa.write_bands_checkpoint(
+                ckpt_path,
+                scan_id="run-1800",
+                started_at="2026-11-16T17:00:00Z",
+                scan_mode="completo",
+                part1_has_data_changes=True,
+                scanned_at_by_id=enr1.scanned_at_by_id,
+                force_band_rescan_ids=enr1.force_band_rescan_ids,
+            )
 
             self.assertEqual(fetched_order, ["9000001", "9000002", "9000003"])
             nov_doc_1 = json.loads(nov_path.read_text(encoding="utf-8"))
@@ -1939,11 +1966,14 @@ class FetchAntenasUnitTests(unittest.TestCase):
                 previous_scan_at=None,
             )
             ds_part2 = json.loads(ant_path.read_text(encoding="utf-8"))
+            ckpt_loaded = fa.load_bands_checkpoint(ckpt_path)
+            assert ckpt_loaded is not None
             enr2 = fa.BandEnricher(
                 delay_seconds=1.0,
                 max_band_requests=3,
                 checkpoint_path=ant_path,
                 rescan_since="2026-11-16T17:00:00Z",
+                scanned_at_by_id=ckpt_loaded["scannedAtById"],
                 new_antenna_ids=seeded_2,
                 record_novedades=True,
                 novedades_checkpoint_fn=nov_writer_2,
@@ -2476,9 +2506,9 @@ class FetchAntenasUnitTests(unittest.TestCase):
         def parallel_bbox_fetch(bbox: fa.BBox, _zoom: int) -> list[dict[str, object]]:
             min_lon, min_lat, max_lon, max_lat = bbox
             span_lon = max_lon - min_lon
-            # Solo la celda raíz (span_lon ~1.39°) que contiene Madrid centro (-3.70, 40.42) dispara subdivisión
+            # La hoja pre-subdividida que contiene Madrid centro (-3.70, 40.42, span_lon ~0.043°) dispara subdivisión dinámica
             if min_lon <= -3.70 < max_lon and min_lat <= 40.42 < max_lat:
-                if span_lon > 1.0:
+                if span_lon > 0.03:
                     return capped_parent_features
                 # Hijos subdivididos devuelven los registros finales incluyendo Vodafone <35m y Telefónica <35m
                 return [
@@ -2938,11 +2968,12 @@ class FetchAntenasUnitTests(unittest.TestCase):
             self.assertEqual(len(tail_skip["bandPatches"]), 2)
 
             # Paso C: Escaneo diario (Parte 1/2 limitada a --max-band-requests 2 para Vodafone fusionada,
-            # seguida de Parte 2/2 con --enrich-bands-only y --live-mode append para Movistar 2800006)
+            # seguida de Parte 2/2 con --enrich-bands-only, --bands-checkpoint-file y --live-mode append para Movistar 2800006)
             base_ds = json.loads(ant_path.read_text(encoding="utf-8"))
             for a_rec in base_ds["antenas"]:
                 a_rec["bandsScannedAt"] = "2000-01-01T00:00:00Z"
             ant_path.write_text(json.dumps(base_ds), encoding="utf-8")
+            bands_ckpt_path = tmp / "bands-checkpoint.json.gz"
 
             with mock.patch(
                 "urllib.request.urlopen",
@@ -2967,6 +2998,8 @@ class FetchAntenasUnitTests(unittest.TestCase):
                         "2",
                         "--rescan-since",
                         "2020-01-01T00:00:00Z",
+                        "--bands-checkpoint-file",
+                        str(bands_ckpt_path),
                         "--novedades-output",
                         str(nov_path),
                         "--novedades-mode",
@@ -2984,6 +3017,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
                     ]
                 )
             self.assertEqual(rc_p1, 0)
+            self.assertTrue(bands_ckpt_path.exists())
             st_p1 = json.loads(status_path.read_text(encoding="utf-8"))
             self.assertEqual(st_p1["state"], "running")
             self.assertEqual(st_p1["scannedAntennas"], 1)
@@ -3008,6 +3042,8 @@ class FetchAntenasUnitTests(unittest.TestCase):
                         "2",
                         "--rescan-since",
                         "2020-01-01T00:00:00Z",
+                        "--bands-checkpoint-file",
+                        str(bands_ckpt_path),
                         "--novedades-output",
                         str(nov_path),
                         "--novedades-mode",
@@ -3746,7 +3782,8 @@ class FetchAntenasUnitTests(unittest.TestCase):
             self.assertEqual(rc2, 0)
             nov_day2 = json.loads(nov_path.read_text(encoding="utf-8"))
             self.assertFalse(nov_day2["isBaselineScan"])
-            self.assertEqual(nov_day2["scanId"], "scan-day-2")
+            # Con Q4 (omisión en 0 cambios), novedades.json no se reescribe si no hubo ítems nuevos
+            self.assertEqual(nov_day2["scanId"], "scan-day-1")
             self.assertEqual(nov_day2["total"], 3)
             self.assertEqual(nov_day2["antenasNuevas"], 1)
             self.assertEqual(nov_day2["frecuenciasNuevas"], 2)
@@ -4848,9 +4885,13 @@ class FetchAntenasUnitTests(unittest.TestCase):
     ) -> None:
         # 1) Valores por defecto seguros en CLI
         default_args = fa.parse_args([])
-        self.assertEqual(default_args.workers, 16)
-        self.assertEqual(default_args.delay, 0.02)
-        self.assertEqual(default_args.max_band_rps, 75.0)
+        self.assertEqual(default_args.workers, 24)
+        self.assertEqual(default_args.delay, 0.0)
+        self.assertEqual(default_args.max_band_rps, 90.0)
+        self.assertEqual(default_args.max_census_rps, 25.0)
+        self.assertEqual(default_args.aimd_start_rps, 22.0)
+        self.assertEqual(default_args.aimd_min_rps, 20.0)
+        self.assertFalse(default_args.disable_aimd)
 
         # 2) Límite global de RPS (pace_global_rate)
         clock = FakeClock()
@@ -5200,12 +5241,13 @@ class FetchAntenasUnitTests(unittest.TestCase):
                 self.assertEqual(by_gid["REMOVED_ALL"]["concesiones"], [])
                 self.assertEqual(by_gid["REMOVED_ALL"]["bandsScannedAt"], new_ts)
 
-                # 2) PARTIAL_DEL: borrada solo la banda de 800 MHz desaparecida
+                # 2) PARTIAL_DEL: borrada solo la banda de 800 MHz desaparecida tras confirmación en calma (+1)
                 self.assertEqual(by_gid["PARTIAL_DEL"]["bandas"], ["700 MHz", "1800 MHz"])
                 self.assertEqual(
                     [c["ref"] for c in by_gid["PARTIAL_DEL"]["concesiones"]],
                     ["OR-700", "OR-1800"],
                 )
+                self.assertEqual(calls["PARTIAL_DEL"], 2)
 
                 # 3) TRANSIENT_EMPTY: recuperó sus bandas durante verificación -> 0 bajas
                 self.assertEqual(by_gid["TRANSIENT_EMPTY"]["bandas"], ["800 MHz"])
@@ -5222,7 +5264,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
                 if workers > 1:
                     self.assertEqual(calls["ERR_VERIFY"], 3)
 
-                # 5) 65660/065660 (mergedGids): 65660 vaciado verificado 2x + 065660 activo -> quita V-1, conserva V-2
+                # 5) 65660/065660 (mergedGids): confirmado en calma (+1) tras 65660 vacío + 065660 activo -> quita V-1, conserva V-2
                 self.assertEqual(by_gid["65660"]["bandas"], ["800 MHz"])
                 self.assertEqual(
                     by_gid["65660"]["concesiones"],
@@ -5230,7 +5272,8 @@ class FetchAntenasUnitTests(unittest.TestCase):
                 )
 
                 # Contadores y eliminaciones exactas: 2 de REMOVED_ALL + 1 de PARTIAL_DEL + 1 de 65660 = 4
-                self.assertEqual(enricher.verified_empty_removals_count, 2)
+                # Solo REMOVED_ALL (GID único) pasa por _verify_genuine_empty_detalle; 65660/065660 va por calma (+1)
+                self.assertEqual(enricher.verified_empty_removals_count, 1)
                 self.assertEqual(enricher.discovered_novedades, [])
                 self.assertEqual(enricher.failed_gids_count, 1)
 
@@ -5924,8 +5967,10 @@ class FetchAntenasUnitTests(unittest.TestCase):
             self.assertEqual(final_ds["operators"]["vodafone"]["count"], 1)
             self.assertEqual(final_ds["operators"]["movistar"]["count"], 1)
             by_id_final = {a["id"]: a for a in final_ds["antenas"]}
+            glitch_rec = by_id_final["VODAFONE ESPAÑA, S.A.U. - GLITCH_BACK"]
+            self.assertNotIn("bandas", glitch_rec)
             self.assertEqual(
-                by_id_final["VODAFONE ESPAÑA, S.A.U. - GLITCH_BACK"]["bandas"],
+                fa.hydrate_record_rf_fields(glitch_rec)["bandas"],
                 ["900 MHz"],
             )
 
@@ -5980,6 +6025,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
         fa.preserve_bands_in_records(shrunk_record, prior)
         self.assertEqual(shrunk_record[0]["bandas"], ["700 MHz", "800 MHz"])
         self.assertNotIn("bandsScannedAt", shrunk_record[0])
+        self.assertTrue(shrunk_record[0].get("_forceBandRescan"))
 
         # 2) En modo paralelo, si hubo una ráfaga de anomalías reciente justo antes de la ola
         #    de verificación calmada, espera a que expire la ventana y confirma la baja real
@@ -7929,6 +7975,25 @@ class FetchAntenasUnitTests(unittest.TestCase):
         ):
             with self.subTest(job=block_name):
                 self.assertIn("--meta-output public/data/meta.json", block)
+                self.assertIn('--scan-mode "$SCAN_MODE"', block)
+                self.assertIn(
+                    "--bands-checkpoint-file /tmp/scan-live/bands-checkpoint.json.gz",
+                    block,
+                )
+                self.assertIn("--summary-output /tmp/scan-live/scan-summary.json", block)
+                self.assertIn(
+                    "if: steps.scan_summary.outputs.has_data_changes == 'true'",
+                    block,
+                )
+                self.assertIn(
+                    "--data-dir public/data --expect-schema-version 2",
+                    block,
+                )
+                self.assertIn("--allow-partial", block)
+                self.assertIn("scripts/validate_dataset.py", block)
+                self.assertIn('"$REMOTE_SHA" = "$BASE_SHA"', block)
+                self.assertNotIn("check_remaining", block)
+                self.assertNotIn("bandsScannedAt", block)
                 self.assertRegex(
                     block,
                     r"--merge-eliminaciones-from(?:[^\n]|\\\n)*--output public/data/antenas\.json",
@@ -7941,6 +8006,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
                     block,
                     r"scripts/fetch_antenas\.py(?:[^\n]|\\\n)*--build-meta(?:[^\n]|\\\n)*--meta-output public/data/meta\.json",
                 )
+                self.assertIn("--refresh-eliminaciones-census", block)
                 self.assertRegex(
                     block,
                     r"git\s+checkout\s+--(?:[^\n]|\\\n)*public/data/meta\.json",
@@ -8463,7 +8529,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
         import publish_scan_status as pss
 
         # 1) Constante de cooldown y valor por defecto de --interval
-        self.assertEqual(pss.MIN_PUSH_COOLDOWN_SECONDS, 25.0)
+        self.assertEqual(pss.MIN_PUSH_COOLDOWN_SECONDS, 60.0)
         with tempfile.TemporaryDirectory() as tmpdir:
             status_path = Path(tmpdir) / "scan-status.json"
             status_path.write_text("{}", encoding="utf-8")
@@ -8478,49 +8544,64 @@ class FetchAntenasUnitTests(unittest.TestCase):
         pss_src = (Path(__file__).resolve().parent / "publish_scan_status.py").read_text(
             encoding="utf-8"
         )
-        self.assertRegex(pss_src, r'--interval.*default=30\.0')
+        self.assertRegex(pss_src, r'--interval.*default=60\.0')
 
-        # 2) Lógica de throttling y bypass inmediato en cambios de fase o estado
+        # 2) Lógica de throttling (60 s) y bypass inmediato en cambios de fase (NO en estados terminales)
         # Tupla: (delta_seq, chunk_count, phase, state, tail_mtime_ns, scanned_antennas, census_boxes)
         base_sig = (10, 1, "censo", "running", 1000, 0, 50)
         delta_tick_sig = (11, 1, "censo", "running", 2000, 0, 55)
         progress_only_sig = (10, 1, "censo", "running", 1000, 0, 60)
-        phase_change_sig = (10, 1, "frecuencias", "running", 1000, 0, 239)
-        state_change_sig = (10, 1, "censo", "handoff", 1000, 0, 239)
+        phase_change_sig = (10, 1, "frecuencias", "running", 1000, 0, 196)
+        completed_state_sig = (10, 1, "frecuencias", "completed", 1000, 100, 196)
+        handoff_state_sig = (10, 1, "frecuencias", "handoff", 1000, 50, 196)
+        stopped_state_sig = (10, 1, "frecuencias", "stopped", 1000, 50, 196)
 
-        # Delta/tail se retiene por debajo de 25 s y se emite a >= 25 s
+        # Delta/tail se retiene por debajo de 60 s y se emite a >= 60 s
         self.assertFalse(
-            pss.should_push_watch_update(base_sig, delta_tick_sig, 24.5, 30.0, 60.0)
+            pss.should_push_watch_update(base_sig, delta_tick_sig, 59.5, 60.0, 60.0)
         )
         self.assertTrue(
-            pss.should_push_watch_update(base_sig, delta_tick_sig, 25.0, 30.0, 60.0)
+            pss.should_push_watch_update(base_sig, delta_tick_sig, 60.0, 60.0, 60.0)
         )
 
-        # Avance sin delta se emite a >= heartbeat_interval (30 s)
+        # Avance sin delta se emite a >= heartbeat_interval (60 s)
         self.assertFalse(
-            pss.should_push_watch_update(base_sig, progress_only_sig, 29.0, 30.0, 60.0)
+            pss.should_push_watch_update(base_sig, progress_only_sig, 59.0, 60.0, 60.0)
         )
         self.assertTrue(
-            pss.should_push_watch_update(base_sig, progress_only_sig, 30.0, 30.0, 60.0)
+            pss.should_push_watch_update(base_sig, progress_only_sig, 60.0, 60.0, 60.0)
         )
 
         # Sin cambios: solo emite latido idle a >= 60 s
         self.assertFalse(
-            pss.should_push_watch_update(base_sig, base_sig, 59.0, 30.0, 60.0)
+            pss.should_push_watch_update(base_sig, base_sig, 59.0, 60.0, 60.0)
         )
         self.assertTrue(
-            pss.should_push_watch_update(base_sig, base_sig, 60.0, 30.0, 60.0)
+            pss.should_push_watch_update(base_sig, base_sig, 60.0, 60.0, 60.0)
         )
 
-        # Cambio de fase (censo -> frecuencias) o estado (running -> handoff): bypass inmediato (incluso 0.5 s)
+        # Cambio de fase (censo -> frecuencias): bypass inmediato (incluso 0.5 s)
         self.assertTrue(
-            pss.should_push_watch_update(base_sig, phase_change_sig, 0.5, 30.0, 60.0)
+            pss.should_push_watch_update(base_sig, phase_change_sig, 0.5, 60.0, 60.0)
         )
-        self.assertTrue(
-            pss.should_push_watch_update(base_sig, state_change_sig, 0.5, 30.0, 60.0)
+
+        # Estados terminales (completed/handoff/stopped): NUNCA empuja --mode watch (exclusivos de --mode finalize)
+        self.assertFalse(
+            pss.should_push_watch_update(base_sig, completed_state_sig, 0.5, 60.0, 60.0)
+        )
+        self.assertFalse(
+            pss.should_push_watch_update(base_sig, completed_state_sig, 120.0, 60.0, 60.0)
+        )
+        self.assertFalse(
+            pss.should_push_watch_update(base_sig, handoff_state_sig, 0.5, 60.0, 60.0)
+        )
+        self.assertFalse(
+            pss.should_push_watch_update(base_sig, stopped_state_sig, 0.5, 60.0, 60.0)
         )
 
     def test_ci_workflow_change_4_optimizations_and_yaml_structure(self) -> None:
+        import re
+
         workflow_path = (
             Path(__file__).resolve().parent.parent
             / ".github"
@@ -8529,17 +8610,109 @@ class FetchAntenasUnitTests(unittest.TestCase):
         )
         src = workflow_path.read_text(encoding="utf-8")
 
-        # 0) Validación estructural/indentación básica (sin tabs y bloques de jobs ordenados)
+        # 0) Validación estructural YAML (sin tabs, indentación coherente fuera de escalares de bloque y yaml.safe_load si está disponible)
         self.assertNotIn("\t", src)
         self.assertNotIn("check-trigger", src)
+        try:
+            import yaml  # type: ignore[import-not-found]
+        except ImportError:
+            yaml = None
+        if yaml is not None:
+            parsed = yaml.safe_load(src)
+            self.assertIsInstance(parsed, dict)
+            self.assertIn("permissions", parsed)
+            self.assertIn("concurrency", parsed)
+            self.assertIn("jobs", parsed)
+            self.assertEqual(
+                list(parsed["jobs"].keys()),
+                ["scan-part-1", "scan-part-2", "build-and-deploy", "deploy-pages"],
+            )
 
-        # 1) paths-ignore bajo on.push
+        # Validador estructural stdlib: claves raíz en orden, indentación par fuera de bloques `|` / `>-`, y pines Node 24 estrictos
+        lines = src.splitlines()
+        top_keys: list[str] = []
+        block_scalar_indent: int | None = None
+        uses_pins: list[str] = []
+        for idx, line in enumerate(lines, start=1):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            indent = len(line) - len(line.lstrip(" "))
+            if block_scalar_indent is not None:
+                if indent > block_scalar_indent:
+                    continue
+                block_scalar_indent = None
+            self.assertEqual(
+                indent % 2,
+                0,
+                msg=f"Indentación YAML impar en línea {idx}: {line!r}",
+            )
+            if indent == 0 and ":" in stripped:
+                top_keys.append(stripped.split(":", 1)[0])
+            if re.search(r":\s*(?:\|[+-]?|>[+-]?)\s*$", stripped):
+                block_scalar_indent = indent
+            uses_match = re.match(r"^\s*(?:-\s+)?uses:\s*(\S+)\s*$", line)
+            if uses_match:
+                uses_pins.append(uses_match.group(1))
+
+        self.assertEqual(
+            top_keys,
+            ["name", "on", "permissions", "concurrency", "jobs"],
+        )
+
+        # Todos los pines de GitHub Actions deben ser Node 24 (cero pines Node 20)
+        allowed_node24_pins = {
+            "actions/checkout@v7",
+            "actions/setup-python@v7",
+            "actions/setup-node@v7",
+            "actions/configure-pages@v6",
+            "actions/upload-pages-artifact@v5",
+            "actions/deploy-pages@v5",
+            "actions/upload-artifact@v7",
+            "actions/download-artifact@v8",
+        }
+        self.assertTrue(len(uses_pins) >= 11)
+        self.assertEqual(set(uses_pins), allowed_node24_pins)
+        for forbidden_pin in (
+            "actions/checkout@v4",
+            "actions/checkout@v3",
+            "actions/setup-python@v5",
+            "actions/setup-node@v4",
+            "actions/configure-pages@v5",
+            "actions/upload-pages-artifact@v3",
+            "actions/upload-pages-artifact@v4",
+            "actions/deploy-pages@v4",
+            "actions/upload-artifact@v4",
+            "actions/download-artifact@v4",
+        ):
+            self.assertNotIn(forbidden_pin, src)
+
+        # 1) paths-ignore bajo on.push + inputs scan_mode (default rapido) y max_band_rps + concurrency a nivel de workflow
         on_start = src.index("on:")
+        perm_start = src.index("\npermissions:")
+        conc_start = src.index("\nconcurrency:")
         jobs_start = src.index("\njobs:")
-        on_block = src[on_start:jobs_start]
+        self.assertTrue(on_start < perm_start < conc_start < jobs_start)
+
+        on_block = src[on_start:perm_start]
+        workflow_conc_block = src[conc_start:jobs_start]
+
         self.assertIn("paths-ignore:", on_block)
         for ignored in ("'**/*.md'", "'docs/**'", "'scripts/test_*.py'", "'.agents/**'"):
             self.assertIn(ignored, on_block)
+
+        self.assertRegex(
+            on_block,
+            r"scan_mode:[\s\S]*?type:\s*choice[\s\S]*?default:\s*'rapido'[\s\S]*?-\s*rapido[\s\S]*?-\s*completo",
+        )
+        self.assertRegex(
+            on_block,
+            r"max_band_rps:[\s\S]*?type:\s*choice[\s\S]*?default:\s*'auto'[\s\S]*?-\s*auto[\s\S]*?-\s*'85'[\s\S]*?-\s*'75'[\s\S]*?-\s*'60'",
+        )
+
+        self.assertIn("infoantenas-scan-workflow", workflow_conc_block)
+        self.assertIn("infoantenas-nonscan-", workflow_conc_block)
+        self.assertIn("cancel-in-progress: false", workflow_conc_block)
 
         # 2) Bloques de jobs
         p1_start = src.index("  scan-part-1:")
@@ -8553,41 +8726,122 @@ class FetchAntenasUnitTests(unittest.TestCase):
         build_block = src[build_start:deploy_start]
         deploy_block = src[deploy_start:]
 
-        # scan-part-1: sin needs, if con format('{0}', inputs.refresh_data) != 'false', scan_meta + output scan_started_at, --interval 30
+        # scan-part-1: sin needs, sin concurrency de job, outputs completos, --interval 60, AIMD/rollback, scan_summary, upload-artifact@v7, finalize con OVERALL_NO_CHANGES y GITHUB_STEP_SUMMARY
         self.assertNotIn("needs:", p1_block)
+        self.assertNotIn("concurrency:", p1_block)
+        self.assertNotIn("infoantenas-crawl-worker", p1_block)
         self.assertIn(
             "if: github.event_name == 'workflow_dispatch' && format('{0}', inputs.refresh_data) != 'false'",
             p1_block,
         )
         self.assertIn("id: scan_meta", p1_block)
+        self.assertIn("id: scan_summary", p1_block)
+        self.assertNotIn("check_remaining", p1_block)
+        self.assertIn("has_more: ${{ steps.scan_summary.outputs.has_more }}", p1_block)
+        self.assertIn(
+            "has_data_changes: ${{ steps.scan_summary.outputs.has_data_changes }}",
+            p1_block,
+        )
         self.assertIn(
             "scan_started_at: ${{ steps.scan_meta.outputs.scan_started_at }}",
             p1_block,
         )
-        self.assertIn("--interval 30", p1_block)
+        self.assertIn("scan_mode: ${{ steps.scan_meta.outputs.scan_mode }}", p1_block)
+        self.assertIn("--interval 60", p1_block)
+        self.assertNotIn("--interval 30", p1_block)
         self.assertNotIn("--interval 15", p1_block)
+        self.assertIn("--workers 24", p1_block)
+        self.assertIn("--delay 0.0", p1_block)
+        self.assertIn("--max-census-rps 25", p1_block)
+        self.assertIn("--disable-aimd", p1_block)
+        self.assertIn("uses: actions/upload-artifact@v7", p1_block)
+        self.assertIn("if: steps.scan_summary.outputs.has_more == 'true'", p1_block)
+        self.assertIn("name: scan-bands-checkpoint", p1_block)
+        self.assertIn("retention-days: 1", p1_block)
+        self.assertIn('OVERALL_NO_CHANGES="true"', p1_block)
+        self.assertIn('--no-changes "$OVERALL_NO_CHANGES"', p1_block)
+        self.assertIn("--failed-gids-count", p1_block)
+        self.assertIn("--stop-reason", p1_block)
+        self.assertIn("GITHUB_STEP_SUMMARY", p1_block)
+        self.assertIn("except (OSError, json.JSONDecodeError)", p1_block)
 
-        # scan-part-2: needs: [scan-part-1], hereda scan_started_at de scan-part-1, --interval 30
+        # scan-part-2: needs: [scan-part-1], sin concurrency de job, permissions actions:write+contents:write, download-artifact@v8, --interval 60, limpieza de checkpoint, OVERALL_NO_CHANGES combinado y GITHUB_STEP_SUMMARY
         self.assertIn("needs: [scan-part-1]", p2_block)
+        self.assertIn(
+            "if: needs.scan-part-1.result == 'success' && needs.scan-part-1.outputs.has_more == 'true'",
+            p2_block,
+        )
+        self.assertNotIn("concurrency:", p2_block)
+        self.assertNotIn("infoantenas-crawl-worker", p2_block)
+        self.assertIn("permissions:", p2_block)
+        self.assertIn("actions: write", p2_block)
+        self.assertIn("contents: write", p2_block)
+        self.assertIn("has_more: ${{ steps.scan_summary.outputs.has_more }}", p2_block)
+        self.assertIn(
+            "has_data_changes: ${{ steps.scan_summary.outputs.has_data_changes }}",
+            p2_block,
+        )
+        self.assertIn("uses: actions/download-artifact@v8", p2_block)
         self.assertIn("needs.scan-part-1.outputs.scan_started_at", p2_block)
-        self.assertIn("--interval 30", p2_block)
+        self.assertIn("needs.scan-part-1.outputs.scan_mode", p2_block)
+        self.assertIn("needs.scan-part-1.outputs.has_data_changes", p2_block)
+        self.assertIn("--interval 60", p2_block)
+        self.assertNotIn("--interval 30", p2_block)
         self.assertNotIn("--interval 15", p2_block)
+        self.assertIn("--enrich-bands-only", p2_block)
+        self.assertIn("id: scan_summary", p2_block)
+        self.assertNotIn("check_remaining", p2_block)
+        self.assertIn("artifacts?name=scan-bands-checkpoint", p2_block)
+        self.assertIn("P1_HAS_DATA_CHANGES", p2_block)
+        self.assertIn("P2_HAS_DATA_CHANGES", p2_block)
+        self.assertIn('--no-changes "$OVERALL_NO_CHANGES"', p2_block)
+        self.assertIn("GITHUB_STEP_SUMMARY", p2_block)
+        self.assertIn("except (OSError, json.JSONDecodeError)", p2_block)
 
-        # build-and-deploy: needs [scan-part-1, scan-part-2], !cancelled(), concurrency separada por evento, upload_pages output artifact_id
+        # build-and-deploy: compuerta corregida (scan-part-2 skipped|success y has_data_changes == true), Python 3.12 pin, validador, 4 suites Python, oxlint, Vitest, build, Node 24 y Step Summary
         self.assertIn("needs: [scan-part-1, scan-part-2]", build_block)
         self.assertIn("!cancelled()", build_block)
         self.assertIn("format('{0}', inputs.refresh_data) == 'false'", build_block)
+        self.assertIn("needs.scan-part-1.result == 'success'", build_block)
+        self.assertIn(
+            "(needs.scan-part-2.result == 'skipped' || needs.scan-part-2.result == 'success')",
+            build_block,
+        )
+        self.assertIn(
+            "(needs.scan-part-1.outputs.has_data_changes == 'true' || needs.scan-part-2.outputs.has_data_changes == 'true')",
+            build_block,
+        )
         self.assertIn("build-and-deploy-push-main", build_block)
         self.assertIn("build-and-deploy-dispatch", build_block)
         self.assertIn(
             "cancel-in-progress: ${{ github.event_name == 'push' }}", build_block
         )
+        self.assertIn("uses: actions/setup-python@v7", build_block)
+        self.assertIn("python-version: '3.12'", build_block)
+        self.assertIn(
+            "python3 scripts/validate_dataset.py --data-dir public/data --expect-schema-version auto --summary-output /tmp/validator-summary.md",
+            build_block,
+        )
+        for py_suite in (
+            "scripts/test_fetch_antenas.py",
+            "scripts/test_build_unico_5g.py",
+            "scripts/test_fetch_cnmc_anual.py",
+            "scripts/test_validate_dataset.py",
+        ):
+            self.assertIn(py_suite, build_block)
+        self.assertIn("npm run lint", build_block)
+        self.assertIn("npm test", build_block)
+        self.assertIn("npm run build", build_block)
+        self.assertIn("cp dist/index.html dist/404.html", build_block)
+        self.assertIn("uses: actions/configure-pages@v6", build_block)
+        self.assertIn("uses: actions/upload-pages-artifact@v5", build_block)
         self.assertIn("id: upload_pages", build_block)
         self.assertIn(
             "artifact_id: ${{ steps.upload_pages.outputs.artifact_id }}", build_block
         )
+        self.assertIn("GITHUB_STEP_SUMMARY", build_block)
 
-        # deploy-pages: if con always() && !cancelled() (evita que un upstream skipped omita el despliegue), permissions completas con actions: write + pages: write + id-token: write, limpieza con if: success() y continue-on-error: true
+        # deploy-pages: if con always() && !cancelled(), permissions completas, deploy-pages@v5, polling y limpieza intactos
         self.assertIn(
             "if: always() && !cancelled() && needs.build-and-deploy.result == 'success'",
             deploy_block,
@@ -8596,6 +8850,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
         self.assertIn("actions: write", deploy_block)
         self.assertIn("pages: write", deploy_block)
         self.assertIn("id-token: write", deploy_block)
+        self.assertIn("uses: actions/deploy-pages@v5", deploy_block)
         self.assertIn("if: success()", deploy_block)
         self.assertIn("continue-on-error: true", deploy_block)
         self.assertIn("needs.build-and-deploy.outputs.artifact_id", deploy_block)
@@ -8607,6 +8862,3006 @@ class FetchAntenasUnitTests(unittest.TestCase):
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?name=github-pages",
             deploy_block,
         )
+
+    def test_scan_mode_rapido_skips_legacy_empty_and_rescans_new_unscanned_and_shrunk_merged_gids(
+        self,
+    ) -> None:
+        # Verifica:
+        # 1) Modo `rapido` omite estaciones legacy vacías (`concesiones: []`) y estaciones ya pobladas
+        #    sin entrar en bucle infinito, incluso sin `bandsScannedAt`.
+        # 2) Modo `rapido` SÍ escanea antenas nuevas / sin `concesiones` y estaciones con `mergedGids`
+        #    reducido (`_forceBandRescan=True`).
+        # 3) `forceBandRescanIds` persiste en el checkpoint efímero `.json.gz` entre Parte 1 y Parte 2.
+        # 4) Telemetría pasiva Q3 (`emptyHtmlStatusCounts`) registra `valid_table_no_standard_ranges`
+        #    sin modificar el parseo de concesiones antiguas con `;`.
+        prior_v2 = {
+            "schemaVersion": 2,
+            "updatedAt": "2026-12-01T23:00:00Z",
+            "sourceUrl": fa.PORTAL_SOURCE_URL,
+            "total": 3,
+            "crawlStats": {"requestsCount": 1, "bandsPopulatedCount": 3},
+            "operators": {
+                k: {"key": k, "name": fa.OPERATOR_NAMES[k], "count": 0, "legalEntities": []}
+                for k in fa.OPERATOR_ORDER
+            },
+            "provinces": [],
+            "antenas": [
+                {
+                    "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 1502140",
+                    "gid": "1502140",
+                    "op": "movistar",
+                    "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                    "lat": 40.4168,
+                    "lon": -3.7038,
+                    "dir": "CL LEGACY 1",
+                    "mun": "MADRID",
+                    "prov": "MADRID",
+                    "concesiones": [],
+                },
+                {
+                    "id": "ORANGE ESPAGNE, S.A.U. - 2800100",
+                    "gid": "2800100",
+                    "op": "orange",
+                    "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                    "lat": 40.4200,
+                    "lon": -3.7000,
+                    "dir": "CL ESTABLE 2",
+                    "mun": "MADRID",
+                    "prov": "MADRID",
+                    "concesiones": [{"ref": "OR-700", "freq": "758.00 - 768.00"}],
+                },
+                {
+                    "id": "VODAFONE ESPAÑA, S.A.U. - 65660",
+                    "gid": "65660",
+                    "mergedGids": ["65660", "065660"],
+                    "op": "vodafone",
+                    "opRaw": "VODAFONE ESPAÑA, S.A.U.",
+                    "lat": 40.4300,
+                    "lon": -3.6900,
+                    "dir": "CL MERGED 3",
+                    "mun": "MADRID",
+                    "prov": "MADRID",
+                    "concesiones": [
+                        {"ref": "V-700", "freq": "768.00 - 778.00"},
+                        {"ref": "V-800", "freq": "842.00 - 852.00"},
+                    ],
+                },
+            ],
+        }
+
+        # Nuevo censo: mantiene legacy vacía (1502140), mantiene estable (2800100),
+        # encoge 65660 (perdió 065660 -> _forceBandRescan=True), y añade nueva DIGI 99001 (sin concesiones).
+        new_census_records = [
+            {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 1502140",
+                "gid": "1502140",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.4168,
+                "lon": -3.7038,
+                "dir": "CL LEGACY 1",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            },
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - 2800100",
+                "gid": "2800100",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "lat": 40.4200,
+                "lon": -3.7000,
+                "dir": "CL ESTABLE 2",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            },
+            {
+                "id": "VODAFONE ESPAÑA, S.A.U. - 65660",
+                "gid": "65660",
+                "op": "vodafone",
+                "opRaw": "VODAFONE ESPAÑA, S.A.U.",
+                "lat": 40.4300,
+                "lon": -3.6900,
+                "dir": "CL MERGED 3",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            },
+            {
+                "id": "DIGI SPAIN TELECOM, S.L.U. - 99001",
+                "gid": "99001",
+                "op": "digi",
+                "opRaw": "DIGI SPAIN TELECOM, S.L.U.",
+                "lat": 41.3851,
+                "lon": 2.1734,
+                "dir": "CL NUEVA 4",
+                "mun": "BARCELONA",
+                "prov": "BARCELONA",
+            },
+        ]
+
+        ds = fa.build_dataset(
+            new_census_records,
+            crawl_stats={"requestsCount": 1, "durationSeconds": 0.1, "gridBoxesVisited": 1, "subdividedBoxes": 0, "zoomParam": 7, "delaySeconds": 0.0},
+            updated_at="2026-12-02T10:00:00Z",
+            preserve_from=prior_v2,
+        )
+        by_gid = {r["gid"]: r for r in ds["antenas"]}
+        self.assertEqual(by_gid["1502140"]["concesiones"], [])
+        self.assertFalse(by_gid["1502140"].get("_forceBandRescan"))
+        self.assertTrue(by_gid["65660"].get("_forceBandRescan"))
+        self.assertNotIn("concesiones", by_gid["99001"])
+
+        # En modo `rapido` con --max-band-requests 1 (Parte 1) solo se procesa la nueva (tier 0: 99001),
+        # y 65660 (tier 1 por _forceBandRescan) queda persistida en forceBandRescanIds del checkpoint `.json.gz`.
+        legacy_semicolon_html = """
+        <h2>CARACTERISTICAS TÉCNICAS</h2>
+        <table class="tablaDetalleEstacionNivelesMedidos">
+            <tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>
+            <tr><td>DIGI SPAIN TELECOM, S.L.U.</td><td>OLD-1</td><td>1910.00 - 1915.00; 2155.00 - 2170.00</td></tr>
+        </table>
+        """
+        voda_65660_html = """
+        <h2>CARACTERISTICAS TÉCNICAS</h2>
+        <table class="tablaDetalleEstacionNivelesMedidos">
+            <tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>
+            <tr><td>VODAFONE ESPAÑA, S.A.U.</td><td>V-700</td><td>768.00 - 778.00</td></tr>
+        </table>
+        """
+
+        class _FakeResp:
+            def __init__(self, body: bytes) -> None:
+                self._body = body
+
+            def read(self) -> bytes:
+                return self._body
+
+            def __enter__(self) -> "_FakeResp":
+                return self
+
+            def __exit__(self, *_: object) -> None:
+                return None
+
+        fetched_gids_p1: list[str] = []
+        fetched_gids_p2: list[str] = []
+
+        def _make_urlopen(log_list: list[str]):
+            def _urlopen(req: object, timeout: float = 30.0) -> _FakeResp:
+                url = req.full_url if hasattr(req, "full_url") else str(req)
+                if "emplazamiento=99001" in url:
+                    log_list.append("99001")
+                    return _FakeResp(legacy_semicolon_html.encode("iso-8859-1"))
+                if "emplazamiento=65660" in url:
+                    log_list.append("65660")
+                    return _FakeResp(voda_65660_html.encode("iso-8859-1"))
+                raise AssertionError(f"GID inesperado consultado en modo rapido: {url}")
+
+            return _urlopen
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            ant_path = tmp / "antenas.json"
+            ckpt_path = tmp / "bands-checkpoint.json.gz"
+            summary_p1_path = tmp / "summary-p1.json"
+            summary_p2_path = tmp / "summary-p2.json"
+
+            # Escribir prior_v2 en disco
+            fa.write_compact_dataset(prior_v2, ant_path)
+
+            # Parte 1: full crawl mockeado devolviendo el nuevo censo, --scan-mode rapido --max-band-requests 1
+            crawl_ds = fa.build_dataset(
+                new_census_records,
+                crawl_stats={"requestsCount": 1, "durationSeconds": 0.1, "gridBoxesVisited": 1, "subdividedBoxes": 0, "zoomParam": 7, "delaySeconds": 0.0, "isPartialSeed": True},
+                updated_at="2026-12-02T10:00:00Z",
+            )
+            with (
+                mock.patch.object(fa.InfoantenasCrawler, "crawl", return_value=crawl_ds),
+                mock.patch("urllib.request.urlopen", side_effect=_make_urlopen(fetched_gids_p1)),
+                mock.patch("time.sleep", return_value=None),
+            ):
+                rc1 = fa.main(
+                    [
+                        "--region",
+                        "sample",
+                        "--output",
+                        str(ant_path),
+                        "--preserve-from",
+                        str(ant_path),
+                        "--fetch-bands",
+                        "--scan-mode",
+                        "rapido",
+                        "--max-band-requests",
+                        "1",
+                        "--workers",
+                        "1",
+                        "--delay",
+                        "0.0",
+                        "--skip-unico-sync",
+                        "--bands-checkpoint-file",
+                        str(ckpt_path),
+                        "--summary-output",
+                        str(summary_p1_path),
+                    ]
+                )
+            self.assertEqual(rc1, 0)
+            self.assertEqual(fetched_gids_p1, ["99001"])
+            self.assertTrue(ckpt_path.exists())
+            ckpt_loaded = fa.load_bands_checkpoint(ckpt_path)
+            self.assertIsNotNone(ckpt_loaded)
+            assert ckpt_loaded is not None
+            self.assertEqual(ckpt_loaded["scanMode"], "rapido")
+            self.assertTrue(ckpt_loaded["part1HasDataChanges"])
+            self.assertEqual(
+                ckpt_loaded["forceBandRescanIds"],
+                ["VODAFONE ESPAÑA, S.A.U. - 65660"],
+            )
+
+            # Verificar que en disco v2 NO se filtró `_forceBandRescan` ni `bandas`/`bandsScannedAt`
+            disk_after_p1 = json.loads(ant_path.read_text(encoding="utf-8"))
+            self.assertEqual(disk_after_p1["schemaVersion"], 2)
+            for rec in disk_after_p1["antenas"]:
+                self.assertNotIn("_forceBandRescan", rec)
+                self.assertNotIn("bandas", rec)
+                self.assertNotIn("frecuencias", rec)
+                self.assertNotIn("bandsScannedAt", rec)
+            disk_p1_by_gid = {r["gid"]: r for r in disk_after_p1["antenas"]}
+            # Q3: la concesión con ';' devuelve concesiones=[] sin modificar el parseo
+            self.assertEqual(disk_p1_by_gid["99001"]["concesiones"], [])
+
+            summary_p1 = json.loads(summary_p1_path.read_text(encoding="utf-8"))
+            self.assertTrue(summary_p1["hasMore"])
+            self.assertTrue(summary_p1["hasDataChanges"])
+            self.assertEqual(summary_p1["stopReason"], "time_budget")
+            self.assertEqual(
+                summary_p1["emptyHtmlStatusCounts"].get("valid_table_no_standard_ranges"),
+                1,
+            )
+
+            # Parte 2: --enrich-bands-only --scan-mode rapido con --bands-checkpoint-file
+            # Re-escanea únicamente 65660 (restaurado desde forceBandRescanIds) y omite 1502140, 2800100 y 99001!
+            with (
+                mock.patch("urllib.request.urlopen", side_effect=_make_urlopen(fetched_gids_p2)),
+                mock.patch("time.sleep", return_value=None),
+            ):
+                rc2 = fa.main(
+                    [
+                        "--enrich-bands-only",
+                        "--input",
+                        str(ant_path),
+                        "--output",
+                        str(ant_path),
+                        "--scan-mode",
+                        "rapido",
+                        "--workers",
+                        "1",
+                        "--delay",
+                        "0.0",
+                        "--skip-unico-sync",
+                        "--bands-checkpoint-file",
+                        str(ckpt_path),
+                        "--summary-output",
+                        str(summary_p2_path),
+                    ]
+                )
+            self.assertEqual(rc2, 0)
+            # 1 lectura inicial + 1 confirmación en calma (+1) por la baja parcial de V-800 en 65660;
+            # ningún otro emplazamiento (1502140, 2800100, 99001) es consultado.
+            self.assertEqual(fetched_gids_p2, ["65660", "65660"])
+            disk_after_p2 = json.loads(ant_path.read_text(encoding="utf-8"))
+            disk_p2_by_gid = {r["gid"]: r for r in disk_after_p2["antenas"]}
+            self.assertEqual(
+                disk_p2_by_gid["65660"]["concesiones"],
+                [{"ref": "V-700", "freq": "768.00 - 778.00"}],
+            )
+            summary_p2 = json.loads(summary_p2_path.read_text(encoding="utf-8"))
+            self.assertFalse(summary_p2["hasMore"])
+            self.assertTrue(summary_p2["hasDataChanges"])
+            self.assertEqual(summary_p2["stopReason"], "completed")
+
+            # Tercera pasada en modo `rapido` con 0 cambios: 0 peticiones HTTP (ni 1502140 ni 99001 entran en bucle)
+            with mock.patch(
+                "urllib.request.urlopen",
+                side_effect=AssertionError("Modo rapido no debe consultar estaciones ya escaneadas"),
+            ):
+                rc3 = fa.main(
+                    [
+                        "--enrich-bands-only",
+                        "--input",
+                        str(ant_path),
+                        "--output",
+                        str(ant_path),
+                        "--scan-mode",
+                        "rapido",
+                        "--workers",
+                        "1",
+                        "--delay",
+                        "0.0",
+                        "--skip-unico-sync",
+                    ]
+                )
+            self.assertEqual(rc3, 0)
+
+    def test_schema_v2_serialization_hydration_zero_change_and_enrich_bands_only(
+        self,
+    ) -> None:
+        # 1) Serialización v2 no destructiva + hidratación v1/v2 + fusiones sobre registros v2 crudos
+        v1_like_rec = {
+            "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2800001",
+            "gid": "2800001",
+            "op": "movistar",
+            "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+            "lat": 40.4168,
+            "lon": -3.7038,
+            "dir": "PUERTA DEL SOL 1",
+            "mun": "MADRID",
+            "prov": "MADRID",
+            "bandas": ["700 MHz", "1500 MHz", "3500 MHz", "26 GHz"],
+            "frecuencias": [
+                "25.70 - 26.70",
+                "758.00 - 768.00",
+                "1452.00 - 1492.00",
+                "3600.00 - 3700.00",
+            ],
+            "concesiones": [
+                {"ref": "R-26", "freq": "25.70 - 26.70"},
+                {"ref": "R-700", "freq": "758.00 - 768.00"},
+                {"ref": "R-1500", "freq": "1452.00 - 1492.00"},
+                {"ref": "R-3500", "freq": "3600.00 - 3700.00"},
+            ],
+            "bandsScannedAt": "2026-12-01T23:00:00Z",
+            "_forceBandRescan": True,
+        }
+        mem_ds = fa.build_dataset(
+            [dict(v1_like_rec)],
+            crawl_stats={"requestsCount": 1, "durationSeconds": 0.1, "gridBoxesVisited": 1, "subdividedBoxes": 0, "zoomParam": 7, "delaySeconds": 0.0, "isPartialSeed": True},
+            updated_at="2026-12-01T23:00:00Z",
+        )
+        self.assertEqual(mem_ds["schemaVersion"], 2)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            ant_path = tmp / "antenas.json"
+            nov_path = tmp / "novedades.json"
+            elim_path = tmp / "eliminaciones.json"
+            unico_path = tmp / "unico-5g.json"
+            meta_path = tmp / "meta.json"
+            status_path = tmp / "scan-status.json"
+            summary_path = tmp / "scan-summary.json"
+            ckpt_path = tmp / "bands-checkpoint.json.gz"
+
+            # write_compact_dataset NO muta mem_ds["antenas"][0] en memoria
+            fa.write_compact_dataset(mem_ds, ant_path)
+            self.assertIn("bandas", mem_ds["antenas"][0])
+            self.assertIn("bandsScannedAt", mem_ds["antenas"][0])
+            self.assertTrue(mem_ds["antenas"][0].get("_forceBandRescan"))
+
+            loaded_v2 = json.loads(ant_path.read_text(encoding="utf-8"))
+            self.assertEqual(loaded_v2["schemaVersion"], 2)
+            raw_v2_rec = loaded_v2["antenas"][0]
+            self.assertNotIn("bandas", raw_v2_rec)
+            self.assertNotIn("frecuencias", raw_v2_rec)
+            self.assertNotIn("bandsScannedAt", raw_v2_rec)
+            self.assertNotIn("_forceBandRescan", raw_v2_rec)
+
+            # Hidratación copy-on-write sin mutar raw_v2_rec
+            hydrated_rec = fa.hydrate_record_rf_fields(raw_v2_rec)
+            self.assertNotIn("bandas", raw_v2_rec)
+            self.assertEqual(hydrated_rec["bandas"], v1_like_rec["bandas"])
+            self.assertEqual(hydrated_rec["frecuencias"], v1_like_rec["frecuencias"])
+            # Estación vacía legacy [] -> bandas=[], frecuencias=[]
+            empty_h = fa.hydrate_record_rf_fields({"id": "E1", "concesiones": []})
+            self.assertEqual(empty_h["bandas"], [])
+            self.assertEqual(empty_h["frecuencias"], [])
+            # Estación sin escanear (sin concesiones) -> permanece sin bandas/frecuencias
+            unscanned_h = fa.hydrate_record_rf_fields({"id": "U1"})
+            self.assertNotIn("bandas", unscanned_h)
+            self.assertNotIn("frecuencias", unscanned_h)
+
+            # Fusión sobre registros v2 crudos sin hidratación previa conserva bandas/frecuencias/concesiones
+            v2_voda_pair = [
+                {
+                    "id": "VODAFONE ESPAÑA, S.A.U. - 144693",
+                    "gid": "144693",
+                    "op": "vodafone",
+                    "opRaw": "VODAFONE ESPAÑA, S.A.U.",
+                    "lat": 42.897686,
+                    "lon": -8.704622,
+                    "dir": "CL A",
+                    "mun": "A CORUÑA",
+                    "prov": "A CORUÑA",
+                    "concesiones": [{"ref": "V1", "freq": "768.00 - 778.00"}],
+                },
+                {
+                    "id": "VODAFONE ESPAÑA, S.A.U. - 0144693",
+                    "gid": "0144693",
+                    "op": "vodafone",
+                    "opRaw": "VODAFONE ESPAÑA, S.A.U.",
+                    "lat": 42.897700,
+                    "lon": -8.704622,
+                    "dir": "CL A",
+                    "mun": "A CORUÑA",
+                    "prov": "A CORUÑA",
+                    "concesiones": [{"ref": "V2", "freq": "3500.00 - 3600.00"}],
+                },
+            ]
+            fused_v2, n_fused = fa.fuse_vodafone_duplicates(v2_voda_pair)
+            self.assertEqual(n_fused, 1)
+            self.assertEqual(fused_v2[0]["bandas"], ["700 MHz", "3500 MHz"])
+            self.assertEqual(len(fused_v2[0]["concesiones"]), 2)
+
+            # 2) Migración inicial v1 -> v2 (sin cambios en MINETUR) -> hasDataChanges=True
+            v1_disk_doc = {
+                "updatedAt": "2026-12-01T23:00:00Z",
+                "sourceUrl": fa.PORTAL_SOURCE_URL,
+                "total": 1,
+                "crawlStats": {"requestsCount": 1, "durationSeconds": 0.1, "gridBoxesVisited": 1, "subdividedBoxes": 0, "zoomParam": 7, "delaySeconds": 0.0, "isPartialSeed": True, "bandsPopulatedCount": 1},
+                "operators": mem_ds["operators"],
+                "provinces": mem_ds["provinces"],
+                "antenas": [
+                    {k: v for k, v in v1_like_rec.items() if not k.startswith("_")}
+                ],
+            }
+            ant_path.write_text(json.dumps(v1_disk_doc, ensure_ascii=False), encoding="utf-8")
+            nov_doc = fa.build_novedades_dataset([], scan_id="prev-scan", updated_at="2026-12-01T23:00:00Z")
+            fa.write_novedades_dataset(nov_doc, nov_path)
+            elim_doc = fa.build_eliminaciones_dataset(
+                [
+                    {
+                        "id": "del-ant:OLD-GONE",
+                        "tipo": "antena",
+                        "op": "movistar",
+                        "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                        "codigo": "2800001",
+                        "antennaId": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2800001",
+                        "scannedAt": "2026-11-30T10:00:00Z",
+                        "fecha": "30/11/2026 11:00:00",
+                        "scanId": "prev-scan",
+                    }
+                ],
+                scan_id="prev-scan",
+                updated_at="2026-12-01T23:00:00Z",
+                census_antenas=v1_disk_doc,
+            )
+            fa.write_eliminaciones_dataset(elim_doc, elim_path)
+            unico_seed = {
+                "schemaVersion": 1,
+                "program": "UNICO 5G Redes Activas",
+                "updatedAt": "2026-11-24T18:07:06Z",
+                "total": 1,
+                "fase1Total": 1,
+                "fase2Total": 0,
+                "fase2ProjectsTotal": 0,
+                "operators": {"movistar": {"key": "movistar", "label": "Telefonica", "total": 1, "fase1": 1, "fase2": 0, "proyectosFase2": 0, "entities": []}},
+                "antenas": [{"id": "u-1", "fase": 1, "op": "movistar", "empresa": "TELEFONICA", "ccaa": "Madrid", "prov": "MADRID", "mun": "Madrid", "lat": 40.4168, "lon": -3.7038}],
+            }
+            unico_path.write_text(json.dumps(unico_seed, ensure_ascii=False), encoding="utf-8")
+
+            html_same = """
+            <h2>CARACTERISTICAS TÉCNICAS</h2>
+            <table>
+                <tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>R-26</td><td>25.70 - 26.70</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>R-700</td><td>758.00 - 768.00</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>R-1500</td><td>1452.00 - 1492.00</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>R-3500</td><td>3600.00 - 3700.00</td></tr>
+            </table>
+            """
+
+            class _FakeResp:
+                def __init__(self, body: bytes) -> None:
+                    self._body = body
+
+                def read(self) -> bytes:
+                    return self._body
+
+                def __enter__(self) -> "_FakeResp":
+                    return self
+
+                def __exit__(self, *_: object) -> None:
+                    return None
+
+            raw_census_only = {
+                k: v
+                for k, v in v1_like_rec.items()
+                if k not in ("bandas", "frecuencias", "concesiones", "bandsScannedAt", "_forceBandRescan")
+            }
+
+            def _make_crawl_ds(ts: str) -> dict:
+                return fa.build_dataset(
+                    [dict(raw_census_only)],
+                    crawl_stats={"requestsCount": 1, "durationSeconds": 0.1, "gridBoxesVisited": 1, "subdividedBoxes": 0, "zoomParam": 7, "delaySeconds": 0.0, "isPartialSeed": True},
+                    updated_at=ts,
+                )
+
+            with (
+                mock.patch.object(fa.InfoantenasCrawler, "crawl", return_value=_make_crawl_ds("2026-12-02T01:00:00Z")),
+                mock.patch("urllib.request.urlopen", return_value=_FakeResp(html_same.encode("iso-8859-1"))),
+                mock.patch("time.sleep", return_value=None),
+            ):
+                rc_mig = fa.main(
+                    [
+                        "--region",
+                        "sample",
+                        "--output",
+                        str(ant_path),
+                        "--preserve-from",
+                        str(ant_path),
+                        "--fetch-bands",
+                        "--scan-mode",
+                        "rapido",
+                        "--novedades-output",
+                        str(nov_path),
+                        "--eliminaciones-output",
+                        str(elim_path),
+                        "--unico-output",
+                        str(unico_path),
+                        "--meta-output",
+                        str(meta_path),
+                        "--status-output",
+                        str(status_path),
+                        "--summary-output",
+                        str(summary_path),
+                        "--bands-checkpoint-file",
+                        str(ckpt_path),
+                        "--delay",
+                        "0.0",
+                        "--workers",
+                        "1",
+                    ]
+                )
+            self.assertEqual(rc_mig, 0)
+            mig_summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            self.assertTrue(mig_summary["hasDataChanges"])
+            self.assertFalse(mig_summary["hasMore"])
+            self.assertFalse(ckpt_path.exists())
+            migrated_ant = json.loads(ant_path.read_text(encoding="utf-8"))
+            self.assertEqual(migrated_ant["schemaVersion"], 2)
+            self.assertEqual(migrated_ant["updatedAt"], "2026-12-02T01:00:00Z")
+            self.assertEqual(
+                json.loads(unico_path.read_text(encoding="utf-8"))["declaredUpdatedAt"],
+                "2026-12-02T01:00:00Z",
+            )
+            self.assertTrue(meta_path.exists())
+
+            # 3) Escaneo completo (full crawl) con 0 cambios semánticos:
+            #    - Los 5 ficheros en disco quedan byte-a-byte y mtime intactos (ni force_novedades ni UNICO los tocan)
+            #    - Ningún callback de progreso emite state="completed" prematuramente
+            #    - scan-status.json final tiene noChanges=True y completedDatasetUpdatedAt == prior_updated_at
+            five_files = (ant_path, nov_path, elim_path, unico_path, meta_path)
+            bytes_before = {p: p.read_bytes() for p in five_files}
+            mtimes_before = {p: p.stat().st_mtime_ns for p in five_files}
+            seen_mid_states: list[str] = []
+            orig_write_status = fa.write_scan_status_file
+
+            def _spy_write_status(payload: dict, path: Path) -> None:
+                seen_mid_states.append(str(payload.get("state")))
+                orig_write_status(payload, path)
+
+            with (
+                mock.patch.object(fa.InfoantenasCrawler, "crawl", return_value=_make_crawl_ds("2026-12-02T02:00:00Z")),
+                mock.patch("urllib.request.urlopen", side_effect=lambda *_a, **_kw: _FakeResp(html_same.encode("iso-8859-1"))),
+                mock.patch.object(fa, "write_scan_status_file", side_effect=_spy_write_status),
+                mock.patch("time.sleep", return_value=None),
+            ):
+                rc_zero = fa.main(
+                    [
+                        "--region",
+                        "sample",
+                        "--output",
+                        str(ant_path),
+                        "--preserve-from",
+                        str(ant_path),
+                        "--fetch-bands",
+                        "--scan-mode",
+                        "completo",
+                        "--novedades-output",
+                        str(nov_path),
+                        "--eliminaciones-output",
+                        str(elim_path),
+                        "--unico-output",
+                        str(unico_path),
+                        "--meta-output",
+                        str(meta_path),
+                        "--status-output",
+                        str(status_path),
+                        "--summary-output",
+                        str(summary_path),
+                        "--bands-checkpoint-file",
+                        str(ckpt_path),
+                        "--delay",
+                        "0.0",
+                        "--workers",
+                        "1",
+                    ]
+                )
+            self.assertEqual(rc_zero, 0)
+            # Solo la escritura final emite "completed"; todas las intermedias deben ser "running"
+            self.assertGreaterEqual(len(seen_mid_states), 2)
+            self.assertTrue(all(s == "running" for s in seen_mid_states[:-1]), msg=seen_mid_states)
+            self.assertEqual(seen_mid_states[-1], "completed")
+
+            for p in five_files:
+                self.assertEqual(p.read_bytes(), bytes_before[p], msg=f"{p.name} fue modificado en 0-change")
+                self.assertEqual(p.stat().st_mtime_ns, mtimes_before[p], msg=f"mtime de {p.name} cambió")
+            self.assertFalse(ckpt_path.exists())
+            self.assertFalse(ant_path.with_name(ant_path.name + ".staging.tmp").exists())
+
+            zero_summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            self.assertFalse(zero_summary["hasDataChanges"])
+            self.assertTrue(zero_summary["overallNoChanges"])
+            self.assertFalse(zero_summary["hasMore"])
+            self.assertEqual(zero_summary["scanMode"], "completo")
+            self.assertEqual(zero_summary["bandRequestsCount"], 1)
+
+            zero_status = json.loads(status_path.read_text(encoding="utf-8"))
+            self.assertEqual(zero_status["state"], "completed")
+            self.assertTrue(zero_status["noChanges"])
+            self.assertEqual(zero_status["scanMode"], "completo")
+            self.assertEqual(zero_status["completedDatasetUpdatedAt"], "2026-12-02T01:00:00Z")
+            self.assertIn("checkedAt", zero_status)
+
+            # 4) --enrich-bands-only con 0 cambios: tampoco toca ninguno de los 5 ficheros en disco
+            with (
+                mock.patch("urllib.request.urlopen", side_effect=lambda *_a, **_kw: _FakeResp(html_same.encode("iso-8859-1"))),
+                mock.patch("time.sleep", return_value=None),
+            ):
+                rc_enrich_zero = fa.main(
+                    [
+                        "--enrich-bands-only",
+                        "--input",
+                        str(ant_path),
+                        "--output",
+                        str(ant_path),
+                        "--scan-mode",
+                        "completo",
+                        "--novedades-output",
+                        str(nov_path),
+                        "--eliminaciones-output",
+                        str(elim_path),
+                        "--unico-output",
+                        str(unico_path),
+                        "--meta-output",
+                        str(meta_path),
+                        "--status-output",
+                        str(status_path),
+                        "--summary-output",
+                        str(summary_path),
+                        "--delay",
+                        "0.0",
+                        "--workers",
+                        "1",
+                    ]
+                )
+            self.assertEqual(rc_enrich_zero, 0)
+            for p in five_files:
+                self.assertEqual(p.read_bytes(), bytes_before[p], msg=f"{p.name} tocado en --enrich-bands-only 0-change")
+                self.assertEqual(p.stat().st_mtime_ns, mtimes_before[p])
+            enrich_zero_status = json.loads(status_path.read_text(encoding="utf-8"))
+            self.assertTrue(enrich_zero_status["noChanges"])
+            self.assertEqual(enrich_zero_status["completedDatasetUpdatedAt"], "2026-12-02T01:00:00Z")
+
+            # 5) Parte 2 con 0 cambios pero part1HasDataChanges=True en checkpoint -> overallNoChanges=False y SIN noChanges=True
+            fa.write_bands_checkpoint(
+                ckpt_path,
+                scan_id="part-test",
+                started_at="2026-12-02T03:00:00Z",
+                scan_mode="completo",
+                part1_has_data_changes=True,
+                scanned_at_by_id={},
+                force_band_rescan_ids=set(),
+            )
+            with (
+                mock.patch("urllib.request.urlopen", side_effect=lambda *_a, **_kw: _FakeResp(html_same.encode("iso-8859-1"))),
+                mock.patch("time.sleep", return_value=None),
+            ):
+                rc_p2_from_p1 = fa.main(
+                    [
+                        "--enrich-bands-only",
+                        "--input",
+                        str(ant_path),
+                        "--output",
+                        str(ant_path),
+                        "--bands-checkpoint-file",
+                        str(ckpt_path),
+                        "--status-output",
+                        str(status_path),
+                        "--summary-output",
+                        str(summary_path),
+                        "--skip-unico-sync",
+                        "--delay",
+                        "0.0",
+                        "--workers",
+                        "1",
+                    ]
+                )
+            self.assertEqual(rc_p2_from_p1, 0)
+            p2_sum = json.loads(summary_path.read_text(encoding="utf-8"))
+            self.assertFalse(p2_sum["hasDataChanges"])
+            self.assertTrue(p2_sum["part1HasDataChanges"])
+            self.assertFalse(p2_sum["overallNoChanges"])
+            p2_st = json.loads(status_path.read_text(encoding="utf-8"))
+            self.assertEqual(p2_st["state"], "completed")
+            self.assertNotIn("noChanges", p2_st)
+
+            # 6) Con --skip-novedades activo, un cambio en stillExistsInCensus de eliminaciones.json
+            #    se detecta incondicionalmente y actualiza eliminaciones.json (Challenge 2)
+            tampered_elim = json.loads(elim_path.read_text(encoding="utf-8"))
+            tampered_elim["eliminaciones"][0]["stillExistsInCensus"] = False
+            fa.write_eliminaciones_dataset(tampered_elim, elim_path)
+            with (
+                mock.patch.object(fa.InfoantenasCrawler, "crawl", return_value=_make_crawl_ds("2026-12-02T04:00:00Z")),
+                mock.patch("time.sleep", return_value=None),
+            ):
+                rc_skip_refresh = fa.main(
+                    [
+                        "--region",
+                        "sample",
+                        "--output",
+                        str(ant_path),
+                        "--preserve-from",
+                        str(ant_path),
+                        "--skip-novedades",
+                        "--eliminaciones-output",
+                        str(elim_path),
+                        "--unico-output",
+                        str(unico_path),
+                        "--meta-output",
+                        str(meta_path),
+                        "--summary-output",
+                        str(summary_path),
+                        "--delay",
+                        "0.0",
+                    ]
+                )
+            self.assertEqual(rc_skip_refresh, 0)
+            skip_sum = json.loads(summary_path.read_text(encoding="utf-8"))
+            self.assertTrue(skip_sum["eliminacionesCensusChanged"])
+            self.assertTrue(skip_sum["hasDataChanges"])
+            repaired_elim = json.loads(elim_path.read_text(encoding="utf-8"))
+            self.assertTrue(repaired_elim["eliminaciones"][0]["stillExistsInCensus"])
+
+    def test_aimd_controller_soft_start_additive_ramp_multiplicative_backoff_and_html_anomaly_ratchet(
+        self,
+    ) -> None:
+        clock = FakeClock()
+
+        # 1) Arranque suave en 22 req/s, baseline EWMA tras 100 peticiones y rampa aditiva +2.5 cada 200 limpias hasta 90
+        client = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True,
+            aimd_start_rps=22.0,
+            aimd_min_rps=20.0,
+            aimd_max_rps=90.0,
+        )
+        self.assertEqual(client.get_current_rps(), 22.0)
+        self.assertIsNone(client._baseline_ewma_s)
+
+        # 100 peticiones limpias de 0.10 s -> baseline fijado con suelo mínimo 0.15 s
+        for _ in range(100):
+            client._record_success_latency(0.10)
+        self.assertIsNotNone(client._baseline_ewma_s)
+        self.assertAlmostEqual(client._baseline_ewma_s, 0.15, places=4)
+        self.assertEqual(client.get_current_rps(), 22.0)
+
+        # Otras 100 peticiones limpias -> completa ventana de 200 -> AI +2.5 (24.5 req/s)
+        for _ in range(100):
+            client._record_success_latency(0.12)
+        self.assertAlmostEqual(client.get_current_rps(), 24.5, places=4)
+
+        # pace_global_rate nunca supera min(max_rps, _current_rps)
+        t0 = clock.time()
+        for _ in range(5):
+            client.pace_global_rate(10.0, clock_fn=clock.time, sleep_fn=clock.sleep)
+        # caller pide 10 req/s (< 24.5 actual) -> espera 0.4 s exactos
+        self.assertAlmostEqual(clock.time() - t0, 0.4, places=4)
+
+        clock_aimd = FakeClock()
+        client_pace = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True,
+            aimd_start_rps=20.0,
+            aimd_min_rps=20.0,
+            aimd_max_rps=90.0,
+        )
+        t1 = clock_aimd.time()
+        for _ in range(5):
+            client_pace.pace_global_rate(90.0, clock_fn=clock_aimd.time, sleep_fn=clock_aimd.sleep)
+        # caller pide 90 req/s (> 20 actual) -> AIMD limita a 20 req/s (4 intervalos de 0.05 s = 0.20 s)
+        self.assertAlmostEqual(clock_aimd.time() - t1, 0.20, places=4)
+
+        # Seguir rampando hasta alcanzar el techo 90.0 req/s
+        for _ in range(28 * 200):
+            client._record_success_latency(0.12)
+        self.assertAlmostEqual(client.get_current_rps(), 90.0, places=4)
+        self.assertAlmostEqual(client.aimd_peak_rps, 90.0, places=4)
+
+        # 2) MD suave (x0.85) ante EWMA alto sostenido (>=50 peticiones > 1.20 s)
+        for _ in range(80):
+            client._record_success_latency(1.80)
+        self.assertLess(client.get_current_rps(), 90.0)
+        self.assertGreaterEqual(client.get_current_rps(), 20.0)
+        self.assertGreaterEqual(client.aimd_throttle_events, 1)
+
+        # Volver a estabilizar latencia baja y subir hasta > 75 req/s
+        for _ in range(40 * 200):
+            client._record_success_latency(0.12)
+        self.assertAlmostEqual(client.get_current_rps(), 90.0, places=4)
+
+        # 3) Timeout aislado: MD suave (x0.85) sin saturar _adaptive_delay_s a 0.5 s
+        client.record_timeout_event(clock_fn=clock.time)
+        self.assertAlmostEqual(client.get_current_rps(), 90.0 * 0.85, places=4)
+        self.assertLess(client.get_adaptive_delay(), 0.2)
+
+        # Segundo timeout dentro de 15 s (ráfaga): MD duro (x0.70) + 2 ventanas hold
+        clock.sleep(2.0)
+        rps_before_burst = client.get_current_rps()
+        client.record_timeout_event(clock_fn=clock.time)
+        self.assertAlmostEqual(client.get_current_rps(), rps_before_burst * 0.70, places=4)
+        self.assertEqual(client._hold_windows_remaining, 2)
+
+        # 4) Ventanas de hold: 2x200 limpias mantienen RPS estable; la 3ª vuelve a subir +2.5
+        rps_held = client.get_current_rps()
+        for _ in range(200):
+            client._record_success_latency(0.12)
+        self.assertAlmostEqual(client.get_current_rps(), rps_held, places=4)
+        self.assertEqual(client._hold_windows_remaining, 1)
+        for _ in range(200):
+            client._record_success_latency(0.12)
+        self.assertAlmostEqual(client.get_current_rps(), rps_held, places=4)
+        self.assertEqual(client._hold_windows_remaining, 0)
+        for _ in range(200):
+            client._record_success_latency(0.12)
+        self.assertAlmostEqual(client.get_current_rps(), rps_held + 2.5, places=4)
+
+        # 5) HTTP 429/503 (record_throttle_signal): MD duro (x0.70) + hold 2 + piso _aimd_min_rps
+        rps_before_429 = client.get_current_rps()
+        client.record_throttle_signal(10.0, clock_fn=clock.time)
+        self.assertAlmostEqual(
+            client.get_current_rps(),
+            max(20.0, rps_before_429 * 0.70),
+            places=4,
+        )
+        self.assertEqual(client._hold_windows_remaining, 2)
+
+        # 6) Anomalías HTML (>=2 en 15 s) por encima de 75 req/s: MD duro + ratcheting del techo
+        #    manteniendo SOFT_ANOMALY_BURST_THRESHOLD=3 para `burst_active`.
+        ratchet_client = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True,
+            aimd_start_rps=88.0,
+            aimd_min_rps=20.0,
+            aimd_max_rps=90.0,
+        )
+        c1, b1 = ratchet_client.record_soft_anomaly(clock_fn=clock.time)
+        self.assertEqual((c1, b1), (1, False))
+        self.assertAlmostEqual(ratchet_client._effective_ceiling_rps, 90.0, places=4)
+
+        c2, b2 = ratchet_client.record_soft_anomaly(clock_fn=clock.time)
+        self.assertEqual((c2, b2), (2, False))  # SOFT_ANOMALY_BURST_THRESHOLD sigue siendo 3
+        expected_ceiling = max(70.0, 88.0 * 0.85)  # 74.8 req/s
+        self.assertAlmostEqual(ratchet_client._effective_ceiling_rps, expected_ceiling, places=4)
+        self.assertAlmostEqual(ratchet_client.get_current_rps(), 88.0 * 0.70, places=4)
+
+        c3, b3 = ratchet_client.record_soft_anomaly(clock_fn=clock.time)
+        self.assertEqual((c3, b3), (3, True))
+
+        # Rampa posterior jamás supera el nuevo techo de sesión (74.8 req/s)
+        for _ in range(30 * 200):
+            ratchet_client._record_success_latency(0.12)
+        self.assertAlmostEqual(ratchet_client.get_current_rps(), expected_ceiling, places=4)
+
+        # 7) Telemetría get_aimd_stats y modo rollback --disable-aimd en BandEnricher
+        stats = ratchet_client.get_aimd_stats()
+        self.assertTrue(stats["aimdEnabled"])
+        for key in (
+            "aimdEnabled",
+            "aimdStartRps",
+            "aimdPeakRps",
+            "aimdMinRps",
+            "aimdFinalRps",
+            "aimdEffectiveCeilingRps",
+            "aimdThrottleEvents",
+        ):
+            self.assertIn(key, stats)
+
+        enr_rollback = fa.BandEnricher(
+            delay_seconds=0.0,
+            max_requests_per_second=75.0,
+            disable_aimd=True,
+        )
+        self.assertFalse(enr_rollback.get_aimd_stats()["aimdEnabled"])
+        self.assertEqual(enr_rollback.max_requests_per_second, 75.0)
+
+        enr_auto = fa.BandEnricher(delay_seconds=0.0)
+        self.assertTrue(enr_auto.get_aimd_stats()["aimdEnabled"])
+        self.assertEqual(enr_auto.max_requests_per_second, 90.0)
+        self.assertEqual(enr_auto.get_aimd_stats()["aimdStartRps"], 22.0)
+
+    def test_retry_after_http_date_and_60s_clamp_plus_census_global_rps_cap(self) -> None:
+        # 1) _parse_retry_after_seconds: numérico, RFC 7231 HTTP-date UTC, pasado e inválido
+        fixed_now = datetime(2026, 12, 2, 12, 0, 0, tzinfo=timezone.utc)
+        self.assertAlmostEqual(fa._parse_retry_after_seconds("15") or 0.0, 15.0, places=4)
+        self.assertAlmostEqual(fa._parse_retry_after_seconds("3.5") or 0.0, 3.5, places=4)
+        self.assertAlmostEqual(
+            fa._parse_retry_after_seconds(
+                "Wed, 02 Dec 2026 12:00:45 GMT", now_fn=lambda: fixed_now
+            )
+            or 0.0,
+            45.0,
+            places=4,
+        )
+        past_wait = fa._parse_retry_after_seconds(
+            "Wed, 02 Dec 2026 11:59:00 GMT", now_fn=lambda: fixed_now
+        )
+        self.assertIsNotNone(past_wait)
+        assert past_wait is not None
+        self.assertAlmostEqual(past_wait, 0.0, places=4)
+        self.assertIsNone(fa._parse_retry_after_seconds(""))
+        self.assertIsNone(fa._parse_retry_after_seconds("not-a-date"))
+
+        # 2) Clamping a MAX_RETRY_AFTER_COOLDOWN_S (60.0 s) en record_throttle_signal
+        clock = FakeClock()
+        client = fa._ThreadLocalKeepAliveClient()
+        t0 = clock.time()
+        client.record_throttle_signal(45.0, clock_fn=clock.time)
+        self.assertAlmostEqual(client._cooldown_until - t0, 45.0, places=4)
+
+        client2 = fa._ThreadLocalKeepAliveClient()
+        t1 = clock.time()
+        client2.record_throttle_signal(180.0, clock_fn=clock.time)
+        self.assertAlmostEqual(client2._cooldown_until - t1, 60.0, places=4)
+        self.assertEqual(fa.MAX_RETRY_AFTER_COOLDOWN_S, 60.0)
+
+        # 3) Integración real HTTP 429 con cabecera Retry-After en formato HTTP-date
+        future_dt = datetime.now(timezone.utc)
+        from email.utils import format_datetime
+        from datetime import timedelta
+
+        retry_date_hdr = format_datetime(future_dt + timedelta(seconds=35), usegmt=True)
+
+        class _RetryAfterHandler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+                return None
+
+            def do_GET(self) -> None:  # noqa: N802
+                body = b"Too Many Requests"
+                self.send_response(429)
+                self.send_header("Retry-After", retry_date_hdr)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _RetryAfterHandler)
+        port = server.server_address[1]
+        srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        srv_thread.start()
+        http_client = fa._ThreadLocalKeepAliveClient(aimd_enabled=True, aimd_start_rps=60.0, aimd_max_rps=90.0)
+        try:
+            with self.assertRaises(urllib.error.HTTPError):
+                http_client.fetch_bytes(
+                    f"http://127.0.0.1:{port}/test429",
+                    headers={"User-Agent": "Test/1.0"},
+                    timeout=5.0,
+                    clock_fn=clock.time,
+                )
+            cooldown_applied = http_client._cooldown_until - clock.time()
+            self.assertGreaterEqual(cooldown_applied, 25.0)
+            self.assertLessEqual(cooldown_applied, 60.0)
+            self.assertAlmostEqual(http_client.get_current_rps(), 60.0 * 0.70, places=4)
+        finally:
+            http_client.close_all()
+            server.shutdown()
+            server.server_close()
+            srv_thread.join(timeout=3.0)
+
+        # 4) InfoantenasCrawler: tope global de RPS en modo secuencial y paralelo + default 0.0 con fetch_fn
+        default_live_crawler = fa.InfoantenasCrawler(delay_seconds=0.0)
+        self.assertEqual(default_live_crawler.max_census_rps, 25.0)
+
+        default_mock_crawler = fa.InfoantenasCrawler(
+            delay_seconds=0.0, fetch_fn=lambda _b, _z: []
+        )
+        self.assertEqual(default_mock_crawler.max_census_rps, 0.0)
+
+        # Secuencial (workers=1) con max_census_rps=10.0 sobre 2 celdas sample -> espera >= 0.1 s
+        seq_clock = FakeClock()
+        t_seq = seq_clock.time()
+        seq_crawler = fa.InfoantenasCrawler(
+            delay_seconds=0.0,
+            workers=1,
+            max_census_rps=10.0,
+            fetch_fn=lambda _b, _z: [],
+            clock_fn=seq_clock.time,
+            sleep_fn=seq_clock.sleep,
+        )
+        seq_crawler.crawl(region="sample")
+        self.assertGreaterEqual(seq_clock.time() - t_seq, 0.1 - 1e-6)
+
+        # Paralelo (workers=2) con max_census_rps=10.0 sobre 2 celdas sample -> pace_global_rate invocado
+        par_clock = FakeClock()
+        par_crawler = fa.InfoantenasCrawler(
+            delay_seconds=0.0,
+            workers=2,
+            max_census_rps=10.0,
+            fetch_fn=lambda _b, _z: [],
+            clock_fn=par_clock.time,
+            sleep_fn=par_clock.sleep,
+        )
+        with mock.patch.object(
+            par_crawler._http_client,
+            "pace_global_rate",
+            wraps=par_crawler._http_client.pace_global_rate,
+        ) as pace_spy:
+            par_crawler.crawl(region="sample")
+            self.assertEqual(pace_spy.call_count, 2)
+            self.assertEqual(pace_spy.call_args.args[0], 10.0)
+
+        # 5) BandEnricher(delay_seconds=0.0) sin fetch_fn mantiene activo max_requests_per_second=90.0
+        enr_zero_delay = fa.BandEnricher(delay_seconds=0.0)
+        self.assertEqual(enr_zero_delay.max_requests_per_second, 90.0)
+        self.assertEqual(fa.CONNECT_STAGGER_SECONDS, 0.30)
+
+    def test_presubdivided_census_grid_196_leaves_zero_gaps(self) -> None:
+        boxes = fa.build_initial_grid("all")
+        self.assertEqual(len(fa.PRESUBDIVIDED_CENSUS_PATHS), 43)
+        self.assertEqual(len(boxes), 196)
+        self.assertEqual(fa.DEFAULT_ESTIMATED_CENSUS_BOXES, 196)
+
+        # Ninguna celda hoja cae fuera de España conservadora
+        for bbox in boxes:
+            self.assertFalse(fa.is_outside_spain_conservative(bbox))
+
+        # Cobertura del 100 % sobre public/data/antenas.json real y 0 hojas >= 1000 features ponderadas
+        real_path = Path(__file__).resolve().parent.parent / "public" / "data" / "antenas.json"
+        if real_path.exists():
+            real_ds = json.loads(real_path.read_text(encoding="utf-8"))
+            pts = [
+                (float(r["lon"]), float(r["lat"]), len(fa.get_record_gids(r)))
+                for r in real_ds.get("antenas") or []
+            ]
+            uncovered = sum(
+                1
+                for lon, lat, _ in pts
+                if not any(b[0] <= lon <= b[2] and b[1] <= lat <= b[3] for b in boxes)
+            )
+            self.assertEqual(uncovered, 0)
+            over_cap = 0
+            for min_lon, min_lat, max_lon, max_lat in boxes:
+                cnt = sum(
+                    w
+                    for lon, lat, w in pts
+                    if min_lon <= lon <= max_lon and min_lat <= lat <= max_lat
+                )
+                if cnt >= fa.SERVER_FEATURE_CAP:
+                    over_cap += 1
+            self.assertEqual(over_cap, 0)
+
+        # Subdivisión dinámica sigue funcionando si cualquier hoja pre-subdividida supera >= 1000
+        target_leaf = boxes[0]
+        dense_features = [
+            {
+                "type": "Feature",
+                "id": f"ORANGE ESPAGNE, S.A.U. - D{i:04d}",
+                "geometry": {
+                    "type": "Point",
+                    "coordinates": [
+                        (target_leaf[0] + target_leaf[2]) / 2.0,
+                        (target_leaf[1] + target_leaf[3]) / 2.0,
+                    ],
+                },
+                "properties": {
+                    "Gis_ID": f"D{i:04d}",
+                    "Gis_Codigo": f"ORANGE ESPAGNE, S.A.U. - D{i:04d}",
+                    "Dirección": "CL DENSE, 1. A CORUÑA, A CORUÑA",
+                },
+            }
+            for i in range(fa.SERVER_FEATURE_CAP)
+        ]
+
+        def _fetch_dense(bbox: fa.BBox, _zoom: int) -> list[dict[str, object]]:
+            if bbox == target_leaf:
+                return dense_features
+            return []
+
+        crawler = fa.InfoantenasCrawler(
+            delay_seconds=0.0,
+            workers=2,
+            fetch_fn=_fetch_dense,
+            sleep_fn=lambda _: None,
+        )
+        ds = crawler.crawl(region="all")
+        self.assertEqual(ds["crawlStats"]["subdividedBoxes"], 1)
+
+    def test_strict_census_decode_retries_on_empty_payload_and_logs_depth_9_cap(
+        self,
+    ) -> None:
+        # 1) _http_fetch_bbox usa decode_infoantenas_payload_strict y reintenta ante b"" o JSON inválido
+        #    descartando la sesión TLS y registrando anomalía blanda.
+        valid_geojson = json.dumps(
+            {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "id": "ORANGE ESPAGNE, S.A.U. - 2800999",
+                        "geometry": {"type": "Point", "coordinates": [-3.70, 40.42]},
+                        "properties": {
+                            "Gis_ID": "2800999",
+                            "Gis_Codigo": "ORANGE ESPAGNE, S.A.U. - 2800999",
+                            "Dirección": "CL ALCALA, 1. MADRID, MADRID",
+                        },
+                    }
+                ],
+            }
+        ).encode("iso-8859-1")
+
+        responses = iter([b"", b"<html>Error 500</html>", valid_geojson])
+
+        class _FakeResp:
+            def __init__(self, body: bytes) -> None:
+                self._body = body
+
+            def read(self) -> bytes:
+                return self._body
+
+            def __enter__(self) -> _FakeResp:
+                return self
+
+            def __exit__(self, *_a: object) -> bool:
+                return False
+
+        clock = FakeClock()
+        crawler = fa.InfoantenasCrawler(
+            delay_seconds=0.0,
+            workers=1,
+            max_census_rps=0.0,
+            clock_fn=clock.time,
+            sleep_fn=clock.sleep,
+        )
+        with (
+            mock.patch(
+                "urllib.request.urlopen",
+                side_effect=lambda *_a, **_kw: _FakeResp(next(responses)),
+            ),
+            mock.patch.object(
+                crawler._http_client,
+                "discard_tls_session",
+                wraps=crawler._http_client.discard_tls_session,
+            ) as discard_spy,
+            mock.patch.object(
+                crawler._http_client,
+                "record_soft_anomaly",
+                wraps=crawler._http_client.record_soft_anomaly,
+            ) as anomaly_spy,
+        ):
+            feats = crawler._http_fetch_bbox((-3.71, 40.41, -3.69, 40.43), parallel_mode=False)
+        self.assertEqual(len(feats), 1)
+        self.assertEqual(crawler.requests_count, 3)
+        self.assertEqual(discard_spy.call_count, 2)
+        self.assertEqual(anomaly_spy.call_count, 2)
+
+        # Si los 3 intentos devuelven b"", lanza RuntimeError (no silencia como 0 estaciones)
+        crawler_fail = fa.InfoantenasCrawler(
+            delay_seconds=0.0,
+            workers=1,
+            max_census_rps=0.0,
+            clock_fn=clock.time,
+            sleep_fn=clock.sleep,
+        )
+        with (
+            mock.patch(
+                "urllib.request.urlopen",
+                side_effect=lambda *_a, **_kw: _FakeResp(b""),
+            ),
+            self.assertRaises(RuntimeError),
+        ):
+            crawler_fail._http_fetch_bbox((-3.71, 40.41, -3.69, 40.43), parallel_mode=False)
+
+        # 2) Tope depth=9 / MIN_QUADRANT_SPAN_DEG: avisa con logging.warning y exporta cappedAtMaxDepthBoxes
+        capped_feats = [
+            {
+                "type": "Feature",
+                "id": f"ORANGE ESPAGNE, S.A.U. - C{i:04d}",
+                "geometry": {"type": "Point", "coordinates": [-3.70, 40.42]},
+                "properties": {
+                    "Gis_ID": f"C{i:04d}",
+                    "Gis_Codigo": f"ORANGE ESPAGNE, S.A.U. - C{i:04d}",
+                    "Dirección": "CL CAP, 1. MADRID, MADRID",
+                },
+            }
+            for i in range(fa.SERVER_FEATURE_CAP)
+        ]
+
+        for workers in (1, 2):
+            capped_crawler = fa.InfoantenasCrawler(
+                delay_seconds=0.0,
+                workers=workers,
+                min_span_deg=1.0,  # Fuerza tope de subdivisión inmediato sobre las celdas sample (~0.03°)
+                fetch_fn=lambda _b, _z: capped_feats,
+                sleep_fn=lambda _: None,
+            )
+            with self.assertLogs(level="WARNING") as captured_logs:
+                capped_ds = capped_crawler.crawl(region="sample")
+            self.assertEqual(capped_crawler.depth_capped_boxes, 2)
+            self.assertEqual(capped_ds["crawlStats"]["cappedAtMaxDepthBoxes"], 2)
+            self.assertTrue(
+                any("sin poder subdividir" in msg for msg in captured_logs.output),
+                msg=captured_logs.output,
+            )
+
+    def test_calm_plus_one_confirmation_for_partial_freq_drop_and_shared_gid_single_operator_loss(
+        self,
+    ) -> None:
+        old_ts = "2026-12-01T10:00:00Z"
+
+        def _html(rows: list[tuple[str, str, str]]) -> str:
+            tr_html = "".join(
+                f"<tr><td>{op}</td><td>{ref}</td><td>{freq}</td></tr>"
+                for op, ref, freq in rows
+            )
+            return (
+                "<html><body><h2>CARACTERISTICAS T&Eacute;CNICAS</h2><table>"
+                "<tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>"
+                f"{tr_html}</table></body></html>"
+            )
+
+        tomcat_err = "<html><body><h1>Apache Tomcat - HTTP Status 500</h1></body></html>"
+
+        for workers in (4, 1):
+            for record_novs in (True, False):
+                ds = {
+                    "schemaVersion": 2,
+                    "updatedAt": old_ts,
+                    "sourceUrl": fa.PORTAL_SOURCE_URL,
+                    "total": 7,
+                    "crawlStats": {"requestsCount": 1},
+                    "operators": {},
+                    "provinces": [],
+                    "antenas": [
+                        # 1) Caso A transitorio: pierde 800 MHz en 1ª lectura, lo recupera en calma +1 -> 0 bajas
+                        {
+                            "id": "ORANGE ESPAGNE, S.A.U. - PARTIAL_GLITCH",
+                            "gid": "PARTIAL_GLITCH",
+                            "op": "orange",
+                            "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                            "lat": 40.41,
+                            "lon": -3.70,
+                            "dir": "CL 1",
+                            "mun": "MADRID",
+                            "prov": "MADRID",
+                            "concesiones": [
+                                {"ref": "PG-700", "freq": "758.00 - 768.00"},
+                                {"ref": "PG-800", "freq": "811.00 - 821.00"},
+                            ],
+                            "bandsScannedAt": old_ts,
+                        },
+                        # 2) Caso A real: pierde 800 MHz en 1ª lectura Y en calma +1 -> baja confirmada
+                        {
+                            "id": "ORANGE ESPAGNE, S.A.U. - PARTIAL_REAL",
+                            "gid": "PARTIAL_REAL",
+                            "op": "orange",
+                            "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                            "lat": 40.42,
+                            "lon": -3.70,
+                            "dir": "CL 2",
+                            "mun": "MADRID",
+                            "prov": "MADRID",
+                            "concesiones": [
+                                {"ref": "PR-700", "freq": "758.00 - 768.00"},
+                                {"ref": "PR-800", "freq": "811.00 - 821.00"},
+                            ],
+                            "bandsScannedAt": old_ts,
+                        },
+                        # 3) Caso A error en calma +1: Tomcat 500 en relectura -> preserva bandas previas, 0 bajas
+                        {
+                            "id": "ORANGE ESPAGNE, S.A.U. - PARTIAL_ERR",
+                            "gid": "PARTIAL_ERR",
+                            "op": "orange",
+                            "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                            "lat": 40.43,
+                            "lon": -3.70,
+                            "dir": "CL 3",
+                            "mun": "MADRID",
+                            "prov": "MADRID",
+                            "concesiones": [
+                                {"ref": "PE-700", "freq": "758.00 - 768.00"},
+                                {"ref": "PE-800", "freq": "811.00 - 821.00"},
+                            ],
+                            "bandsScannedAt": old_ts,
+                        },
+                        # 4 & 5) Caso B GID compartido multi-operador (SHARED_RECOVER):
+                        #    Operador A presente; Operador B desaparece en 1ª lectura y reaparece en calma +1 -> 0 bajas
+                        {
+                            "id": "ORANGE ESPAGNE, S.A.U. - SHARED_RECOVER",
+                            "gid": "SHARED_RECOVER",
+                            "op": "orange",
+                            "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                            "lat": 40.44,
+                            "lon": -3.70,
+                            "dir": "CL 4",
+                            "mun": "MADRID",
+                            "prov": "MADRID",
+                            "concesiones": [{"ref": "SA-700", "freq": "758.00 - 768.00"}],
+                            "bandsScannedAt": old_ts,
+                        },
+                        {
+                            "id": "VODAFONE ESPAÑA, S.A.U. - SHARED_RECOVER",
+                            "gid": "SHARED_RECOVER",
+                            "op": "vodafone",
+                            "opRaw": "VODAFONE ESPAÑA, S.A.U.",
+                            "lat": 40.44,
+                            "lon": -3.70,
+                            "dir": "CL 4",
+                            "mun": "MADRID",
+                            "prov": "MADRID",
+                            "concesiones": [{"ref": "SB-800", "freq": "842.00 - 852.00"}],
+                            "bandsScannedAt": old_ts,
+                        },
+                        # 6 & 7) Caso B GID compartido (SHARED_CONFIRMED): Operador B ausente en 1ª y 2ª lectura
+                        {
+                            "id": "ORANGE ESPAGNE, S.A.U. - SHARED_CONFIRMED",
+                            "gid": "SHARED_CONFIRMED",
+                            "op": "orange",
+                            "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                            "lat": 40.45,
+                            "lon": -3.70,
+                            "dir": "CL 5",
+                            "mun": "MADRID",
+                            "prov": "MADRID",
+                            "concesiones": [{"ref": "SC-700", "freq": "758.00 - 768.00"}],
+                            "bandsScannedAt": old_ts,
+                        },
+                        {
+                            "id": "VODAFONE ESPAÑA, S.A.U. - SHARED_CONFIRMED",
+                            "gid": "SHARED_CONFIRMED",
+                            "op": "vodafone",
+                            "opRaw": "VODAFONE ESPAÑA, S.A.U.",
+                            "lat": 40.45,
+                            "lon": -3.70,
+                            "dir": "CL 5",
+                            "mun": "MADRID",
+                            "prov": "MADRID",
+                            "concesiones": [{"ref": "SD-800", "freq": "842.00 - 852.00"}],
+                            "bandsScannedAt": old_ts,
+                        },
+                        # 8) Multi-GID fusionado con sub-GID vacío transitorio (Challenge 4: sin expulsión prematura de caché)
+                        {
+                            "id": "VODAFONE ESPAÑA, S.A.U. - M_A",
+                            "gid": "M_A",
+                            "mergedGids": ["M_A", "M_B"],
+                            "op": "vodafone",
+                            "opRaw": "VODAFONE ESPAÑA, S.A.U.",
+                            "lat": 40.46,
+                            "lon": -3.70,
+                            "dir": "CL 6",
+                            "mun": "MADRID",
+                            "prov": "MADRID",
+                            "concesiones": [
+                                {"ref": "MA-700", "freq": "768.00 - 778.00"},
+                                {"ref": "MB-800", "freq": "842.00 - 852.00"},
+                            ],
+                            "bandsScannedAt": old_ts,
+                        },
+                    ],
+                }
+                ds["total"] = len(ds["antenas"])
+
+                calls: dict[str, int] = {}
+                call_lock = threading.Lock()
+
+                def _sim_fetch(
+                    gid: str,
+                    _calls: dict[str, int] = calls,
+                    _lock: threading.Lock = call_lock,
+                ) -> str:
+                    with _lock:
+                        _calls[gid] = _calls.get(gid, 0) + 1
+                        n = _calls[gid]
+                    if gid == "PARTIAL_GLITCH":
+                        if n == 1:
+                            return _html([("ORANGE ESPAGNE, S.A.U.", "PG-700", "758.00 - 768.00")])
+                        return _html(
+                            [
+                                ("ORANGE ESPAGNE, S.A.U.", "PG-700", "758.00 - 768.00"),
+                                ("ORANGE ESPAGNE, S.A.U.", "PG-800", "811.00 - 821.00"),
+                            ]
+                        )
+                    if gid == "PARTIAL_REAL":
+                        return _html([("ORANGE ESPAGNE, S.A.U.", "PR-700", "758.00 - 768.00")])
+                    if gid == "PARTIAL_ERR":
+                        if n == 1:
+                            return _html([("ORANGE ESPAGNE, S.A.U.", "PE-700", "758.00 - 768.00")])
+                        return tomcat_err
+                    if gid == "SHARED_RECOVER":
+                        if n == 1:
+                            return _html([("ORANGE ESPAGNE, S.A.U.", "SA-700", "758.00 - 768.00")])
+                        return _html(
+                            [
+                                ("ORANGE ESPAGNE, S.A.U.", "SA-700", "758.00 - 768.00"),
+                                ("VODAFONE ESPAÑA, S.A.U.", "SB-800", "842.00 - 852.00"),
+                            ]
+                        )
+                    if gid == "SHARED_CONFIRMED":
+                        return _html([("ORANGE ESPAGNE, S.A.U.", "SC-700", "758.00 - 768.00")])
+                    if gid == "M_A":
+                        return _html([("VODAFONE ESPAÑA, S.A.U.", "MA-700", "768.00 - 778.00")])
+                    if gid == "M_B":
+                        if n == 1:
+                            return _html([])  # vacío transitorio en 1ª lectura
+                        return _html([("VODAFONE ESPAÑA, S.A.U.", "MB-800", "842.00 - 852.00")])
+                    raise AssertionError(f"GID inesperado: {gid}")
+
+                clock = FakeClock()
+                enricher = fa.BandEnricher(
+                    delay_seconds=0.0,
+                    workers=workers,
+                    rescan_since="2026-12-02T00:00:00Z",
+                    record_novedades=record_novs,
+                    fetch_fn=_sim_fetch,
+                    sleep_fn=clock.sleep,
+                    clock_fn=clock.time,
+                )
+                enricher.enrich_dataset(ds)
+
+                by_id = {a["id"]: a for a in ds["antenas"]}
+
+                # PARTIAL_GLITCH: recuperado en calma +1 (2 llamadas), 0 bajas
+                self.assertEqual(calls["PARTIAL_GLITCH"], 2)
+                self.assertEqual(
+                    [c["ref"] for c in by_id["ORANGE ESPAGNE, S.A.U. - PARTIAL_GLITCH"]["concesiones"]],
+                    ["PG-700", "PG-800"],
+                )
+
+                # PARTIAL_REAL: confirmado en calma +1 (2 llamadas), incluso con record_novedades=False
+                self.assertEqual(calls["PARTIAL_REAL"], 2)
+                self.assertEqual(
+                    [c["ref"] for c in by_id["ORANGE ESPAGNE, S.A.U. - PARTIAL_REAL"]["concesiones"]],
+                    ["PR-700"],
+                )
+
+                # PARTIAL_ERR: Tomcat en calma +1 -> preserva concesiones previas y marca GID fallido
+                self.assertEqual(calls["PARTIAL_ERR"], 2)
+                self.assertEqual(
+                    [c["ref"] for c in by_id["ORANGE ESPAGNE, S.A.U. - PARTIAL_ERR"]["concesiones"]],
+                    ["PE-700", "PE-800"],
+                )
+                self.assertIn("PARTIAL_ERR", enricher.failed_gids)
+
+                # SHARED_RECOVER: Operador B recuperado en calma +1 -> 0 bajas
+                self.assertEqual(calls["SHARED_RECOVER"], 2)
+                self.assertEqual(
+                    [c["ref"] for c in by_id["VODAFONE ESPAÑA, S.A.U. - SHARED_RECOVER"]["concesiones"]],
+                    ["SB-800"],
+                )
+
+                # SHARED_CONFIRMED: Operador B ausente en 1ª y 2ª lectura -> confirmado vacío
+                self.assertEqual(calls["SHARED_CONFIRMED"], 2)
+                self.assertEqual(by_id["VODAFONE ESPAÑA, S.A.U. - SHARED_CONFIRMED"]["concesiones"], [])
+
+                # M_A/M_B multi-GID: M_B recuperó MB-800 en calma +1 sin expulsión prematura de caché
+                self.assertEqual(calls["M_A"], 2)
+                self.assertEqual(calls["M_B"], 2)
+                self.assertEqual(
+                    [c["ref"] for c in by_id["VODAFONE ESPAÑA, S.A.U. - M_A"]["concesiones"]],
+                    ["MA-700", "MB-800"],
+                )
+
+                if record_novs:
+                    elim_ids = sorted(e["id"] for e in enricher.discovered_eliminaciones)
+                    self.assertEqual(
+                        elim_ids,
+                        sorted(
+                            [
+                                "del-freq:ORANGE ESPAGNE, S.A.U. - PARTIAL_REAL:PR-800:811.00 - 821.00",
+                                "del-freq:VODAFONE ESPAÑA, S.A.U. - SHARED_CONFIRMED:SD-800:842.00 - 852.00",
+                            ]
+                        ),
+                    )
+                else:
+                    self.assertEqual(enricher.discovered_eliminaciones, [])
+
+    def test_movistar_n78_split_runs_before_frequency_diff_and_preserves_part2_metadata(
+        self,
+    ) -> None:
+        # 1) Split Movistar 2xN78 ejecutado ANTES del diff de frecuencias:
+        #    la nueva concesión N78 en el sub-GID hermano (2892002) se atribuye al id/gid
+        #    del hermano (NO al primario 2892001) y no genera falsas bajas cruzadas.
+        old_ts = "2026-12-01T10:00:00Z"
+        raw_lookup = {
+            ("movistar", "2892001"): {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2892001",
+                "gid": "2892001",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.460000,
+                "lon": -3.680000,
+                "dir": "CL VELAZQUEZ, 10",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            },
+            ("movistar", "2892002"): {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2892002",
+                "gid": "2892002",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.460000,
+                "lon": -3.680000,
+                "dir": "CL VELAZQUEZ, 12 (ANTENA B)",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            },
+        }
+        split_html = {
+            "2892001": """<html><body><h2>CARACTERISTICAS TECNICAS</h2><table>
+                <tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MV-700</td><td>778.00 - 788.00</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MV-N78-A</td><td>3460.00 - 3600.00</td></tr>
+            </table></body></html>""",
+            "2892002": """<html><body><h2>CARACTERISTICAS TECNICAS</h2><table>
+                <tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MV-1800</td><td>1830.00 - 1850.00</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MV-N78-B</td><td>3500.00 - 3600.00</td></tr>
+            </table></body></html>""",
+        }
+
+        ds_split = {
+            "schemaVersion": 2,
+            "updatedAt": old_ts,
+            "total": 1,
+            "crawlStats": {"exactCoordFusedDuplicates": 1, "bandsPopulatedCount": 1},
+            "operators": {},
+            "provinces": [],
+            "antenas": [
+                {
+                    "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2892001",
+                    "gid": "2892001",
+                    "op": "movistar",
+                    "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                    "lat": 40.460000,
+                    "lon": -3.680000,
+                    "dir": "CL VELAZQUEZ, 10",
+                    "mun": "MADRID",
+                    "prov": "MADRID",
+                    "mergedGids": ["2892001", "2892002"],
+                    "concesiones": [
+                        {"ref": "MV-700", "freq": "778.00 - 788.00"},
+                        {"ref": "MV-N78-A", "freq": "3460.00 - 3600.00"},
+                        {"ref": "MV-1800", "freq": "1830.00 - 1850.00"},
+                    ],
+                    "bandsScannedAt": old_ts,
+                }
+            ],
+        }
+        enr = fa.BandEnricher(
+            delay_seconds=0.0,
+            workers=1,
+            rescan_since="2026-12-02T00:00:00Z",
+            raw_records_by_op_gid=raw_lookup,
+            record_novedades=True,
+            fetch_fn=lambda g: split_html[g],
+            sleep_fn=lambda _: None,
+        )
+        enr.enrich_dataset(ds_split)
+        self.assertEqual(ds_split["total"], 2)
+        self.assertEqual(enr.discovered_eliminaciones, [])
+        self.assertEqual(len(enr.discovered_novedades), 1)
+        nov = enr.discovered_novedades[0]
+        self.assertEqual(nov["codigoBanda"], "MV-N78-B")
+        self.assertEqual(nov["codigo"], "2892002")
+        self.assertEqual(nov["antennaId"], "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2892002")
+
+        # 2) Flujo Parte 1 -> bands-checkpoint.json.gz (rawMovistarMergedMeta) -> Parte 2 (--enrich-bands-only)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            ant_path = tmp / "antenas.json"
+            nov_path = tmp / "novedades.json"
+            ckpt_path = tmp / "bands-checkpoint.json.gz"
+            other_html = """<html><body><h2>CARACTERISTICAS TECNICAS</h2><table>
+                <tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>
+                <tr><td>ORANGE ESPAGNE, S.A.U.</td><td>OR-1</td><td>758.00 - 768.00</td></tr>
+            </table></body></html>"""
+
+            # Sembrar dataset previo en disco con 1 antena Orange + 1 Movistar fusionada (2892001+2892002)
+            seed_ds = fa.build_dataset(
+                [
+                    {
+                        "id": "ORANGE ESPAGNE, S.A.U. - 100001",
+                        "gid": "100001",
+                        "op": "orange",
+                        "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                        "lat": 40.40,
+                        "lon": -3.70,
+                        "dir": "CL A",
+                        "mun": "MADRID",
+                        "prov": "MADRID",
+                        "concesiones": [{"ref": "OR-1", "freq": "758.00 - 768.00"}],
+                    },
+                    {
+                        "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2892001",
+                        "gid": "2892001",
+                        "mergedGids": ["2892001", "2892002"],
+                        "op": "movistar",
+                        "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                        "lat": 40.46,
+                        "lon": -3.68,
+                        "dir": "CL VELAZQUEZ, 10",
+                        "mun": "MADRID",
+                        "prov": "MADRID",
+                        "concesiones": [
+                            {"ref": "MV-700", "freq": "778.00 - 788.00"},
+                            {"ref": "MV-N78-A", "freq": "3460.00 - 3600.00"},
+                            {"ref": "MV-1800", "freq": "1830.00 - 1850.00"},
+                        ],
+                    },
+                ],
+                crawl_stats={"requestsCount": 1, "isPartialSeed": True},
+                updated_at=old_ts,
+            )
+            fa.write_compact_dataset(seed_ds, ant_path)
+
+            class _FakePart1Crawler(fa.InfoantenasCrawler):
+                def crawl(self, region: str = "all") -> dict[str, object]:
+                    self.records_by_id = {
+                        "ORANGE ESPAGNE, S.A.U. - 100001": {
+                            "id": "ORANGE ESPAGNE, S.A.U. - 100001",
+                            "gid": "100001",
+                            "op": "orange",
+                            "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                            "lat": 40.40,
+                            "lon": -3.70,
+                            "dir": "CL A",
+                            "mun": "MADRID",
+                            "prov": "MADRID",
+                        },
+                        "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2892001": dict(
+                            raw_lookup[("movistar", "2892001")]
+                        ),
+                        "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2892002": dict(
+                            raw_lookup[("movistar", "2892002")]
+                        ),
+                    }
+                    return fa.build_dataset(
+                        self.records_by_id,
+                        crawl_stats={
+                            "requestsCount": 2,
+                            "durationSeconds": 0.1,
+                            "gridBoxesVisited": 2,
+                            "subdividedBoxes": 0,
+                            "isPartialSeed": True,
+                        },
+                        updated_at="2026-12-02T01:00:00Z",
+                        prior_index=self._prior_index,
+                    )
+
+            class _FakeResp:
+                def __init__(self, body: bytes) -> None:
+                    self._body = body
+
+                def read(self) -> bytes:
+                    return self._body
+
+                def __enter__(self) -> _FakeResp:
+                    return self
+
+                def __exit__(self, *_a: object) -> bool:
+                    return False
+
+            def _urlopen_router(req: object, **_kw: object) -> _FakeResp:
+                url = req.full_url if hasattr(req, "full_url") else str(req)
+                gid = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("emplazamiento", [""])[0]
+                if gid == "100001":
+                    return _FakeResp(other_html.encode("iso-8859-1"))
+                return _FakeResp(split_html[gid].encode("iso-8859-1"))
+
+            # Parte 1 con presupuesto 1 petición -> escanea 100001 y difiere Movistar 2892001/2892002 al checkpoint
+            with (
+                mock.patch.object(fa, "InfoantenasCrawler", _FakePart1Crawler),
+                mock.patch("urllib.request.urlopen", side_effect=_urlopen_router),
+                mock.patch("time.sleep", return_value=None),
+            ):
+                rc1 = fa.main(
+                    [
+                        "--region",
+                        "sample",
+                        "--output",
+                        str(ant_path),
+                        "--preserve-from",
+                        str(ant_path),
+                        "--fetch-bands",
+                        "--scan-mode",
+                        "completo",
+                        "--max-band-requests",
+                        "1",
+                        "--workers",
+                        "1",
+                        "--delay",
+                        "0.0",
+                        "--novedades-output",
+                        str(nov_path),
+                        "--novedades-mode",
+                        "reset",
+                        "--bands-checkpoint-file",
+                        str(ckpt_path),
+                        "--skip-unico-sync",
+                    ]
+                )
+            self.assertEqual(rc1, 0)
+            ckpt_doc = fa.load_bands_checkpoint(ckpt_path)
+            self.assertIsNotNone(ckpt_doc)
+            assert ckpt_doc is not None
+            self.assertIn("2892002", ckpt_doc["rawMovistarMergedMeta"])
+            self.assertEqual(
+                ckpt_doc["rawMovistarMergedMeta"]["2892002"]["dir"],
+                "CL VELAZQUEZ, 12 (ANTENA B)",
+            )
+
+            # Parte 2 (--enrich-bands-only) divide 2892001/2892002 preservando el dir exacto del hermano 2892002
+            with (
+                mock.patch("urllib.request.urlopen", side_effect=_urlopen_router),
+                mock.patch("time.sleep", return_value=None),
+            ):
+                rc2 = fa.main(
+                    [
+                        "--enrich-bands-only",
+                        "--input",
+                        str(ant_path),
+                        "--output",
+                        str(ant_path),
+                        "--scan-mode",
+                        "completo",
+                        "--workers",
+                        "1",
+                        "--delay",
+                        "0.0",
+                        "--novedades-output",
+                        str(nov_path),
+                        "--novedades-mode",
+                        "append",
+                        "--bands-checkpoint-file",
+                        str(ckpt_path),
+                        "--skip-unico-sync",
+                    ]
+                )
+            self.assertEqual(rc2, 0)
+            final_ds = json.loads(ant_path.read_text(encoding="utf-8"))
+            by_gid = {r["gid"]: r for r in final_ds["antenas"]}
+            self.assertIn("2892001", by_gid)
+            self.assertIn("2892002", by_gid)
+            self.assertEqual(by_gid["2892002"]["dir"], "CL VELAZQUEZ, 12 (ANTENA B)")
+            nov_doc = json.loads(nov_path.read_text(encoding="utf-8"))
+            freq_novs = [n for n in nov_doc["novedades"] if n["tipo"] == "frecuencia"]
+            self.assertEqual(len(freq_novs), 1)
+            self.assertEqual(freq_novs[0]["codigo"], "2892002")
+            self.assertEqual(freq_novs[0]["codigoBanda"], "MV-N78-B")
+
+    def test_smart_part2_threshold_and_ephemeral_checkpoint_handoff(self) -> None:
+        old_ts = "2026-12-01T10:00:00Z"
+        ok_html = """<html><body><h2>CARACTERISTICAS TECNICAS</h2><table>
+            <tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>
+            <tr><td>ORANGE ESPAGNE, S.A.U.</td><td>OR-700</td><td>758.00 - 768.00</td></tr>
+        </table></body></html>"""
+
+        def _make_n_records(n: int) -> dict[str, object]:
+            return {
+                "schemaVersion": 2,
+                "updatedAt": old_ts,
+                "total": n,
+                "crawlStats": {"requestsCount": 1},
+                "operators": {},
+                "provinces": [],
+                "antenas": [
+                    {
+                        "id": f"ORANGE ESPAGNE, S.A.U. - G{i:04d}",
+                        "gid": f"G{i:04d}",
+                        "op": "orange",
+                        "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                        "lat": 40.40 + i * 0.001,
+                        "lon": -3.70,
+                        "dir": f"CL {i}",
+                        "mun": "MADRID",
+                        "prov": "MADRID",
+                        "concesiones": [{"ref": "OR-700", "freq": "758.00 - 768.00"}],
+                        "bandsScannedAt": old_ts,
+                    }
+                    for i in range(n)
+                ],
+            }
+
+        # 1) Exactamente 20 GIDs aislados fallidos (<= ISOLATED_FAILED_GIDS_MAX) -> preserva bandas previas,
+        #    crawlStats["failedGids"] poblado, stopReason="partial_isolated_failures" y has_more=False
+        self.assertEqual(fa.ISOLATED_FAILED_GIDS_MAX, 20)
+        self.assertEqual(fa.MAX_CONSECUTIVE_BAND_FAILURES, 32)
+        ds_20 = _make_n_records(25)
+        fail_20 = {f"G{i:04d}" for i in range(20)}
+
+        def _fetch_fail_set(fail_set: set[str]):
+            def _fn(gid: str) -> str:
+                if gid in fail_set:
+                    raise urllib.error.URLError("isolated failure")
+                return ok_html
+
+            return _fn
+
+        enr_20 = fa.BandEnricher(
+            delay_seconds=0.0,
+            workers=4,
+            rescan_since="2026-12-02T00:00:00Z",
+            fetch_fn=_fetch_fail_set(fail_20),
+            sleep_fn=lambda _: None,
+        )
+        enr_20.enrich_dataset(ds_20)
+        self.assertEqual(enr_20.stop_reason, "partial_isolated_failures")
+        self.assertFalse(enr_20.has_more)
+        self.assertEqual(len(enr_20.failed_gids), 20)
+        self.assertEqual(ds_20["crawlStats"]["stopReason"], "partial_isolated_failures")
+        self.assertEqual(ds_20["crawlStats"]["failedGids"], sorted(fail_20))
+        # Las estaciones fallidas conservan intactas sus concesiones previas
+        for rec in ds_20["antenas"]:
+            self.assertEqual(rec["concesiones"], [{"ref": "OR-700", "freq": "758.00 - 768.00"}])
+
+        # 2) 21 GIDs fallidos (> 20) intercalados con éxitos (sin 32 consecutivos) -> too_many_failed_gids y has_more=True
+        ds_21 = _make_n_records(44)
+        fail_21 = {f"G{i * 2:04d}" for i in range(21)}  # alternando ok/fail -> 0 ráfagas de 32 consecutivos
+        enr_21 = fa.BandEnricher(
+            delay_seconds=0.0,
+            workers=4,
+            rescan_since="2026-12-02T00:00:00Z",
+            fetch_fn=_fetch_fail_set(fail_21),
+            sleep_fn=lambda _: None,
+        )
+        enr_21.enrich_dataset(ds_21)
+        self.assertEqual(enr_21.stop_reason, "too_many_failed_gids")
+        self.assertTrue(enr_21.has_more)
+        self.assertEqual(len(enr_21.failed_gids), 21)
+
+        # 3) >= 32 fallos consecutivos en modo paralelo -> consecutive_failures y has_more=True (detenido antes de agotar 50)
+        ds_consec = _make_n_records(50)
+
+        def _always_fail(_gid: str) -> str:
+            raise urllib.error.URLError("down")
+
+        enr_consec = fa.BandEnricher(
+            delay_seconds=0.0,
+            workers=2,
+            rescan_since="2026-12-02T00:00:00Z",
+            fetch_fn=_always_fail,
+            sleep_fn=lambda _: None,
+        )
+        enr_consec.enrich_dataset(ds_consec)
+        self.assertEqual(enr_consec.stop_reason, "consecutive_failures")
+        self.assertTrue(enr_consec.has_more)
+        self.assertGreaterEqual(len(enr_consec.failed_gids), 32)
+        self.assertLess(len(enr_consec.failed_gids), 50)
+
+        # 4) verify_missing_antennas con restored == [] (0 restauradas) SÍ suma sus peticiones en crawlStats.requestsCount
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            ant_path = tmp / "antenas.json"
+            summary_path = tmp / "scan-summary.json"
+            prior_ds = fa.build_dataset(
+                [
+                    {
+                        "id": "ORANGE ESPAGNE, S.A.U. - KEEP_1",
+                        "gid": "KEEP_1",
+                        "op": "orange",
+                        "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                        "lat": 40.41,
+                        "lon": -3.70,
+                        "dir": "CL A",
+                        "mun": "MADRID",
+                        "prov": "MADRID",
+                        "concesiones": [{"ref": "K1", "freq": "758.00 - 768.00"}],
+                    },
+                    {
+                        "id": "ORANGE ESPAGNE, S.A.U. - GONE_1",
+                        "gid": "GONE_1",
+                        "op": "orange",
+                        "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                        "lat": 40.42,
+                        "lon": -3.71,
+                        "dir": "CL B",
+                        "mun": "MADRID",
+                        "prov": "MADRID",
+                        "concesiones": [{"ref": "G1", "freq": "758.00 - 768.00"}],
+                    },
+                ],
+                crawl_stats={"requestsCount": 10, "isPartialSeed": False},
+                updated_at=old_ts,
+            )
+            fa.write_compact_dataset(prior_ds, ant_path)
+
+            class _FakeZeroRestoreCrawler(fa.InfoantenasCrawler):
+                def __init__(self, **kwargs: object) -> None:
+                    super().__init__(
+                        delay_seconds=0.0,
+                        fetch_fn=lambda _b, _z: [],  # Confirmación real de baja -> 0 restauradas
+                        sleep_fn=lambda _: None,
+                    )
+
+                def crawl(self, region: str = "all") -> dict[str, object]:
+                    self.requests_count = 10
+                    return fa.build_dataset(
+                        [
+                            {
+                                "id": "ORANGE ESPAGNE, S.A.U. - KEEP_1",
+                                "gid": "KEEP_1",
+                                "op": "orange",
+                                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                                "lat": 40.41,
+                                "lon": -3.70,
+                                "dir": "CL A",
+                                "mun": "MADRID",
+                                "prov": "MADRID",
+                            }
+                        ],
+                        crawl_stats={
+                            "requestsCount": 10,
+                            "durationSeconds": 1.0,
+                            "gridBoxesVisited": 1,
+                            "subdividedBoxes": 0,
+                            "isPartialSeed": False,
+                        },
+                        updated_at="2026-12-02T01:00:00Z",
+                    )
+
+            with mock.patch.object(fa, "InfoantenasCrawler", _FakeZeroRestoreCrawler):
+                rc = fa.main(
+                    [
+                        "--region",
+                        "all",
+                        "--output",
+                        str(ant_path),
+                        "--preserve-from",
+                        str(ant_path),
+                        "--summary-output",
+                        str(summary_path),
+                        "--skip-unico-sync",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            final_ant = json.loads(ant_path.read_text(encoding="utf-8"))
+            # 10 peticiones base + 2 confirmaciones micro-bbox de verify_missing_antennas = 12
+            self.assertEqual(final_ant["crawlStats"]["requestsCount"], 12)
+            summary_doc = json.loads(summary_path.read_text(encoding="utf-8"))
+            self.assertEqual(summary_doc["requestsCount"], 12)
+
+            # 5) Con 1 GID fallido aislado (<=20), main() NO escribe bands-checkpoint.json.gz y exporta hasMore=False;
+            #    con time_budget (--max-band-requests 1 sobre 2 antenas), SÍ escribe bands-checkpoint.json.gz (.gz válido)
+            ckpt_iso = tmp / "ckpt-iso.json.gz"
+            ckpt_tb = tmp / "ckpt-tb.json.gz"
+            sum_iso = tmp / "sum-iso.json"
+            sum_tb = tmp / "sum-tb.json"
+            two_ds = _make_n_records(2)
+            fa.write_compact_dataset(two_ds, ant_path)
+
+            class _FakeRespSimple:
+                def __init__(self, body: bytes) -> None:
+                    self._body = body
+
+                def read(self) -> bytes:
+                    return self._body
+
+                def __enter__(self) -> _FakeRespSimple:
+                    return self
+
+                def __exit__(self, *_a: object) -> bool:
+                    return False
+
+            def _urlopen_one_fail(req: object, **_kw: object) -> _FakeRespSimple:
+                url = req.full_url if hasattr(req, "full_url") else str(req)
+                gid = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("emplazamiento", [""])[0]
+                if gid == "G0000":
+                    raise urllib.error.URLError("isolated blip")
+                return _FakeRespSimple(ok_html.encode("iso-8859-1"))
+
+            with (
+                mock.patch("urllib.request.urlopen", side_effect=_urlopen_one_fail),
+                mock.patch("time.sleep", return_value=None),
+            ):
+                rc_iso = fa.main(
+                    [
+                        "--enrich-bands-only",
+                        "--input",
+                        str(ant_path),
+                        "--output",
+                        str(ant_path),
+                        "--scan-mode",
+                        "completo",
+                        "--workers",
+                        "2",
+                        "--delay",
+                        "0.0",
+                        "--bands-checkpoint-file",
+                        str(ckpt_iso),
+                        "--summary-output",
+                        str(sum_iso),
+                        "--skip-unico-sync",
+                    ]
+                )
+            self.assertEqual(rc_iso, 0)
+            self.assertFalse(ckpt_iso.exists())
+            iso_summary = json.loads(sum_iso.read_text(encoding="utf-8"))
+            self.assertFalse(iso_summary["hasMore"])
+            self.assertEqual(iso_summary["stopReason"], "partial_isolated_failures")
+            self.assertEqual(iso_summary["failedGids"], ["G0000"])
+            self.assertIn("aimdEnabled", iso_summary)
+
+            with (
+                mock.patch(
+                    "urllib.request.urlopen",
+                    side_effect=lambda *_a, **_kw: _FakeRespSimple(ok_html.encode("iso-8859-1")),
+                ),
+                mock.patch("time.sleep", return_value=None),
+            ):
+                rc_tb = fa.main(
+                    [
+                        "--enrich-bands-only",
+                        "--input",
+                        str(ant_path),
+                        "--output",
+                        str(ant_path),
+                        "--scan-mode",
+                        "completo",
+                        "--max-band-requests",
+                        "1",
+                        "--workers",
+                        "1",
+                        "--delay",
+                        "0.0",
+                        "--bands-checkpoint-file",
+                        str(ckpt_tb),
+                        "--summary-output",
+                        str(sum_tb),
+                        "--skip-unico-sync",
+                    ]
+                )
+            self.assertEqual(rc_tb, 0)
+            self.assertTrue(ckpt_tb.exists())
+            self.assertEqual(ckpt_tb.read_bytes()[:2], b"\x1f\x8b")
+            tb_summary = json.loads(sum_tb.read_text(encoding="utf-8"))
+            self.assertTrue(tb_summary["hasMore"])
+            self.assertEqual(tb_summary["stopReason"], "time_budget")
+
+    def test_publish_scan_status_part2_never_stuck_in_handoff_and_60s_cooldown(self) -> None:
+        import os
+        import signal
+
+        # 1) Helper _is_final_part
+        self.assertFalse(pss._is_final_part("1/2"))
+        self.assertTrue(pss._is_final_part("2/2"))
+        self.assertTrue(pss._is_final_part("1/1"))
+        self.assertTrue(pss._is_final_part("3/2"))
+        self.assertFalse(pss._is_final_part(""))
+        self.assertEqual(pss.DEFAULT_ESTIMATED_CENSUS_BOXES, 196)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            status_path = tmp / "scan-status.json"
+            ant_path = tmp / "antenas.json"
+            ckpt_path = tmp / "bands-checkpoint.json.gz"
+
+            ant_path.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 2,
+                        "updatedAt": "2026-12-01T10:00:00Z",
+                        "total": 100,
+                        "antenas": [
+                            {"id": f"A-{i}", "gid": str(i), "concesiones": []}
+                            for i in range(100)
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            with mock.patch.object(pss, "push_status_to_branch", return_value=True):
+                # 2) Parte 2/2 con has_more=true JAMÁS cierra en "handoff" -> "stopped"
+                rc = pss.main(
+                    [
+                        "--status-file",
+                        str(status_path),
+                        "--mode",
+                        "finalize",
+                        "--scan-id",
+                        "s-p2-stop",
+                        "--part",
+                        "2/2",
+                        "--scan-mode",
+                        "completo",
+                        "--antenas-file",
+                        str(ant_path),
+                        "--job-status",
+                        "success",
+                        "--has-more",
+                        "true",
+                        "--no-changes",
+                        "true",
+                        "--failed-gids-count",
+                        "25",
+                        "--stop-reason",
+                        "too_many_failed_gids",
+                    ]
+                )
+                self.assertEqual(rc, 0)
+                doc_p2_stop = json.loads(status_path.read_text(encoding="utf-8"))
+                self.assertEqual(doc_p2_stop["state"], "stopped")
+                self.assertNotIn("noChanges", doc_p2_stop)
+                self.assertEqual(doc_p2_stop["scanMode"], "completo")
+                self.assertEqual(doc_p2_stop["failedGidsCount"], 25)
+                self.assertEqual(doc_p2_stop["stopReason"], "too_many_failed_gids")
+                self.assertIn("checkedAt", doc_p2_stop)
+                self.assertEqual(doc_p2_stop["estimatedCensusBoxes"], 196)
+
+                # 3) Parte 2/2 completada con 0 cambios -> state="completed", noChanges=True,
+                #    completedDatasetUpdatedAt conserva el updatedAt del disco sin modificar
+                rc_nc = pss.main(
+                    [
+                        "--status-file",
+                        str(status_path),
+                        "--mode",
+                        "finalize",
+                        "--scan-id",
+                        "s-p2-nc",
+                        "--part",
+                        "2/2",
+                        "--scan-mode",
+                        "rapido",
+                        "--antenas-file",
+                        str(ant_path),
+                        "--job-status",
+                        "success",
+                        "--has-more",
+                        "false",
+                        "--no-changes",
+                        "true",
+                        "--failed-gids-count",
+                        "3",
+                        "--stop-reason",
+                        "partial_isolated_failures",
+                    ]
+                )
+                self.assertEqual(rc_nc, 0)
+                doc_nc = json.loads(status_path.read_text(encoding="utf-8"))
+                self.assertEqual(doc_nc["state"], "completed")
+                self.assertTrue(doc_nc["noChanges"])
+                self.assertEqual(doc_nc["scanMode"], "rapido")
+                self.assertEqual(doc_nc["completedDatasetUpdatedAt"], "2026-12-01T10:00:00Z")
+                self.assertEqual(doc_nc["failedGidsCount"], 3)
+                self.assertEqual(doc_nc["stopReason"], "partial_isolated_failures")
+
+                # 4) Parte 2/2 completada con --no-changes false limpia explícitamente noChanges previo
+                rc_changed = pss.main(
+                    [
+                        "--status-file",
+                        str(status_path),
+                        "--mode",
+                        "finalize",
+                        "--scan-id",
+                        "s-p2-nc",
+                        "--part",
+                        "2/2",
+                        "--scan-mode",
+                        "completo",
+                        "--antenas-file",
+                        str(ant_path),
+                        "--job-status",
+                        "success",
+                        "--has-more",
+                        "false",
+                        "--no-changes",
+                        "false",
+                        "--stop-reason",
+                        "completed",
+                    ]
+                )
+                self.assertEqual(rc_changed, 0)
+                doc_changed = json.loads(status_path.read_text(encoding="utf-8"))
+                self.assertEqual(doc_changed["state"], "completed")
+                self.assertNotIn("noChanges", doc_changed)
+                self.assertNotIn("stopReason", doc_changed)
+                self.assertNotIn("failedGidsCount", doc_changed)
+
+                # 5) Parte 1/2 con has_more=true SÍ cierra en "handoff" y borra noChanges/completedDatasetUpdatedAt
+                rc_handoff = pss.main(
+                    [
+                        "--status-file",
+                        str(status_path),
+                        "--mode",
+                        "finalize",
+                        "--scan-id",
+                        "s-p1-ho",
+                        "--part",
+                        "1/2",
+                        "--scan-mode",
+                        "completo",
+                        "--antenas-file",
+                        str(ant_path),
+                        "--job-status",
+                        "success",
+                        "--has-more",
+                        "true",
+                        "--no-changes",
+                        "true",
+                    ]
+                )
+                self.assertEqual(rc_handoff, 0)
+                doc_ho = json.loads(status_path.read_text(encoding="utf-8"))
+                self.assertEqual(doc_ho["state"], "handoff")
+                self.assertNotIn("noChanges", doc_ho)
+                self.assertNotIn("completedDatasetUpdatedAt", doc_ho)
+
+            # 6) --mode watch en Parte 2 sin scan-status.json previo usa --bands-checkpoint-file (.json.gz)
+            #    para sembrar scannedAntennas desde scannedAtById (antenas.json v2 no tiene bandsScannedAt)
+            fa.write_bands_checkpoint(
+                ckpt_path,
+                scan_id="s-p2-watch",
+                started_at="2026-12-02T00:00:00Z",
+                scan_mode="completo",
+                part1_has_data_changes=False,
+                scanned_at_by_id={
+                    "A-0": "2026-12-02T00:01:00Z",
+                    "A-1": "2026-12-02T00:02:00Z",
+                    "A-2": "2026-12-02T00:03:00Z",
+                    "A-old": "2026-11-30T23:00:00Z",
+                },
+                force_band_rescan_ids=set(),
+            )
+            watch_status = tmp / "watch-p2-status.json"
+
+            def _stop_after_first_push(*_a: object, **_kw: object) -> bool:
+                os.kill(os.getpid(), signal.SIGTERM)
+                return True
+
+            with (
+                mock.patch.object(pss, "push_status_to_branch", side_effect=_stop_after_first_push),
+                mock.patch.object(pss.time, "sleep", return_value=None),
+            ):
+                rc_watch = pss.main(
+                    [
+                        "--status-file",
+                        str(watch_status),
+                        "--mode",
+                        "watch",
+                        "--part",
+                        "2/2",
+                        "--scan-id",
+                        "s-p2-watch",
+                        "--scan-mode",
+                        "completo",
+                        "--started-at",
+                        "2026-12-02T00:00:00Z",
+                        "--antenas-file",
+                        str(ant_path),
+                        "--bands-checkpoint-file",
+                        str(ckpt_path),
+                    ]
+                )
+            self.assertEqual(rc_watch, 0)
+            seeded = json.loads(watch_status.read_text(encoding="utf-8"))
+            self.assertEqual(seeded["state"], "running")
+            self.assertEqual(seeded["phase"], "frecuencias")
+            self.assertEqual(seeded["scanMode"], "completo")
+            self.assertEqual(seeded["scannedAntennas"], 3)
+            self.assertEqual(seeded["totalAntennas"], 100)
+            self.assertEqual(seeded["percent"], 3.0)
+            self.assertEqual(seeded["estimatedCensusBoxes"], 196)
+            self.assertEqual(seeded["censusBoxesVisited"], 196)
+
+    def test_smart_part2_unscanned_failed_brand_new_station_hands_off_and_passes_validator(
+        self,
+    ) -> None:
+        import urllib.parse
+        import validate_dataset as vd
+
+        provinces = sorted(vd.INE_PROVINCES)
+        self.assertEqual(len(provinces), 52)
+        old_ts = "2026-12-01T10:00:00Z"
+        ok_html = (
+            "<html><body><h2>CARACTERISTICAS TECNICAS</h2><table>"
+            "<tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>"
+            "<tr><td>ORANGE ESPAGNE, S.A.U.</td><td>OR-700</td><td>758.00 - 768.00</td></tr>"
+            "</table></body></html>"
+        )
+
+        def _base_52_records(*, include_concesiones: bool = True) -> list[dict[str, object]]:
+            records: list[dict[str, object]] = []
+            for idx, prov in enumerate(provinces):
+                rec: dict[str, object] = {
+                    "id": f"ORANGE ESPAGNE, S.A.U. - P{idx:04d}",
+                    "gid": f"P{idx:04d}",
+                    "op": "orange",
+                    "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                    "lat": round(36.0 + idx * 0.12, 6),
+                    "lon": -3.70,
+                    "dir": f"CL PROV {idx}",
+                    "mun": prov,
+                    "prov": prov,
+                }
+                if include_concesiones:
+                    rec["concesiones"] = [{"ref": "OR-700", "freq": "758.00 - 768.00"}]
+                records.append(rec)
+            return records
+
+        class _FakeResp:
+            def __init__(self, body: bytes) -> None:
+                self._body = body
+
+            def read(self) -> bytes:
+                return self._body
+
+            def __enter__(self) -> _FakeResp:
+                return self
+
+            def __exit__(self, *_a: object) -> bool:
+                return False
+
+        # 1) 1 estación NUEVA sin `concesiones` previas que falla en scan_mode="rapido":
+        #    - BandEnricher y main() deben abrir Parte 2 (has_more=True, stop_reason="unscanned_failed_gids")
+        #    - Se escribe bands-checkpoint.json.gz y crawlStats.failedGids contiene el GID fallido
+        #    - validate_dataset_dir(..., allow_partial=True) pasa (tal como hace CI cuando HAS_MORE=true),
+        #      mientras allow_partial=False rechaza el registro sin concesiones.
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            data_dir = tmp / "data"
+            data_dir.mkdir(parents=True, exist_ok=True)
+            ant_path = data_dir / "antenas.json"
+            nov_path = data_dir / "novedades.json"
+            elim_path = data_dir / "eliminaciones.json"
+            meta_path = data_dir / "meta.json"
+            ckpt_path = tmp / "bands-checkpoint.json.gz"
+            summary_path = tmp / "scan-summary.json"
+
+            prior_ds = fa.build_dataset(
+                _base_52_records(include_concesiones=True),
+                crawl_stats={"requestsCount": 10, "isPartialSeed": False},
+                updated_at=old_ts,
+            )
+            fa.write_compact_dataset(prior_ds, ant_path)
+            fa.write_novedades_dataset(
+                fa.build_novedades_dataset([], scan_id="prev", updated_at=old_ts),
+                nov_path,
+            )
+            fa.write_eliminaciones_dataset(
+                fa.build_eliminaciones_dataset(
+                    [], scan_id="prev", updated_at=old_ts, census_antenas=prior_ds
+                ),
+                elim_path,
+            )
+            fa.build_and_write_dataset_meta(
+                meta_path,
+                antenas_doc=prior_ds,
+                novedades_path=nov_path,
+                eliminaciones_path=elim_path,
+            )
+
+            crawl_records = _base_52_records(include_concesiones=False) + [
+                {
+                    "id": "ORANGE ESPAGNE, S.A.U. - GNEWFAIL",
+                    "gid": "GNEWFAIL",
+                    "op": "orange",
+                    "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                    "lat": 40.416775,
+                    "lon": -3.70379,
+                    "dir": "CL NUEVA 1",
+                    "mun": "MADRID",
+                    "prov": "MADRID",
+                }
+            ]
+            crawl_ds = fa.build_dataset(
+                crawl_records,
+                crawl_stats={
+                    "requestsCount": 196,
+                    "durationSeconds": 1.0,
+                    "gridBoxesVisited": 196,
+                    "subdividedBoxes": 0,
+                    "isPartialSeed": False,
+                },
+                updated_at="2026-12-02T01:00:00Z",
+            )
+
+            def _urlopen_fail_new(req: object, **_kw: object) -> _FakeResp:
+                url = req.full_url if hasattr(req, "full_url") else str(req)
+                gid = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get(
+                    "emplazamiento", [""]
+                )[0]
+                if gid == "GNEWFAIL":
+                    raise urllib.error.URLError("brand-new station transient failure")
+                return _FakeResp(ok_html.encode("iso-8859-1"))
+
+            with (
+                mock.patch.object(fa.InfoantenasCrawler, "crawl", return_value=crawl_ds),
+                mock.patch("urllib.request.urlopen", side_effect=_urlopen_fail_new),
+                mock.patch("time.sleep", return_value=None),
+            ):
+                rc_new = fa.main(
+                    [
+                        "--region",
+                        "sample",
+                        "--output",
+                        str(ant_path),
+                        "--preserve-from",
+                        str(ant_path),
+                        "--fetch-bands",
+                        "--scan-mode",
+                        "rapido",
+                        "--novedades-output",
+                        str(nov_path),
+                        "--eliminaciones-output",
+                        str(elim_path),
+                        "--meta-output",
+                        str(meta_path),
+                        "--bands-checkpoint-file",
+                        str(ckpt_path),
+                        "--summary-output",
+                        str(summary_path),
+                        "--skip-unico-sync",
+                        "--workers",
+                        "2",
+                        "--delay",
+                        "0.0",
+                    ]
+                )
+            self.assertEqual(rc_new, 0)
+            summary_new = json.loads(summary_path.read_text(encoding="utf-8"))
+            self.assertTrue(summary_new["hasMore"])
+            self.assertEqual(summary_new["stopReason"], "unscanned_failed_gids")
+            self.assertEqual(summary_new["failedGids"], ["GNEWFAIL"])
+            self.assertEqual(summary_new["failedGidsCount"], 1)
+            self.assertTrue(ckpt_path.exists())
+            self.assertEqual(ckpt_path.read_bytes()[:2], b"\x1f\x8b")
+
+            saved_ant = json.loads(ant_path.read_text(encoding="utf-8"))
+            self.assertEqual(saved_ant["crawlStats"]["stopReason"], "unscanned_failed_gids")
+            self.assertEqual(saved_ant["crawlStats"]["failedGids"], ["GNEWFAIL"])
+
+            val_partial = vd.validate_dataset_dir(
+                data_dir,
+                expect_schema_version="2",
+                allow_partial=True,
+                min_antenas=52,
+            )
+            self.assertTrue(val_partial["ok"], msg=val_partial["errors"])
+            val_strict = vd.validate_dataset_dir(
+                data_dir,
+                expect_schema_version="2",
+                allow_partial=False,
+                min_antenas=52,
+            )
+            self.assertFalse(val_strict["ok"])
+
+        # 2) 1 estación EXISTENTE con `concesiones` previas preservadas que falla en `rapido` (_forceBandRescan)
+        #    o `completo`: unscanned_after == 0 -> stop_reason="partial_isolated_failures", has_more=False,
+        #    sin checkpoint efímero y pasa validate_dataset_dir SIN --allow-partial.
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            data_dir = tmp / "data"
+            data_dir.mkdir(parents=True, exist_ok=True)
+            ant_path = data_dir / "antenas.json"
+            nov_path = data_dir / "novedades.json"
+            elim_path = data_dir / "eliminaciones.json"
+            meta_path = data_dir / "meta.json"
+            ckpt_path = tmp / "bands-checkpoint.json.gz"
+            summary_path = tmp / "scan-summary.json"
+
+            existing_ds = fa.build_dataset(
+                _base_52_records(include_concesiones=True),
+                crawl_stats={"requestsCount": 10, "isPartialSeed": False},
+                updated_at=old_ts,
+            )
+            # Verificar también directamente en BandEnricher con scan_mode="rapido" + _forceBandRescan
+            rapido_ds = json.loads(json.dumps(existing_ds))
+            rapido_ds["antenas"][0]["_forceBandRescan"] = True
+
+            def _fetch_fail_p0(gid: str) -> str:
+                if gid == "P0000":
+                    raise urllib.error.URLError("existing station transient failure")
+                return ok_html
+
+            enr_rapido = fa.BandEnricher(
+                delay_seconds=0.0,
+                workers=2,
+                max_requests_per_second=0.0,
+                scan_mode="rapido",
+                fetch_fn=_fetch_fail_p0,
+                sleep_fn=lambda _: None,
+            )
+            enr_rapido.enrich_dataset(rapido_ds)
+            self.assertFalse(enr_rapido.has_more)
+            self.assertEqual(enr_rapido.stop_reason, "partial_isolated_failures")
+            self.assertEqual(enr_rapido.failed_gids, ["P0000"])
+            self.assertEqual(
+                rapido_ds["antenas"][0]["concesiones"],
+                [{"ref": "OR-700", "freq": "758.00 - 768.00"}],
+            )
+
+            fa.write_compact_dataset(existing_ds, ant_path)
+            fa.write_novedades_dataset(
+                fa.build_novedades_dataset([], scan_id="prev", updated_at=old_ts),
+                nov_path,
+            )
+            fa.write_eliminaciones_dataset(
+                fa.build_eliminaciones_dataset(
+                    [], scan_id="prev", updated_at=old_ts, census_antenas=existing_ds
+                ),
+                elim_path,
+            )
+            fa.build_and_write_dataset_meta(
+                meta_path,
+                antenas_doc=existing_ds,
+                novedades_path=nov_path,
+                eliminaciones_path=elim_path,
+            )
+
+            def _urlopen_fail_p0(req: object, **_kw: object) -> _FakeResp:
+                url = req.full_url if hasattr(req, "full_url") else str(req)
+                gid = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get(
+                    "emplazamiento", [""]
+                )[0]
+                if gid == "P0000":
+                    raise urllib.error.URLError("existing station failure")
+                return _FakeResp(ok_html.encode("iso-8859-1"))
+
+            with (
+                mock.patch("urllib.request.urlopen", side_effect=_urlopen_fail_p0),
+                mock.patch("time.sleep", return_value=None),
+            ):
+                rc_old = fa.main(
+                    [
+                        "--enrich-bands-only",
+                        "--input",
+                        str(ant_path),
+                        "--output",
+                        str(ant_path),
+                        "--scan-mode",
+                        "completo",
+                        "--novedades-output",
+                        str(nov_path),
+                        "--eliminaciones-output",
+                        str(elim_path),
+                        "--meta-output",
+                        str(meta_path),
+                        "--bands-checkpoint-file",
+                        str(ckpt_path),
+                        "--summary-output",
+                        str(summary_path),
+                        "--skip-unico-sync",
+                        "--workers",
+                        "2",
+                        "--delay",
+                        "0.0",
+                    ]
+                )
+            self.assertEqual(rc_old, 0)
+            summary_old = json.loads(summary_path.read_text(encoding="utf-8"))
+            self.assertFalse(summary_old["hasMore"])
+            self.assertEqual(summary_old["stopReason"], "partial_isolated_failures")
+            self.assertEqual(summary_old["failedGids"], ["P0000"])
+            self.assertFalse(ckpt_path.exists())
+
+            val_strict_old = vd.validate_dataset_dir(
+                data_dir,
+                expect_schema_version="2",
+                allow_partial=False,
+                min_antenas=52,
+            )
+            self.assertTrue(val_strict_old["ok"], msg=val_strict_old["errors"])
+
+    def test_eliminaciones_stale_census_presence_and_reset_mode_reflect_has_data_changes(
+        self,
+    ) -> None:
+        base_ts = "2026-12-01T10:00:00Z"
+        ok_html = (
+            "<html><body><h2>CARACTERISTICAS TECNICAS</h2><table>"
+            "<tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>"
+            "<tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>M1</td><td>778.00 - 788.00</td></tr>"
+            "</table></body></html>"
+        )
+
+        class _FakeResp:
+            def __init__(self, body: bytes) -> None:
+                self._body = body
+
+            def read(self) -> bytes:
+                return self._body
+
+            def __enter__(self) -> _FakeResp:
+                return self
+
+            def __exit__(self, *_a: object) -> bool:
+                return False
+
+        def _make_v2_antenas() -> dict[str, object]:
+            return fa.build_dataset(
+                [
+                    {
+                        "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2800001",
+                        "gid": "2800001",
+                        "op": "movistar",
+                        "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                        "lat": 40.416775,
+                        "lon": -3.70379,
+                        "dir": "CL MAYOR 1",
+                        "mun": "MADRID",
+                        "prov": "MADRID",
+                        "concesiones": [{"ref": "M1", "freq": "778.00 - 788.00"}],
+                    }
+                ],
+                crawl_stats={
+                    "requestsCount": 1,
+                    "durationSeconds": 0.1,
+                    "gridBoxesVisited": 1,
+                    "subdividedBoxes": 0,
+                    "isPartialSeed": False,
+                },
+                updated_at=base_ts,
+            )
+
+        def _make_crawl_ds(ts: str) -> dict[str, object]:
+            return fa.build_dataset(
+                [
+                    {
+                        "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2800001",
+                        "gid": "2800001",
+                        "op": "movistar",
+                        "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                        "lat": 40.416775,
+                        "lon": -3.70379,
+                        "dir": "CL MAYOR 1",
+                        "mun": "MADRID",
+                        "prov": "MADRID",
+                    }
+                ],
+                crawl_stats={
+                    "requestsCount": 1,
+                    "durationSeconds": 0.1,
+                    "gridBoxesVisited": 1,
+                    "subdividedBoxes": 0,
+                    "isPartialSeed": False,
+                },
+                updated_at=ts,
+            )
+
+        def _write_stale_eliminaciones(elim_path: Path) -> None:
+            stale_doc = fa.build_eliminaciones_dataset(
+                [
+                    {
+                        "id": "elim-stale-1",
+                        "tipo": "frecuencia",
+                        "op": "movistar",
+                        "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                        "codigo": "2800001",
+                        "antennaId": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2800001",
+                        "scannedAt": "2026-11-30T10:00:00Z",
+                        "fecha": "30/11/2026 11:00:00",
+                        "scanId": "scan-prev",
+                        "stillExistsInCensus": False,
+                    }
+                ],
+                scan_id="scan-prev",
+                updated_at=base_ts,
+            )
+            stale_doc["eliminaciones"][0]["stillExistsInCensus"] = False
+            fa.write_eliminaciones_dataset(stale_doc, elim_path)
+
+        def _run_once(
+            mode_name: str,
+            crawl_ts: str,
+            *,
+            ant_path: Path,
+            nov_path: Path,
+            elim_path: Path,
+            meta_path: Path,
+            summary_path: Path,
+        ) -> int:
+            if mode_name == "enrich_bands_only":
+                return fa.main(
+                    [
+                        "--enrich-bands-only",
+                        "--input",
+                        str(ant_path),
+                        "--output",
+                        str(ant_path),
+                        "--scan-mode",
+                        "rapido",
+                        "--novedades-output",
+                        str(nov_path),
+                        "--eliminaciones-output",
+                        str(elim_path),
+                        "--meta-output",
+                        str(meta_path),
+                        "--summary-output",
+                        str(summary_path),
+                        "--skip-unico-sync",
+                        "--workers",
+                        "1",
+                        "--delay",
+                        "0.0",
+                    ]
+                )
+            with (
+                mock.patch.object(
+                    fa.InfoantenasCrawler,
+                    "crawl",
+                    return_value=_make_crawl_ds(crawl_ts),
+                ),
+                mock.patch(
+                    "urllib.request.urlopen",
+                    return_value=_FakeResp(ok_html.encode("iso-8859-1")),
+                ),
+                mock.patch("time.sleep", return_value=None),
+            ):
+                return fa.main(
+                    [
+                        "--region",
+                        "sample",
+                        "--output",
+                        str(ant_path),
+                        "--preserve-from",
+                        str(ant_path),
+                        "--fetch-bands",
+                        "--scan-mode",
+                        "rapido",
+                        "--novedades-output",
+                        str(nov_path),
+                        "--eliminaciones-output",
+                        str(elim_path),
+                        "--meta-output",
+                        str(meta_path),
+                        "--summary-output",
+                        str(summary_path),
+                        "--skip-unico-sync",
+                        "--workers",
+                        "1",
+                        "--delay",
+                        "0.0",
+                    ]
+                )
+
+        # 1) Ambos caminos (--enrich-bands-only y crawl completo) con record_novedades=True por defecto:
+        #    antenas.json v2 sin cambios + stillExistsInCensus obsoleto (False) en eliminaciones.json
+        #    -> eliminacionesCensusChanged=True, hasDataChanges=True, repara eliminaciones.json y meta.json.
+        #    Una segunda ejecución limpia deja todos los archivos intactos byte-a-byte y mtime con hasDataChanges=False.
+        for mode_name in ("enrich_bands_only", "full_crawl"):
+            with self.subTest(mode=mode_name), tempfile.TemporaryDirectory() as tmpdir:
+                tmp = Path(tmpdir)
+                ant_path = tmp / "antenas.json"
+                nov_path = tmp / "novedades.json"
+                elim_path = tmp / "eliminaciones.json"
+                meta_path = tmp / "meta.json"
+                summary_path = tmp / "scan-summary.json"
+
+                v2_ds = _make_v2_antenas()
+                fa.write_compact_dataset(v2_ds, ant_path)
+                fa.write_novedades_dataset(
+                    fa.build_novedades_dataset([], scan_id="scan-prev", updated_at=base_ts),
+                    nov_path,
+                )
+                _write_stale_eliminaciones(elim_path)
+                fa.build_and_write_dataset_meta(
+                    meta_path,
+                    antenas_doc=v2_ds,
+                    novedades_path=nov_path,
+                    eliminaciones_path=elim_path,
+                )
+
+                rc1 = _run_once(
+                    mode_name,
+                    "2026-12-02T01:00:00Z",
+                    ant_path=ant_path,
+                    nov_path=nov_path,
+                    elim_path=elim_path,
+                    meta_path=meta_path,
+                    summary_path=summary_path,
+                )
+                self.assertEqual(rc1, 0)
+                sum1 = json.loads(summary_path.read_text(encoding="utf-8"))
+                self.assertTrue(sum1["eliminacionesCensusChanged"])
+                self.assertTrue(sum1["hasDataChanges"])
+                self.assertFalse(sum1["overallNoChanges"])
+                repaired_elim = json.loads(elim_path.read_text(encoding="utf-8"))
+                self.assertTrue(repaired_elim["eliminaciones"][0]["stillExistsInCensus"])
+                meta_after_repair = json.loads(meta_path.read_text(encoding="utf-8"))
+                self.assertEqual(meta_after_repair["antenas"]["total"], 1)
+
+                # Segunda ejecución limpia: 0 cambios y 0 escrituras (bytes y mtime intactos)
+                tracked = (ant_path, nov_path, elim_path, meta_path)
+                bytes_before = {p: p.read_bytes() for p in tracked}
+                mtimes_before = {p: p.stat().st_mtime_ns for p in tracked}
+
+                rc2 = _run_once(
+                    mode_name,
+                    "2026-12-02T02:00:00Z",
+                    ant_path=ant_path,
+                    nov_path=nov_path,
+                    elim_path=elim_path,
+                    meta_path=meta_path,
+                    summary_path=summary_path,
+                )
+                self.assertEqual(rc2, 0)
+                sum2 = json.loads(summary_path.read_text(encoding="utf-8"))
+                self.assertFalse(sum2["eliminacionesCensusChanged"])
+                self.assertFalse(sum2["hasDataChanges"])
+                self.assertTrue(sum2["overallNoChanges"])
+                for p in tracked:
+                    self.assertEqual(
+                        p.read_bytes(),
+                        bytes_before[p],
+                        msg=f"{p.name} modificado en 2a ejecución limpia ({mode_name})",
+                    )
+                    self.assertEqual(
+                        p.stat().st_mtime_ns,
+                        mtimes_before[p],
+                        msg=f"mtime de {p.name} cambió en 2a ejecución limpia ({mode_name})",
+                    )
+
+        # 2) Modos --novedades-mode reset y --eliminaciones-mode reset con antenas sin cambios:
+        #    si el reset mutó bytes en disco, hasDataChanges DEBE ser True (jamás False).
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            ant_path = tmp / "antenas.json"
+            nov_path = tmp / "novedades.json"
+            elim_path = tmp / "eliminaciones.json"
+            meta_path = tmp / "meta.json"
+            summary_path = tmp / "scan-summary.json"
+
+            v2_ds = _make_v2_antenas()
+            fa.write_compact_dataset(v2_ds, ant_path)
+            fa.write_novedades_dataset(
+                fa.build_novedades_dataset(
+                    [
+                        {
+                            "id": "nov-old-1",
+                            "tipo": "antena",
+                            "op": "movistar",
+                            "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                            "codigo": "2800001",
+                            "antennaId": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2800001",
+                            "scannedAt": base_ts,
+                            "fecha": "01/12/2026 11:00:00",
+                            "scanId": "scan-prev",
+                        }
+                    ],
+                    scan_id="scan-prev",
+                    updated_at=base_ts,
+                ),
+                nov_path,
+            )
+            fa.write_eliminaciones_dataset(
+                fa.build_eliminaciones_dataset(
+                    [
+                        {
+                            "id": "elim-old-1",
+                            "tipo": "frecuencia",
+                            "op": "movistar",
+                            "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                            "codigo": "2800001",
+                            "antennaId": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2800001",
+                            "scannedAt": base_ts,
+                            "fecha": "01/12/2026 11:00:00",
+                            "scanId": "scan-prev",
+                        }
+                    ],
+                    scan_id="scan-prev",
+                    updated_at=base_ts,
+                    census_antenas=v2_ds,
+                ),
+                elim_path,
+            )
+
+            rc_nov_reset = fa.main(
+                [
+                    "--enrich-bands-only",
+                    "--input",
+                    str(ant_path),
+                    "--output",
+                    str(ant_path),
+                    "--scan-mode",
+                    "rapido",
+                    "--novedades-output",
+                    str(nov_path),
+                    "--novedades-mode",
+                    "reset",
+                    "--eliminaciones-output",
+                    str(elim_path),
+                    "--meta-output",
+                    str(meta_path),
+                    "--summary-output",
+                    str(summary_path),
+                    "--skip-unico-sync",
+                    "--workers",
+                    "1",
+                    "--delay",
+                    "0.0",
+                ]
+            )
+            self.assertEqual(rc_nov_reset, 0)
+            self.assertEqual(json.loads(nov_path.read_text(encoding="utf-8"))["novedades"], [])
+            sum_nov_reset = json.loads(summary_path.read_text(encoding="utf-8"))
+            self.assertTrue(sum_nov_reset["hasDataChanges"])
+
+            rc_elim_reset = fa.main(
+                [
+                    "--enrich-bands-only",
+                    "--input",
+                    str(ant_path),
+                    "--output",
+                    str(ant_path),
+                    "--scan-mode",
+                    "rapido",
+                    "--novedades-output",
+                    str(nov_path),
+                    "--eliminaciones-output",
+                    str(elim_path),
+                    "--eliminaciones-mode",
+                    "reset",
+                    "--meta-output",
+                    str(meta_path),
+                    "--summary-output",
+                    str(summary_path),
+                    "--skip-unico-sync",
+                    "--workers",
+                    "1",
+                    "--delay",
+                    "0.0",
+                ]
+            )
+            self.assertEqual(rc_elim_reset, 0)
+            self.assertEqual(
+                json.loads(elim_path.read_text(encoding="utf-8"))["eliminaciones"], []
+            )
+            sum_elim_reset = json.loads(summary_path.read_text(encoding="utf-8"))
+            self.assertTrue(sum_elim_reset["hasDataChanges"])
+
+    def test_publish_scan_status_part1_hard_abort_unscanned_failed_gids(self) -> None:
+        self.assertIn("unscanned_failed_gids", pss.HARD_ABORT_STOP_REASONS)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            status_path = tmp / "scan-status.json"
+            ant_path = tmp / "antenas.json"
+            ant_path.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 2,
+                        "updatedAt": "2026-12-01T10:00:00Z",
+                        "total": 10,
+                        "antenas": [
+                            {"id": f"A-{i}", "gid": str(i), "concesiones": []}
+                            for i in range(10)
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with mock.patch.object(pss, "push_status_to_branch", return_value=True):
+                rc = pss.main(
+                    [
+                        "--status-file",
+                        str(status_path),
+                        "--mode",
+                        "finalize",
+                        "--scan-id",
+                        "s-p1-abort",
+                        "--part",
+                        "1/2",
+                        "--scan-mode",
+                        "rapido",
+                        "--antenas-file",
+                        str(ant_path),
+                        "--job-status",
+                        "success",
+                        "--has-more",
+                        "false",
+                        "--stop-reason",
+                        "unscanned_failed_gids",
+                        "--failed-gids-count",
+                        "1",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            doc = json.loads(status_path.read_text(encoding="utf-8"))
+            self.assertEqual(doc["state"], "stopped")
+            self.assertEqual(doc["stopReason"], "unscanned_failed_gids")
+            self.assertEqual(doc["failedGidsCount"], 1)
+            self.assertNotIn("completedDatasetUpdatedAt", doc)
+            self.assertNotIn("noChanges", doc)
 
 
 if __name__ == "__main__":

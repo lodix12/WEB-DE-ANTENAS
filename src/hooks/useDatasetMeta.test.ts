@@ -23,7 +23,7 @@ import type {
   ScanStatusPayload,
 } from '../types/antena';
 import type { UnicoDataset } from '../types/unico5g';
-import { formatEsInt } from '../utils/formatters';
+import { formatDateTimeEs, formatEsInt } from '../utils/formatters';
 import {
   validateEliminacionesSearch,
   validateNovedadesSearch,
@@ -52,6 +52,7 @@ import {
   parseLiveScanDeltaChunk,
   purgeObsoleteLiveScanDeltaQueries,
   shouldFetchLiveScanDelta,
+  shouldInvalidateDatasetsOnScanCompletion,
   shouldPurgeObsoleteLiveScanDeltas,
   useLiveScanDelta,
   type LiveScanMergedDelta,
@@ -1628,4 +1629,307 @@ describe('Paquete F — Límites estáticos del entry chunk, preloadError, Rolld
     // 8. Decisión #4: MapaView conserva intacta la pantalla de carga del censo nacional
     expect(mapaViewSrc).toContain('Cargando censo nacional de antenas móviles…');
   });
+
+  it('omite descargas live y evita invalidaciones/refetch en escaneos completed con noChanges: true y mantiene useScanProgress desacoplado de useAntenasData', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const noChangesCompleted: ScanStatusPayload = {
+      schemaVersion: 2,
+      state: 'completed',
+      scanId: 'scan-no-changes-99',
+      trigger: 'workflow_dispatch',
+      recordNovedades: true,
+      part: '1/2',
+      phase: 'frecuencias',
+      startedAt: '2026-12-02T10:00:00Z',
+      updatedAt: '2026-12-02T10:01:10Z',
+      checkedAt: '2026-12-02T10:01:10Z',
+      censusBoxesVisited: 196,
+      estimatedCensusBoxes: 196,
+      discoveredAntennas: 61203,
+      scannedAntennas: 61203,
+      totalAntennas: 61203,
+      percent: 100,
+      deltaSeq: 4,
+      chunkCount: 1,
+      scanMode: 'rapido',
+      noChanges: true,
+      completedDatasetUpdatedAt: '2026-12-01T23:24:46Z',
+    };
+
+    // 1. shouldFetchLiveScanDelta corta inmediatamente en completed + noChanges: true
+    expect(shouldFetchLiveScanDelta(noChangesCompleted)).toBe(false);
+    expect(
+      shouldFetchLiveScanDelta(noChangesCompleted, {
+        referenceUpdatedAt: null,
+      }),
+    ).toBe(false);
+    expect(
+      shouldFetchLiveScanDelta(noChangesCompleted, {
+        referenceUpdatedAt: '2026-11-01T00:00:00Z',
+      }),
+    ).toBe(false);
+    expect(
+      shouldFetchLiveScanDelta(noChangesCompleted, {
+        referenceUpdatedAt: '2026-12-01T23:24:46Z',
+        isBaselineScan: true,
+      }),
+    ).toBe(false);
+    // Con noChanges: false y referencia más antigua sí sigue descargando
+    expect(
+      shouldFetchLiveScanDelta(
+        { ...noChangesCompleted, noChanges: false },
+        { referenceUpdatedAt: '2026-11-01T00:00:00Z' },
+      ),
+    ).toBe(true);
+
+    // 2. useLiveScanDelta devuelve null y hace 0 fetch cuando state==='completed' && noChanges===true
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    qc.setQueryData(['scan-status'], noChangesCompleted);
+    const cachedDelta = accumulateLiveDeltaChunks(
+      [
+        {
+          schemaVersion: 2,
+          scanId: 'scan-no-changes-99',
+          seq: 4,
+          chunkIndex: 0,
+          isTail: true,
+          updatedAt: '2026-12-02T10:01:00Z',
+          recordNovedades: true,
+          previousScanAt: '2026-12-01T23:24:46Z',
+          newAntennas: [],
+          bandPatches: [],
+          novedades: [],
+        },
+      ],
+      'scan-no-changes-99',
+      '2026-12-01T23:24:46Z',
+    );
+    qc.setQueryData(
+      ['live-scan-delta', 'scan-no-changes-99', 4, 1, '2026-12-01T23:24:46Z'],
+      cachedDelta,
+    );
+    const captured: Array<LiveScanMergedDelta | null> = [];
+    function NoChangesDeltaProbe() {
+      const d = useLiveScanDelta({ enabled: false, referenceUpdatedAt: null });
+      captured.push(d);
+      return createElement('span', null, d ? d.scanId : 'none');
+    }
+    const html = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: qc },
+        createElement(NoChangesDeltaProbe),
+      ),
+    );
+    expect(html).toBe('<span>none</span>');
+    expect(captured[0]).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // 3. shouldInvalidateDatasetsOnScanCompletion omite invalidaciones con noChanges: true
+    expect(
+      shouldInvalidateDatasetsOnScanCompletion(
+        'scan-no-changes-99',
+        noChangesCompleted,
+      ),
+    ).toBe(false);
+    expect(
+      shouldInvalidateDatasetsOnScanCompletion('scan-no-changes-99', {
+        ...noChangesCompleted,
+        noChanges: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldInvalidateDatasetsOnScanCompletion('scan-no-changes-99', {
+        state: 'completed',
+        scanId: 'scan-no-changes-99',
+      }),
+    ).toBe(true);
+    expect(
+      shouldInvalidateDatasetsOnScanCompletion(
+        'other-scan-id',
+        { ...noChangesCompleted, noChanges: false },
+      ),
+    ).toBe(false);
+    expect(
+      shouldInvalidateDatasetsOnScanCompletion('scan-no-changes-99', {
+        ...noChangesCompleted,
+        state: 'running',
+        noChanges: false,
+      }),
+    ).toBe(false);
+
+    // 4. Guardias estáticas en useScanProgress.ts y rfBands.ts (sin circularidad con useAntenasData)
+    const [scanProgressSrc, rfBandsSrc] = await Promise.all([
+      readDiskTextFile('./useScanProgress.ts'),
+      readDiskTextFile('../utils/rfBands.ts'),
+    ]);
+    expect(scanProgressSrc).not.toMatch(/from\s+['"][^'"]*useAntenasData['"]/);
+    expect(scanProgressSrc).toContain("from '../utils/rfBands'");
+    const rfBandsImports = Array.from(
+      rfBandsSrc.matchAll(/from\s+['"]([^'"]+)['"]/g),
+    ).map((m) => m[1]);
+    expect(rfBandsImports).toEqual(['../types/antena']);
+    expect(scanProgressSrc).toContain('if (!status.noChanges)');
+    expect(scanProgressSrc).toContain('status?.noChanges');
+    expect(scanProgressSrc).toMatch(
+      /isDeferredPendingReference\s*=[\s\S]*?!status\.noChanges/,
+    );
+    vi.unstubAllGlobals();
+  });
 });
+
+describe('Bloque 5B-UI — AppHeader lectura pasiva de ["scan-status"] en escaneos de 0 cambios', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('muestra "Sin cambios · Comprobado <fecha>" solo cuando ["scan-status"] está en completed+noChanges más reciente que antenas.updatedAt y preserva 0 imports de useScanProgress', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const meta = makeSampleMeta({
+      antenas: {
+        total: 61203,
+        updatedAt: '2026-12-01T23:24:46Z',
+      },
+    });
+    const expectedDatasetExactDate = formatDateTimeEs(meta.antenas.updatedAt);
+
+    // 1. Sin ["scan-status"] en caché: sin línea "Sin cambios", sin crear query ['scan-status'] ni peticiones de red
+    const absentClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    absentClient.setQueryData(DATASET_META_QUERY_KEY, meta);
+    const absentHtml = await renderAppHeaderWithClient(absentClient, '/cnmc');
+    expect(absentHtml).toContain(expectedDatasetExactDate);
+    expect(absentHtml).not.toContain('Sin cambios');
+    expect(absentHtml).not.toContain('Comprobado');
+    expect(
+      absentClient.getQueryCache().find({ queryKey: ['scan-status'] }),
+    ).toBeUndefined();
+
+    // 2. Con ["scan-status"] = null: tampoco muestra "Sin cambios"
+    const nullStatusClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    nullStatusClient.setQueryData(DATASET_META_QUERY_KEY, meta);
+    nullStatusClient.setQueryData(['scan-status'], null);
+    const nullHtml = await renderAppHeaderWithClient(nullStatusClient, '/');
+    expect(nullHtml).toContain(expectedDatasetExactDate);
+    expect(nullHtml).not.toContain('Sin cambios');
+
+    // 3. Con ["scan-status"] completed + noChanges: true y checkedAt más reciente: muestra la línea preservando la fecha real
+    const checkedIso = '2026-12-02T10:15:00Z';
+    const expectedCheckedDate = formatDateTimeEs(checkedIso);
+    const noChangesStatus: ScanStatusPayload = {
+      schemaVersion: 2,
+      state: 'completed',
+      scanId: 'scan-header-no-changes',
+      trigger: 'workflow_dispatch',
+      recordNovedades: true,
+      part: '1/2',
+      phase: 'frecuencias',
+      startedAt: '2026-12-02T10:14:00Z',
+      updatedAt: checkedIso,
+      checkedAt: checkedIso,
+      censusBoxesVisited: 196,
+      estimatedCensusBoxes: 196,
+      discoveredAntennas: 61203,
+      scannedAntennas: 61203,
+      totalAntennas: 61203,
+      percent: 100,
+      scanMode: 'rapido',
+      noChanges: true,
+      completedDatasetUpdatedAt: meta.antenas.updatedAt,
+    };
+    const checkedClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    checkedClient.setQueryData(DATASET_META_QUERY_KEY, meta);
+    checkedClient.setQueryData(['scan-status'], noChangesStatus);
+    const checkedHtml = await renderAppHeaderWithClient(
+      checkedClient,
+      '/novedades',
+    );
+    expect(checkedHtml).toContain(expectedDatasetExactDate);
+    expect(checkedHtml).toContain(
+      `Sin cambios · Comprobado ${expectedCheckedDate}`,
+    );
+    const copyBlockMatch = checkedHtml.match(
+      /<div class="sections-dataset-copy">([\s\S]*?)<\/div>/,
+    );
+    expect(copyBlockMatch?.[1]).toContain(expectedDatasetExactDate);
+    expect(copyBlockMatch?.[1]).toContain(
+      `Sin cambios · Comprobado ${expectedCheckedDate}`,
+    );
+
+    // 4. Fallback a updatedAt cuando checkedAt viene omitido
+    const fallbackIso = '2026-12-02T11:45:00Z';
+    const fallbackClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    fallbackClient.setQueryData(DATASET_META_QUERY_KEY, meta);
+    fallbackClient.setQueryData(['scan-status'], {
+      ...noChangesStatus,
+      checkedAt: undefined,
+      updatedAt: fallbackIso,
+    });
+    const fallbackHtml = await renderAppHeaderWithClient(
+      fallbackClient,
+      '/eliminaciones',
+    );
+    expect(fallbackHtml).toContain(
+      `Sin cambios · Comprobado ${formatDateTimeEs(fallbackIso)}`,
+    );
+
+    // 5. No muestra "Sin cambios" si checkedAt <= antenas.updatedAt, si noChanges: false, o si state !== 'completed'
+    for (const ignoredStatus of [
+      {
+        ...noChangesStatus,
+        checkedAt: '2026-12-01T23:24:46Z',
+        updatedAt: '2026-12-01T23:24:46Z',
+      },
+      {
+        ...noChangesStatus,
+        checkedAt: '2026-12-01T20:00:00Z',
+        updatedAt: '2026-12-01T20:00:00Z',
+      },
+      {
+        ...noChangesStatus,
+        noChanges: false,
+      },
+      {
+        ...noChangesStatus,
+        state: 'running' as const,
+      },
+    ]) {
+      const qc = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      qc.setQueryData(DATASET_META_QUERY_KEY, meta);
+      qc.setQueryData(['scan-status'], ignoredStatus);
+      const html = await renderAppHeaderWithClient(qc, '/cnmc');
+      expect(html).not.toContain('Sin cambios');
+    }
+
+    // 6. Guardia estática: AppHeader.tsx conserva 0 imports de useScanProgress y usa lectura pasiva
+    const appHeaderSrc = await readDiskTextFile(
+      '../components/ui/AppHeader.tsx',
+    );
+    expect(appHeaderSrc).not.toMatch(/useScanProgress/);
+    expect(appHeaderSrc).toContain(
+      "const SCAN_STATUS_QUERY_KEY = ['scan-status'] as const;",
+    );
+    expect(appHeaderSrc).toContain(
+      'usePassiveQueryData<ScanStatusPayload | null>(',
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+

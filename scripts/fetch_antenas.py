@@ -25,6 +25,7 @@ import base64
 from collections import deque
 import concurrent.futures
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import functools
 import gzip
 import html as html_lib
@@ -55,22 +56,30 @@ _ORIGINAL_URLOPEN = urllib.request.urlopen
 ENDPOINT_URL = "https://geoportal.minetur.gob.es/VCTEL/infoantenasGeoJSON.do"
 DETAIL_ENDPOINT_URL = "https://geoportal.minetur.gob.es/VCTEL/detalleEstacion.do"
 PORTAL_SOURCE_URL = "https://geoportal.minetur.gob.es/VCTEL/vcne.do"
+ANTENAS_SCHEMA_VERSION = 2
 SERVER_FEATURE_CAP = 1000
 DEFAULT_ZOOM = 7
-DEFAULT_DELAY_SECONDS = 0.02
-DEFAULT_BAND_WORKERS = 16
-DEFAULT_MAX_BAND_RPS = 75.0
+DEFAULT_DELAY_SECONDS = 0.0
+DEFAULT_BAND_WORKERS = 24
+DEFAULT_MAX_BAND_RPS = 90.0
+DEFAULT_MAX_CENSUS_RPS = 25.0
+DEFAULT_AIMD_START_RPS = 22.0
+DEFAULT_AIMD_MIN_RPS = 20.0
 DEFAULT_CENSUS_WORKERS = 8
+DEFAULT_ESTIMATED_CENSUS_BOXES = 196
 LIVE_DELTA_CHUNK_CAPACITY = 2000
 MULTI_WORKER_CHECKPOINT_MIN_INTERVAL_S = 180.0
 DEFAULT_BAND_CHECKPOINT_EVERY = 50
 CONNECT_TIMEOUT_CAP_S = 10.0
-CONNECT_STAGGER_SECONDS = 0.05
+CONNECT_STAGGER_SECONDS = 0.30
+MAX_RETRY_AFTER_COOLDOWN_S = 60.0
 ADAPTIVE_LATENCY_HIGH_S = 1.2
 ADAPTIVE_LATENCY_RECOVER_S = 0.6
 ADAPTIVE_MAX_EXTRA_DELAY_S = 0.5
 SOFT_ANOMALY_WINDOW_S = 15.0
 SOFT_ANOMALY_BURST_THRESHOLD = 3
+MAX_CONSECUTIVE_BAND_FAILURES = 32
+ISOLATED_FAILED_GIDS_MAX = 20
 FAILED_GID_RECOVERY_MAX = 500
 EMPTY_VERIFICATION_MAX = 500
 EMPTY_VERIFICATION_CONFIRMATIONS = 2
@@ -616,11 +625,64 @@ def is_outside_spain_conservative(bbox: BBox) -> bool:
     return False
 
 
+# Rutas quadtree deterministas `(root_idx, quadtree_path)` correspondientes a las 43
+# subdivisiones densas del censo nacional (Run #188 / 61.203 estaciones -> 69.590 features):
+# expanden las 67 celdas base mediante `subdivide_bbox` + `is_outside_spain_conservative`
+# en exactamente 196 celdas hoja con 0 estaciones sin cubrir y subdivisión dinámica activa.
+PRESUBDIVIDED_CENSUS_PATHS: tuple[tuple[int, str], ...] = (
+    (0, ""),
+    (2, ""),
+    (4, ""),
+    (4, "3"),
+    (5, ""),
+    (8, ""),
+    (13, ""),
+    (16, ""),
+    (20, ""),
+    (21, ""),
+    (23, ""),
+    (24, ""),
+    (25, ""),
+    (25, "0"),
+    (25, "01"),
+    (25, "03"),
+    (25, "030"),
+    (25, "0301"),
+    (29, ""),
+    (30, ""),
+    (30, "0"),
+    (30, "00"),
+    (30, "002"),
+    (30, "003"),
+    (30, "0030"),
+    (32, ""),
+    (41, ""),
+    (41, "0"),
+    (41, "1"),
+    (41, "10"),
+    (41, "100"),
+    (46, ""),
+    (47, ""),
+    (49, ""),
+    (50, ""),
+    (50, "0"),
+    (53, ""),
+    (54, ""),
+    (54, "3"),
+    (55, ""),
+    (64, ""),
+    (65, ""),
+    (65, "2"),
+)
+
+
 def build_initial_grid(region: str = "all") -> list[BBox]:
     """
     Construye la lista ordenada de celdas iniciales de noroeste (NW) a sureste (SE).
     - `sample`: 2 celdas representativas (Madrid centro y Barcelona centro) para tests rápidos.
-    - `all`: Península, Islas Baleares, Ceuta y Melilla + Islas Canarias.
+    - `all`: Península, Islas Baleares, Ceuta y Melilla + Islas Canarias pre-subdivididas
+      determinísticamente en 196 hojas (manteniendo subdivisión dinámica si cualquier hoja
+      alcanza >= 1000 estaciones).
     """
     if region == "sample":
         return [
@@ -631,7 +693,7 @@ def build_initial_grid(region: str = "all") -> list[BBox]:
     if region != "all":
         raise ValueError(f"Región no soportada: {region!r}")
 
-    boxes: list[BBox] = []
+    base_boxes: list[BBox] = []
 
     # 1) Península, Islas Baleares, Ceuta, Melilla, Chafarinas y Alborán (NW -> SE)
     pen_lon_min, pen_lon_max, pen_cols = -9.45, 4.45, 10
@@ -647,7 +709,7 @@ def build_initial_grid(region: str = "all") -> list[BBox]:
             max_lon = round(pen_lon_min + (col + 1) * dlon, 6)
             candidate: BBox = (min_lon, min_lat, max_lon, max_lat)
             if not is_outside_spain_conservative(candidate):
-                boxes.append(candidate)
+                base_boxes.append(candidate)
 
     # 2) Islas Canarias (NW -> SE): El Hierro/La Palma -> Lanzarote/La Graciosa
     can_lon_min, can_lon_max, can_cols = -18.25, -13.30, 4
@@ -656,7 +718,22 @@ def build_initial_grid(region: str = "all") -> list[BBox]:
     for col in range(can_cols):
         min_lon = round(can_lon_min + col * can_dlon, 6)
         max_lon = round(can_lon_min + (col + 1) * can_dlon, 6)
-        boxes.append((min_lon, can_lat_min, max_lon, can_lat_max))
+        base_boxes.append((min_lon, can_lat_min, max_lon, can_lat_max))
+
+    split_paths = set(PRESUBDIVIDED_CENSUS_PATHS)
+    boxes: list[BBox] = []
+
+    def _expand_presubdivided(root_idx: int, bbox: BBox, path: str) -> None:
+        if is_outside_spain_conservative(bbox):
+            return
+        if (root_idx, path) in split_paths:
+            for q_idx, child_bbox in enumerate(subdivide_bbox(bbox)):
+                _expand_presubdivided(root_idx, child_bbox, f"{path}{q_idx}")
+        else:
+            boxes.append(bbox)
+
+    for root_idx, root_bbox in enumerate(base_boxes):
+        _expand_presubdivided(root_idx, root_bbox, "")
 
     return boxes
 
@@ -813,10 +890,48 @@ _STALE_KEEPALIVE_ERRORS = (
 )
 
 
+def _parse_retry_after_seconds(
+    header_value: str | None,
+    *,
+    now_fn: Callable[[], datetime] | None = None,
+) -> float | None:
+    """
+    Parsea una cabecera HTTP `Retry-After` en segundos (entero/flotante) o fecha
+    HTTP RFC 7231 (p. ej. `Wed, 21 Oct 2015 07:28:00 GMT`) normalizada a UTC.
+    Devuelve `None` si la cabecera está vacía o no es parseable.
+    """
+    raw = str(header_value or "").strip()
+    if not raw:
+        return None
+    try:
+        numeric = float(raw)
+        if math.isfinite(numeric):
+            return max(0.0, numeric)
+        return None
+    except ValueError:
+        pass
+    try:
+        parsed_dt = parsedate_to_datetime(raw)
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return None
+    if parsed_dt is None:
+        return None
+    if parsed_dt.tzinfo is None:
+        parsed_dt = parsed_dt.replace(tzinfo=timezone.utc)
+    else:
+        parsed_dt = parsed_dt.astimezone(timezone.utc)
+    now_dt = now_fn() if now_fn is not None else datetime.now(timezone.utc)
+    if now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=timezone.utc)
+    else:
+        now_dt = now_dt.astimezone(timezone.utc)
+    return max(0.0, (parsed_dt - now_dt).total_seconds())
+
+
 class _ThreadLocalKeepAliveClient:
     """
     Cliente HTTP/1.1 persistente (`Connection: keep-alive` + reutilización TLS y sesión
-    `JSESSIONID` por hilo + ramp-up escalonado y autorregulación adaptativa) construido
+    `JSESSIONID` por hilo + ramp-up escalonado y autorregulación adaptativa AIMD) construido
     exclusivamente con la librería estándar de Python.
     Delega automáticamente en `urllib.request.urlopen` cuando los tests unitarios lo parchean.
     """
@@ -825,6 +940,10 @@ class _ThreadLocalKeepAliveClient:
         self,
         *,
         connect_stagger_seconds: float = CONNECT_STAGGER_SECONDS,
+        aimd_enabled: bool = False,
+        aimd_start_rps: float = DEFAULT_AIMD_START_RPS,
+        aimd_min_rps: float = DEFAULT_AIMD_MIN_RPS,
+        aimd_max_rps: float = DEFAULT_MAX_BAND_RPS,
     ) -> None:
         self._tls = threading.local()
         self._lock = threading.Lock()
@@ -841,6 +960,33 @@ class _ThreadLocalKeepAliveClient:
         self._adaptive_delay_s: float = 0.0
         self._clean_streak: int = 0
         self._soft_anomaly_ts: deque[float] = deque()
+
+        max_rps_clean = max(0.0, float(aimd_max_rps))
+        min_rps_clean = (
+            min(max_rps_clean, max(1.0, float(aimd_min_rps)))
+            if max_rps_clean > 0.0
+            else 0.0
+        )
+        start_rps_clean = (
+            min(max_rps_clean, max(min_rps_clean, float(aimd_start_rps)))
+            if max_rps_clean > 0.0
+            else 0.0
+        )
+        self._aimd_enabled: bool = bool(aimd_enabled) and max_rps_clean > 0.0
+        self._aimd_start_rps: float = start_rps_clean
+        self._aimd_min_rps: float = min_rps_clean
+        self._aimd_max_rps: float = max_rps_clean
+        self._effective_ceiling_rps: float = max_rps_clean
+        self._current_rps: float = start_rps_clean
+        self._baseline_ewma_s: float | None = None
+        self._baseline_samples: int = 0
+        self._clean_window_reqs: int = 0
+        self._high_latency_streak: int = 0
+        self._hold_windows_remaining: int = 0
+        self._timeout_ts: deque[float] = deque()
+        self.aimd_peak_rps: float = start_rps_clean
+        self.aimd_min_rps_seen: float = start_rps_clean
+        self.aimd_throttle_events: int = 0
 
     def _get_ssl_context(self) -> ssl.SSLContext:
         with self._lock:
@@ -999,6 +1145,43 @@ class _ThreadLocalKeepAliveClient:
     def get_adaptive_delay(self) -> float:
         return self._adaptive_delay_s
 
+    def get_current_rps(self) -> float:
+        with self._lock:
+            return self._current_rps
+
+    def get_aimd_stats(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "aimdEnabled": self._aimd_enabled,
+                "aimdStartRps": round(self._aimd_start_rps, 2),
+                "aimdPeakRps": round(self.aimd_peak_rps, 2),
+                "aimdMinRps": round(self.aimd_min_rps_seen, 2),
+                "aimdFinalRps": round(self._current_rps, 2),
+                "aimdEffectiveCeilingRps": round(self._effective_ceiling_rps, 2),
+                "aimdThrottleEvents": int(self.aimd_throttle_events),
+            }
+
+    def _apply_aimd_md_locked(
+        self,
+        factor: float,
+        *,
+        hold_windows: int = 0,
+    ) -> None:
+        if not self._aimd_enabled:
+            return
+        next_rps = max(self._aimd_min_rps, self._current_rps * factor)
+        if self._effective_ceiling_rps > 0.0:
+            next_rps = min(next_rps, self._effective_ceiling_rps)
+            next_rps = max(self._aimd_min_rps, next_rps)
+        self._current_rps = next_rps
+        if self._current_rps < self.aimd_min_rps_seen:
+            self.aimd_min_rps_seen = self._current_rps
+        self._clean_window_reqs = 0
+        self._high_latency_streak = 0
+        if hold_windows > self._hold_windows_remaining:
+            self._hold_windows_remaining = hold_windows
+        self.aimd_throttle_events += 1
+
     def pace_global_rate(
         self,
         max_rps: float,
@@ -1008,7 +1191,17 @@ class _ThreadLocalKeepAliveClient:
         """Limita de forma global el caudal agregado entre hilos para no saturar MINETUR."""
         if max_rps <= 0.0:
             return
-        min_interval = 1.0 / float(max_rps)
+        if self._aimd_enabled:
+            with self._lock:
+                cur_rps = self._current_rps
+            effective_rps = (
+                min(float(max_rps), cur_rps) if cur_rps > 0.0 else float(max_rps)
+            )
+        else:
+            effective_rps = float(max_rps)
+        if effective_rps <= 0.0:
+            return
+        min_interval = 1.0 / effective_rps
         with self._rate_gate_lock:
             now = clock_fn()
             wait_s = self._next_global_req_ts - now
@@ -1051,35 +1244,115 @@ class _ThreadLocalKeepAliveClient:
                     )
                     self._clean_streak = 0
 
+            if self._aimd_enabled:
+                if self._baseline_ewma_s is None:
+                    self._baseline_samples += 1
+                    if self._baseline_samples >= 100:
+                        self._baseline_ewma_s = max(0.15, self._ewma_latency_s)
+
+                is_high_latency = (self._ewma_latency_s > ADAPTIVE_LATENCY_HIGH_S) or (
+                    self._baseline_ewma_s is not None
+                    and self._ewma_latency_s > max(0.75, 2.2 * self._baseline_ewma_s)
+                )
+                if is_high_latency:
+                    self._high_latency_streak += 1
+                    self._clean_window_reqs = 0
+                    if self._high_latency_streak >= 50:
+                        self._apply_aimd_md_locked(0.85, hold_windows=0)
+                else:
+                    self._high_latency_streak = 0
+                    is_low_latency = (
+                        self._ewma_latency_s < ADAPTIVE_LATENCY_RECOVER_S
+                        and (
+                            self._baseline_ewma_s is None
+                            or self._ewma_latency_s < 1.8 * self._baseline_ewma_s
+                        )
+                    )
+                    if is_low_latency:
+                        self._clean_window_reqs += 1
+                        if self._clean_window_reqs >= 200:
+                            self._clean_window_reqs = 0
+                            if self._hold_windows_remaining > 0:
+                                self._hold_windows_remaining -= 1
+                            else:
+                                self._current_rps = min(
+                                    self._effective_ceiling_rps,
+                                    self._current_rps + 2.5,
+                                )
+                                if self._current_rps > self.aimd_peak_rps:
+                                    self.aimd_peak_rps = self._current_rps
+
     def _record_congestion_event(
         self,
         *,
         bump_delay_s: float,
         cooldown_s: float = 0.0,
         clock_fn: Callable[[], float] = time.monotonic,
+        is_timeout: bool = False,
     ) -> None:
+        now = clock_fn()
         cooldown_target = 0.0
         with self._lock:
-            self._adaptive_delay_s = min(
-                ADAPTIVE_MAX_EXTRA_DELAY_S,
-                max(bump_delay_s, (self._adaptive_delay_s * 1.5) + bump_delay_s),
-            )
             self._clean_streak = 0
+            if is_timeout:
+                cutoff = now - SOFT_ANOMALY_WINDOW_S
+                while self._timeout_ts and self._timeout_ts[0] < cutoff:
+                    self._timeout_ts.popleft()
+                self._timeout_ts.append(now)
+                timeout_burst = len(self._timeout_ts) >= 2
+                if self._aimd_enabled:
+                    if timeout_burst:
+                        self._apply_aimd_md_locked(0.70, hold_windows=2)
+                        self._adaptive_delay_s = min(
+                            ADAPTIVE_MAX_EXTRA_DELAY_S,
+                            max(bump_delay_s, (self._adaptive_delay_s * 1.5) + bump_delay_s),
+                        )
+                    else:
+                        # Timeout aislado: MD suave (x0.85) sin disparar _adaptive_delay_s a 0.5s
+                        self._apply_aimd_md_locked(0.85, hold_windows=0)
+                        self._adaptive_delay_s = min(
+                            0.10,
+                            self._adaptive_delay_s + min(0.03, max(0.0, bump_delay_s)),
+                        )
+                else:
+                    self._adaptive_delay_s = min(
+                        ADAPTIVE_MAX_EXTRA_DELAY_S,
+                        max(bump_delay_s, (self._adaptive_delay_s * 1.5) + bump_delay_s),
+                    )
+            else:
+                self._adaptive_delay_s = min(
+                    ADAPTIVE_MAX_EXTRA_DELAY_S,
+                    max(bump_delay_s, (self._adaptive_delay_s * 1.5) + bump_delay_s),
+                )
+                if self._aimd_enabled:
+                    self._apply_aimd_md_locked(0.85, hold_windows=0)
+
             if cooldown_s > 0.0:
                 clamped = max(0.5, min(15.0, float(cooldown_s)))
-                target_ts = clock_fn() + clamped
+                target_ts = now + clamped
                 if target_ts > self._cooldown_until:
                     self._cooldown_until = target_ts
                     cooldown_target = target_ts
         if cooldown_target > 0.0:
             self._align_rate_gate_to_cooldown(cooldown_target)
 
+    def record_timeout_event(
+        self,
+        clock_fn: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._record_congestion_event(
+            bump_delay_s=0.03,
+            cooldown_s=1.0,
+            clock_fn=clock_fn,
+            is_timeout=True,
+        )
+
     def record_throttle_signal(
         self,
         wait_seconds: float,
         clock_fn: Callable[[], float] = time.monotonic,
     ) -> None:
-        clamped = max(0.5, min(15.0, float(wait_seconds)))
+        clamped = max(0.5, min(MAX_RETRY_AFTER_COOLDOWN_S, float(wait_seconds)))
         target_ts = clock_fn() + clamped
         cooldown_target = 0.0
         with self._lock:
@@ -1091,6 +1364,8 @@ class _ThreadLocalKeepAliveClient:
                 max(0.05, (self._adaptive_delay_s * 1.5) + 0.03),
             )
             self._clean_streak = 0
+            if self._aimd_enabled:
+                self._apply_aimd_md_locked(0.70, hold_windows=2)
         if cooldown_target > 0.0:
             self._align_rate_gate_to_cooldown(cooldown_target)
 
@@ -1115,6 +1390,13 @@ class _ThreadLocalKeepAliveClient:
                 max(0.05, (self._adaptive_delay_s * 1.5) + 0.04),
             )
             self._clean_streak = 0
+            if self._aimd_enabled and recent_count >= 2:
+                if self._current_rps > 75.0:
+                    ratcheted = max(70.0, self._current_rps * 0.85)
+                    self._effective_ceiling_rps = min(
+                        self._effective_ceiling_rps, ratcheted
+                    )
+                self._apply_aimd_md_locked(0.70, hold_windows=2)
             burst_active = recent_count >= SOFT_ANOMALY_BURST_THRESHOLD
             if burst_active:
                 cooldown_s = min(
@@ -1279,6 +1561,7 @@ class _ThreadLocalKeepAliveClient:
                         bump_delay_s=0.03,
                         cooldown_s=1.0,
                         clock_fn=clock_fn,
+                        is_timeout=True,
                     )
                 raise
 
@@ -1297,12 +1580,8 @@ class _ThreadLocalKeepAliveClient:
                 if resp.status in (429, 503):
                     self.discard_tls_session()
                     retry_after_hdr = (resp.getheader("Retry-After") or "").strip()
-                    wait_s = 2.0
-                    if retry_after_hdr:
-                        try:
-                            wait_s = float(retry_after_hdr)
-                        except ValueError:
-                            wait_s = 2.0
+                    parsed_wait = _parse_retry_after_seconds(retry_after_hdr)
+                    wait_s = parsed_wait if parsed_wait is not None else 2.0
                     self.record_throttle_signal(wait_s, clock_fn=clock_fn)
                 elif resp.status in (500, 502, 504):
                     self.discard_tls_session()
@@ -1396,6 +1675,7 @@ class InfoantenasCrawler:
         checkpoint_every: int = 20,
         timeout_seconds: float = 30.0,
         workers: int = 1,
+        max_census_rps: float | None = None,
         prior_index: dict[str, Any] | None = None,
         record_novedades: bool = False,
         live_stream: LiveDeltaStreamWriter | None = None,
@@ -1412,6 +1692,12 @@ class InfoantenasCrawler:
         self.checkpoint_every = max(1, int(checkpoint_every))
         self.timeout_seconds = float(timeout_seconds)
         self.workers = max(1, int(workers))
+        if max_census_rps is None:
+            self.max_census_rps = (
+                DEFAULT_MAX_CENSUS_RPS if fetch_fn is None else 0.0
+            )
+        else:
+            self.max_census_rps = max(0.0, float(max_census_rps))
         self._prior_index = prior_index
         self._record_novedades = bool(record_novedades)
         self._live_stream = live_stream
@@ -1431,6 +1717,7 @@ class InfoantenasCrawler:
         self.requests_count: int = 0
         self.grid_boxes_visited: int = 0
         self.subdivided_boxes: int = 0
+        self.depth_capped_boxes: int = 0
         self.prior_elapsed_seconds: float = 0.0
         self._last_request_ts: float | None = None
         self._unsaved_requests: int = 0
@@ -1498,6 +1785,7 @@ class InfoantenasCrawler:
             self.requests_count = int(stats.get("requestsCount", 0))
             self.grid_boxes_visited = int(stats.get("gridBoxesVisited", 0))
             self.subdivided_boxes = int(stats.get("subdividedBoxes", 0))
+            self.depth_capped_boxes = int(stats.get("cappedAtMaxDepthBoxes", 0))
             self.prior_elapsed_seconds = float(stats.get("durationSeconds", 0.0))
             logging.info(
                 "Checkpoint cargado desde %s: %d estaciones únicas, %d peticiones previas.",
@@ -1521,6 +1809,7 @@ class InfoantenasCrawler:
                 "requestsCount": self.requests_count,
                 "gridBoxesVisited": self.grid_boxes_visited,
                 "subdividedBoxes": self.subdivided_boxes,
+                "cappedAtMaxDepthBoxes": self.depth_capped_boxes,
                 "durationSeconds": round(self.prior_elapsed_seconds + current_run_elapsed, 2),
             },
             "completedLeafBoxes": sorted(self.completed_leaf_boxes),
@@ -1536,6 +1825,10 @@ class InfoantenasCrawler:
 
     def _wait_rate_limit(self) -> None:
         self._http_client.wait_if_cooled_down(self._clock, self._sleep)
+        if self.max_census_rps > 0.0:
+            self._http_client.pace_global_rate(
+                self.max_census_rps, self._clock, self._sleep
+            )
         if self._last_request_ts is not None and self.delay_seconds > 0:
             elapsed = self._clock() - self._last_request_ts
             remaining = self.delay_seconds - elapsed
@@ -1560,6 +1853,10 @@ class InfoantenasCrawler:
             remaining = self.delay_seconds - elapsed
             if remaining > 0:
                 self._sleep(remaining)
+        if self.max_census_rps > 0.0:
+            self._http_client.pace_global_rate(
+                self.max_census_rps, self._clock, self._sleep
+            )
 
     def _http_fetch_bbox(self, bbox: BBox, *, parallel_mode: bool = False) -> list[dict[str, Any]]:
         url = build_bbox_url(bbox, zoom=self.zoom)
@@ -1616,7 +1913,7 @@ class InfoantenasCrawler:
                         self._worker_tls.last_done_ts = now_ts
                     else:
                         self._last_request_ts = now_ts
-                    return decode_infoantenas_payload(raw_bytes)
+                    return decode_infoantenas_payload_strict(raw_bytes)
                 except (
                     urllib.error.HTTPError,
                     urllib.error.URLError,
@@ -1626,6 +1923,7 @@ class InfoantenasCrawler:
                     OSError,
                     UnicodeDecodeError,
                     json.JSONDecodeError,
+                    ValueError,
                 ) as exc:
                     now_ts = self._clock()
                     if parallel_mode:
@@ -1633,6 +1931,9 @@ class InfoantenasCrawler:
                         self._worker_tls.last_done_ts = now_ts
                     else:
                         self._last_request_ts = now_ts
+                    if isinstance(exc, (ValueError, UnicodeDecodeError)):
+                        self._http_client.discard_tls_session()
+                        self._http_client.record_soft_anomaly(clock_fn=self._clock)
                     last_err = exc
 
             if isinstance(last_err, urllib.error.HTTPError) and last_err.code in (
@@ -1835,6 +2136,20 @@ class InfoantenasCrawler:
                 self.subdivided_boxes += 1
             for child_bbox in subdivide_bbox(bbox):
                 self._crawl_bbox_recursive(child_bbox, depth + 1, run_start_ts)
+        elif count >= SERVER_FEATURE_CAP and not can_subdivide:
+            self.depth_capped_boxes += 1
+            logging.warning(
+                "Celda censal alcanzó el tope del servidor (%d >= %d) sin poder subdividir más "
+                "(depth=%d/%d, span=%.6f°x%.6f°, min_span=%.6f°): bbox=%s",
+                count,
+                SERVER_FEATURE_CAP,
+                depth,
+                MAX_SUBDIVISION_DEPTH,
+                bbox[2] - bbox[0],
+                bbox[3] - bbox[1],
+                self.min_span_deg,
+                key,
+            )
 
         self.completed_leaf_boxes.add(key)
 
@@ -1941,6 +2256,20 @@ class InfoantenasCrawler:
                                 child_bbox, depth + 1, prioritize_front=True
                             )
                     else:
+                        if count >= SERVER_FEATURE_CAP:
+                            self.depth_capped_boxes += 1
+                            logging.warning(
+                                "Celda censal alcanzó el tope del servidor (%d >= %d) sin poder subdividir más "
+                                "(depth=%d/%d, span=%.6f°x%.6f°, min_span=%.6f°): bbox=%s",
+                                count,
+                                SERVER_FEATURE_CAP,
+                                depth,
+                                MAX_SUBDIVISION_DEPTH,
+                                bbox[2] - bbox[0],
+                                bbox[3] - bbox[1],
+                                self.min_span_deg,
+                                key,
+                            )
                         self.completed_leaf_boxes.add(key)
 
                 while pending_queue and len(in_flight) < max_in_flight:
@@ -1985,12 +2314,13 @@ class InfoantenasCrawler:
 
         initial_boxes = build_initial_grid(region=region)
         logging.info(
-            "Iniciando crawl región=%r con %d celdas raíz (zoom=%d, workers=%d, delay=%.3fs)...",
+            "Iniciando crawl región=%r con %d celdas raíz (zoom=%d, workers=%d, delay=%.3fs, max_rps=%.1f)...",
             region,
             len(initial_boxes),
             self.zoom,
             self.workers,
             self.delay_seconds,
+            self.max_census_rps,
         )
 
         run_start_ts = self._clock()
@@ -2019,6 +2349,7 @@ class InfoantenasCrawler:
             "durationSeconds": total_duration,
             "gridBoxesVisited": self.grid_boxes_visited,
             "subdividedBoxes": self.subdivided_boxes,
+            "cappedAtMaxDepthBoxes": self.depth_capped_boxes,
             "zoomParam": self.zoom,
             "delaySeconds": self.delay_seconds,
             "isPartialSeed": region != "all",
@@ -2420,9 +2751,13 @@ def fuse_vodafone_duplicates(
         if merged_gids:
             merged_rec["mergedGids"] = merged_gids
 
-        if all(isinstance(m.get("bandas"), list) for m in sorted_members):
+        hydrated_members = [hydrate_record_rf_fields(m) for m in sorted_members]
+        if any(m.get("_forceBandRescan") for m in sorted_members):
+            merged_rec["_forceBandRescan"] = True
+
+        if all(isinstance(m.get("bandas"), list) for m in hydrated_members):
             combined_freqs: list[str] = []
-            for member in sorted_members:
+            for member in hydrated_members:
                 for freq_item in member.get("frecuencias") or []:
                     if isinstance(freq_item, str):
                         combined_freqs.append(freq_item)
@@ -2430,7 +2765,7 @@ def fuse_vodafone_duplicates(
             if not bandas_u:
                 extra_bands = {
                     str(b).strip()
-                    for member in sorted_members
+                    for member in hydrated_members
                     for b in (member.get("bandas") or [])
                     if str(b).strip()
                 }
@@ -2441,19 +2776,19 @@ def fuse_vodafone_duplicates(
             merged_rec.pop("bandas", None)
             merged_rec.pop("frecuencias", None)
 
-        if all(isinstance(m.get("concesiones"), list) for m in sorted_members):
+        if all(isinstance(m.get("concesiones"), list) for m in hydrated_members):
             combined_concs: list[dict[str, Any]] = []
-            for member in sorted_members:
+            for member in hydrated_members:
                 for conc_item in member.get("concesiones") or []:
                     if isinstance(conc_item, dict):
                         combined_concs.append(conc_item)
             merged_rec["concesiones"] = summarize_concessions(combined_concs)
             if all(
                 isinstance(m.get("bandsScannedAt"), str) and m.get("bandsScannedAt")
-                for m in sorted_members
+                for m in hydrated_members
             ):
                 merged_rec["bandsScannedAt"] = min(
-                    _normalize_iso_utc(str(m["bandsScannedAt"])) for m in sorted_members
+                    _normalize_iso_utc(str(m["bandsScannedAt"])) for m in hydrated_members
                 )
             else:
                 merged_rec.pop("bandsScannedAt", None)
@@ -2695,16 +3030,20 @@ def fuse_xfera_into_orange(
         else:
             merged_rec.pop("mergedGids", None)
 
-        if all(isinstance(m.get("bandas"), list) for m in sorted_members):
+        hydrated_members = [hydrate_record_rf_fields(m) for m in sorted_members]
+        if any(m.get("_forceBandRescan") for m in sorted_members):
+            merged_rec["_forceBandRescan"] = True
+
+        if all(isinstance(m.get("bandas"), list) for m in hydrated_members):
             combined_freqs: list[str] = []
-            for member in sorted_members:
+            for member in hydrated_members:
                 for freq_item in member.get("frecuencias") or []:
                     if isinstance(freq_item, str):
                         combined_freqs.append(freq_item)
             bandas_from_freqs, freqs_u = summarize_frequency_ranges(combined_freqs)
             extra_bands = {
                 str(b).strip()
-                for member in sorted_members
+                for member in hydrated_members
                 for b in (member.get("bandas") or [])
                 if str(b).strip()
             }
@@ -2716,9 +3055,9 @@ def fuse_xfera_into_orange(
             merged_rec.pop("bandas", None)
             merged_rec.pop("frecuencias", None)
 
-        if all(isinstance(m.get("concesiones"), list) for m in sorted_members):
+        if all(isinstance(m.get("concesiones"), list) for m in hydrated_members):
             combined_concs: list[dict[str, Any]] = []
-            for member in sorted_members:
+            for member in hydrated_members:
                 for conc_item in member.get("concesiones") or []:
                     if isinstance(conc_item, dict):
                         combined_concs.append(conc_item)
@@ -2728,18 +3067,18 @@ def fuse_xfera_into_orange(
 
         has_all_bands = isinstance(merged_rec.get("bandas"), list)
         has_partial_concs = any(
-            isinstance(m.get("concesiones"), list) for m in sorted_members
+            isinstance(m.get("concesiones"), list) for m in hydrated_members
         ) and not isinstance(merged_rec.get("concesiones"), list)
         if (
             has_all_bands
             and not has_partial_concs
             and all(
                 isinstance(m.get("bandsScannedAt"), str) and m.get("bandsScannedAt")
-                for m in sorted_members
+                for m in hydrated_members
             )
         ):
             merged_rec["bandsScannedAt"] = min(
-                _normalize_iso_utc(str(m["bandsScannedAt"])) for m in sorted_members
+                _normalize_iso_utc(str(m["bandsScannedAt"])) for m in hydrated_members
             )
         else:
             merged_rec.pop("bandsScannedAt", None)
@@ -3111,16 +3450,20 @@ def fuse_same_operator_exact_coords(
         else:
             merged_rec.pop("mergedGids", None)
 
-        if all(isinstance(m.get("bandas"), list) for m in sorted_members):
+        hydrated_members = [hydrate_record_rf_fields(m) for m in sorted_members]
+        if any(m.get("_forceBandRescan") for m in sorted_members):
+            merged_rec["_forceBandRescan"] = True
+
+        if all(isinstance(m.get("bandas"), list) for m in hydrated_members):
             combined_freqs: list[str] = []
-            for member in sorted_members:
+            for member in hydrated_members:
                 for freq_item in member.get("frecuencias") or []:
                     if isinstance(freq_item, str):
                         combined_freqs.append(freq_item)
             bandas_from_freqs, freqs_u = summarize_frequency_ranges(combined_freqs)
             extra_bands = {
                 str(b).strip()
-                for member in sorted_members
+                for member in hydrated_members
                 for b in (member.get("bandas") or [])
                 if str(b).strip()
             }
@@ -3132,9 +3475,9 @@ def fuse_same_operator_exact_coords(
             merged_rec.pop("bandas", None)
             merged_rec.pop("frecuencias", None)
 
-        if all(isinstance(m.get("concesiones"), list) for m in sorted_members):
+        if all(isinstance(m.get("concesiones"), list) for m in hydrated_members):
             combined_concs: list[dict[str, Any]] = []
-            for member in sorted_members:
+            for member in hydrated_members:
                 for conc_item in member.get("concesiones") or []:
                     if isinstance(conc_item, dict):
                         combined_concs.append(conc_item)
@@ -3144,18 +3487,18 @@ def fuse_same_operator_exact_coords(
 
         has_all_bands = isinstance(merged_rec.get("bandas"), list)
         has_partial_concs = any(
-            isinstance(m.get("concesiones"), list) for m in sorted_members
+            isinstance(m.get("concesiones"), list) for m in hydrated_members
         ) and not isinstance(merged_rec.get("concesiones"), list)
         if (
             has_all_bands
             and not has_partial_concs
             and all(
                 isinstance(m.get("bandsScannedAt"), str) and m.get("bandsScannedAt")
-                for m in sorted_members
+                for m in hydrated_members
             )
         ):
             merged_rec["bandsScannedAt"] = min(
-                _normalize_iso_utc(str(m["bandsScannedAt"])) for m in sorted_members
+                _normalize_iso_utc(str(m["bandsScannedAt"])) for m in hydrated_members
             )
         else:
             merged_rec.pop("bandsScannedAt", None)
@@ -3441,16 +3784,20 @@ def fuse_same_operator_nearby(
         else:
             merged_rec.pop("mergedGids", None)
 
-        if all(isinstance(m.get("bandas"), list) for m in sorted_members):
+        hydrated_members = [hydrate_record_rf_fields(m) for m in sorted_members]
+        if any(m.get("_forceBandRescan") for m in sorted_members):
+            merged_rec["_forceBandRescan"] = True
+
+        if all(isinstance(m.get("bandas"), list) for m in hydrated_members):
             combined_freqs: list[str] = []
-            for member in sorted_members:
+            for member in hydrated_members:
                 for freq_item in member.get("frecuencias") or []:
                     if isinstance(freq_item, str):
                         combined_freqs.append(freq_item)
             bandas_from_freqs, freqs_u = summarize_frequency_ranges(combined_freqs)
             extra_bands = {
                 str(b).strip()
-                for member in sorted_members
+                for member in hydrated_members
                 for b in (member.get("bandas") or [])
                 if str(b).strip()
             }
@@ -3462,9 +3809,9 @@ def fuse_same_operator_nearby(
             merged_rec.pop("bandas", None)
             merged_rec.pop("frecuencias", None)
 
-        if all(isinstance(m.get("concesiones"), list) for m in sorted_members):
+        if all(isinstance(m.get("concesiones"), list) for m in hydrated_members):
             combined_concs: list[dict[str, Any]] = []
-            for member in sorted_members:
+            for member in hydrated_members:
                 for conc_item in member.get("concesiones") or []:
                     if isinstance(conc_item, dict):
                         combined_concs.append(conc_item)
@@ -3474,18 +3821,18 @@ def fuse_same_operator_nearby(
 
         has_all_bands = isinstance(merged_rec.get("bandas"), list)
         has_partial_concs = any(
-            isinstance(m.get("concesiones"), list) for m in sorted_members
+            isinstance(m.get("concesiones"), list) for m in hydrated_members
         ) and not isinstance(merged_rec.get("concesiones"), list)
         if (
             has_all_bands
             and not has_partial_concs
             and all(
                 isinstance(m.get("bandsScannedAt"), str) and m.get("bandsScannedAt")
-                for m in sorted_members
+                for m in hydrated_members
             )
         ):
             merged_rec["bandsScannedAt"] = min(
-                _normalize_iso_utc(str(m["bandsScannedAt"])) for m in sorted_members
+                _normalize_iso_utc(str(m["bandsScannedAt"])) for m in hydrated_members
             )
         else:
             merged_rec.pop("bandsScannedAt", None)
@@ -4151,9 +4498,152 @@ def get_record_gids(rec: dict[str, Any]) -> list[str]:
     return ordered
 
 
+_V2_STRIPPED_KEYS: frozenset[str] = frozenset(
+    {"bandas", "frecuencias", "bandsScannedAt"}
+)
+
+
+def _has_populated_rf(rec: dict[str, Any]) -> bool:
+    """Devuelve True si el registro ya fue escaneado (esquema v2 `concesiones` o v1 `bandas`)."""
+    return isinstance(rec.get("concesiones"), list) or isinstance(rec.get("bandas"), list)
+
+
+def hydrate_record_rf_fields(rec: dict[str, Any]) -> dict[str, Any]:
+    """
+    Hidrata en memoria `bandas` y `frecuencias` desde `concesiones` (copy-on-write)
+    para registros en esquema v2. Preserva `concesiones: [] -> bandas: [], frecuencias: []`
+    y preserva la ausencia de campos RF en estaciones nunca escaneadas.
+    """
+    concs = rec.get("concesiones")
+    if not isinstance(concs, list):
+        return rec
+    has_bandas = isinstance(rec.get("bandas"), list)
+    has_freqs = isinstance(rec.get("frecuencias"), list)
+    if has_bandas and has_freqs:
+        return rec
+    freq_strings = [
+        c["freq"]
+        for c in concs
+        if isinstance(c, dict) and isinstance(c.get("freq"), str) and c["freq"].strip()
+    ]
+    bandas_derived, freqs_derived = summarize_frequency_ranges(freq_strings)
+    hydrated = dict(rec)
+    if not has_bandas:
+        hydrated["bandas"] = bandas_derived
+    if not has_freqs:
+        hydrated["frecuencias"] = freqs_derived
+    return hydrated
+
+
+def hydrate_dataset_records(dataset: dict[str, Any]) -> dict[str, Any]:
+    """Hidrata `dataset['antenas']` en memoria para compatibilidad transparente v1/v2."""
+    if not isinstance(dataset, dict):
+        return dataset
+    antenas = dataset.get("antenas")
+    if isinstance(antenas, list):
+        dataset["antenas"] = [
+            hydrate_record_rf_fields(r) if isinstance(r, dict) else r
+            for r in antenas
+        ]
+    return dataset
+
+
+def strip_record_for_v2(rec: dict[str, Any]) -> dict[str, Any]:
+    """Devuelve una copia superficial sin `bandas`, `frecuencias`, `bandsScannedAt` ni claves `_`-prefijadas."""
+    return {
+        k: v
+        for k, v in rec.items()
+        if k not in _V2_STRIPPED_KEYS and not k.startswith("_")
+    }
+
+
+def serialize_dataset_for_v2(dataset: dict[str, Any]) -> dict[str, Any]:
+    """Construye una vista superficial v2 lista para serializar sin mutar `dataset` en memoria."""
+    out: dict[str, Any] = {"schemaVersion": ANTENAS_SCHEMA_VERSION}
+    for k, v in dataset.items():
+        if k == "schemaVersion":
+            continue
+        if k == "antenas" and isinstance(v, list):
+            out["antenas"] = [
+                strip_record_for_v2(r) if isinstance(r, dict) else r
+                for r in v
+            ]
+        else:
+            out[k] = v
+    return out
+
+
+def _record_semantic_tuple(rec: dict[str, Any]) -> tuple[Any, ...]:
+    raw_merged = rec.get("mergedGids")
+    merged_tuple = (
+        tuple(str(g) for g in raw_merged)
+        if isinstance(raw_merged, list) and raw_merged
+        else ()
+    )
+    raw_concs = rec.get("concesiones")
+    if isinstance(raw_concs, list):
+        concs_tuple: tuple[tuple[str, str], ...] | None = tuple(
+            (str(c.get("ref") or ""), str(c.get("freq") or ""))
+            for c in raw_concs
+            if isinstance(c, dict)
+        )
+    else:
+        concs_tuple = None
+    return (
+        str(rec.get("id") or ""),
+        str(rec.get("gid") or ""),
+        str(rec.get("op") or ""),
+        str(rec.get("opRaw") or ""),
+        rec.get("lat"),
+        rec.get("lon"),
+        str(rec.get("dir") or ""),
+        str(rec.get("mun") or ""),
+        str(rec.get("prov") or ""),
+        merged_tuple,
+        concs_tuple,
+    )
+
+
+def _dataset_semantic_signature(ds: dict[str, Any]) -> tuple[Any, ...]:
+    antenas = ds.get("antenas")
+    rec_sigs = (
+        tuple(_record_semantic_tuple(r) for r in antenas if isinstance(r, dict))
+        if isinstance(antenas, list)
+        else ()
+    )
+    operators_sig = json.dumps(ds.get("operators"), sort_keys=True, ensure_ascii=False)
+    provinces_sig = json.dumps(ds.get("provinces"), sort_keys=True, ensure_ascii=False)
+    return (
+        ds.get("total"),
+        operators_sig,
+        provinces_sig,
+        rec_sigs,
+    )
+
+
+def datasets_semantically_equal(
+    prev_ds: dict[str, Any] | None,
+    cur_ds: dict[str, Any],
+) -> bool:
+    """
+    Determina si `cur_ds` es semánticamente idéntico a `prev_ds`, ignorando campos
+    volátiles (`updatedAt`, `crawlStats.*`, `bandsScannedAt`).
+    Devuelve `False` si `prev_ds` es `None` o no tiene `schemaVersion == 2`,
+    garantizando la migración inicial `v1 -> v2`.
+    """
+    if not isinstance(prev_ds, dict) or not isinstance(cur_ds, dict):
+        return False
+    if (
+        type(prev_ds.get("schemaVersion")) is not int
+        or prev_ds.get("schemaVersion") != ANTENAS_SCHEMA_VERSION
+    ):
+        return False
+    return _dataset_semantic_signature(prev_ds) == _dataset_semantic_signature(cur_ds)
+
+
 def count_bands_populated(records: list[dict[str, Any]]) -> int:
-    """Cuenta cuántas antenas disponen ya del campo `bandas` sincronizado."""
-    return sum(1 for r in records if isinstance(r.get("bandas"), list))
+    """Cuenta cuántas antenas disponen ya de concesiones o bandas RF sincronizadas."""
+    return sum(1 for r in records if _has_populated_rf(r))
 
 
 def _needs_xfera_fusion(raw_list: list[dict[str, Any]]) -> bool:
@@ -4232,6 +4722,7 @@ def _load_records_from_preserve_source(
 
     if not raw_list:
         return []
+    raw_list = [hydrate_record_rf_fields(r) for r in raw_list]
     if _needs_xfera_fusion(raw_list):
         result, _ = fuse_xfera_into_orange(raw_list)
     else:
@@ -4554,7 +5045,7 @@ def preserve_bands_in_records(
         by_id = {}
         by_op_gid = {}
         for old_rec in prior_records:
-            if not isinstance(old_rec.get("bandas"), list):
+            if not _has_populated_rf(old_rec):
                 continue
             old_id = str(old_rec.get("id") or "").strip()
             old_op = str(old_rec.get("op") or "").strip()
@@ -4577,23 +5068,32 @@ def preserve_bands_in_records(
 
     restored = 0
     for rec in records:
-        if isinstance(rec.get("bandas"), list):
-            rec["bandas"] = normalize_band_labels(rec["bandas"])
+        if _has_populated_rf(rec):
+            if not isinstance(rec.get("bandas"), list) or not isinstance(
+                rec.get("frecuencias"), list
+            ):
+                rec_h = hydrate_record_rf_fields(rec)
+                if isinstance(rec_h.get("bandas"), list):
+                    rec["bandas"] = normalize_band_labels(rec_h["bandas"])
+                if isinstance(rec_h.get("frecuencias"), list):
+                    rec["frecuencias"] = list(rec_h["frecuencias"])
+            else:
+                rec["bandas"] = normalize_band_labels(rec["bandas"])
             continue
         rec_id = str(rec.get("id") or "").strip()
         rec_op = str(rec.get("op") or "").strip()
         cand = by_id.get(rec_id)
-        if cand is not None and not isinstance(cand.get("bandas"), list):
+        if cand is not None and not _has_populated_rf(cand):
             cand = None
         if cand is None and rec_op:
             for g in get_record_gids(rec):
                 c = by_op_gid.get((rec_op, g))
-                if c is not None and isinstance(c.get("bandas"), list):
+                if c is not None and _has_populated_rf(c):
                     cand = c
                     break
                 if all_by_op_gid is not None:
                     for alt in all_by_op_gid.get((rec_op, g), ()):
-                        if isinstance(alt.get("bandas"), list):
+                        if _has_populated_rf(alt):
                             cand = alt
                             break
                     if cand is not None:
@@ -4616,20 +5116,26 @@ def preserve_bands_in_records(
         ):
             continue
 
-        rec["bandas"] = normalize_band_labels(cand["bandas"])
-        rec["frecuencias"] = list(cand.get("frecuencias") or [])
-        if isinstance(cand.get("concesiones"), list):
+        cand_h = hydrate_record_rf_fields(cand)
+        rec["bandas"] = normalize_band_labels(cand_h.get("bandas") or [])
+        rec["frecuencias"] = list(cand_h.get("frecuencias") or [])
+        if isinstance(cand_h.get("concesiones"), list):
             rec["concesiones"] = [
-                dict(c) for c in cand["concesiones"] if isinstance(c, dict)
+                dict(c) for c in cand_h["concesiones"] if isinstance(c, dict)
             ]
         # Si desapareció algún GID fusionado (`new_gids < old_gids`), omitir `bandsScannedAt`
-        # para forzar re-escaneo y eliminar las concesiones del sub-emplazamiento desaparecido.
-        if (
+        # y marcar `_forceBandRescan=True` para forzar re-escaneo también en modo `rapido`
+        # y eliminar las concesiones del sub-emplazamiento desaparecido.
+        is_shrunk_merged = bool(new_gids and len(new_gids) < len(old_gids))
+        if is_shrunk_merged:
+            rec["_forceBandRescan"] = True
+            rec.pop("bandsScannedAt", None)
+        elif (
             (not new_gids or new_gids == old_gids)
-            and isinstance(cand.get("bandsScannedAt"), str)
-            and cand.get("bandsScannedAt")
+            and isinstance(cand_h.get("bandsScannedAt"), str)
+            and cand_h.get("bandsScannedAt")
         ):
-            rec["bandsScannedAt"] = cand["bandsScannedAt"]
+            rec["bandsScannedAt"] = cand_h["bandsScannedAt"]
         restored += 1
 
     return restored
@@ -6593,8 +7099,14 @@ class BandEnricher:
         timeout_seconds: float = 30.0,
         workers: int = 1,
         max_requests_per_second: float | None = None,
+        aimd_start_rps: float = DEFAULT_AIMD_START_RPS,
+        aimd_min_rps: float = DEFAULT_AIMD_MIN_RPS,
+        disable_aimd: bool = False,
         fail_fast: bool = False,
+        scan_mode: str | None = None,
         rescan_since: str | None = None,
+        scanned_at_by_id: dict[str, str] | None = None,
+        force_band_rescan_ids: set[str] | None = None,
         new_antenna_ids: set[str] | None = None,
         prior_index: dict[str, Any] | None = None,
         raw_records_by_op_gid: dict[tuple[str, str], dict[str, Any]] | None = None,
@@ -6621,16 +7133,28 @@ class BandEnricher:
         self.workers = max(1, int(workers))
         if max_requests_per_second is None:
             self.max_requests_per_second = (
-                DEFAULT_MAX_BAND_RPS
-                if (fetch_fn is None and self.delay_seconds > 0.0)
-                else 0.0
+                DEFAULT_MAX_BAND_RPS if fetch_fn is None else 0.0
             )
         else:
             self.max_requests_per_second = max(0.0, float(max_requests_per_second))
+        self.disable_aimd = bool(disable_aimd)
+        self.aimd_start_rps = max(1.0, float(aimd_start_rps))
+        self.aimd_min_rps = max(1.0, float(aimd_min_rps))
         self.fail_fast = bool(fail_fast)
+        self.scan_mode: str | None = (
+            scan_mode if scan_mode in ("rapido", "completo") else None
+        )
         self.rescan_since = (
             _normalize_iso_utc(rescan_since) if rescan_since else None
         )
+        self.scanned_at_by_id: dict[str, str] = {
+            str(k): _normalize_iso_utc(str(v))
+            for k, v in (scanned_at_by_id or {}).items()
+            if k and v
+        }
+        self.force_band_rescan_ids: set[str] = {
+            str(x) for x in (force_band_rescan_ids or ()) if x
+        }
         self.new_antenna_ids: set[str] = set(new_antenna_ids or ())
         self.prior_index = prior_index
         self._raw_records_by_op_gid = raw_records_by_op_gid
@@ -6644,14 +7168,25 @@ class BandEnricher:
         self._clock = clock_fn
         self._now_utc = now_utc_fn
 
-        self._http_client = _ThreadLocalKeepAliveClient()
+        aimd_active = (not self.disable_aimd) and (self.max_requests_per_second > 0.0)
+        self._http_client = _ThreadLocalKeepAliveClient(
+            aimd_enabled=aimd_active,
+            aimd_start_rps=self.aimd_start_rps,
+            aimd_min_rps=self.aimd_min_rps,
+            aimd_max_rps=self.max_requests_per_second,
+        )
         self._stats_lock = threading.Lock()
         self._worker_tls = threading.local()
 
         self.requests_count: int = 0
         self.failed_gids_count: int = 0
+        self.failed_gids: list[str] = []
+        self.stop_reason: str = "completed"
+        self.has_more: bool = False
+        self.remaining_pending_count: int = 0
         self.anomalous_responses_count: int = 0
         self.verified_empty_removals_count: int = 0
+        self.empty_html_status_counts: dict[str, int] = {}
         self.last_requests_per_second: float = 0.0
         self.last_scanned_antennas: int = 0
         self.last_total_antennas: int = 0
@@ -6661,6 +7196,7 @@ class BandEnricher:
         self._current_op_gids: set[tuple[str, str]] | None = None
         self._pending_movistar_n78_splits: dict[int, list[dict[str, Any]]] = {}
         self._pending_split_live_siblings: list[dict[str, Any]] = []
+        self._calm_verified_empty_gids: set[str] = set()
         self.discovered_eliminaciones: list[dict[str, Any]] = []
         self._seen_eliminacion_ids: set[str] = set()
         self._last_request_ts: float | None = None
@@ -6668,13 +7204,29 @@ class BandEnricher:
         self._last_saved_novedades_len: int = -1
         self._last_saved_eliminaciones_len: int = -1
 
+    def get_aimd_stats(self) -> dict[str, Any]:
+        return self._http_client.get_aimd_stats()
+
+    def _get_effective_bands_scanned_at(self, rec: dict[str, Any]) -> str:
+        rec_id = str(rec.get("id") or "").strip()
+        ts_ckpt = self.scanned_at_by_id.get(rec_id, "") if rec_id else ""
+        ts_rec = _normalize_iso_utc(str(rec.get("bandsScannedAt") or ""))
+        if ts_ckpt and ts_rec:
+            return max(ts_ckpt, ts_rec)
+        return ts_ckpt or ts_rec
+
     def _needs_band_scan(self, rec: dict[str, Any]) -> bool:
-        if not isinstance(rec.get("bandas"), list) or not isinstance(
-            rec.get("concesiones"), list
+        rec_id = str(rec.get("id") or "").strip()
+        if rec.get("_forceBandRescan") or (
+            rec_id and rec_id in self.force_band_rescan_ids
         ):
             return True
+        if not isinstance(rec.get("concesiones"), list):
+            return True
+        if self.scan_mode == "rapido":
+            return False
         if self.rescan_since:
-            scanned_at = _normalize_iso_utc(str(rec.get("bandsScannedAt") or ""))
+            scanned_at = self._get_effective_bands_scanned_at(rec)
             if not scanned_at or scanned_at < self.rescan_since:
                 return True
         return False
@@ -6687,13 +7239,14 @@ class BandEnricher:
         ):
             return (0, "")
         if any(
-            not isinstance(antenas[i].get("bandas"), list)
+            bool(antenas[i].get("_forceBandRescan"))
+            or (str(antenas[i].get("id") or "").strip() in self.force_band_rescan_ids)
             or not isinstance(antenas[i].get("concesiones"), list)
             for i in idxs
         ):
             return (1, "")
         oldest_scanned = min(
-            _normalize_iso_utc(str(antenas[i].get("bandsScannedAt") or ""))
+            self._get_effective_bands_scanned_at(antenas[i])
             for i in idxs
         )
         return (2, oldest_scanned)
@@ -6758,6 +7311,10 @@ class BandEnricher:
         entries, html_status = inspect_detalle_estacion_html(html)
         if html_status == "ok":
             return entries
+        with self._stats_lock:
+            self.empty_html_status_counts[html_status] = (
+                self.empty_html_status_counts.get(html_status, 0) + 1
+            )
 
         if html_status in (
             "empty_html",
@@ -6916,6 +7473,7 @@ class BandEnricher:
 
         with self._stats_lock:
             self.verified_empty_removals_count += 1
+        self._calm_verified_empty_gids.add(gid)
         logging.info(
             "Confirmada retirada real de todas las bandas en emplazamiento=%s (%d/%d verificaciones limpias).",
             gid,
@@ -6923,6 +7481,83 @@ class BandEnricher:
             needed,
         )
         return []
+
+    def _calm_reread_detalle(self, gid: str) -> list[dict[str, Any]]:
+        """
+        Realiza una relectura secuencial en calma (+1) con sesión TLS/JSESSIONID limpia
+        para confirmar una baja parcial de frecuencias o desaparición de un operador en
+        un emplazamiento compartido antes de mutar el dataset o emitir eliminaciones.
+        Lanza `RuntimeError` ante cualquier error HTTP/HTML o ráfaga activa de anomalías
+        para preservar intactas las bandas previas.
+        """
+        if self._http_client.has_recent_soft_anomaly_burst(clock_fn=self._clock):
+            raise RuntimeError(
+                f"Ráfaga reciente de anomalías activa; preservando bandas previas en emplazamiento={gid!r}"
+            )
+        if (
+            self.max_band_requests is not None
+            and self.requests_count >= self.max_band_requests
+        ):
+            raise RuntimeError(
+                f"Presupuesto de peticiones agotado antes de confirmar baja parcial en emplazamiento={gid!r}"
+            )
+
+        url = build_detalle_estacion_url(gid)
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (X11; Linux x86_64) WebDeAntenasSpainCrawler/1.0"
+            ),
+            "Accept": "text/html,application/xhtml+xml,*/*",
+        }
+
+        self._http_client.discard_tls_session()
+        self._wait_rate_limit()
+        with self._stats_lock:
+            self.requests_count += 1
+            self._unsaved_requests += 1
+
+        try:
+            if self._custom_fetch_fn is not None:
+                payload = self._custom_fetch_fn(gid)
+                self._last_request_ts = self._clock()
+                html = (
+                    decode_detalle_estacion_payload(payload)
+                    if isinstance(payload, (bytes, bytearray))
+                    else str(payload)
+                )
+            else:
+                raw_bytes = self._http_client.fetch_bytes(
+                    url,
+                    headers=headers,
+                    timeout=self.timeout_seconds,
+                    clock_fn=self._clock,
+                )
+                self._last_request_ts = self._clock()
+                html = decode_detalle_estacion_payload(raw_bytes)
+        except Exception as exc:
+            self._last_request_ts = self._clock()
+            self._http_client.discard_tls_session()
+            raise RuntimeError(
+                f"Error durante confirmación en calma (+1) de emplazamiento={gid!r}: {exc}"
+            ) from exc
+
+        entries, html_status = inspect_detalle_estacion_html(html)
+        if html_status == "ok":
+            return entries
+        if html_status in ("valid_table_empty_rows", "valid_table_no_standard_ranges"):
+            if self._http_client.has_recent_soft_anomaly_burst(clock_fn=self._clock):
+                raise RuntimeError(
+                    f"Ráfaga de anomalías durante confirmación en calma (+1) de emplazamiento={gid!r}"
+                )
+            return []
+
+        with self._stats_lock:
+            self.anomalous_responses_count += 1
+        self._http_client.discard_tls_session()
+        self._http_client.record_soft_anomaly(clock_fn=self._clock)
+        raise RuntimeError(
+            f"Respuesta anómala ({html_status}) durante confirmación en calma (+1) de emplazamiento={gid!r}"
+        )
 
     def _http_fetch_detalle(
         self,
@@ -7217,17 +7852,34 @@ class BandEnricher:
         batch_freq_elims: list[dict[str, Any]] | None = None,
         gids_by_idx: dict[int, list[str]] | None = None,
         remaining_by_gid: dict[str, int] | None = None,
+        allow_defer_drop_verify: bool = True,
+        pending_drop_verify_queue: list[tuple[int, list[str]]] | None = None,
+        deferred_drop_verify_indices: set[int] | None = None,
+        target_rec_indices: set[int] | None = None,
+        failed_gids: set[str] | None = None,
+        calm_drop_verifications_state: list[int] | None = None,
+        run_start_ts: float | None = None,
     ) -> tuple[int, int]:
         """
         Actualiza todas las antenas pendientes de `gid` cuyos GIDs asociados ya están en caché.
         Devuelve `(newly_populated_delta, populated_count_delta)` en O(1) y libera las entradas
         de `gid_entries_cache` ya consumidas por completo para mantener la RAM acotada.
+        Antes de mutar registros o expulsar caché, evalúa la confirmación en calma (+1) para
+        bajas parciales de frecuencias (Caso A) y pérdida de operador en GID compartido (Caso B).
         """
         newly_delta = 0
         populated_delta = 0
 
         for rec_idx in pending_by_gid.get(gid, ()):
+            if target_rec_indices is not None and rec_idx not in target_rec_indices:
+                continue
             if rec_idx in completed_pending_indices:
+                continue
+            if (
+                allow_defer_drop_verify
+                and deferred_drop_verify_indices is not None
+                and rec_idx in deferred_drop_verify_indices
+            ):
                 continue
             rec = antenas[rec_idx]
             rec_gids = (
@@ -7238,7 +7890,6 @@ class BandEnricher:
             if not all(g in gid_entries_cache for g in rec_gids):
                 continue
 
-            completed_pending_indices.add(rec_idx)
             matched_entries: list[dict[str, Any]] = []
             entries_by_gid: dict[str, list[dict[str, Any]]] = {}
             for rg in rec_gids:
@@ -7249,6 +7900,139 @@ class BandEnricher:
                 )
                 entries_by_gid[rg] = rg_entries
                 matched_entries.extend(rg_entries)
+
+            was_bandas_list = _has_populated_rf(rec)
+            had_prior_bands = was_bandas_list
+            rec_h = hydrate_record_rf_fields(rec) if was_bandas_list else rec
+            old_bandas = rec_h.get("bandas") if was_bandas_list else None
+            old_freqs = (
+                rec_h.get("frecuencias")
+                if isinstance(rec_h.get("frecuencias"), list)
+                else None
+            )
+            old_concs = (
+                rec_h.get("concesiones")
+                if isinstance(rec_h.get("concesiones"), list)
+                else None
+            )
+
+            if not had_prior_bands and self.prior_index is not None:
+                prior_rec = match_prior_antenna(rec, self.prior_index)
+                if prior_rec is not None and _has_populated_rf(prior_rec):
+                    prior_h = hydrate_record_rf_fields(prior_rec)
+                    had_prior_bands = True
+                    old_bandas = prior_h.get("bandas")
+                    old_freqs = (
+                        prior_h.get("frecuencias")
+                        if isinstance(prior_h.get("frecuencias"), list)
+                        else []
+                    )
+                    old_concs = (
+                        prior_h.get("concesiones")
+                        if isinstance(prior_h.get("concesiones"), list)
+                        else None
+                    )
+
+            had_prior_nonempty_rf = bool(old_concs) or bool(old_freqs) or bool(old_bandas)
+            rec_id_str = str(rec.get("id") or "").strip()
+            is_new_antenna = bool(self.new_antenna_ids and rec_id_str in self.new_antenna_ids)
+            already_calm_empty_verified = (
+                len(rec_gids) == 1
+                and rec_gids[0] in self._calm_verified_empty_gids
+                and len(matched_entries) == 0
+            )
+
+            # Confirmación en calma (+1 lectura, <2 s) evaluada ANTES de añadir `rec_idx` a
+            # `completed_pending_indices` y ANTES de decrementar `remaining_by_gid` / vaciar caché.
+            # Aplica tanto con `record_novedades=True` como `record_novedades=False`.
+            if (
+                allow_defer_drop_verify
+                and had_prior_nonempty_rf
+                and not is_new_antenna
+                and not already_calm_empty_verified
+            ):
+                needs_drop_confirm = False
+                if len(matched_entries) == 0:
+                    # Caso B: desaparición de un operador en GID compartido multi-operador
+                    # o vaciado en registro fusionado con RF previo no vacío.
+                    needs_drop_confirm = True
+                else:
+                    # Caso A: baja parcial de >= 1 concesión previa con html_status == "ok".
+                    prospective_elims = _diff_record_removed_frequencies(
+                        rec,
+                        matched_entries,
+                        fetched_iso=fetched_iso,
+                        new_antenna_ids=self.new_antenna_ids,
+                        prior_index=self.prior_index,
+                        current_op_gids=self._current_op_gids,
+                    )
+                    if prospective_elims:
+                        needs_drop_confirm = True
+
+                if needs_drop_confirm:
+                    if pending_drop_verify_queue is not None:
+                        if deferred_drop_verify_indices is not None:
+                            deferred_drop_verify_indices.add(rec_idx)
+                        pending_drop_verify_queue.append((rec_idx, list(rec_gids)))
+                        continue
+
+                    # Modo secuencial (workers == 1 u ola de recuperación): confirmar +1 en línea
+                    drop_count_so_far = (
+                        calm_drop_verifications_state[0]
+                        if calm_drop_verifications_state is not None
+                        else 0
+                    )
+                    budget_exhausted = (
+                        run_start_ts is not None
+                        and self._would_exceed_time_budget(run_start_ts, parallel_mode=False)
+                    ) or (
+                        self.max_band_requests is not None
+                        and self.requests_count >= self.max_band_requests
+                    )
+                    if drop_count_so_far >= EMPTY_VERIFICATION_MAX or budget_exhausted:
+                        if failed_gids is not None:
+                            for rg in rec_gids:
+                                if rg not in failed_gids:
+                                    failed_gids.add(rg)
+                                    self.failed_gids_count += 1
+                        continue
+                    if calm_drop_verifications_state is not None:
+                        calm_drop_verifications_state[0] += 1
+
+                    calm_failed = False
+                    refreshed_entries_map: dict[str, list[dict[str, Any]]] = {}
+                    for rg in rec_gids:
+                        try:
+                            refreshed_entries_map[rg] = self._calm_reread_detalle(rg)
+                        except RuntimeError as exc:
+                            logging.warning(
+                                "Confirmación en calma (+1) fallida en emplazamiento=%s (se preservan bandas previas): %s",
+                                rg,
+                                exc,
+                            )
+                            if failed_gids is not None and rg not in failed_gids:
+                                failed_gids.add(rg)
+                                self.failed_gids_count += 1
+                            calm_failed = True
+                            break
+                    if calm_failed:
+                        continue
+
+                    for rg, calm_entries in refreshed_entries_map.items():
+                        gid_entries_cache[rg] = calm_entries
+                    fetched_iso = _utc_now_iso(self._now_utc)
+                    matched_entries = []
+                    entries_by_gid = {}
+                    for rg in rec_gids:
+                        rg_entries = _extract_record_concessions_for_gid(
+                            rec,
+                            gid_entries_cache[rg],
+                            all_records_per_gid.get(rg, [rec]),
+                        )
+                        entries_by_gid[rg] = rg_entries
+                        matched_entries.extend(rg_entries)
+
+            completed_pending_indices.add(rec_idx)
             if remaining_by_gid is not None:
                 for rg in rec_gids:
                     rem = remaining_by_gid.get(rg, 0) - 1
@@ -7258,38 +8042,175 @@ class BandEnricher:
                     else:
                         remaining_by_gid[rg] = rem
 
-            was_bandas_list = isinstance(rec.get("bandas"), list)
-            had_prior_bands = was_bandas_list
-            old_bandas = rec.get("bandas") if was_bandas_list else None
-            old_freqs = (
-                rec.get("frecuencias")
-                if isinstance(rec.get("frecuencias"), list)
-                else None
-            )
-            old_concs = (
-                rec.get("concesiones")
-                if isinstance(rec.get("concesiones"), list)
-                else None
+            should_split_movistar_n78 = (
+                str(rec.get("op") or "").strip() == "movistar"
+                and len(rec_gids) >= 2
+                and sum(
+                    1
+                    for rg in rec_gids
+                    if _entries_have_n78(entries_by_gid.get(rg, []))
+                )
+                >= 2
             )
 
-            if not had_prior_bands and self.prior_index is not None:
-                prior_rec = match_prior_antenna(rec, self.prior_index)
-                if prior_rec is not None and isinstance(prior_rec.get("bandas"), list):
-                    had_prior_bands = True
-                    old_bandas = prior_rec.get("bandas")
-                    old_freqs = (
-                        prior_rec.get("frecuencias")
-                        if isinstance(prior_rec.get("frecuencias"), list)
-                        else []
-                    )
-                    old_concs = (
-                        prior_rec.get("concesiones")
-                        if isinstance(prior_rec.get("concesiones"), list)
+            if should_split_movistar_n78:
+                primary_gid = str(rec.get("gid") or "").strip()
+                ordered_gids = (
+                    [primary_gid] + [rg for rg in rec_gids if rg != primary_gid]
+                    if primary_gid in rec_gids
+                    else list(rec_gids)
+                )
+
+                combined_prior_concs: list[dict[str, Any]] | None = (
+                    list(old_concs) if isinstance(old_concs, list) else None
+                )
+                combined_prior_freqs: list[str] | None = (
+                    list(old_freqs) if isinstance(old_freqs, list) else None
+                )
+                if combined_prior_concs is None and self.prior_index is not None:
+                    all_by_op_gid = self.prior_index.get("all_by_op_gid") or {}
+                    acc_concs: list[dict[str, Any]] = []
+                    seen_prior_objs: set[int] = set()
+                    any_prior_conc = False
+                    for rg in ordered_gids:
+                        for cand in all_by_op_gid.get(("movistar", rg), ()):
+                            if id(cand) in seen_prior_objs:
+                                continue
+                            seen_prior_objs.add(id(cand))
+                            if isinstance(cand.get("concesiones"), list):
+                                any_prior_conc = True
+                                acc_concs.extend(
+                                    c for c in cand["concesiones"] if isinstance(c, dict)
+                                )
+                    if any_prior_conc:
+                        combined_prior_concs = acc_concs
+
+                split_records: list[dict[str, Any]] = []
+                new_freq_novs: list[dict[str, Any]] = []
+                new_freq_elims: list[dict[str, Any]] = []
+
+                for rg in ordered_gids:
+                    raw_meta = (
+                        self._raw_records_by_op_gid.get(("movistar", rg))
+                        if self._raw_records_by_op_gid is not None
                         else None
                     )
+                    if raw_meta is not None:
+                        member_rec = dict(raw_meta)
+                        member_rec.pop("mergedGids", None)
+                    else:
+                        member_rec = dict(rec)
+                        member_rec.pop("mergedGids", None)
+                        member_rec["gid"] = rg
+                        if rg != primary_gid:
+                            op_raw_label = str(
+                                rec.get("opRaw")
+                                or "TELEFONICA MOVILES ESPAÑA, S.A.U."
+                            ).strip()
+                            member_rec["id"] = f"{op_raw_label} - {rg}"
 
-            new_freq_novs: list[dict[str, Any]] = []
-            new_freq_elims: list[dict[str, Any]] = []
+                    rg_entries = entries_by_gid.get(rg, [])
+                    if self.record_novedades:
+                        member_diff_probe = dict(member_rec)
+                        if isinstance(combined_prior_concs, list):
+                            member_diff_probe["concesiones"] = combined_prior_concs
+                        else:
+                            member_diff_probe.pop("concesiones", None)
+                        if isinstance(combined_prior_freqs, list):
+                            member_diff_probe["frecuencias"] = combined_prior_freqs
+                        else:
+                            member_diff_probe.pop("frecuencias", None)
+                        eff_new_ids = (
+                            (self.new_antenna_ids | {str(member_rec.get("id") or "").strip()})
+                            if is_new_antenna
+                            else self.new_antenna_ids
+                        )
+                        member_novs = _diff_record_new_frequencies(
+                            member_diff_probe,
+                            rg_entries,
+                            fetched_iso=fetched_iso,
+                            new_antenna_ids=eff_new_ids,
+                            prior_index=self.prior_index,
+                        )
+                        for nov in member_novs:
+                            nov_id = nov["id"]
+                            if nov_id not in self._seen_novedad_ids:
+                                self._seen_novedad_ids.add(nov_id)
+                                self.discovered_novedades.append(nov)
+                            new_freq_novs.append(nov)
+
+                    rg_ranges = [
+                        (float(e["minMhz"]), float(e["maxMhz"]))
+                        for e in rg_entries
+                    ]
+                    rg_bandas, rg_freqs = summarize_frequency_ranges(rg_ranges)
+                    rg_concs = summarize_concessions(rg_entries)
+                    member_rec["bandas"] = rg_bandas
+                    member_rec["frecuencias"] = rg_freqs
+                    member_rec["concesiones"] = rg_concs
+                    member_rec["bandsScannedAt"] = fetched_iso
+                    member_rec.pop("_forceBandRescan", None)
+                    m_id = str(member_rec.get("id") or "").strip()
+                    if m_id:
+                        self.force_band_rescan_ids.discard(m_id)
+                        self.scanned_at_by_id[m_id] = fetched_iso
+                    split_records.append(member_rec)
+
+                if self.record_novedades:
+                    new_freq_elims = _diff_record_removed_frequencies(
+                        rec,
+                        matched_entries,
+                        fetched_iso=fetched_iso,
+                        new_antenna_ids=self.new_antenna_ids,
+                        prior_index=self.prior_index,
+                        current_op_gids=self._current_op_gids,
+                    )
+                    for elim in new_freq_elims:
+                        elim_id = elim["id"]
+                        if elim_id not in self._seen_eliminacion_ids:
+                            self._seen_eliminacion_ids.add(elim_id)
+                            self.discovered_eliminaciones.append(elim)
+
+                self._pending_movistar_n78_splits[rec_idx] = split_records
+                primary_split = split_records[0]
+                bandas_sorted = primary_split["bandas"]
+                freqs_sorted = primary_split["frecuencias"]
+                concs_sorted = primary_split["concesiones"]
+                rec.pop("mergedGids", None)
+                rec.pop("_forceBandRescan", None)
+                if not was_bandas_list:
+                    populated_delta += 1
+                rec["bandas"] = bandas_sorted
+                rec["frecuencias"] = freqs_sorted
+                rec["concesiones"] = concs_sorted
+                rec["bandsScannedAt"] = fetched_iso
+                rec_id_clean = str(rec.get("id") or "").strip()
+                if rec_id_clean:
+                    self.force_band_rescan_ids.discard(rec_id_clean)
+                    self.scanned_at_by_id[rec_id_clean] = fetched_iso
+                newly_delta += 1
+
+                if self._live_stream is not None:
+                    batch_patches.append(
+                        {
+                            "id": rec["id"],
+                            "gid": rec["gid"],
+                            "mergedGids": [],
+                            "bandas": bandas_sorted,
+                            "frecuencias": freqs_sorted,
+                            "concesiones": concs_sorted,
+                            "bandsScannedAt": fetched_iso,
+                        }
+                    )
+                    self._pending_split_live_siblings.extend(split_records[1:])
+                    if new_freq_novs:
+                        batch_freq_novs.extend(new_freq_novs)
+                    if new_freq_elims and batch_freq_elims is not None:
+                        batch_freq_elims.extend(new_freq_elims)
+                continue
+
+            new_freq_novs = []
+            new_freq_elims = []
             if self.record_novedades:
                 new_freq_novs = _diff_record_new_frequencies(
                     rec,
@@ -7318,90 +8239,6 @@ class BandEnricher:
                         self._seen_eliminacion_ids.add(elim_id)
                         self.discovered_eliminaciones.append(elim)
 
-            should_split_movistar_n78 = (
-                str(rec.get("op") or "").strip() == "movistar"
-                and len(rec_gids) >= 2
-                and sum(
-                    1
-                    for rg in rec_gids
-                    if _entries_have_n78(entries_by_gid.get(rg, []))
-                )
-                >= 2
-            )
-
-            if should_split_movistar_n78:
-                primary_gid = str(rec.get("gid") or "").strip()
-                ordered_gids = (
-                    [primary_gid] + [rg for rg in rec_gids if rg != primary_gid]
-                    if primary_gid in rec_gids
-                    else list(rec_gids)
-                )
-                split_records: list[dict[str, Any]] = []
-                for rg in ordered_gids:
-                    raw_meta = (
-                        self._raw_records_by_op_gid.get(("movistar", rg))
-                        if self._raw_records_by_op_gid is not None
-                        else None
-                    )
-                    if raw_meta is not None:
-                        member_rec = dict(raw_meta)
-                        member_rec.pop("mergedGids", None)
-                    else:
-                        member_rec = dict(rec)
-                        member_rec.pop("mergedGids", None)
-                        member_rec["gid"] = rg
-                        if rg != primary_gid:
-                            op_raw_label = str(
-                                rec.get("opRaw")
-                                or "TELEFONICA MOVILES ESPAÑA, S.A.U."
-                            ).strip()
-                            member_rec["id"] = f"{op_raw_label} - {rg}"
-                    rg_entries = entries_by_gid.get(rg, [])
-                    rg_ranges = [
-                        (float(e["minMhz"]), float(e["maxMhz"]))
-                        for e in rg_entries
-                    ]
-                    rg_bandas, rg_freqs = summarize_frequency_ranges(rg_ranges)
-                    rg_concs = summarize_concessions(rg_entries)
-                    member_rec["bandas"] = rg_bandas
-                    member_rec["frecuencias"] = rg_freqs
-                    member_rec["concesiones"] = rg_concs
-                    member_rec["bandsScannedAt"] = fetched_iso
-                    split_records.append(member_rec)
-
-                self._pending_movistar_n78_splits[rec_idx] = split_records
-                primary_split = split_records[0]
-                bandas_sorted = primary_split["bandas"]
-                freqs_sorted = primary_split["frecuencias"]
-                concs_sorted = primary_split["concesiones"]
-                rec.pop("mergedGids", None)
-                if not was_bandas_list:
-                    populated_delta += 1
-                rec["bandas"] = bandas_sorted
-                rec["frecuencias"] = freqs_sorted
-                rec["concesiones"] = concs_sorted
-                rec["bandsScannedAt"] = fetched_iso
-                newly_delta += 1
-
-                if self._live_stream is not None:
-                    batch_patches.append(
-                        {
-                            "id": rec["id"],
-                            "gid": rec["gid"],
-                            "mergedGids": [],
-                            "bandas": bandas_sorted,
-                            "frecuencias": freqs_sorted,
-                            "concesiones": concs_sorted,
-                            "bandsScannedAt": fetched_iso,
-                        }
-                    )
-                    self._pending_split_live_siblings.extend(split_records[1:])
-                    if new_freq_novs:
-                        batch_freq_novs.extend(new_freq_novs)
-                    if new_freq_elims and batch_freq_elims is not None:
-                        batch_freq_elims.extend(new_freq_elims)
-                continue
-
             combined_ranges = [
                 (float(e["minMhz"]), float(e["maxMhz"]))
                 for e in matched_entries
@@ -7415,6 +8252,11 @@ class BandEnricher:
             rec["frecuencias"] = freqs_sorted
             rec["concesiones"] = concs_sorted
             rec["bandsScannedAt"] = fetched_iso
+            rec.pop("_forceBandRescan", None)
+            rec_id_clean = str(rec.get("id") or "").strip()
+            if rec_id_clean:
+                self.force_band_rescan_ids.discard(rec_id_clean)
+                self.scanned_at_by_id[rec_id_clean] = fetched_iso
             newly_delta += 1
 
             if self._live_stream is not None:
@@ -7448,11 +8290,17 @@ class BandEnricher:
         return newly_delta, populated_delta
 
     def enrich_dataset(self, dataset: dict[str, Any]) -> dict[str, Any]:
+        hydrate_dataset_records(dataset)
         antenas: list[dict[str, Any]] = dataset.get("antenas") or []
         crawl_stats = dataset.setdefault("crawlStats", {})
         self.saved_final_checkpoint = False
+        self.stop_reason = "completed"
+        self.failed_gids = []
+        self.has_more = False
+        self.remaining_pending_count = 0
         self._pending_movistar_n78_splits = {}
         self._pending_split_live_siblings = []
+        self._calm_verified_empty_gids = set()
         self._current_op_gids = {
             (str(r.get("op") or "").strip(), g)
             for r in antenas
@@ -7468,8 +8316,11 @@ class BandEnricher:
         pending_indices: list[int] = []
         pending_by_gid: dict[str, list[int]] = {}
         for idx, rec in enumerate(antenas):
-            has_bandas = isinstance(rec.get("bandas"), list)
-            if has_bandas:
+            rec_id_str = str(rec.get("id") or "").strip()
+            if rec_id_str and rec_id_str in self.force_band_rescan_ids:
+                rec["_forceBandRescan"] = True
+            has_rf = _has_populated_rf(rec)
+            if has_rf:
                 populated_count += 1
             gids = get_record_gids(rec)
             for g in gids:
@@ -7481,20 +8332,26 @@ class BandEnricher:
                     rec_has_prior_rf = bool(prior_rec.get("concesiones")) or bool(
                         prior_rec.get("bandas")
                     )
-            if rec_has_prior_rf:
-                for g in gids:
-                    prior_nonempty_gids.add(g)
+            # Poblar prior_nonempty_gids ÚNICAMENTE desde registros de GID único (len(gids) == 1)
+            # para evitar contaminar sub-GIDs vacíos de registros multi-GID fusionados.
+            if rec_has_prior_rf and len(gids) == 1:
+                prior_nonempty_gids.add(gids[0])
             if not self._needs_band_scan(rec):
-                if has_bandas:
+                if isinstance(rec.get("bandas"), list):
                     rec["bandas"] = normalize_band_labels(rec["bandas"])
                 continue
             if not gids:
-                if not has_bandas:
+                if not has_rf:
                     populated_count += 1
+                zero_ts = _utc_now_iso(self._now_utc)
                 rec["bandas"] = []
                 rec["frecuencias"] = []
                 rec["concesiones"] = []
-                rec["bandsScannedAt"] = _utc_now_iso(self._now_utc)
+                rec["bandsScannedAt"] = zero_ts
+                rec.pop("_forceBandRescan", None)
+                if rec_id_str:
+                    self.force_band_rescan_ids.discard(rec_id_str)
+                    self.scanned_at_by_id[rec_id_str] = zero_ts
                 zero_gid_populated += 1
                 continue
             gids_by_idx[idx] = gids
@@ -7515,6 +8372,8 @@ class BandEnricher:
             self.last_scanned_antennas = total_antenas
             crawl_stats["bandsPopulatedCount"] = populated_count
             crawl_stats["bandRequestsCount"] = 0
+            crawl_stats["stopReason"] = "completed"
+            crawl_stats.pop("failedGids", None)
             if zero_gid_populated > 0:
                 self._save_dataset_checkpoint(
                     dataset, populated_count=populated_count, force_novedades=True
@@ -7538,7 +8397,13 @@ class BandEnricher:
         completed_pending_indices: set[int] = set()
         failed_gids: set[str] = set()
         pending_empty_verify_gids: set[str] = set()
+        pending_drop_verify_queue: list[tuple[int, list[str]]] = []
+        deferred_drop_verify_indices: set[int] = set()
+        calm_drop_verifications_state: list[int] = [0]
         consecutive_failures = 0
+        stopped_by_time_budget = False
+        stopped_by_request_limit = False
+        stopped_by_consecutive_failures = False
         newly_populated = zero_gid_populated
         run_start_ts = self._clock()
 
@@ -7553,12 +8418,13 @@ class BandEnricher:
             )
 
         logging.info(
-            "Iniciando enriquecimiento de bandas: %d antenas pendientes (%d unidades GID, workers=%d, delay=%.3fs, max_rps=%.1f)...",
+            "Iniciando enriquecimiento de bandas: %d antenas pendientes (%d unidades GID, workers=%d, delay=%.3fs, max_rps=%.1f, aimd=%s)...",
             len(pending_indices),
             len(units),
             self.workers,
             self.delay_seconds,
             self.max_requests_per_second,
+            not self.disable_aimd and self.max_requests_per_second > 0.0,
         )
 
         try:
@@ -7572,8 +8438,10 @@ class BandEnricher:
                         self.max_band_requests is not None
                         and self.requests_count >= self.max_band_requests
                     ):
+                        stopped_by_request_limit = True
                         break
                     if self._would_exceed_time_budget(run_start_ts):
+                        stopped_by_time_budget = True
                         break
 
                     unit_gids = units[unit_cursor]
@@ -7605,9 +8473,11 @@ class BandEnricher:
                             self.max_band_requests is not None
                             and self.requests_count >= self.max_band_requests
                         ):
+                            stopped_by_request_limit = True
                             stop_loop = True
                             break
                         if self._would_exceed_time_budget(run_start_ts):
+                            stopped_by_time_budget = True
                             stop_loop = True
                             break
 
@@ -7633,6 +8503,7 @@ class BandEnricher:
                                     "Se alcanzaron %d fallos consecutivos en detalleEstacion.do; deteniendo lote de forma segura.",
                                     consecutive_failures,
                                 )
+                                stopped_by_consecutive_failures = True
                                 stop_loop = True
                                 break
                             continue
@@ -7653,6 +8524,11 @@ class BandEnricher:
                             batch_freq_elims=batch_freq_elims,
                             gids_by_idx=gids_by_idx,
                             remaining_by_gid=remaining_by_gid,
+                            allow_defer_drop_verify=True,
+                            pending_drop_verify_queue=None,
+                            failed_gids=failed_gids,
+                            calm_drop_verifications_state=calm_drop_verifications_state,
+                            run_start_ts=run_start_ts,
                         )
                         newly_populated += n_delta
                         populated_count += p_delta
@@ -7709,8 +8585,10 @@ class BandEnricher:
                         needed = [g for g in unit_gids if g not in seen_ordered_gids]
                         remaining_slots = self.max_band_requests - len(ordered_gids)
                         if remaining_slots <= 0:
+                            stopped_by_request_limit = True
                             break
                         if len(needed) > remaining_slots:
+                            stopped_by_request_limit = True
                             continue
                         for g in needed:
                             seen_ordered_gids.add(g)
@@ -7722,7 +8600,7 @@ class BandEnricher:
                                 ordered_gids.append(g)
 
                 max_in_flight = max(1, self.workers * 4)
-                max_consecutive_failures = max(15, self.workers * 2)
+                max_consecutive_failures = MAX_CONSECUTIVE_BAND_FAILURES
                 gid_cursor = 0
                 submitted_count = 0
                 total_gids = len(ordered_gids)
@@ -7740,6 +8618,7 @@ class BandEnricher:
                     ] = {}
 
                     def _can_submit_next() -> bool:
+                        nonlocal stopped_by_request_limit, stopped_by_time_budget
                         if stop_submitting or gid_cursor >= total_gids:
                             return False
                         if len(in_flight) >= max_in_flight:
@@ -7748,10 +8627,12 @@ class BandEnricher:
                             with self._stats_lock:
                                 cur_reqs_snap = self.requests_count
                             if max(submitted_count, cur_reqs_snap) >= self.max_band_requests:
+                                stopped_by_request_limit = True
                                 return False
                         if self._would_exceed_time_budget(
                             run_start_ts, parallel_mode=True
                         ):
+                            stopped_by_time_budget = True
                             return False
                         return True
 
@@ -7803,6 +8684,7 @@ class BandEnricher:
                                         "Se alcanzaron %d fallos consecutivos en detalleEstacion.do; deteniendo lote de forma segura.",
                                         consecutive_failures,
                                     )
+                                    stopped_by_consecutive_failures = True
                                     stop_submitting = True
                                     for other_fut in list(in_flight):
                                         if other_fut.cancel():
@@ -7823,6 +8705,9 @@ class BandEnricher:
                                 batch_freq_elims=batch_freq_elims,
                                 gids_by_idx=gids_by_idx,
                                 remaining_by_gid=remaining_by_gid,
+                                allow_defer_drop_verify=True,
+                                pending_drop_verify_queue=pending_drop_verify_queue,
+                                deferred_drop_verify_indices=deferred_drop_verify_indices,
                             )
                             newly_populated += n_delta
                             populated_count += p_delta
@@ -7897,6 +8782,7 @@ class BandEnricher:
 
                 # Verificación secuencial en calma para estaciones cuya tabla técnica quedó vacía
                 failed_empty_verify_gids: set[str] = set()
+                calm_pause_done = False
                 if pending_empty_verify_gids:
                     if len(pending_empty_verify_gids) > EMPTY_VERIFICATION_MAX:
                         logging.warning(
@@ -7906,8 +8792,9 @@ class BandEnricher:
                         )
                         for egid in pending_empty_verify_gids:
                             failed_empty_verify_gids.add(egid)
-                            failed_gids.add(egid)
-                            self.failed_gids_count += 1
+                            if egid not in failed_gids:
+                                failed_gids.add(egid)
+                                self.failed_gids_count += 1
                     elif (
                         not stop_submitting
                         and not self.fail_fast
@@ -7941,6 +8828,7 @@ class BandEnricher:
                                 self._sleep(sleep_burst)
                         elif self._sleep is time.sleep:
                             self._sleep(1.5)
+                        calm_pause_done = True
                         ver_patches: list[dict[str, Any]] = []
                         ver_novs: list[dict[str, Any]] = []
                         ver_elims: list[dict[str, Any]] = []
@@ -7949,16 +8837,18 @@ class BandEnricher:
                                 run_start_ts, parallel_mode=True
                             ):
                                 failed_empty_verify_gids.add(egid)
-                                failed_gids.add(egid)
-                                self.failed_gids_count += 1
+                                if egid not in failed_gids:
+                                    failed_gids.add(egid)
+                                    self.failed_gids_count += 1
                                 continue
                             if (
                                 self.max_band_requests is not None
                                 and self.requests_count >= self.max_band_requests
                             ):
                                 failed_empty_verify_gids.add(egid)
-                                failed_gids.add(egid)
-                                self.failed_gids_count += 1
+                                if egid not in failed_gids:
+                                    failed_gids.add(egid)
+                                    self.failed_gids_count += 1
                                 continue
                             try:
                                 entries = self._verify_genuine_empty_detalle(egid)
@@ -7978,13 +8868,15 @@ class BandEnricher:
                                     batch_freq_elims=ver_elims,
                                     gids_by_idx=gids_by_idx,
                                     remaining_by_gid=remaining_by_gid,
+                                    allow_defer_drop_verify=False,
                                 )
                                 newly_populated += n_delta
                                 populated_count += p_delta
                             except RuntimeError as exc:
                                 failed_empty_verify_gids.add(egid)
-                                failed_gids.add(egid)
-                                self.failed_gids_count += 1
+                                if egid not in failed_gids:
+                                    failed_gids.add(egid)
+                                    self.failed_gids_count += 1
                                 logging.warning(
                                     "No se confirmó vaciado en emplazamiento=%s (se preservan bandas previas): %s",
                                     egid,
@@ -7999,11 +8891,147 @@ class BandEnricher:
                     else:
                         for egid in pending_empty_verify_gids:
                             failed_empty_verify_gids.add(egid)
-                            failed_gids.add(egid)
-                            self.failed_gids_count += 1
+                            if egid not in failed_gids:
+                                failed_gids.add(egid)
+                                self.failed_gids_count += 1
+
+                # Confirmación secuencial en calma (+1 lectura, <2 s) para bajas parciales de
+                # frecuencias (Caso A) y pérdida de operador en GID compartido (Caso B).
+                failed_drop_verify_gids: set[str] = set()
+                if pending_drop_verify_queue:
+                    if len(pending_drop_verify_queue) > EMPTY_VERIFICATION_MAX:
+                        logging.warning(
+                            "Se detectaron %d estaciones con bajas parciales/pérdida de operador (> límite seguro %d); omitiendo bajas masivas para proteger datos previos.",
+                            len(pending_drop_verify_queue),
+                            EMPTY_VERIFICATION_MAX,
+                        )
+                        for _rec_idx, rec_gids in pending_drop_verify_queue:
+                            for rg in rec_gids:
+                                failed_drop_verify_gids.add(rg)
+                                if rg not in failed_gids:
+                                    failed_gids.add(rg)
+                                    self.failed_gids_count += 1
+                    elif (
+                        not stop_submitting
+                        and not self.fail_fast
+                        and not self._would_exceed_time_budget(
+                            run_start_ts, parallel_mode=True
+                        )
+                        and (
+                            self.max_band_requests is None
+                            or self.requests_count < self.max_band_requests
+                        )
+                    ):
+                        logging.info(
+                            "Confirmando en calma (+1) %d estaciones con posible baja parcial o pérdida de operador...",
+                            len(pending_drop_verify_queue),
+                        )
+                        burst_wait_s = (
+                            self._http_client.seconds_until_soft_anomaly_burst_clears(
+                                clock_fn=self._clock
+                            )
+                        )
+                        if burst_wait_s > 0.0:
+                            sleep_burst = burst_wait_s + 0.5
+                            if not self._would_exceed_time_budget(
+                                run_start_ts - sleep_burst, parallel_mode=True
+                            ):
+                                logging.info(
+                                    "Esperando %.1fs a que expire la ventana de anomalías antes de confirmar bajas parciales...",
+                                    sleep_burst,
+                                )
+                                self._sleep(sleep_burst)
+                        elif not calm_pause_done and self._sleep is time.sleep:
+                            self._sleep(1.0)
+                        drop_patches: list[dict[str, Any]] = []
+                        drop_novs: list[dict[str, Any]] = []
+                        drop_elims: list[dict[str, Any]] = []
+                        calm_reread_cache: dict[str, list[dict[str, Any]]] = {}
+                        calm_reread_failed: set[str] = set()
+
+                        for rec_idx, rec_gids in pending_drop_verify_queue:
+                            if rec_idx in completed_pending_indices:
+                                continue
+                            if self._would_exceed_time_budget(
+                                run_start_ts, parallel_mode=True
+                            ) or (
+                                self.max_band_requests is not None
+                                and self.requests_count >= self.max_band_requests
+                            ):
+                                for rg in rec_gids:
+                                    failed_drop_verify_gids.add(rg)
+                                    if rg not in failed_gids:
+                                        failed_gids.add(rg)
+                                        self.failed_gids_count += 1
+                                continue
+
+                            rec_reread_ok = True
+                            for rg in rec_gids:
+                                if rg in calm_reread_failed:
+                                    rec_reread_ok = False
+                                    break
+                                if rg in calm_reread_cache:
+                                    continue
+                                try:
+                                    calm_reread_cache[rg] = self._calm_reread_detalle(rg)
+                                except RuntimeError as exc:
+                                    calm_reread_failed.add(rg)
+                                    failed_drop_verify_gids.add(rg)
+                                    if rg not in failed_gids:
+                                        failed_gids.add(rg)
+                                        self.failed_gids_count += 1
+                                    logging.warning(
+                                        "No se confirmó baja parcial en emplazamiento=%s (se preservan bandas previas): %s",
+                                        rg,
+                                        exc,
+                                    )
+                                    rec_reread_ok = False
+                                    break
+
+                            if not rec_reread_ok:
+                                continue
+
+                            for rg in rec_gids:
+                                gid_entries_cache[rg] = calm_reread_cache[rg]
+                            deferred_drop_verify_indices.discard(rec_idx)
+                            fetched_iso = _utc_now_iso(self._now_utc)
+                            n_delta, p_delta = self._apply_completed_gid(
+                                rec_gids[0],
+                                fetched_iso,
+                                antenas=antenas,
+                                pending_by_gid=pending_by_gid,
+                                completed_pending_indices=completed_pending_indices,
+                                gid_entries_cache=gid_entries_cache,
+                                all_records_per_gid=all_records_per_gid,
+                                batch_patches=drop_patches,
+                                batch_freq_novs=drop_novs,
+                                batch_freq_elims=drop_elims,
+                                gids_by_idx=gids_by_idx,
+                                remaining_by_gid=remaining_by_gid,
+                                allow_defer_drop_verify=False,
+                                target_rec_indices={rec_idx},
+                            )
+                            newly_populated += n_delta
+                            populated_count += p_delta
+
+                        if self._live_stream is not None and (
+                            drop_patches or drop_novs or drop_elims
+                        ):
+                            self._live_stream.record_band_updates(
+                                drop_patches, drop_novs, drop_elims
+                            )
+                    else:
+                        for _rec_idx, rec_gids in pending_drop_verify_queue:
+                            for rg in rec_gids:
+                                failed_drop_verify_gids.add(rg)
+                                if rg not in failed_gids:
+                                    failed_gids.add(rg)
+                                    self.failed_gids_count += 1
 
                 # Ola suave de recuperación secuencial para fallos puntuales de red (evita lanzar Parte 2/2 por pocos GIDs)
-                transient_failed_gids = failed_gids - failed_empty_verify_gids
+                transient_failed_gids = (
+                    failed_gids - failed_empty_verify_gids - failed_drop_verify_gids
+                )
                 if (
                     transient_failed_gids
                     and not stop_submitting
@@ -8059,6 +9087,11 @@ class BandEnricher:
                                 batch_freq_elims=rec_elims,
                                 gids_by_idx=gids_by_idx,
                                 remaining_by_gid=remaining_by_gid,
+                                allow_defer_drop_verify=True,
+                                pending_drop_verify_queue=None,
+                                failed_gids=failed_gids,
+                                calm_drop_verifications_state=calm_drop_verifications_state,
+                                run_start_ts=run_start_ts,
                             )
                             newly_populated += n_delta
                             populated_count += p_delta
@@ -8150,6 +9183,49 @@ class BandEnricher:
         )
         crawl_stats["bandsPopulatedCount"] = populated_count
         crawl_stats["bandRequestsCount"] = final_reqs
+
+        remaining_after = sum(1 for r in antenas if self._needs_band_scan(r))
+        unscanned_after = sum(
+            1 for r in antenas if not isinstance(r.get("concesiones"), list)
+        )
+        self.failed_gids = sorted(failed_gids)
+        self.remaining_pending_count = remaining_after
+
+        # Parte 2/2 inteligente: solo abrir Parte 2 por time_budget, >=32 fallos consecutivos,
+        # >20 GIDs fallidos o cuando quede alguna estación nueva sin `concesiones` (sin bandas previas
+        # que preservar). Con 1..20 GIDs aislados fallidos y unscanned_after == 0, preservar bandas
+        # previas, registrar failedGids y cerrar limpio (has_more=False).
+        if (stopped_by_time_budget or stopped_by_request_limit) and remaining_after > 0:
+            self.stop_reason = "time_budget"
+            self.has_more = True
+        elif stopped_by_consecutive_failures and remaining_after > 0:
+            self.stop_reason = "consecutive_failures"
+            self.has_more = True
+        elif len(self.failed_gids) > ISOLATED_FAILED_GIDS_MAX:
+            self.stop_reason = "too_many_failed_gids"
+            self.has_more = True
+        elif (
+            1 <= len(self.failed_gids) <= ISOLATED_FAILED_GIDS_MAX
+            and unscanned_after == 0
+        ):
+            self.stop_reason = "partial_isolated_failures"
+            self.has_more = False
+        elif len(self.failed_gids) > 0 and unscanned_after > 0:
+            self.stop_reason = "unscanned_failed_gids"
+            self.has_more = True
+        elif remaining_after > 0:
+            self.stop_reason = "time_budget"
+            self.has_more = True
+        else:
+            self.stop_reason = "completed"
+            self.has_more = False
+
+        crawl_stats["stopReason"] = self.stop_reason
+        if self.failed_gids:
+            crawl_stats["failedGids"] = list(self.failed_gids)
+        else:
+            crawl_stats.pop("failedGids", None)
+
         if final_reqs > 0 or zero_gid_populated > 0 or topology_changed:
             self._save_dataset_checkpoint(
                 dataset, populated_count=populated_count, force_novedades=True
@@ -8168,7 +9244,7 @@ class BandEnricher:
             )
 
         logging.info(
-            "Enriquecimiento finalizado: %d peticiones HTTP (%.1f req/s), +%d antenas enriquecidas (%d/%d totales con bandas, fallos=%d, anomalias_html=%d, bajas_freq=%d, vaciados_confirmados=%d).",
+            "Enriquecimiento finalizado: %d peticiones HTTP (%.1f req/s), +%d antenas enriquecidas (%d/%d totales con bandas, fallos=%d, anomalias_html=%d, bajas_freq=%d, vaciados_confirmados=%d, stop_reason=%s, has_more=%s).",
             self.requests_count,
             self.last_requests_per_second,
             newly_populated,
@@ -8178,6 +9254,8 @@ class BandEnricher:
             self.anomalous_responses_count,
             len(self.discovered_eliminaciones),
             self.verified_empty_removals_count,
+            self.stop_reason,
+            self.has_more,
         )
         return dataset
 
@@ -8191,8 +9269,14 @@ def enrich_dataset_bands(
     checkpoint_every: int = DEFAULT_BAND_CHECKPOINT_EVERY,
     workers: int = 1,
     max_requests_per_second: float | None = None,
+    aimd_start_rps: float = DEFAULT_AIMD_START_RPS,
+    aimd_min_rps: float = DEFAULT_AIMD_MIN_RPS,
+    disable_aimd: bool = False,
     fail_fast: bool = False,
+    scan_mode: str | None = None,
     rescan_since: str | None = None,
+    scanned_at_by_id: dict[str, str] | None = None,
+    force_band_rescan_ids: set[str] | None = None,
     new_antenna_ids: set[str] | None = None,
     prior_index: dict[str, Any] | None = None,
     raw_records_by_op_gid: dict[tuple[str, str], dict[str, Any]] | None = None,
@@ -8215,8 +9299,14 @@ def enrich_dataset_bands(
         checkpoint_every=checkpoint_every,
         workers=workers,
         max_requests_per_second=max_requests_per_second,
+        aimd_start_rps=aimd_start_rps,
+        aimd_min_rps=aimd_min_rps,
+        disable_aimd=disable_aimd,
         fail_fast=fail_fast,
+        scan_mode=scan_mode,
         rescan_since=rescan_since,
+        scanned_at_by_id=scanned_at_by_id,
+        force_band_rescan_ids=force_band_rescan_ids,
         new_antenna_ids=new_antenna_ids,
         prior_index=prior_index,
         raw_records_by_op_gid=raw_records_by_op_gid,
@@ -8431,6 +9521,7 @@ def build_dataset(
 
     timestamp = updated_at or _utc_now_iso()
     return {
+        "schemaVersion": ANTENAS_SCHEMA_VERSION,
         "updatedAt": timestamp,
         "sourceUrl": PORTAL_SOURCE_URL,
         "total": len(sorted_antenas),
@@ -8442,10 +9533,11 @@ def build_dataset(
 
 
 def write_compact_dataset(dataset: dict[str, Any], output_path: Path) -> int:
-    """Escribe `dataset` como JSON UTF-8 compacto de forma atómica y devuelve su tamaño en bytes."""
+    """Escribe `dataset` como JSON UTF-8 compacto v2 de forma atómica (sin mutar `dataset` en memoria) y devuelve su tamaño en bytes."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = output_path.with_name(output_path.name + ".tmp")
-    encoded = json.dumps(dataset, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    payload = serialize_dataset_for_v2(dataset)
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     tmp_path.write_bytes(encoded)
     os.replace(tmp_path, output_path)
     return len(encoded)
@@ -8490,19 +9582,42 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--delay",
         type=float,
         default=DEFAULT_DELAY_SECONDS,
-        help="Segundos mínimos de espera por hilo tras cada respuesta HTTP (por defecto 0.02s).",
+        help="Segundos mínimos de espera por hilo tras cada respuesta HTTP (por defecto 0.0s; gobernado por cubo global AIMD).",
     )
     parser.add_argument(
         "--workers",
         type=int,
         default=DEFAULT_BAND_WORKERS,
-        help="Hilos concurrentes Keep-Alive para detalleEstacion.do (por defecto 16).",
+        help="Hilos concurrentes Keep-Alive para detalleEstacion.do (por defecto 24).",
     )
     parser.add_argument(
         "--max-band-rps",
         type=float,
         default=DEFAULT_MAX_BAND_RPS,
-        help="Límite global de peticiones por segundo hacia detalleEstacion.do (por defecto 75; 0 desactiva el techo).",
+        help="Límite global máximo de peticiones por segundo hacia detalleEstacion.do (por defecto 90; 0 desactiva el techo).",
+    )
+    parser.add_argument(
+        "--aimd-start-rps",
+        type=float,
+        default=DEFAULT_AIMD_START_RPS,
+        help="Velocidad inicial AIMD en req/s para arranque suave hacia detalleEstacion.do (por defecto 22.0).",
+    )
+    parser.add_argument(
+        "--aimd-min-rps",
+        type=float,
+        default=DEFAULT_AIMD_MIN_RPS,
+        help="Suelo mínimo AIMD en req/s tras recortes multiplicativos (por defecto 20.0).",
+    )
+    parser.add_argument(
+        "--disable-aimd",
+        action="store_true",
+        help="Desactiva el controlador AIMD y aplica un techo fijo --max-band-rps (modo rollback).",
+    )
+    parser.add_argument(
+        "--max-census-rps",
+        type=float,
+        default=DEFAULT_MAX_CENSUS_RPS,
+        help="Límite global de peticiones por segundo durante el barrido GeoJSON de censo (por defecto 25.0; 0 desactiva el techo).",
     )
     parser.add_argument(
         "--census-workers",
@@ -8535,6 +9650,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--enrich-bands-only",
         action="store_true",
         help="Carga --input y consulta detalleEstacion.do únicamente para las antenas pendientes o con bandsScannedAt < --rescan-since.",
+    )
+    parser.add_argument(
+        "--scan-mode",
+        choices=("rapido", "completo"),
+        default=None,
+        help="Modo de escaneo de bandas: 'rapido' (solo nuevas/sin concesiones/cambios de mergedGids) o 'completo' (100%% de estaciones).",
+    )
+    parser.add_argument(
+        "--bands-checkpoint-file",
+        default=None,
+        help="Ruta opcional (.json o .json.gz) del checkpoint efímero de bandas entre Parte 1 y Parte 2.",
+    )
+    parser.add_argument(
+        "--summary-output",
+        default=None,
+        help="Ruta opcional donde escribir el resumen JSON estructurado del escaneo (scan-summary.json).",
     )
     parser.add_argument(
         "--max-band-seconds",
@@ -8677,6 +9808,11 @@ def build_scan_status_payload(
     requests_per_second: float = 0.0,
     completed_dataset_updated_at: str = "",
     updated_at: str | None = None,
+    scan_mode: str | None = None,
+    no_changes: bool = False,
+    checked_at: str | None = None,
+    failed_gids_count: int = 0,
+    stop_reason: str | None = None,
 ) -> dict[str, Any]:
     """
     Construye el documento JSON compacto `scan-status.json` consumido en tiempo real
@@ -8685,7 +9821,11 @@ def build_scan_status_payload(
     eff_total = max(0, int(total_antennas))
     eff_scanned = max(0, min(int(scanned_antennas), eff_total)) if eff_total > 0 else max(0, int(scanned_antennas))
     eff_boxes = max(0, int(census_boxes_visited))
-    est_boxes = max(239, eff_boxes + 5)
+    est_boxes = (
+        max(DEFAULT_ESTIMATED_CENSUS_BOXES, eff_boxes + 5)
+        if phase == "censo"
+        else max(DEFAULT_ESTIMATED_CENSUS_BOXES, eff_boxes)
+    )
 
     if state == "completed":
         pct = 100.0
@@ -8731,10 +9871,20 @@ def build_scan_status_payload(
         "liveNovedadesCount": max(0, int(live_novedades_count)),
         "requestsPerSecond": round(max(0.0, float(requests_per_second)), 2),
     }
+    if scan_mode in ("rapido", "completo"):
+        payload["scanMode"] = scan_mode
     if live_eliminaciones_count > 0:
         payload["liveEliminacionesCount"] = int(live_eliminaciones_count)
     if completed_dataset_updated_at:
         payload["completedDatasetUpdatedAt"] = _normalize_iso_utc(completed_dataset_updated_at)
+    if state == "completed" and no_changes:
+        payload["noChanges"] = True
+    if checked_at:
+        payload["checkedAt"] = _normalize_iso_utc(checked_at)
+    if failed_gids_count > 0:
+        payload["failedGidsCount"] = int(failed_gids_count)
+    if stop_reason and stop_reason != "completed":
+        payload["stopReason"] = str(stop_reason)
     return payload
 
 
@@ -8783,6 +9933,7 @@ def _prepare_novedades_writer(
     historical_items: list[dict[str, Any]] = []
     current_scan_prior_items: list[dict[str, Any]] = []
     effective_prev_scan_at = previous_scan_at
+    existing_doc: dict[str, Any] | None = None
 
     if novedades_mode == "append":
         existing_doc = load_novedades_dataset(nov_path)
@@ -8854,6 +10005,13 @@ def _prepare_novedades_writer(
     }
 
     def _write_current(discovered: list[dict[str, Any]]) -> None:
+        has_new_items_for_disk = bool(initial_novedades or discovered)
+        if (
+            novedades_mode == "append"
+            and existing_doc is not None
+            and not has_new_items_for_disk
+        ):
+            return
         stamped_current = [
             item
             for item in _stamp_current(
@@ -8882,6 +10040,7 @@ def _prepare_eliminaciones_writer(
     previous_scan_at: str | None,
     initial_eliminaciones: list[dict[str, Any]] | None = None,
     census_antenas: list[dict[str, Any]] | dict[str, Any] | None = None,
+    defer_census_only_write: bool = False,
 ) -> Callable[[list[dict[str, Any]]], None] | None:
     """
     Configura la persistencia atómica de `eliminaciones.json` para modos `'append'` y `'reset'`
@@ -8908,6 +10067,7 @@ def _prepare_eliminaciones_writer(
     historical_items: list[dict[str, Any]] = []
     current_scan_prior_items: list[dict[str, Any]] = []
     effective_prev_scan_at = previous_scan_at
+    existing_doc: dict[str, Any] | None = None
 
     if eliminaciones_mode == "append":
         existing_doc = load_eliminaciones_dataset(elim_path)
@@ -8969,8 +10129,28 @@ def _prepare_eliminaciones_writer(
         for item in historical_items
         if isinstance(item, dict) and str(item.get("id") or "").strip()
     }
+    last_written_doc: dict[str, Any] | None = existing_doc
 
     def _write_current(discovered: list[dict[str, Any]]) -> None:
+        nonlocal last_written_doc
+        has_new_items_for_disk = bool(initial_eliminaciones or discovered)
+        if (
+            eliminaciones_mode == "append"
+            and last_written_doc is not None
+            and not has_new_items_for_disk
+        ):
+            if defer_census_only_write or census_antenas is None:
+                return
+            refreshed_doc = annotate_eliminaciones_census_presence(
+                last_written_doc, census_antenas
+            )
+            if refreshed_doc.get("eliminaciones") == last_written_doc.get(
+                "eliminaciones"
+            ):
+                return
+            write_eliminaciones_dataset(refreshed_doc, elim_path)
+            last_written_doc = refreshed_doc
+            return
         stamped_current = [
             item
             for item in _stamp_current(
@@ -8990,6 +10170,7 @@ def _prepare_eliminaciones_writer(
             census_antenas=census_antenas,
         )
         write_eliminaciones_dataset(elim_doc, elim_path)
+        last_written_doc = elim_doc
 
     _write_current([])
     return _write_current
@@ -9066,6 +10247,179 @@ def _sync_unico_5g_declarations(
     return True
 
 
+def _resolve_staging_antenas_path(
+    output_path: Path,
+    live_dir: str | Path | None,
+) -> Path:
+    """Devuelve una ruta temporal/staging para checkpoints intermedios sin ensuciar `output_path`."""
+    if live_dir:
+        return Path(live_dir) / "antenas-staging.json"
+    return output_path.with_name(output_path.name + ".staging.tmp")
+
+
+def _cleanup_file_silent(path: Path | None) -> None:
+    if path is None:
+        return
+    try:
+        if path.exists():
+            path.unlink()
+    except OSError:
+        pass
+    tmp_path = path.with_name(path.name + ".tmp")
+    try:
+        if tmp_path.exists():
+            tmp_path.unlink()
+    except OSError:
+        pass
+
+
+def _build_raw_movistar_merged_meta(
+    antenas: list[dict[str, Any]],
+    raw_records_by_op_gid: dict[tuple[str, str], dict[str, Any]] | None,
+) -> dict[str, dict[str, Any]]:
+    """
+    Extrae un mapa compacto `{gid: metadatos_crudos}` únicamente para estaciones
+    Movistar actualmente fusionadas con >= 2 GIDs, para que Parte 2/2 preserve los
+    metadatos exactos si ocurre un split Movistar 2xN78.
+    """
+    if not raw_records_by_op_gid:
+        return {}
+    keep_keys = ("id", "gid", "op", "opRaw", "lat", "lon", "dir", "mun", "prov")
+    meta: dict[str, dict[str, Any]] = {}
+    for rec in antenas:
+        if not isinstance(rec, dict) or str(rec.get("op") or "").strip() != "movistar":
+            continue
+        gids = get_record_gids(rec)
+        if len(gids) < 2:
+            continue
+        for g in gids:
+            raw_rec = raw_records_by_op_gid.get(("movistar", g))
+            if isinstance(raw_rec, dict):
+                meta[g] = {k: raw_rec[k] for k in keep_keys if k in raw_rec}
+    return meta
+
+
+def load_bands_checkpoint(path: Path | str | None) -> dict[str, Any] | None:
+    """Carga un checkpoint efímero de bandas (`.json` o `.json.gz`) si existe y es válido."""
+    if not path:
+        return None
+    target = Path(path)
+    if not target.exists():
+        return None
+    try:
+        raw_bytes = target.read_bytes()
+        if raw_bytes[:2] == b"\x1f\x8b":
+            raw_bytes = gzip.decompress(raw_bytes)
+        parsed = json.loads(raw_bytes.decode("utf-8"))
+        return parsed if isinstance(parsed, dict) else None
+    except Exception as exc:
+        logging.warning("No se pudo cargar checkpoint de bandas %s: %s", target, exc)
+        return None
+
+
+def write_bands_checkpoint(
+    path: Path | str,
+    *,
+    scan_id: str,
+    started_at: str,
+    scan_mode: str | None,
+    part1_has_data_changes: bool,
+    scanned_at_by_id: dict[str, str],
+    force_band_rescan_ids: set[str] | list[str],
+    raw_movistar_merged_meta: dict[str, dict[str, Any]] | None = None,
+) -> int:
+    """
+    Persiste de forma atómica el checkpoint efímero de bandas Parte 1 -> Parte 2
+    (`.json` o `.json.gz` según extensión) sin contaminar `public/data/antenas.json`.
+    """
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload: dict[str, Any] = {
+        "schemaVersion": 1,
+        "scanId": str(scan_id or ""),
+        "startedAt": _normalize_iso_utc(started_at) if started_at else _utc_now_iso(),
+        "scanMode": scan_mode if scan_mode in ("rapido", "completo") else None,
+        "part1HasDataChanges": bool(part1_has_data_changes),
+        "scannedAtById": dict(scanned_at_by_id),
+        "forceBandRescanIds": sorted({str(x) for x in force_band_rescan_ids if x}),
+        "rawMovistarMergedMeta": dict(raw_movistar_merged_meta or {}),
+    }
+    raw_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    encoded = gzip.compress(raw_json, compresslevel=6) if str(target).endswith(".gz") else raw_json
+    tmp_path = target.with_name(target.name + ".tmp")
+    tmp_path.write_bytes(encoded)
+    os.replace(tmp_path, target)
+    return len(encoded)
+
+
+def _read_file_bytes_optional(path: Path | None) -> bytes | None:
+    if path is None or not path.exists():
+        return None
+    try:
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+def _check_eliminaciones_census_presence_update(
+    elim_path: Path | None,
+    dataset: dict[str, Any],
+) -> tuple[bool, dict[str, Any] | None]:
+    """
+    Evalúa en memoria si `stillExistsInCensus` cambió para cualquier fila de `eliminaciones.json`
+    respecto al `dataset` final (incluso cuando `--skip-novedades` está activo).
+    """
+    if elim_path is None or not elim_path.exists():
+        return False, None
+    raw_doc = _load_json_dict_optional(elim_path)
+    if raw_doc is None or not isinstance(raw_doc.get("eliminaciones"), list):
+        return False, None
+    annotated_doc = annotate_eliminaciones_census_presence(raw_doc, dataset)
+    changed = annotated_doc.get("eliminaciones") != raw_doc.get("eliminaciones")
+    return changed, annotated_doc
+
+
+def _check_unico_5g_declarations_changed(
+    dataset: dict[str, Any],
+    output_path: Path,
+    unico_output: str | None,
+    skip_unico_sync: bool,
+    prior_updated_at: str | None = None,
+) -> bool:
+    """Evalúa en memoria (sin escribir a disco) si `unico-5g.json` necesita actualizarse."""
+    if skip_unico_sync:
+        return False
+    target = Path(unico_output) if unico_output else output_path.parent / "unico-5g.json"
+    if not target.exists():
+        return False
+    try:
+        from scripts.build_unico_5g import compute_unico_declarations_changed
+    except ImportError:
+        script_dir = str(Path(__file__).resolve().parent)
+        if script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        from build_unico_5g import compute_unico_declarations_changed
+    return compute_unico_declarations_changed(
+        target,
+        dataset,
+        prior_updated_at=prior_updated_at,
+    )
+
+
+def _write_scan_summary(
+    summary_output: str | Path | None,
+    payload: dict[str, Any],
+) -> None:
+    if not summary_output:
+        return
+    target = Path(summary_output)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target.with_name(target.name + ".tmp")
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    tmp_path.write_bytes(encoded)
+    os.replace(tmp_path, target)
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO,
@@ -9092,6 +10446,8 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             if getattr(args, "_output_explicit", False):
                 census_doc = _load_json_dict_optional(Path(args.output))
+                if census_doc is not None:
+                    hydrate_dataset_records(census_doc)
             merge_eliminaciones_files(
                 Path(args.eliminaciones_output),
                 Path(args.merge_eliminaciones_from),
@@ -9132,6 +10488,8 @@ def main(argv: list[str] | None = None) -> int:
             else data_dir / "unico-5g.json"
         )
         antenas_doc = _load_json_dict_optional(output_path)
+        if antenas_doc is not None:
+            hydrate_dataset_records(antenas_doc)
         eliminaciones_doc = _load_json_dict_optional(elim_path)
         if args.refresh_eliminaciones_census:
             if antenas_doc is None:
@@ -9167,17 +10525,36 @@ def main(argv: list[str] | None = None) -> int:
                 meta_payload["unico5g"]["total"],
             )
         return 0
+
+    main_start_ts = time.monotonic()
     output_path = Path(args.output)
     status_path = Path(args.status_output) if args.status_output else None
-    scan_started_iso = args.rescan_since or _utc_now_iso()
+    nov_output_path = Path(args.novedades_output) if args.novedades_output else None
+    elim_output_path = (
+        Path(args.eliminaciones_output) if args.eliminaciones_output else None
+    )
+    elim_target_path = (
+        elim_output_path
+        if elim_output_path is not None
+        else output_path.parent / "eliminaciones.json"
+    )
+    scan_started_iso = (
+        _normalize_iso_utc(args.rescan_since) if args.rescan_since else _utc_now_iso()
+    )
+    requested_scan_mode: str | None = args.scan_mode
     delay = max(0.0, float(args.delay))
     band_workers = max(1, int(args.workers))
     max_band_rps = max(0.0, float(args.max_band_rps))
+    aimd_start_rps = max(1.0, float(args.aimd_start_rps))
+    aimd_min_rps = max(1.0, float(args.aimd_min_rps))
+    disable_aimd = bool(args.disable_aimd)
+    max_census_rps = max(0.0, float(args.max_census_rps))
     census_workers = max(1, int(args.census_workers))
 
     def _make_progress_emitter(
         fallback_total: int,
         live_stream_ref: LiveDeltaStreamWriter | None = None,
+        scan_mode_ref: str | None = None,
     ) -> Callable[[dict[str, Any]], None] | None:
         if status_path is None:
             return None
@@ -9186,13 +10563,10 @@ def main(argv: list[str] | None = None) -> int:
             total_ant = int(info.get("totalAntennas") or fallback_total or 0)
             scanned_ant = int(info.get("scannedAntennas") or 0)
             phase_name = str(info.get("phase") or "frecuencias")
-            is_done = (
-                phase_name == "frecuencias"
-                and total_ant > 0
-                and scanned_ant >= total_ant
-            )
+            # Nunca emitir state="completed" durante la ejecución en vivo para evitar
+            # carreras con publish_scan_status.py --mode watch antes de evaluar has_data_changes.
             payload = build_scan_status_payload(
-                state="completed" if is_done else "running",
+                state="running",
                 scan_id=args.scan_id,
                 trigger=args.scan_trigger or "workflow_dispatch",
                 record_novedades=not args.skip_novedades,
@@ -9218,9 +10592,8 @@ def main(argv: list[str] | None = None) -> int:
                     live_stream_ref.total_eliminaciones if live_stream_ref is not None else 0
                 ),
                 requests_per_second=float(info.get("requestsPerSecond") or 0.0),
-                completed_dataset_updated_at=str(
-                    info.get("completedDatasetUpdatedAt") or ""
-                ),
+                completed_dataset_updated_at="",
+                scan_mode=scan_mode_ref,
             )
             write_scan_status_file(payload, status_path)
 
@@ -9232,6 +10605,16 @@ def main(argv: list[str] | None = None) -> int:
             logging.error("No existe el archivo de entrada: %s", input_path)
             return 1
         dataset = json.loads(input_path.read_text(encoding="utf-8"))
+        # Capturar firma semántica ANTES de hidratar/migrar/mutar `dataset` in-place
+        prior_schema_version = dataset.get("schemaVersion")
+        prev_updated_at = (
+            dataset.get("updatedAt")
+            if isinstance(dataset.get("updatedAt"), str)
+            else None
+        )
+        prior_semantic_sig = _dataset_semantic_signature(dataset)
+
+        hydrate_dataset_records(dataset)
         migrated_legacy_dataset = False
         if (
             "masmovil" in (dataset.get("operators") or {})
@@ -9248,11 +10631,48 @@ def main(argv: list[str] | None = None) -> int:
                 updated_at=dataset.get("updatedAt"),
             )
             migrated_legacy_dataset = True
-        prev_updated_at = (
-            dataset.get("updatedAt")
-            if isinstance(dataset.get("updatedAt"), str)
-            else None
+        dataset["schemaVersion"] = ANTENAS_SCHEMA_VERSION
+
+        ckpt_doc = load_bands_checkpoint(args.bands_checkpoint_file)
+        ckpt_scanned_at_by_id: dict[str, str] = {}
+        ckpt_force_rescan_ids: set[str] = set()
+        part1_has_data_changes = False
+        ckpt_raw_movistar_by_op_gid: dict[tuple[str, str], dict[str, Any]] = {}
+        effective_scan_mode = requested_scan_mode
+        effective_rescan_since = (
+            _normalize_iso_utc(args.rescan_since) if args.rescan_since else None
         )
+        if ckpt_doc is not None:
+            raw_scanned_map = ckpt_doc.get("scannedAtById")
+            if isinstance(raw_scanned_map, dict):
+                ckpt_scanned_at_by_id = {
+                    str(k): _normalize_iso_utc(str(v))
+                    for k, v in raw_scanned_map.items()
+                    if k and v
+                }
+            raw_force_ids = ckpt_doc.get("forceBandRescanIds")
+            if isinstance(raw_force_ids, list):
+                ckpt_force_rescan_ids = {str(x) for x in raw_force_ids if x}
+            part1_has_data_changes = bool(ckpt_doc.get("part1HasDataChanges", False))
+            raw_mov_meta = ckpt_doc.get("rawMovistarMergedMeta")
+            if isinstance(raw_mov_meta, dict):
+                for mgid, mmeta in raw_mov_meta.items():
+                    if isinstance(mmeta, dict) and mgid:
+                        ckpt_raw_movistar_by_op_gid[("movistar", str(mgid))] = dict(mmeta)
+            if effective_scan_mode is None and ckpt_doc.get("scanMode") in (
+                "rapido",
+                "completo",
+            ):
+                effective_scan_mode = ckpt_doc["scanMode"]
+            if effective_scan_mode == "completo" and effective_rescan_since is None:
+                ckpt_started = ckpt_doc.get("startedAt")
+                if isinstance(ckpt_started, str) and ckpt_started.strip():
+                    effective_rescan_since = _normalize_iso_utc(ckpt_started)
+        if effective_scan_mode == "completo" and effective_rescan_since is None:
+            effective_rescan_since = scan_started_iso
+
+        prior_nov_bytes = _read_file_bytes_optional(nov_output_path)
+        prior_elim_bytes = _read_file_bytes_optional(elim_output_path)
         nov_writer, seeded_new_ant_ids = _prepare_novedades_writer(
             novedades_output=args.novedades_output,
             novedades_mode=args.novedades_mode,
@@ -9267,6 +10687,7 @@ def main(argv: list[str] | None = None) -> int:
             scan_id=args.scan_id,
             previous_scan_at=prev_updated_at,
             census_antenas=dataset,
+            defer_census_only_write=True,
         )
         live_stream: LiveDeltaStreamWriter | None = None
         if args.live_dir:
@@ -9283,54 +10704,155 @@ def main(argv: list[str] | None = None) -> int:
         total_ds_antenas = int(
             dataset.get("total") or len(dataset.get("antenas") or [])
         )
-        progress_cb = _make_progress_emitter(total_ds_antenas, live_stream)
+        progress_cb = _make_progress_emitter(
+            total_ds_antenas, live_stream, effective_scan_mode
+        )
+        staging_path = _resolve_staging_antenas_path(output_path, args.live_dir)
         enricher = BandEnricher(
             delay_seconds=delay,
             max_band_seconds=args.max_band_seconds,
             max_band_requests=args.max_band_requests,
-            checkpoint_path=output_path,
+            checkpoint_path=staging_path,
             checkpoint_every=args.band_checkpoint_every,
             workers=band_workers,
             max_requests_per_second=max_band_rps,
-            rescan_since=args.rescan_since,
+            aimd_start_rps=aimd_start_rps,
+            aimd_min_rps=aimd_min_rps,
+            disable_aimd=disable_aimd,
+            scan_mode=effective_scan_mode,
+            rescan_since=effective_rescan_since,
+            scanned_at_by_id=ckpt_scanned_at_by_id or None,
+            force_band_rescan_ids=ckpt_force_rescan_ids or None,
             new_antenna_ids=seeded_new_ant_ids,
+            raw_records_by_op_gid=ckpt_raw_movistar_by_op_gid or None,
             record_novedades=not args.skip_novedades,
             novedades_checkpoint_fn=nov_writer,
             eliminaciones_checkpoint_fn=elim_writer,
             live_stream=live_stream,
             progress_callback=progress_cb,
         )
-        enricher.enrich_dataset(dataset)
-        if not enricher.saved_final_checkpoint and (
-            enricher.requests_count > 0
-            or migrated_legacy_dataset
-            or output_path.resolve() != input_path.resolve()
-        ):
-            write_compact_dataset(dataset, output_path)
-        if nov_writer is not None and not enricher.saved_final_checkpoint:
-            nov_writer(enricher.discovered_novedades)
-        if elim_writer is not None and not enricher.saved_final_checkpoint:
-            elim_writer(enricher.discovered_eliminaciones)
-        _sync_unico_5g_declarations(
+        try:
+            enricher.enrich_dataset(dataset)
+        finally:
+            _cleanup_file_silent(staging_path)
+
+        eliminaciones_census_changed, annotated_elim_doc = (
+            _check_eliminaciones_census_presence_update(elim_target_path, dataset)
+        )
+        unico_masks_changed = _check_unico_5g_declarations_changed(
             dataset,
             output_path,
             args.unico_output,
             args.skip_unico_sync,
+            prior_updated_at=prev_updated_at,
         )
-        _write_meta_from_scan_context(
-            args.meta_output,
-            output_path,
-            antenas_doc=dataset,
-            novedades_output=args.novedades_output,
-            eliminaciones_output=args.eliminaciones_output,
-            unico_output=args.unico_output,
+        dataset_unchanged = (
+            type(prior_schema_version) is int
+            and prior_schema_version == ANTENAS_SCHEMA_VERSION
+            and not migrated_legacy_dataset
+            and prior_semantic_sig == _dataset_semantic_signature(dataset)
         )
+        target_missing = not output_path.exists()
+        new_nov_count = len(enricher.discovered_novedades)
+        new_elim_count = len(enricher.discovered_eliminaciones)
+        novedades_disk_changed = (
+            nov_output_path is not None
+            and _read_file_bytes_optional(nov_output_path) != prior_nov_bytes
+        )
+        eliminaciones_disk_changed = (
+            elim_output_path is not None
+            and _read_file_bytes_optional(elim_output_path) != prior_elim_bytes
+        )
+        has_data_changes = (
+            (not dataset_unchanged)
+            or target_missing
+            or new_nov_count > 0
+            or new_elim_count > 0
+            or novedades_disk_changed
+            or eliminaciones_disk_changed
+            or eliminaciones_census_changed
+            or unico_masks_changed
+        )
+
+        if has_data_changes:
+            write_compact_dataset(dataset, output_path)
+            if nov_writer is not None and (
+                new_nov_count > 0 or args.novedades_mode == "reset"
+            ):
+                nov_writer(enricher.discovered_novedades)
+            if elim_writer is not None and (
+                new_elim_count > 0 or args.eliminaciones_mode == "reset"
+            ):
+                elim_writer(enricher.discovered_eliminaciones)
+            elif (
+                eliminaciones_census_changed
+                and annotated_elim_doc is not None
+                and elim_target_path is not None
+            ):
+                write_eliminaciones_dataset(annotated_elim_doc, elim_target_path)
+            _sync_unico_5g_declarations(
+                dataset,
+                output_path,
+                args.unico_output,
+                args.skip_unico_sync,
+            )
+            _write_meta_from_scan_context(
+                args.meta_output,
+                output_path,
+                antenas_doc=dataset,
+                novedades_output=args.novedades_output,
+                eliminaciones_output=args.eliminaciones_output,
+                unico_output=args.unico_output,
+            )
+        else:
+            if prev_updated_at:
+                dataset["updatedAt"] = prev_updated_at
+            if args.meta_output and not Path(args.meta_output).exists():
+                _write_meta_from_scan_context(
+                    args.meta_output,
+                    output_path,
+                    antenas_doc=dataset,
+                    novedades_output=args.novedades_output,
+                    eliminaciones_output=args.eliminaciones_output,
+                    unico_output=args.unico_output,
+                )
+
+        has_more = enricher.has_more
+        if args.bands_checkpoint_file and has_more:
+            remaining_force_ids = {
+                str(r["id"])
+                for r in (dataset.get("antenas") or [])
+                if isinstance(r, dict) and r.get("_forceBandRescan") and r.get("id")
+            } | enricher.force_band_rescan_ids
+            raw_mov_meta_out = _build_raw_movistar_merged_meta(
+                dataset.get("antenas") or [],
+                ckpt_raw_movistar_by_op_gid or None,
+            )
+            write_bands_checkpoint(
+                args.bands_checkpoint_file,
+                scan_id=args.scan_id,
+                started_at=effective_rescan_since or scan_started_iso,
+                scan_mode=effective_scan_mode,
+                part1_has_data_changes=bool(part1_has_data_changes or has_data_changes),
+                scanned_at_by_id=enricher.scanned_at_by_id,
+                force_band_rescan_ids=remaining_force_ids,
+                raw_movistar_merged_meta=raw_mov_meta_out,
+            )
+
         if live_stream is not None:
             live_stream.flush_final()
+
+        finished_iso = _utc_now_iso()
+        overall_no_changes = (not has_data_changes) and (not part1_has_data_changes)
+        is_all_done = not has_more
+        completed_updated_at = (
+            (prev_updated_at or str(dataset.get("updatedAt") or ""))
+            if (is_all_done and overall_no_changes)
+            else (str(dataset.get("updatedAt") or "") if is_all_done else "")
+        )
         if status_path is not None:
             eff_total = enricher.last_total_antennas
             eff_scanned = enricher.last_scanned_antennas
-            is_all_done = eff_total == 0 or eff_scanned >= eff_total
             write_scan_status_file(
                 build_scan_status_payload(
                     state="completed" if is_all_done else "running",
@@ -9357,23 +10879,73 @@ def main(argv: list[str] | None = None) -> int:
                         live_stream.total_eliminaciones if live_stream is not None else 0
                     ),
                     requests_per_second=enricher.last_requests_per_second,
-                    completed_dataset_updated_at=(
-                        str(dataset.get("updatedAt") or "") if is_all_done else ""
-                    ),
+                    completed_dataset_updated_at=completed_updated_at,
+                    scan_mode=effective_scan_mode,
+                    no_changes=(overall_no_changes and is_all_done),
+                    checked_at=finished_iso if is_all_done else None,
+                    failed_gids_count=len(enricher.failed_gids),
+                    stop_reason=enricher.stop_reason,
                 ),
                 status_path,
             )
+
+        _write_scan_summary(
+            args.summary_output,
+            {
+                "schemaVersion": 1,
+                "scanId": str(args.scan_id or ""),
+                "scanMode": effective_scan_mode or "incremental",
+                "part": str(args.scan_part or ""),
+                "startedAt": scan_started_iso,
+                "finishedAt": finished_iso,
+                "hasMore": has_more,
+                "hasDataChanges": has_data_changes,
+                "part1HasDataChanges": part1_has_data_changes,
+                "overallNoChanges": overall_no_changes,
+                "stopReason": enricher.stop_reason,
+                "failedGids": list(enricher.failed_gids),
+                "failedGidsCount": len(enricher.failed_gids),
+                "remainingPendingAntennas": enricher.remaining_pending_count,
+                "totalAntennas": int(dataset.get("total") or len(dataset.get("antenas") or [])),
+                "bandsPopulatedCount": int(
+                    (dataset.get("crawlStats") or {}).get("bandsPopulatedCount") or 0
+                ),
+                "requestsCount": int(
+                    (dataset.get("crawlStats") or {}).get("requestsCount") or 0
+                ),
+                "cappedAtMaxDepthBoxes": int(
+                    (dataset.get("crawlStats") or {}).get("cappedAtMaxDepthBoxes") or 0
+                ),
+                "bandRequestsCount": enricher.requests_count,
+                "durationSeconds": round(max(0.0, time.monotonic() - main_start_ts), 2),
+                "requestsPerSecond": enricher.last_requests_per_second,
+                **enricher.get_aimd_stats(),
+                "anomalousResponsesCount": enricher.anomalous_responses_count,
+                "verifiedEmptyRemovalsCount": enricher.verified_empty_removals_count,
+                "newAntennas": 0,
+                "removedAntennas": 0,
+                "newFrequencies": new_nov_count,
+                "removedFrequencies": new_elim_count,
+                "eliminacionesCensusChanged": eliminaciones_census_changed,
+                "unicoMasksChanged": unico_masks_changed,
+                "emptyHtmlStatusCounts": dict(enricher.empty_html_status_counts),
+                "datasetUpdatedAt": completed_updated_at or str(dataset.get("updatedAt") or ""),
+            },
+        )
+
         size_mb = output_path.stat().st_size / (1024 * 1024) if output_path.exists() else 0.0
         logging.info(
-            "Modo --enrich-bands-only completado: %d/%d antenas con bandas en %s (%.2f MB, %d peticiones HTTP a %.1f req/s, +%d novedades, -%d bajas de frecuencia).",
+            "Modo --enrich-bands-only completado: %d/%d antenas con bandas en %s (%.2f MB, %d peticiones HTTP a %.1f req/s, +%d novedades, -%d bajas de frecuencia, cambios=%s, has_more=%s).",
             dataset["crawlStats"].get("bandsPopulatedCount", 0),
             dataset["total"],
             output_path,
             size_mb,
             enricher.requests_count,
             enricher.last_requests_per_second,
-            len(enricher.discovered_novedades),
-            len(enricher.discovered_eliminaciones),
+            new_nov_count,
+            new_elim_count,
+            has_data_changes,
+            has_more,
         )
         return 0
 
@@ -9392,6 +10964,8 @@ def main(argv: list[str] | None = None) -> int:
     if preserve_path is not None and preserve_path.exists():
         try:
             prior_dataset = json.loads(preserve_path.read_text(encoding="utf-8"))
+            if isinstance(prior_dataset, dict):
+                hydrate_dataset_records(prior_dataset)
         except Exception as exc:
             logging.warning("No se pudo cargar %s para preservar bandas: %s", preserve_path, exc)
 
@@ -9420,7 +10994,16 @@ def main(argv: list[str] | None = None) -> int:
         )
         live_stream.flush_final()
 
-    progress_cb = _make_progress_emitter(prior_total_antennas, live_stream)
+    effective_scan_mode = requested_scan_mode
+    effective_rescan_since = (
+        _normalize_iso_utc(args.rescan_since) if args.rescan_since else None
+    )
+    if effective_scan_mode == "completo" and effective_rescan_since is None:
+        effective_rescan_since = scan_started_iso
+
+    progress_cb = _make_progress_emitter(
+        prior_total_antennas, live_stream, effective_scan_mode
+    )
     if progress_cb is not None:
         progress_cb({"phase": "censo", "censusBoxesVisited": 0, "discoveredAntennas": 0})
 
@@ -9429,6 +11012,7 @@ def main(argv: list[str] | None = None) -> int:
         zoom=args.zoom,
         checkpoint_path=checkpoint_path,
         workers=census_workers,
+        max_census_rps=max_census_rps,
         prior_index=prior_index,
         record_novedades=not args.skip_novedades,
         live_stream=live_stream,
@@ -9484,11 +11068,11 @@ def main(argv: list[str] | None = None) -> int:
             restored_missing, _confirmed_removed_ids = crawler.verify_missing_antennas(
                 candidate_missing_records
             )
+            if hasattr(crawler, "requests_count"):
+                dataset["crawlStats"]["requestsCount"] = crawler.requests_count
             if restored_missing:
                 merged_records = list(dataset["antenas"]) + restored_missing
                 crawl_stats_copy = dict(dataset["crawlStats"])
-                if hasattr(crawler, "requests_count"):
-                    crawl_stats_copy["requestsCount"] = crawler.requests_count
                 dataset = build_dataset(
                     merged_records,
                     crawl_stats=crawl_stats_copy,
@@ -9559,8 +11143,6 @@ def main(argv: list[str] | None = None) -> int:
                 }
             )
 
-    size_bytes = write_compact_dataset(dataset, output_path)
-
     full_crawl_scan_id = str(args.scan_id or "").strip()
     if not full_crawl_scan_id and not args.skip_novedades:
         full_crawl_scan_id = f"scan-{_normalize_iso_utc(dataset['updatedAt'])}"
@@ -9574,13 +11156,18 @@ def main(argv: list[str] | None = None) -> int:
                     f"{full_crawl_scan_id}-{int(time.time() * 1000) % 100000}"
                 )
 
+    initial_ant_novs = [] if args.skip_novedades else detected_ant_novedades
+    initial_ant_elims = [] if args.skip_novedades else detected_ant_eliminaciones
+
+    prior_nov_bytes = _read_file_bytes_optional(nov_output_path)
+    prior_elim_bytes = _read_file_bytes_optional(elim_output_path)
     nov_writer, seeded_new_ant_ids = _prepare_novedades_writer(
         novedades_output=args.novedades_output,
         novedades_mode=args.novedades_mode,
         skip_novedades=args.skip_novedades,
         scan_id=full_crawl_scan_id,
         previous_scan_at=previous_scan_at,
-        initial_novedades=[] if args.skip_novedades else detected_ant_novedades,
+        initial_novedades=initial_ant_novs,
     )
     elim_writer = _prepare_eliminaciones_writer(
         eliminaciones_output=args.eliminaciones_output,
@@ -9588,13 +11175,15 @@ def main(argv: list[str] | None = None) -> int:
         skip_novedades=args.skip_novedades,
         scan_id=full_crawl_scan_id,
         previous_scan_at=previous_scan_at,
-        initial_eliminaciones=[] if args.skip_novedades else detected_ant_eliminaciones,
+        initial_eliminaciones=initial_ant_elims,
         census_antenas=dataset,
+        defer_census_only_write=True,
     )
     all_new_ant_ids = new_antenna_ids | seeded_new_ant_ids
 
+    enricher: BandEnricher | None = None
+    raw_records_by_op_gid: dict[tuple[str, str], dict[str, Any]] = {}
     if args.fetch_bands:
-        raw_records_by_op_gid: dict[tuple[str, str], dict[str, Any]] = {}
         crawler_raw = getattr(crawler, "records_by_id", None)
         if isinstance(crawler_raw, dict):
             for raw_rec in crawler_raw.values():
@@ -9604,15 +11193,20 @@ def main(argv: list[str] | None = None) -> int:
                 r_gid = str(raw_rec.get("gid") or "").strip()
                 if r_op and r_gid:
                     raw_records_by_op_gid.setdefault((r_op, r_gid), raw_rec)
+        staging_path = _resolve_staging_antenas_path(output_path, args.live_dir)
         enricher = BandEnricher(
             delay_seconds=delay,
             max_band_seconds=args.max_band_seconds,
             max_band_requests=args.max_band_requests,
-            checkpoint_path=output_path,
+            checkpoint_path=staging_path,
             checkpoint_every=args.band_checkpoint_every,
             workers=band_workers,
             max_requests_per_second=max_band_rps,
-            rescan_since=args.rescan_since,
+            aimd_start_rps=aimd_start_rps,
+            aimd_min_rps=aimd_min_rps,
+            disable_aimd=disable_aimd,
+            scan_mode=effective_scan_mode,
+            rescan_since=effective_rescan_since,
             new_antenna_ids=all_new_ant_ids,
             prior_index=prior_index,
             raw_records_by_op_gid=raw_records_by_op_gid or None,
@@ -9622,15 +11216,63 @@ def main(argv: list[str] | None = None) -> int:
             live_stream=live_stream,
             progress_callback=progress_cb,
         )
-        enricher.enrich_dataset(dataset)
-        if enricher.saved_final_checkpoint and output_path.exists():
-            size_bytes = output_path.stat().st_size
-        else:
-            size_bytes = write_compact_dataset(dataset, output_path)
-            if nov_writer is not None:
-                nov_writer(enricher.discovered_novedades)
-            if elim_writer is not None:
-                elim_writer(enricher.discovered_eliminaciones)
+        try:
+            enricher.enrich_dataset(dataset)
+        finally:
+            _cleanup_file_silent(staging_path)
+
+    eliminaciones_census_changed, annotated_elim_doc = (
+        _check_eliminaciones_census_presence_update(elim_target_path, dataset)
+    )
+    unico_masks_changed = _check_unico_5g_declarations_changed(
+        dataset,
+        output_path,
+        args.unico_output,
+        args.skip_unico_sync,
+        prior_updated_at=previous_scan_at,
+    )
+
+    new_freq_nov_count = len(enricher.discovered_novedades) if enricher is not None else 0
+    new_freq_elim_count = len(enricher.discovered_eliminaciones) if enricher is not None else 0
+    total_new_nov_count = len(initial_ant_novs) + new_freq_nov_count
+    total_new_elim_count = len(initial_ant_elims) + new_freq_elim_count
+    dataset_unchanged = datasets_semantically_equal(prior_dataset, dataset)
+    target_missing = not output_path.exists()
+    novedades_disk_changed = (
+        nov_output_path is not None
+        and _read_file_bytes_optional(nov_output_path) != prior_nov_bytes
+    )
+    eliminaciones_disk_changed = (
+        elim_output_path is not None
+        and _read_file_bytes_optional(elim_output_path) != prior_elim_bytes
+    )
+    has_data_changes = (
+        (not dataset_unchanged)
+        or target_missing
+        or total_new_nov_count > 0
+        or total_new_elim_count > 0
+        or novedades_disk_changed
+        or eliminaciones_disk_changed
+        or eliminaciones_census_changed
+        or unico_masks_changed
+    )
+
+    if has_data_changes:
+        size_bytes = write_compact_dataset(dataset, output_path)
+        if nov_writer is not None and (
+            total_new_nov_count > 0 or args.novedades_mode == "reset"
+        ):
+            nov_writer(enricher.discovered_novedades if enricher is not None else [])
+        if elim_writer is not None and (
+            total_new_elim_count > 0 or args.eliminaciones_mode == "reset"
+        ):
+            elim_writer(enricher.discovered_eliminaciones if enricher is not None else [])
+        elif (
+            eliminaciones_census_changed
+            and annotated_elim_doc is not None
+            and elim_target_path is not None
+        ):
+            write_eliminaciones_dataset(annotated_elim_doc, elim_target_path)
         _sync_unico_5g_declarations(
             dataset,
             output_path,
@@ -9645,102 +11287,183 @@ def main(argv: list[str] | None = None) -> int:
             eliminaciones_output=args.eliminaciones_output,
             unico_output=args.unico_output,
         )
-        if live_stream is not None:
-            live_stream.flush_final()
-        if status_path is not None:
+    else:
+        if previous_scan_at:
+            dataset["updatedAt"] = previous_scan_at
+        size_bytes = output_path.stat().st_size if output_path.exists() else 0
+        if args.meta_output and not Path(args.meta_output).exists():
+            _write_meta_from_scan_context(
+                args.meta_output,
+                output_path,
+                antenas_doc=dataset,
+                novedades_output=args.novedades_output,
+                eliminaciones_output=args.eliminaciones_output,
+                unico_output=args.unico_output,
+            )
+
+    has_more = enricher.has_more if enricher is not None else False
+    stop_reason = enricher.stop_reason if enricher is not None else "completed"
+    failed_gids = list(enricher.failed_gids) if enricher is not None else []
+    remaining_pending = enricher.remaining_pending_count if enricher is not None else 0
+
+    if enricher is not None and args.bands_checkpoint_file and has_more:
+        remaining_force_ids = {
+            str(r["id"])
+            for r in (dataset.get("antenas") or [])
+            if isinstance(r, dict) and r.get("_forceBandRescan") and r.get("id")
+        } | enricher.force_band_rescan_ids
+        raw_mov_meta_out = _build_raw_movistar_merged_meta(
+            dataset.get("antenas") or [],
+            raw_records_by_op_gid or None,
+        )
+        write_bands_checkpoint(
+            args.bands_checkpoint_file,
+            scan_id=args.scan_id or full_crawl_scan_id,
+            started_at=effective_rescan_since or scan_started_iso,
+            scan_mode=effective_scan_mode,
+            part1_has_data_changes=has_data_changes,
+            scanned_at_by_id=enricher.scanned_at_by_id,
+            force_band_rescan_ids=remaining_force_ids,
+            raw_movistar_merged_meta=raw_mov_meta_out,
+        )
+
+    if live_stream is not None:
+        live_stream.flush_final()
+
+    finished_iso = _utc_now_iso()
+    overall_no_changes = not has_data_changes
+    is_all_done = not has_more
+    completed_updated_at = (
+        (previous_scan_at or str(dataset.get("updatedAt") or ""))
+        if (is_all_done and overall_no_changes)
+        else (str(dataset.get("updatedAt") or "") if is_all_done else "")
+    )
+
+    if status_path is not None:
+        if enricher is not None:
             eff_total = enricher.last_total_antennas
             eff_scanned = enricher.last_scanned_antennas
-            is_all_done = eff_total == 0 or eff_scanned >= eff_total
-            write_scan_status_file(
-                build_scan_status_payload(
-                    state="completed" if is_all_done else "running",
-                    scan_id=args.scan_id,
-                    trigger=args.scan_trigger or "workflow_dispatch",
-                    record_novedades=not args.skip_novedades,
-                    part=args.scan_part,
-                    phase="frecuencias",
-                    started_at=scan_started_iso,
-                    total_antennas=eff_total,
-                    scanned_antennas=eff_scanned,
-                    census_boxes_visited=dataset["crawlStats"]["gridBoxesVisited"],
-                    discovered_antennas=dataset["total"],
-                    delta_seq=live_stream.delta_seq if live_stream is not None else 0,
-                    chunk_count=live_stream.chunk_count if live_stream is not None else 0,
-                    live_new_antennas_count=(
-                        live_stream.total_new_antennas if live_stream is not None else 0
-                    ),
-                    live_updated_antennas_count=(
-                        live_stream.total_updated_antennas if live_stream is not None else 0
-                    ),
-                    live_novedades_count=(
-                        live_stream.total_novedades if live_stream is not None else 0
-                    ),
-                    live_eliminaciones_count=(
-                        live_stream.total_eliminaciones if live_stream is not None else 0
-                    ),
-                    requests_per_second=enricher.last_requests_per_second,
-                    completed_dataset_updated_at=(
-                        str(dataset.get("updatedAt") or "") if is_all_done else ""
-                    ),
-                ),
-                status_path,
-            )
-    else:
-        _sync_unico_5g_declarations(
-            dataset,
-            output_path,
-            args.unico_output,
-            args.skip_unico_sync,
-        )
-        _write_meta_from_scan_context(
-            args.meta_output,
-            output_path,
-            antenas_doc=dataset,
-            novedades_output=args.novedades_output,
-            eliminaciones_output=args.eliminaciones_output,
-            unico_output=args.unico_output,
-        )
-        if live_stream is not None:
-            live_stream.flush_final()
-        if status_path is not None:
+            phase_final = "frecuencias"
+            rps_final = enricher.last_requests_per_second
+        else:
+            eff_total = dataset["total"]
+            eff_scanned = dataset["total"]
+            phase_final = "censo"
             census_dur = max(
                 0.001, float(dataset["crawlStats"].get("durationSeconds") or 1.0)
             )
-            census_rps = round(
+            rps_final = round(
                 int(dataset["crawlStats"].get("requestsCount") or 0) / census_dur, 2
             )
-            write_scan_status_file(
-                build_scan_status_payload(
-                    state="completed",
-                    scan_id=args.scan_id,
-                    trigger=args.scan_trigger or "workflow_dispatch",
-                    record_novedades=not args.skip_novedades,
-                    part=args.scan_part,
-                    phase="censo",
-                    started_at=scan_started_iso,
-                    total_antennas=dataset["total"],
-                    scanned_antennas=dataset["total"],
-                    census_boxes_visited=dataset["crawlStats"]["gridBoxesVisited"],
-                    discovered_antennas=dataset["total"],
-                    delta_seq=live_stream.delta_seq if live_stream is not None else 0,
-                    chunk_count=live_stream.chunk_count if live_stream is not None else 0,
-                    live_new_antennas_count=(
-                        live_stream.total_new_antennas if live_stream is not None else 0
-                    ),
-                    live_updated_antennas_count=(
-                        live_stream.total_updated_antennas if live_stream is not None else 0
-                    ),
-                    live_novedades_count=(
-                        live_stream.total_novedades if live_stream is not None else 0
-                    ),
-                    live_eliminaciones_count=(
-                        live_stream.total_eliminaciones if live_stream is not None else 0
-                    ),
-                    requests_per_second=census_rps,
-                    completed_dataset_updated_at=str(dataset.get("updatedAt") or ""),
+        write_scan_status_file(
+            build_scan_status_payload(
+                state="completed" if is_all_done else "running",
+                scan_id=args.scan_id,
+                trigger=args.scan_trigger or "workflow_dispatch",
+                record_novedades=not args.skip_novedades,
+                part=args.scan_part,
+                phase=phase_final,
+                started_at=scan_started_iso,
+                total_antennas=eff_total,
+                scanned_antennas=eff_scanned,
+                census_boxes_visited=dataset["crawlStats"]["gridBoxesVisited"],
+                discovered_antennas=dataset["total"],
+                delta_seq=live_stream.delta_seq if live_stream is not None else 0,
+                chunk_count=live_stream.chunk_count if live_stream is not None else 0,
+                live_new_antennas_count=(
+                    live_stream.total_new_antennas if live_stream is not None else 0
                 ),
-                status_path,
-            )
+                live_updated_antennas_count=(
+                    live_stream.total_updated_antennas if live_stream is not None else 0
+                ),
+                live_novedades_count=(
+                    live_stream.total_novedades if live_stream is not None else 0
+                ),
+                live_eliminaciones_count=(
+                    live_stream.total_eliminaciones if live_stream is not None else 0
+                ),
+                requests_per_second=rps_final,
+                completed_dataset_updated_at=completed_updated_at,
+                scan_mode=effective_scan_mode,
+                no_changes=(overall_no_changes and is_all_done),
+                checked_at=finished_iso if is_all_done else None,
+                failed_gids_count=len(failed_gids),
+                stop_reason=stop_reason,
+            ),
+            status_path,
+        )
+
+    aimd_summary = (
+        enricher.get_aimd_stats()
+        if enricher is not None
+        else {
+            "aimdEnabled": False,
+            "aimdStartRps": round(aimd_start_rps, 2),
+            "aimdPeakRps": 0.0,
+            "aimdMinRps": 0.0,
+            "aimdFinalRps": 0.0,
+            "aimdEffectiveCeilingRps": round(max_band_rps, 2),
+            "aimdThrottleEvents": 0,
+        }
+    )
+
+    _write_scan_summary(
+        args.summary_output,
+        {
+            "schemaVersion": 1,
+            "scanId": str(args.scan_id or full_crawl_scan_id),
+            "scanMode": effective_scan_mode or "incremental",
+            "part": str(args.scan_part or ""),
+            "startedAt": scan_started_iso,
+            "finishedAt": finished_iso,
+            "hasMore": has_more,
+            "hasDataChanges": has_data_changes,
+            "part1HasDataChanges": has_data_changes,
+            "overallNoChanges": overall_no_changes,
+            "stopReason": stop_reason,
+            "failedGids": failed_gids,
+            "failedGidsCount": len(failed_gids),
+            "remainingPendingAntennas": remaining_pending,
+            "totalAntennas": int(dataset.get("total") or len(dataset.get("antenas") or [])),
+            "bandsPopulatedCount": int(
+                (dataset.get("crawlStats") or {}).get("bandsPopulatedCount") or 0
+            ),
+            "requestsCount": int(
+                (dataset.get("crawlStats") or {}).get("requestsCount") or 0
+            ),
+            "cappedAtMaxDepthBoxes": int(
+                (dataset.get("crawlStats") or {}).get("cappedAtMaxDepthBoxes") or 0
+            ),
+            "bandRequestsCount": enricher.requests_count if enricher is not None else 0,
+            "durationSeconds": round(max(0.0, time.monotonic() - main_start_ts), 2),
+            "requestsPerSecond": (
+                enricher.last_requests_per_second
+                if enricher is not None
+                else round(
+                    int(dataset["crawlStats"].get("requestsCount") or 0)
+                    / max(0.001, float(dataset["crawlStats"].get("durationSeconds") or 1.0)),
+                    2,
+                )
+            ),
+            **aimd_summary,
+            "anomalousResponsesCount": (
+                enricher.anomalous_responses_count if enricher is not None else 0
+            ),
+            "verifiedEmptyRemovalsCount": (
+                enricher.verified_empty_removals_count if enricher is not None else 0
+            ),
+            "newAntennas": len(new_antenna_ids),
+            "removedAntennas": len(removed_antenna_ids),
+            "newFrequencies": new_freq_nov_count,
+            "removedFrequencies": new_freq_elim_count,
+            "eliminacionesCensusChanged": eliminaciones_census_changed,
+            "unicoMasksChanged": unico_masks_changed,
+            "emptyHtmlStatusCounts": (
+                dict(enricher.empty_html_status_counts) if enricher is not None else {}
+            ),
+            "datasetUpdatedAt": completed_updated_at or str(dataset.get("updatedAt") or ""),
+        },
+    )
 
     if auto_checkpoint and checkpoint_path and checkpoint_path.exists():
         try:
@@ -9750,13 +11473,15 @@ def main(argv: list[str] | None = None) -> int:
 
     size_mb = size_bytes / (1024 * 1024)
     logging.info(
-        "Completado: %d antenas únicas guardadas en %s (%.2f MB) en %d peticiones GeoJSON (%.1fs) | con bandas=%d.",
+        "Completado: %d antenas únicas en %s (%.2f MB) en %d peticiones GeoJSON (%.1fs) | con bandas=%d | cambios=%s | has_more=%s.",
         dataset["total"],
         output_path,
         size_mb,
         dataset["crawlStats"]["requestsCount"],
         dataset["crawlStats"]["durationSeconds"],
         dataset["crawlStats"].get("bandsPopulatedCount", 0),
+        has_data_changes,
+        has_more,
     )
     return 0
 

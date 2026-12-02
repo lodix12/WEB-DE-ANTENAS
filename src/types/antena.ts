@@ -78,9 +78,17 @@ export interface CrawlStats {
   bandsPopulatedCount?: number;
   /** Peticiones a detalleEstacion.do realizadas en la última sincronización de bandas */
   bandRequestsCount?: number;
+  /** Cajas del censo que alcanzaron el tope máximo de profundidad con >= 1000 entidades */
+  cappedAtMaxDepthBoxes?: number;
+  /** GIDs aislados fallidos preservando bandas previas (<= 20) */
+  failedGids?: string[];
+  /** Motivo de cierre del enriquecimiento de bandas */
+  stopReason?: string;
 }
 
 export interface AntenasDataset {
+  /** Versión del esquema JSON propio (`1` legado con bandas/frecuencias o `2` compacto hidratado desde concesiones) */
+  schemaVersion?: 1 | 2;
   /** Marca temporal ISO 8601 UTC de generación del JSON */
   updatedAt: string;
   /** URL base oficial de Infoantenas */
@@ -212,6 +220,8 @@ export type ScanLifecycleState =
 
 export type ScanPhase = 'censo' | 'frecuencias';
 
+export type ScanMode = 'rapido' | 'completo';
+
 export interface ScanStatusPayload {
   /** Versión del esquema de telemetría en vivo */
   schemaVersion: number;
@@ -259,6 +269,16 @@ export interface ScanStatusPayload {
   requestsPerSecond?: number;
   /** Marca temporal ISO 8601 UTC del dataset estático generado al completar el escaneo */
   completedDatasetUpdatedAt?: string;
+  /** Modo de escaneo solicitado o ejecutado (`rapido` o `completo`) */
+  scanMode?: ScanMode;
+  /** Indica que el escaneo completado terminó con 0 cambios semánticos sin commit ni redespliegue */
+  noChanges?: boolean;
+  /** Marca temporal ISO 8601 UTC de la última comprobación completada */
+  checkedAt?: string;
+  /** Número de GIDs fallidos tras reintentos en la última ejecución */
+  failedGidsCount?: number;
+  /** Motivo de cierre del enriquecimiento de bandas */
+  stopReason?: string;
 }
 
 export interface LiveBandPatch {

@@ -1,6 +1,7 @@
 import {
   OPERATOR_ORDER,
   type AntennaRecord,
+  type ConcesionBanda,
   type OperatorKey,
 } from '../types/antena';
 
@@ -40,6 +41,186 @@ export function normalizeCommercialBandLabel(raw: string): string {
     return `${ghzMatch[1]} GHz`;
   }
   return trimmed;
+}
+
+/**
+ * Extrae el valor numérico equivalente en MHz de una etiqueta de banda comercial
+ * (ej. "700 MHz" -> 700, "3500 MHz" -> 3500, "26 GHz" -> 26000) para ordenación estricta.
+ */
+export function parseBandMhzSortValue(label: string): number {
+  const normalized = normalizeCommercialBandLabel(label);
+  const match = /(\d+(?:[.,]\d+)?)/.exec(normalized);
+  if (!match) return Number.POSITIVE_INFINITY;
+  const num = Number(match[1].replace(',', '.'));
+  if (!Number.isFinite(num)) return Number.POSITIVE_INFINITY;
+  return /ghz/i.test(normalized) ? num * 1000 : num;
+}
+
+export function compareBandLabels(a: string, b: string): number {
+  const valA = parseBandMhzSortValue(a);
+  const valB = parseBandMhzSortValue(b);
+  if (valA !== valB) return valA - valB;
+  return a.localeCompare(b, 'es', { numeric: true });
+}
+
+/**
+ * Normaliza, deduplica y ordena numéricamente las bandas comerciales de una estación
+ * (situando "26 GHz" justo después de "3500 MHz").
+ */
+export function normalizeAntennaBandsList(
+  bandas: readonly string[] | undefined,
+): string[] {
+  if (!bandas || bandas.length === 0) {
+    return [];
+  }
+  const seen = new Set<string>();
+  for (let i = 0; i < bandas.length; i++) {
+    const normalized = normalizeCommercialBandLabel(bandas[i]);
+    if (normalized) {
+      seen.add(normalized);
+    }
+  }
+  return Array.from(seen).sort(compareBandLabels);
+}
+
+export function isNormalizedBandsArray(bandas: readonly string[]): boolean {
+  for (let i = 0; i < bandas.length; i++) {
+    const raw = bandas[i];
+    if (!raw || normalizeCommercialBandLabel(raw) !== raw) {
+      return false;
+    }
+    if (i > 0 && compareBandLabels(bandas[i - 1], raw) >= 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function parseFrequencyRangeSortBounds(raw: string): [number, number] {
+  const nums =
+    raw.match(/\d+(?:[.,]\d+)?/g)?.map((n) => Number(n.replace(',', '.'))) ?? [];
+  const rawStart = nums[0];
+  if (rawStart === undefined || !Number.isFinite(rawStart)) {
+    return [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+  }
+  const rawEnd =
+    nums[1] !== undefined && Number.isFinite(nums[1]) ? nums[1] : rawStart;
+  const lo = Math.min(rawStart, rawEnd);
+  const hi = Math.max(rawStart, rawEnd);
+  const scaleToMhz =
+    (lo >= 24 && hi <= 29.5) || (/ghz/i.test(raw) && hi < 100);
+  return scaleToMhz ? [rawStart * 1000, rawEnd * 1000] : [rawStart, rawEnd];
+}
+
+export function compareFrequencyRanges(a: string, b: string): number {
+  const [startA, endA] = parseFrequencyRangeSortBounds(a);
+  const [startB, endB] = parseFrequencyRangeSortBounds(b);
+  if (startA !== startB) return startA - startB;
+  if (endA !== endB) return endA - endB;
+  return a.localeCompare(b, 'es', { numeric: true });
+}
+
+const COMMERCIAL_FREQ_RANGE_RE =
+  /^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)(?:\s*(?:MHz|GHz))?$/i;
+
+/**
+ * Clasifica un rango de frecuencias de MINETUR en su etiqueta comercial española
+ * con paridad exacta respecto a `classify_frequency_band` de `scripts/fetch_antenas.py`.
+ * Conserva `'1500 MHz'` por paridad pasiva con Python sin añadirlo a `ALL_RF_BAND_CODES`.
+ */
+export function classifyCommercialBandFromFrequencyRange(
+  raw: string,
+): string | null {
+  const match = COMMERCIAL_FREQ_RANGE_RE.exec(raw.trim());
+  if (!match) return null;
+  const a = Number(match[1]);
+  const b = Number(match[2]);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  const mid = (lo + hi) / 2;
+  if (
+    (lo >= 24.0 && lo <= 29.5 && hi >= 24.0 && hi <= 29.5) ||
+    (mid >= 24000 && mid <= 29500)
+  ) {
+    return '26 GHz';
+  }
+  if (mid >= 700 && mid <= 790) return '700 MHz';
+  if (mid > 790 && mid <= 870) return '800 MHz';
+  if (mid >= 875 && mid <= 965) return '900 MHz';
+  if (mid >= 1420 && mid <= 1520) return '1500 MHz';
+  if (mid >= 1700 && mid <= 1890) return '1800 MHz';
+  if (mid >= 1895 && mid <= 2200) return '2100 MHz';
+  if (mid >= 2490 && mid <= 2700) return '2600 MHz';
+  if (mid >= 3300 && mid <= 3900) return '3500 MHz';
+  return `${Math.round(mid)} MHz`;
+}
+
+/**
+ * Reconstruye `bandas` y `frecuencias` ordenadas y deduplicadas a partir de `concesiones`
+ * (esquema compacto v2).
+ */
+export function deriveBandasAndFrecuenciasFromConcesiones(
+  concesiones: readonly ConcesionBanda[],
+  compareBand: (a: string, b: string) => number = compareBandLabels,
+  compareFreq: (a: string, b: string) => number = compareFrequencyRanges,
+): { bandas: string[]; frecuencias: string[] } {
+  if (concesiones.length === 0) {
+    return { bandas: [], frecuencias: [] };
+  }
+  const bandSet = new Set<string>();
+  const freqSet = new Set<string>();
+  for (let i = 0; i < concesiones.length; i++) {
+    const freq = concesiones[i]?.freq?.trim();
+    if (!freq) continue;
+    freqSet.add(freq);
+    const band = classifyCommercialBandFromFrequencyRange(freq);
+    if (band) {
+      bandSet.add(band);
+    }
+  }
+  return {
+    bandas: Array.from(bandSet).sort(compareBand),
+    frecuencias: Array.from(freqSet).sort(compareFreq),
+  };
+}
+
+/**
+ * Hidrata `bandas` y `frecuencias` en un registro compacto v2 (copy-on-write, sin mutar `ant`).
+ * - Si ya trae `bandas` y `frecuencias` explícitas (v1), las preserva normalizando `bandas` solo si hace falta.
+ * - Si `concesiones` no es un array (antena nunca escaneada), devuelve `ant` intacto (`undefined` -> "Sinc. incremental").
+ * - Si `concesiones` es `[]`, deriva `bandas: []` y `frecuencias: []` ("Sin detalle").
+ */
+export function hydrateAntennaRecordBands(
+  ant: AntennaRecord,
+  compareBand: (a: string, b: string) => number = compareBandLabels,
+  compareFreq: (a: string, b: string) => number = compareFrequencyRanges,
+): AntennaRecord {
+  const hasBandas = Array.isArray(ant.bandas);
+  const hasFreqs = Array.isArray(ant.frecuencias);
+  if (hasBandas && hasFreqs) {
+    return isNormalizedBandsArray(ant.bandas!)
+      ? ant
+      : {
+          ...ant,
+          bandas: normalizeAntennaBandsList(ant.bandas!),
+        };
+  }
+  if (!Array.isArray(ant.concesiones)) {
+    return ant;
+  }
+  const derived = deriveBandasAndFrecuenciasFromConcesiones(
+    ant.concesiones,
+    compareBand,
+    compareFreq,
+  );
+  return {
+    ...ant,
+    bandas: hasBandas
+      ? normalizeAntennaBandsList(ant.bandas!)
+      : derived.bandas,
+    frecuencias: hasFreqs ? ant.frecuencias : derived.frecuencias,
+  };
 }
 
 export const BIT_N28 = 1 << 0;
