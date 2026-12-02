@@ -9835,6 +9835,221 @@ class FetchAntenasUnitTests(unittest.TestCase):
             server.server_close()
             srv_thread.join(timeout=3.0)
 
+    def test_soft_anomaly_deduplicates_retries_of_same_gid_without_throttling_aimd(
+        self,
+    ) -> None:
+        clock = FakeClock()
+        client = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True, aimd_start_rps=88.0, aimd_max_rps=90.0
+        )
+        # 3 reintentos del MISMO GID roto (p. ej. 3800418 en 7 s) cuentan como 1 único origen:
+        # no disparan AIMD MD, ni ratchet de techo, ni cooldown global.
+        c1, b1 = client.record_soft_anomaly(clock_fn=clock.time, source_key="3800418")
+        clock.sleep(2.5)
+        c2, b2 = client.record_soft_anomaly(clock_fn=clock.time, source_key="3800418")
+        clock.sleep(4.5)
+        c3, b3 = client.record_soft_anomaly(clock_fn=clock.time, source_key="3800418")
+        self.assertEqual((c1, c2, c3), (1, 1, 1))
+        self.assertFalse(b1 or b2 or b3)
+        self.assertAlmostEqual(client.get_current_rps(), 88.0, places=4)
+        self.assertEqual(client.get_aimd_stats()["aimdThrottleEvents"], 0)
+        self.assertEqual(client.get_aimd_stats()["aimdEffectiveCeilingRps"], 90.0)
+        self.assertEqual(client._cooldown_until, 0.0)
+
+        # Un 2.º GID DISTINTO dentro de la ventana de 15 s sí dispara MD + ratchet
+        clock.sleep(1.0)
+        c4, b4 = client.record_soft_anomaly(clock_fn=clock.time, source_key="4300784")
+        self.assertEqual(c4, 2)
+        self.assertFalse(b4)
+        self.assertLess(client.get_current_rps(), 88.0)
+        self.assertLess(client.get_aimd_stats()["aimdEffectiveCeilingRps"], 90.0)
+        self.assertEqual(client.get_aimd_stats()["aimdThrottleEvents"], 1)
+
+        # Un 3.er GID DISTINTO dentro de 15 s sí activa burst_active y cooldown global
+        clock.sleep(1.0)
+        c5, b5 = client.record_soft_anomaly(clock_fn=clock.time, source_key="9999999")
+        self.assertEqual(c5, 3)
+        self.assertTrue(b5)
+        self.assertGreater(client._cooldown_until, clock.time())
+
+    def test_mid_scan_invalid_emplazamiento_confirmed_absent_from_geojson_records_eliminacion(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            out_ant = tmp / "antenas.json"
+            out_nov = tmp / "novedades.json"
+            out_elim = tmp / "eliminaciones.json"
+            out_meta = tmp / "meta.json"
+            out_summary = tmp / "scan-summary.json"
+
+            prior_records = [
+                {
+                    "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 3800418",
+                    "gid": "3800418",
+                    "op": "movistar",
+                    "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                    "lat": 28.681,
+                    "lon": -17.76725,
+                    "dir": "C/ PALMA 1",
+                    "mun": "SANTA CRUZ DE LA PALMA",
+                    "prov": "SANTA CRUZ DE TENERIFE",
+                    "bandas": ["800 MHz", "1800 MHz"],
+                    "frecuencias": ["791.00 - 801.00", "1805.10 - 1824.90"],
+                    "concesiones": [
+                        {"ref": "TFTF-0001", "freq": "791.00 - 801.00"},
+                        {"ref": "TFTF-0002", "freq": "1805.10 - 1824.90"},
+                    ],
+                },
+                {
+                    "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 4300784",
+                    "gid": "4300784",
+                    "op": "movistar",
+                    "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                    "lat": 41.238947,
+                    "lon": 1.153717,
+                    "dir": "C/ ALBIOL 2",
+                    "mun": "ALBIOL (L)",
+                    "prov": "TARRAGONA",
+                    "bandas": ["900 MHz"],
+                    "frecuencias": ["935.10 - 949.90"],
+                    "concesiones": [
+                        {"ref": "TATA-0001", "freq": "935.10 - 949.90"},
+                    ],
+                },
+                {
+                    "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2800001",
+                    "gid": "2800001",
+                    "op": "movistar",
+                    "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                    "lat": 40.4168,
+                    "lon": -3.7038,
+                    "dir": "C/ SOL 1",
+                    "mun": "MADRID",
+                    "prov": "MADRID",
+                    "bandas": ["700 MHz"],
+                    "frecuencias": ["758.00 - 768.00"],
+                    "concesiones": [
+                        {"ref": "MAMA-0001", "freq": "758.00 - 768.00"},
+                    ],
+                },
+            ]
+            prior_ds = fa.build_dataset(
+                prior_records,
+                crawl_stats={"requestsCount": 196, "durationSeconds": 10.0, "isPartialSeed": False},
+                updated_at="2026-12-01T10:00:00Z",
+            )
+            fa.write_compact_dataset(prior_ds, out_ant)
+
+            invalid_html = (
+                "<html><body><table><tr><td align='center'>"
+                "<b>C&oacute;digo de emplazamiento no v&aacute;lido</b>"
+                "</td></tr></table></body></html>"
+            )
+            valid_html = (
+                "<html><body><table><tr><th>OPERADOR</th><th>REFERENCIA</th><th>FRECUENCIA</th></tr>"
+                "<tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MAMA-0001</td><td>758.00 - 768.00</td></tr>"
+                "</table></body></html>"
+            )
+
+            class _FakeMidScanCrawler:
+                def __init__(self, *args: object, **kwargs: object) -> None:
+                    self.requests_count = 196
+                    self.records_by_id = {r["id"]: dict(r) for r in prior_records}
+                    self.verify_called_with: list[str] = []
+
+                def crawl(self, region: str = "all") -> dict[str, Any]:
+                    # En el censo inicial todavía aparecían las 3 estaciones
+                    return fa.build_dataset(
+                        [
+                            {k: v for k, v in r.items() if k not in ("bandas", "frecuencias", "concesiones")}
+                            for r in prior_records
+                        ],
+                        crawl_stats={"requestsCount": 196, "durationSeconds": 10.0, "isPartialSeed": False},
+                        updated_at="2026-12-02T23:08:30Z",
+                    )
+
+                def verify_missing_antennas(
+                    self, missing_records: list[dict[str, Any]]
+                ) -> tuple[list[dict[str, Any]], set[str]]:
+                    self.verify_called_with = sorted(r["id"] for r in missing_records)
+                    self.requests_count += len(missing_records) * 2
+                    # 3800418 ya desapareció del GeoJSON -> baja confirmada;
+                    # 4300784 todavía aparece en GeoJSON -> preservar como failedGid
+                    still = [r for r in missing_records if r["gid"] == "4300784"]
+                    confirmed = {r["id"] for r in missing_records if r["gid"] == "3800418"}
+                    return still, confirmed
+
+            def _fake_fetch_detalle(gid: str) -> str:
+                if gid in ("3800418", "4300784"):
+                    return invalid_html
+                return valid_html
+
+            orig_band_init = fa.BandEnricher.__init__
+
+            def _patched_band_init(self_be: Any, *args: Any, **kwargs: Any) -> None:
+                kwargs["fetch_fn"] = _fake_fetch_detalle
+                kwargs["sleep_fn"] = lambda _s: None
+                orig_band_init(self_be, *args, **kwargs)
+
+            with (
+                mock.patch.object(fa, "InfoantenasCrawler", _FakeMidScanCrawler),
+                mock.patch.object(fa.BandEnricher, "__init__", _patched_band_init),
+            ):
+                rc = fa.main(
+                    [
+                        "--region",
+                        "all",
+                        "--output",
+                        str(out_ant),
+                        "--preserve-from",
+                        str(out_ant),
+                        "--fetch-bands",
+                        "--scan-mode",
+                        "completo",
+                        "--workers",
+                        "1",
+                        "--delay",
+                        "0.0",
+                        "--novedades-output",
+                        str(out_nov),
+                        "--eliminaciones-output",
+                        str(out_elim),
+                        "--meta-output",
+                        str(out_meta),
+                        "--summary-output",
+                        str(out_summary),
+                        "--skip-unico-sync",
+                    ]
+                )
+
+            self.assertEqual(rc, 0)
+            final_ds = json.loads(out_ant.read_text(encoding="utf-8"))
+            final_ids = {a["id"] for a in final_ds["antenas"]}
+            # 3800418 fue dada de baja confirmada; 4300784 y 2800001 se conservan
+            self.assertNotIn("TELEFONICA MOVILES ESPAÑA, S.A.U. - 3800418", final_ids)
+            self.assertIn("TELEFONICA MOVILES ESPAÑA, S.A.U. - 4300784", final_ids)
+            self.assertIn("TELEFONICA MOVILES ESPAÑA, S.A.U. - 2800001", final_ids)
+            self.assertEqual(final_ds["total"], 2)
+            self.assertEqual(final_ds["crawlStats"]["failedGids"], ["4300784"])
+
+            elim_doc = json.loads(out_elim.read_text(encoding="utf-8"))
+            elims = elim_doc.get("eliminaciones") or []
+            elim_ant_ids = [e["antennaId"] for e in elims if e.get("tipo") == "antena"]
+            elim_freq_refs = sorted(
+                e["codigoBanda"] for e in elims if e.get("tipo") == "frecuencia"
+            )
+            self.assertEqual(elim_ant_ids, ["TELEFONICA MOVILES ESPAÑA, S.A.U. - 3800418"])
+            self.assertEqual(elim_freq_refs, ["TFTF-0001", "TFTF-0002"])
+            self.assertTrue(all(not e.get("stillExistsInCensus") for e in elims))
+
+            summary_doc = json.loads(out_summary.read_text(encoding="utf-8"))
+            self.assertEqual(summary_doc["failedGidsCount"], 1)
+            self.assertEqual(summary_doc["failedGids"], ["4300784"])
+            self.assertEqual(summary_doc["removedAntennas"], 1)
+            self.assertEqual(summary_doc["removedFrequencies"], 2)
+            self.assertTrue(summary_doc["hasDataChanges"])
+
     def test_retry_after_http_date_and_60s_clamp_plus_census_global_rps_cap(self) -> None:
         # 1) _parse_retry_after_seconds: numérico, RFC 7231 HTTP-date UTC, pasado e inválido
         fixed_now = datetime(2026, 12, 2, 12, 0, 0, tzinfo=timezone.utc)

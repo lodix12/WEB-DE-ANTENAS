@@ -977,7 +977,7 @@ class _ThreadLocalKeepAliveClient:
         self._ewma_latency_s: float = 0.0
         self._adaptive_delay_s: float = 0.0
         self._clean_streak: int = 0
-        self._soft_anomaly_ts: deque[float] = deque()
+        self._soft_anomaly_ts: deque[tuple[float, str | None]] = deque()
 
         max_rps_clean = max(0.0, float(aimd_max_rps))
         min_rps_clean = (
@@ -1535,44 +1535,75 @@ class _ThreadLocalKeepAliveClient:
         if cooldown_target > 0.0:
             self._align_rate_gate_to_cooldown(cooldown_target)
 
+    def _prune_and_summarize_soft_anomalies_locked(
+        self, cutoff: float
+    ) -> list[float]:
+        """Depura anomalías caducadas y devuelve los timestamps más recientes por origen distinto."""
+        while self._soft_anomaly_ts and self._soft_anomaly_ts[0][0] < cutoff:
+            self._soft_anomaly_ts.popleft()
+        latest_by_key: dict[str, float] = {}
+        anonymous_ts: list[float] = []
+        for ts, key in self._soft_anomaly_ts:
+            if key is None:
+                anonymous_ts.append(ts)
+            else:
+                latest_by_key[key] = ts
+        distinct_ts = sorted(anonymous_ts + list(latest_by_key.values()))
+        return distinct_ts
+
     def record_soft_anomaly(
         self,
         clock_fn: Callable[[], float] = time.monotonic,
+        *,
+        source_key: str | None = None,
     ) -> tuple[int, bool]:
         """
         Registra una respuesta HTTP 200 anómala (HTML de error/truncado o vaciado
         sospechoso de concesiones previas) y dispara enfriamiento global si detecta ráfaga.
+        Deduplica por `source_key` (p. ej. GID) dentro de `SOFT_ANOMALY_WINDOW_S` para que
+        los reintentos de una sola ficha rota en MINETUR no frenen AIMD ni activen ratchet.
         """
         now = clock_fn()
         cutoff = now - SOFT_ANOMALY_WINDOW_S
+        key_norm = str(source_key).strip() or None if source_key is not None else None
         cooldown_target = 0.0
         with self._lock:
-            while self._soft_anomaly_ts and self._soft_anomaly_ts[0] < cutoff:
+            while self._soft_anomaly_ts and self._soft_anomaly_ts[0][0] < cutoff:
                 self._soft_anomaly_ts.popleft()
-            self._soft_anomaly_ts.append(now)
-            recent_count = len(self._soft_anomaly_ts)
-            self._adaptive_delay_s = min(
-                ADAPTIVE_MAX_EXTRA_DELAY_S,
-                max(0.05, (self._adaptive_delay_s * 1.5) + 0.04),
+            already_in_window = key_norm is not None and any(
+                existing_key == key_norm for _ts, existing_key in self._soft_anomaly_ts
             )
-            self._clean_streak = 0
-            if self._aimd_enabled and recent_count >= 2:
-                if self._current_rps > 75.0:
-                    ratcheted = max(70.0, self._current_rps * 0.85)
-                    self._effective_ceiling_rps = min(
-                        self._effective_ceiling_rps, ratcheted
-                    )
-                self._apply_aimd_md_locked(0.70, hold_windows=2)
-            burst_active = recent_count >= SOFT_ANOMALY_BURST_THRESHOLD
-            if burst_active:
-                cooldown_s = min(
-                    15.0,
-                    3.0 + float(recent_count - SOFT_ANOMALY_BURST_THRESHOLD + 1) * 2.0,
+            if already_in_window:
+                self._soft_anomaly_ts = deque(
+                    (ts, k) for ts, k in self._soft_anomaly_ts if k != key_norm
                 )
-                target_ts = now + cooldown_s
-                if target_ts > self._cooldown_until:
-                    self._cooldown_until = target_ts
-                    cooldown_target = target_ts
+            self._soft_anomaly_ts.append((now, key_norm))
+            distinct_ts = self._prune_and_summarize_soft_anomalies_locked(cutoff)
+            recent_count = len(distinct_ts)
+            burst_active = recent_count >= SOFT_ANOMALY_BURST_THRESHOLD
+            if not already_in_window:
+                self._adaptive_delay_s = min(
+                    ADAPTIVE_MAX_EXTRA_DELAY_S,
+                    max(0.05, (self._adaptive_delay_s * 1.5) + 0.04),
+                )
+                self._clean_streak = 0
+                if self._aimd_enabled and recent_count >= 2:
+                    if self._current_rps > 75.0:
+                        ratcheted = max(70.0, self._current_rps * 0.85)
+                        self._effective_ceiling_rps = min(
+                            self._effective_ceiling_rps, ratcheted
+                        )
+                    self._apply_aimd_md_locked(0.70, hold_windows=2)
+                if burst_active:
+                    cooldown_s = min(
+                        15.0,
+                        3.0
+                        + float(recent_count - SOFT_ANOMALY_BURST_THRESHOLD + 1) * 2.0,
+                    )
+                    target_ts = now + cooldown_s
+                    if target_ts > self._cooldown_until:
+                        self._cooldown_until = target_ts
+                        cooldown_target = target_ts
         if cooldown_target > 0.0:
             self._align_rate_gate_to_cooldown(cooldown_target)
         return recent_count, burst_active
@@ -1584,9 +1615,8 @@ class _ThreadLocalKeepAliveClient:
         now = clock_fn()
         cutoff = now - SOFT_ANOMALY_WINDOW_S
         with self._lock:
-            while self._soft_anomaly_ts and self._soft_anomaly_ts[0] < cutoff:
-                self._soft_anomaly_ts.popleft()
-            return len(self._soft_anomaly_ts) >= SOFT_ANOMALY_BURST_THRESHOLD
+            distinct_ts = self._prune_and_summarize_soft_anomalies_locked(cutoff)
+            return len(distinct_ts) >= SOFT_ANOMALY_BURST_THRESHOLD
 
     def seconds_until_soft_anomaly_burst_clears(
         self,
@@ -1595,12 +1625,11 @@ class _ThreadLocalKeepAliveClient:
         now = clock_fn()
         cutoff = now - SOFT_ANOMALY_WINDOW_S
         with self._lock:
-            while self._soft_anomaly_ts and self._soft_anomaly_ts[0] < cutoff:
-                self._soft_anomaly_ts.popleft()
-            if len(self._soft_anomaly_ts) < SOFT_ANOMALY_BURST_THRESHOLD:
+            distinct_ts = self._prune_and_summarize_soft_anomalies_locked(cutoff)
+            if len(distinct_ts) < SOFT_ANOMALY_BURST_THRESHOLD:
                 return 0.0
-            drop_idx = len(self._soft_anomaly_ts) - SOFT_ANOMALY_BURST_THRESHOLD
-            target_ts = self._soft_anomaly_ts[drop_idx] + SOFT_ANOMALY_WINDOW_S
+            drop_idx = len(distinct_ts) - SOFT_ANOMALY_BURST_THRESHOLD
+            target_ts = distinct_ts[drop_idx] + SOFT_ANOMALY_WINDOW_S
             return max(0.0, target_ts - now)
 
     def wait_if_cooled_down(
@@ -2128,7 +2157,9 @@ class InfoantenasCrawler:
                         self._last_request_ts = now_ts
                     if isinstance(exc, (ValueError, UnicodeDecodeError)):
                         self._http_client.discard_tls_session()
-                        self._http_client.record_soft_anomaly(clock_fn=self._clock)
+                        self._http_client.record_soft_anomaly(
+                            clock_fn=self._clock, source_key=format_bbox_key(bbox)
+                        )
                     last_err = exc
 
             if isinstance(last_err, urllib.error.HTTPError) and last_err.code in (
@@ -7405,6 +7436,7 @@ class BandEnricher:
         self.requests_count: int = 0
         self.failed_gids_count: int = 0
         self.failed_gids: list[str] = []
+        self.invalid_emplazamiento_gids: set[str] = set()
         self.stop_reason: str = "completed"
         self.has_more: bool = False
         self.remaining_pending_count: int = 0
@@ -7531,9 +7563,14 @@ class BandEnricher:
         attempt: int,
         expect_nonempty: bool,
         live_http: bool,
+        gid: str = "",
     ) -> list[dict[str, Any]]:
+        gid_key = str(gid or "").strip() or None
         entries, html_status = inspect_detalle_estacion_html(html)
         if html_status == "ok":
+            if gid_key is not None:
+                with self._stats_lock:
+                    self.invalid_emplazamiento_gids.discard(gid_key)
             return entries
         with self._stats_lock:
             self.empty_html_status_counts[html_status] = (
@@ -7549,7 +7586,9 @@ class BandEnricher:
             with self._stats_lock:
                 self.anomalous_responses_count += 1
             self._http_client.discard_tls_session()
-            self._http_client.record_soft_anomaly(clock_fn=self._clock)
+            self._http_client.record_soft_anomaly(
+                clock_fn=self._clock, source_key=gid_key
+            )
             raise ValueError(
                 f"Respuesta HTML anómala desde detalleEstacion.do ({html_status})"
             )
@@ -7558,8 +7597,12 @@ class BandEnricher:
             if expect_nonempty:
                 with self._stats_lock:
                     self.anomalous_responses_count += 1
+                    if gid_key is not None:
+                        self.invalid_emplazamiento_gids.add(gid_key)
                 self._http_client.discard_tls_session()
-                self._http_client.record_soft_anomaly(clock_fn=self._clock)
+                self._http_client.record_soft_anomaly(
+                    clock_fn=self._clock, source_key=gid_key
+                )
                 raise ValueError(
                     "Respuesta 'Código de emplazamiento no válido' en estación con bandas previas"
                 )
@@ -7573,7 +7616,9 @@ class BandEnricher:
                 if attempt > 0:
                     with self._stats_lock:
                         self.anomalous_responses_count += 1
-                    self._http_client.record_soft_anomaly(clock_fn=self._clock)
+                    self._http_client.record_soft_anomaly(
+                        clock_fn=self._clock, source_key=gid_key
+                    )
                 raise ValueError(
                     "Verificando respuesta 'Código de emplazamiento no válido' en detalleEstacion.do"
                 )
@@ -7594,7 +7639,9 @@ class BandEnricher:
             with self._stats_lock:
                 self.anomalous_responses_count += 1
             self._http_client.discard_tls_session()
-            self._http_client.record_soft_anomaly(clock_fn=self._clock)
+            self._http_client.record_soft_anomaly(
+                clock_fn=self._clock, source_key=gid_key
+            )
             raise ValueError(
                 f"Respuesta sin concesiones sospechosa para estación con bandas previas ({html_status})"
             )
@@ -7690,7 +7737,9 @@ class BandEnricher:
             with self._stats_lock:
                 self.anomalous_responses_count += 1
             self._http_client.discard_tls_session()
-            self._http_client.record_soft_anomaly(clock_fn=self._clock)
+            self._http_client.record_soft_anomaly(
+                clock_fn=self._clock, source_key=gid
+            )
             raise RuntimeError(
                 f"Respuesta anómala ({html_status}) al verificar vaciado en emplazamiento={gid!r}"
             )
@@ -7778,7 +7827,7 @@ class BandEnricher:
         with self._stats_lock:
             self.anomalous_responses_count += 1
         self._http_client.discard_tls_session()
-        self._http_client.record_soft_anomaly(clock_fn=self._clock)
+        self._http_client.record_soft_anomaly(clock_fn=self._clock, source_key=gid)
         raise RuntimeError(
             f"Respuesta anómala ({html_status}) durante confirmación en calma (+1) de emplazamiento={gid!r}"
         )
@@ -7830,6 +7879,7 @@ class BandEnricher:
                         attempt=attempt,
                         expect_nonempty=expect_nonempty,
                         live_http=False,
+                        gid=gid,
                     )
                 except _PendingEmptyBandsVerification:
                     if not parallel_mode:
@@ -7865,6 +7915,7 @@ class BandEnricher:
                         attempt=attempt,
                         expect_nonempty=expect_nonempty,
                         live_http=True,
+                        gid=gid,
                     )
                 except _PendingEmptyBandsVerification:
                     if not parallel_mode:
@@ -11457,6 +11508,88 @@ def main(argv: list[str] | None = None) -> int:
                 enricher.enrich_dataset(dataset)
             finally:
                 _cleanup_file_silent(staging_path)
+
+            # Confirmar bajas producidas a mitad de escaneo (p. ej. volcado nocturno de MINETUR):
+            # si un GID devolvió 'Código de emplazamiento no válido' incluso en la ola suave final,
+            # comprobamos su micro-celda GeoJSON con verify_missing_antennas (doble lectura estricta).
+            mid_scan_invalid_gids = (
+                set(enricher.failed_gids) & set(enricher.invalid_emplazamiento_gids)
+                if not enricher.has_more
+                else set()
+            )
+            if (
+                is_full_national_crawl
+                and mid_scan_invalid_gids
+                and callable(getattr(crawler, "verify_missing_antennas", None))
+            ):
+                mid_candidates = [
+                    rec
+                    for rec in dataset["antenas"]
+                    if rec.get("id") not in all_new_ant_ids
+                    and len(get_record_gids(rec)) == 1
+                    and str(rec.get("gid") or "").strip() in mid_scan_invalid_gids
+                ]
+                if mid_candidates:
+                    _still_present, confirmed_mid_removed_ids = (
+                        crawler.verify_missing_antennas(mid_candidates)
+                    )
+                    if hasattr(crawler, "requests_count"):
+                        dataset["crawlStats"]["requestsCount"] = crawler.requests_count
+                    if confirmed_mid_removed_ids:
+                        removed_mid_records = [
+                            rec
+                            for rec in dataset["antenas"]
+                            if rec.get("id") in confirmed_mid_removed_ids
+                        ]
+                        removed_mid_gids = {
+                            str(rec.get("gid") or "").strip()
+                            for rec in removed_mid_records
+                            if str(rec.get("gid") or "").strip()
+                        }
+                        removed_antenna_ids = set(removed_antenna_ids) | set(
+                            confirmed_mid_removed_ids
+                        )
+                        dataset["antenas"] = [
+                            rec
+                            for rec in dataset["antenas"]
+                            if rec.get("id") not in confirmed_mid_removed_ids
+                        ]
+                        _recompute_dataset_aggregates(dataset)
+                        enricher.last_total_antennas = len(dataset["antenas"])
+                        enricher.last_scanned_antennas = min(
+                            enricher.last_scanned_antennas,
+                            enricher.last_total_antennas,
+                        )
+                        enricher.failed_gids = [
+                            g for g in enricher.failed_gids if g not in removed_mid_gids
+                        ]
+                        enricher.failed_gids_count = len(enricher.failed_gids)
+                        if enricher.failed_gids:
+                            dataset["crawlStats"]["failedGids"] = list(
+                                enricher.failed_gids
+                            )
+                        else:
+                            dataset["crawlStats"].pop("failedGids", None)
+                            if enricher.stop_reason == "partial_isolated_failures":
+                                enricher.stop_reason = "completed"
+                                dataset["crawlStats"]["stopReason"] = "completed"
+                        mid_elims, _ = diff_removed_antennas(
+                            dataset["antenas"],
+                            removed_mid_records,
+                            scanned_at_iso=dataset["updatedAt"],
+                        )
+                        if not args.skip_novedades and mid_elims:
+                            enricher.discovered_eliminaciones.extend(mid_elims)
+                        if live_stream is not None:
+                            live_stream.record_removed_antennas(
+                                confirmed_mid_removed_ids,
+                                [] if args.skip_novedades else mid_elims,
+                            )
+                        logging.info(
+                            "Confirmadas %d baja(s) a mitad de escaneo (invalid_emplazamiento + ausencia en GeoJSON): %s",
+                            len(confirmed_mid_removed_ids),
+                            sorted(confirmed_mid_removed_ids),
+                        )
     finally:
         if callable(getattr(crawler, "close_http_connections", None)):
             crawler.close_http_connections()
@@ -11473,9 +11606,14 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     new_freq_nov_count = len(enricher.discovered_novedades) if enricher is not None else 0
-    new_freq_elim_count = len(enricher.discovered_eliminaciones) if enricher is not None else 0
+    discovered_elims = enricher.discovered_eliminaciones if enricher is not None else []
+    new_freq_elim_count = sum(
+        1
+        for item in discovered_elims
+        if isinstance(item, dict) and item.get("tipo") != "antena"
+    )
     total_new_nov_count = len(initial_ant_novs) + new_freq_nov_count
-    total_new_elim_count = len(initial_ant_elims) + new_freq_elim_count
+    total_new_elim_count = len(initial_ant_elims) + len(discovered_elims)
     dataset_unchanged = datasets_semantically_equal(prior_dataset, dataset)
     target_missing = not output_path.exists()
     novedades_disk_changed = (
