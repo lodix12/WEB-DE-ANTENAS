@@ -60,7 +60,7 @@ ANTENAS_SCHEMA_VERSION = 2
 SERVER_FEATURE_CAP = 1000
 DEFAULT_ZOOM = 7
 DEFAULT_DELAY_SECONDS = 0.0
-DEFAULT_BAND_WORKERS = 18
+DEFAULT_BAND_WORKERS = 24
 DEFAULT_MAX_BAND_RPS = 90.0
 DEFAULT_MAX_CENSUS_RPS = 25.0
 DEFAULT_AIMD_START_RPS = 60.0
@@ -9815,7 +9815,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--workers",
         type=int,
         default=DEFAULT_BAND_WORKERS,
-        help="Hilos concurrentes Keep-Alive para detalleEstacion.do (por defecto 18).",
+        help="Hilos concurrentes Keep-Alive para detalleEstacion.do (por defecto 24).",
     )
     parser.add_argument(
         "--max-band-rps",

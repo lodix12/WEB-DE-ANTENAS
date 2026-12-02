@@ -4885,7 +4885,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
     ) -> None:
         # 1) Valores por defecto seguros en CLI
         default_args = fa.parse_args([])
-        self.assertEqual(default_args.workers, 18)
+        self.assertEqual(default_args.workers, 24)
         self.assertEqual(default_args.delay, 0.0)
         self.assertEqual(default_args.max_band_rps, 90.0)
         self.assertEqual(default_args.max_census_rps, 25.0)
@@ -8750,7 +8750,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
         self.assertIn("--interval 60", p1_block)
         self.assertNotIn("--interval 30", p1_block)
         self.assertNotIn("--interval 15", p1_block)
-        self.assertIn("--workers 18", p1_block)
+        self.assertIn("--workers 24", p1_block)
         self.assertIn("--delay 0.0", p1_block)
         self.assertIn("--max-census-rps 25", p1_block)
         self.assertIn("--disable-aimd", p1_block)
