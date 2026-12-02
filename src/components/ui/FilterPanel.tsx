@@ -6,6 +6,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import {
+  CalendarDays,
   Crosshair,
   LocateFixed,
   MapPin,
@@ -36,6 +37,13 @@ import {
 } from '../../types/map';
 import { isPermanentHighlightedAntenna } from '../../utils/codeHighlight';
 import { parseCoordinateInput } from '../../utils/export';
+import {
+  formatIsoDateToDmy,
+  type NovedadesDateRange,
+} from '../../utils/novedadesMapFilter';
+import { NovedadesDateRangePopover } from './NovedadesDateRangePopover';
+
+const EMPTY_NOVEDADES_DATES: ReadonlySet<string> = new Set<string>();
 
 const EU_FLAG_STARS_PATH =
   'M12.00,1.65L12.26,2.44L13.09,2.44L12.43,2.94L12.68,3.73L12.00,3.25L11.32,3.73L11.57,2.94L10.91,2.44L11.74,2.44Z ' +
@@ -77,6 +85,16 @@ export interface FilterPanelProps {
   onExclusiveBandsChange: (exclusive: boolean) => void;
   excludeBands?: boolean;
   onExcludeBandsChange?: (exclude: boolean) => void;
+  onlyNovedades?: boolean;
+  onOnlyNovedadesChange?: (only: boolean) => void;
+  novedadesDateRange?: NovedadesDateRange | null;
+  onApplyNovedadesDateRange?: (range: NovedadesDateRange | null) => void;
+  novedadesCalendarOpen?: boolean;
+  onNovedadesCalendarOpenChange?: (open: boolean) => void;
+  availableNovedadesDates?: ReadonlySet<string>;
+  novedadesStatus?: 'idle' | 'ready' | 'loading' | 'error';
+  novedadesMatchedIds?: ReadonlySet<string> | null;
+  novedadBandMaskById?: ReadonlyMap<string, number> | null;
   onlyUnicoDeclared?: boolean;
   onOnlyUnicoDeclaredChange?: (only: boolean) => void;
   unicoDeclaredCount?: number;
@@ -117,6 +135,16 @@ export function FilterPanel({
   onExclusiveBandsChange,
   excludeBands = false,
   onExcludeBandsChange,
+  onlyNovedades = false,
+  onOnlyNovedadesChange,
+  novedadesDateRange = null,
+  onApplyNovedadesDateRange,
+  novedadesCalendarOpen,
+  onNovedadesCalendarOpenChange,
+  availableNovedadesDates = EMPTY_NOVEDADES_DATES,
+  novedadesStatus = 'idle',
+  novedadesMatchedIds,
+  novedadBandMaskById,
   onlyUnicoDeclared = false,
   onOnlyUnicoDeclaredChange,
   unicoDeclaredCount = 0,
@@ -147,6 +175,22 @@ export function FilterPanel({
     number | null
   >(null);
   const codeSearchSectionRef = useRef<HTMLDivElement | null>(null);
+  const [internalCalendarOpen, setInternalCalendarOpen] = useState(false);
+  const novedadesCardRef = useRef<HTMLDivElement | null>(null);
+  const novedadesCalendarBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const isNovedadesCalendarOpen =
+    novedadesCalendarOpen !== undefined
+      ? novedadesCalendarOpen
+      : internalCalendarOpen;
+  const setNovedadesCalendarOpen = (nextOpen: boolean) => {
+    if (onNovedadesCalendarOpenChange) {
+      onNovedadesCalendarOpenChange(nextOpen);
+    } else {
+      setInternalCalendarOpen(nextOpen);
+    }
+  };
+  const hasCustomNovedadesRange = novedadesDateRange !== null;
 
   useEffect(() => {
     onSearchChangeRef.current = onSearchChange;
@@ -428,6 +472,9 @@ export function FilterPanel({
             selectedBands,
             exclusiveBands,
             excludeBands,
+            onlyNovedades,
+            novedadesMatchedIds,
+            novedadBandMaskById,
           }),
     [
       facetCounts,
@@ -439,6 +486,9 @@ export function FilterPanel({
       selectedBands,
       exclusiveBands,
       excludeBands,
+      onlyNovedades,
+      novedadesMatchedIds,
+      novedadBandMaskById,
     ],
   );
   const resolvedFacetCounts = facetCounts ?? fallbackFacetCounts;
@@ -493,6 +543,7 @@ export function FilterPanel({
   }
 
   function handleClosePanel() {
+    setNovedadesCalendarOpen(false);
     const effectiveMobile =
       isMobileView ??
       (typeof window !== 'undefined' &&
@@ -510,6 +561,7 @@ export function FilterPanel({
     setLocalSearchInput('');
     lastEmittedSearchRef.current = '';
     handleClearCodeSearch();
+    setNovedadesCalendarOpen(false);
     onClearHighlightedAntenna?.();
     onResetFilters();
   }
@@ -1262,6 +1314,68 @@ export function FilterPanel({
                 />
                 <span className="bands-exclusive-title">Excluir</span>
               </label>
+
+              <div
+                ref={novedadesCardRef}
+                className={`bands-exclusive-row bands-exclusive-compact novedades-filter-row${onlyNovedades ? ' is-active' : ''}${isNovedadesCalendarOpen ? ' is-calendar-open' : ''}${novedadesStatus === 'error' && !onlyNovedades ? ' is-disabled' : ''}`}
+                title={
+                  novedadesStatus === 'error'
+                    ? 'No se pudo cargar el catálogo de novedades'
+                    : novedadesStatus === 'loading'
+                      ? 'Cargando catálogo de novedades…'
+                      : hasCustomNovedadesRange && novedadesDateRange
+                        ? `Mostrar solo antenas con novedades del ${formatIsoDateToDmy(novedadesDateRange.start)} al ${formatIsoDateToDmy(novedadesDateRange.end)}`
+                        : 'Mostrar solo antenas con novedades en los últimos 7 días'
+                }
+              >
+                <label
+                  htmlFor="filter-novedades-checkbox"
+                  className="novedades-filter-toggle-label"
+                >
+                  <input
+                    id="filter-novedades-checkbox"
+                    type="checkbox"
+                    className="bands-exclusive-checkbox novedades-filter-checkbox"
+                    checked={onlyNovedades}
+                    disabled={novedadesStatus === 'error' && !onlyNovedades}
+                    onChange={(e) => onOnlyNovedadesChange?.(e.target.checked)}
+                  />
+                  <span className="bands-exclusive-title novedades-filter-title">
+                    NOVEDADES
+                  </span>
+                </label>
+
+                <button
+                  ref={novedadesCalendarBtnRef}
+                  type="button"
+                  id="filter-novedades-calendar-btn"
+                  className={`novedades-calendar-trigger-btn${hasCustomNovedadesRange ? ' has-custom-range' : ''}${isNovedadesCalendarOpen ? ' is-open' : ''}`}
+                  onClick={() =>
+                    setNovedadesCalendarOpen(!isNovedadesCalendarOpen)
+                  }
+                  aria-label="Elegir rango de fechas de novedades"
+                  aria-expanded={isNovedadesCalendarOpen}
+                  aria-controls="novedades-date-range-popover"
+                  aria-haspopup="dialog"
+                  title={
+                    hasCustomNovedadesRange && novedadesDateRange
+                      ? `Rango personalizado: ${formatIsoDateToDmy(novedadesDateRange.start)} – ${formatIsoDateToDmy(novedadesDateRange.end)}`
+                      : 'Elegir rango de fechas personalizado (por defecto últimos 7 días)'
+                  }
+                >
+                  <CalendarDays
+                    size={13}
+                    strokeWidth={2.2}
+                    aria-hidden="true"
+                  />
+                  {hasCustomNovedadesRange && (
+                    <span
+                      className="novedades-calendar-custom-dot"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              </div>
             </div>
           </section>
         )}
@@ -1275,6 +1389,26 @@ export function FilterPanel({
           </section>
         )}
       </div>
+
+      {isNovedadesCalendarOpen && (
+        <NovedadesDateRangePopover
+          appliedRange={novedadesDateRange}
+          availableDates={availableNovedadesDates}
+          anchorRef={novedadesCardRef}
+          triggerRef={novedadesCalendarBtnRef}
+          isMobileView={isMobileView}
+          isLoadingDates={novedadesStatus === 'loading'}
+          onApply={(range) => {
+            if (onApplyNovedadesDateRange) {
+              onApplyNovedadesDateRange(range);
+            } else {
+              onOnlyNovedadesChange?.(true);
+              setNovedadesCalendarOpen(false);
+            }
+          }}
+          onClose={() => setNovedadesCalendarOpen(false)}
+        />
+      )}
     </aside>
   );
 }

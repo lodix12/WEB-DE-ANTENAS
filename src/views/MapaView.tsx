@@ -18,10 +18,18 @@ import {
   useFilteredAntenas,
   useMapFilterFacetCounts,
 } from '../hooks/useAntenasData';
+import { useNovedadesData } from '../hooks/useNovedadesData';
 import { useUnico5gData } from '../hooks/useUnico5gData';
 import { useWorkspace } from '../hooks/useWorkspace';
 import type { AntennaRecord } from '../types/antena';
 import { CODE_HIGHLIGHT_DURATION_MS } from '../types/map';
+import {
+  buildNovedadesMapMatchIndex,
+  collectAvailableNovedadesDates,
+  getDefaultNovedadesDateRange,
+  type NovedadesDateRange,
+} from '../utils/novedadesMapFilter';
+import { buildSelectedRfBandsMask, matchesRfBandMask } from '../utils/rfBands';
 
 export function MapaView() {
   const { derived, isLoading, isError, error, refetch } = useAntenasData();
@@ -41,6 +49,10 @@ export function MapaView() {
     setExclusiveBands,
     excludeBands,
     setExcludeBands,
+    onlyNovedades,
+    setOnlyNovedades,
+    novedadesDateRange,
+    setNovedadesDateRange,
     onlyUnicoDeclared,
     setOnlyUnicoDeclared,
     activeOperators,
@@ -94,7 +106,95 @@ export function MapaView() {
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
+  const [novedadesCalendarOpen, setNovedadesCalendarOpen] = useState(false);
   const effectiveMobilePanelOpen = isMobileView && mobilePanelOpen;
+
+  const novedadesEnabled = onlyNovedades || novedadesCalendarOpen;
+  const {
+    data: novedadesDataset,
+    isLoading: isNovedadesLoading,
+    isError: isNovedadesError,
+  } = useNovedadesData({ enabled: novedadesEnabled });
+
+  const isNovedadesPendingLoad =
+    novedadesEnabled && !novedadesDataset && !isNovedadesError;
+  const isNovedadesAwaitingData = isNovedadesLoading || isNovedadesPendingLoad;
+
+  const novedadesStatus: 'idle' | 'ready' | 'loading' | 'error' =
+    isNovedadesError
+      ? 'error'
+      : !novedadesDataset && isNovedadesAwaitingData
+        ? 'loading'
+        : novedadesDataset
+          ? 'ready'
+          : 'idle';
+
+  const effectiveNovedadesDateRange = useMemo(
+    () => novedadesDateRange ?? getDefaultNovedadesDateRange(),
+    [novedadesDateRange],
+  );
+
+  const availableNovedadesDates = useMemo(
+    () => collectAvailableNovedadesDates(novedadesDataset?.novedades),
+    [novedadesDataset?.novedades],
+  );
+
+  const novedadesMatchIndex = useMemo(
+    () =>
+      onlyNovedades && novedadesDataset
+        ? buildNovedadesMapMatchIndex(
+            derived,
+            novedadesDataset.novedades,
+            effectiveNovedadesDateRange,
+          )
+        : null,
+    [onlyNovedades, novedadesDataset, derived, effectiveNovedadesDateRange],
+  );
+
+  const activeNovedadesMatchedIds =
+    onlyNovedades && novedadesMatchIndex
+      ? novedadesMatchIndex.matchedAntennaIds
+      : undefined;
+  const activeNovedadBandMaskById =
+    onlyNovedades && novedadesMatchIndex
+      ? novedadesMatchIndex.novedadBandMaskByAntennaId
+      : undefined;
+
+  const handleApplyNovedadesDateRange = useCallback(
+    (range: NovedadesDateRange | null) => {
+      setNovedadesDateRange(range);
+      setOnlyNovedades(true);
+      setNovedadesCalendarOpen(false);
+    },
+    [setNovedadesDateRange, setOnlyNovedades],
+  );
+
+  const antennaMatchesActiveNovedades = useCallback(
+    (antenna: AntennaRecord): boolean => {
+      if (!onlyNovedades) return true;
+      if (!novedadesMatchIndex) return true;
+      if (!novedadesMatchIndex.matchedAntennaIds.has(antenna.id)) {
+        return false;
+      }
+      if (selectedBands.length === 0) return true;
+      const selectedMask = buildSelectedRfBandsMask(selectedBands);
+      const novMask =
+        novedadesMatchIndex.novedadBandMaskByAntennaId.get(antenna.id) ?? 0;
+      return matchesRfBandMask(
+        novMask,
+        selectedMask,
+        exclusiveBands,
+        excludeBands,
+      );
+    },
+    [
+      onlyNovedades,
+      novedadesMatchIndex,
+      selectedBands,
+      exclusiveBands,
+      excludeBands,
+    ],
+  );
 
   useEffect(() => {
     document.title =
@@ -156,6 +256,9 @@ export function MapaView() {
       if (selectedProvince && selectedProvince !== found.prov) {
         setSelectedProvince('');
       }
+      if (onlyNovedades && !antennaMatchesActiveNovedades(found)) {
+        setOnlyNovedades(false);
+      }
       if (
         selectedBands.length > 0 &&
         !matchesAntennaBandsFilter(
@@ -195,6 +298,9 @@ export function MapaView() {
     selectedBands,
     exclusiveBands,
     excludeBands,
+    onlyNovedades,
+    antennaMatchesActiveNovedades,
+    setOnlyNovedades,
     onlyUnicoDeclared,
     unicoDataset,
     declaredRealAntennasById,
@@ -219,6 +325,9 @@ export function MapaView() {
     selectedBands,
     exclusiveBands,
     excludeBands,
+    onlyNovedades,
+    novedadesMatchedIds: activeNovedadesMatchedIds,
+    novedadBandMaskById: activeNovedadBandMaskById,
   });
 
   const isUnicoPendingLoad = unicoEnabled && !unicoDataset && !isUnicoError;
@@ -295,6 +404,9 @@ export function MapaView() {
     selectedBands,
     exclusiveBands,
     excludeBands,
+    onlyNovedades,
+    novedadesMatchedIds: activeNovedadesMatchedIds,
+    novedadBandMaskById: activeNovedadBandMaskById,
     onlyUnicoDeclared,
     unicoDeclaredIds: activeUnicoDeclaredIds,
   });
@@ -317,6 +429,9 @@ export function MapaView() {
         }
         if (selectedProvince && selectedProvince !== antenna.prov) {
           setSelectedProvince('');
+        }
+        if (onlyNovedades && !antennaMatchesActiveNovedades(antenna)) {
+          setOnlyNovedades(false);
         }
         if (
           selectedBands.length > 0 &&
@@ -354,6 +469,9 @@ export function MapaView() {
       setSelectedComunidad,
       selectedProvince,
       setSelectedProvince,
+      onlyNovedades,
+      antennaMatchesActiveNovedades,
+      setOnlyNovedades,
       selectedBands,
       exclusiveBands,
       excludeBands,
@@ -441,7 +559,10 @@ export function MapaView() {
       {effectiveMobilePanelOpen && (
         <div
           className="mobile-backdrop"
-          onClick={() => setMobilePanelOpen(false)}
+          onClick={() => {
+            setNovedadesCalendarOpen(false);
+            setMobilePanelOpen(false);
+          }}
           aria-hidden="true"
         />
       )}
@@ -453,8 +574,14 @@ export function MapaView() {
         collapsed={sidebarCollapsed}
         mobileOpen={effectiveMobilePanelOpen}
         isMobileView={isMobileView}
-        onCollapseDesktop={() => setSidebarCollapsed(true)}
-        onCloseMobile={() => setMobilePanelOpen(false)}
+        onCollapseDesktop={() => {
+          setNovedadesCalendarOpen(false);
+          setSidebarCollapsed(true);
+        }}
+        onCloseMobile={() => {
+          setNovedadesCalendarOpen(false);
+          setMobilePanelOpen(false);
+        }}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         selectedComunidad={selectedComunidad}
@@ -468,6 +595,16 @@ export function MapaView() {
         onExclusiveBandsChange={setExclusiveBands}
         excludeBands={excludeBands}
         onExcludeBandsChange={setExcludeBands}
+        onlyNovedades={onlyNovedades}
+        onOnlyNovedadesChange={setOnlyNovedades}
+        novedadesDateRange={novedadesDateRange}
+        onApplyNovedadesDateRange={handleApplyNovedadesDateRange}
+        novedadesCalendarOpen={novedadesCalendarOpen}
+        onNovedadesCalendarOpenChange={setNovedadesCalendarOpen}
+        availableNovedadesDates={availableNovedadesDates}
+        novedadesStatus={novedadesStatus}
+        novedadesMatchedIds={activeNovedadesMatchedIds}
+        novedadBandMaskById={activeNovedadBandMaskById}
         onlyUnicoDeclared={onlyUnicoDeclared}
         onOnlyUnicoDeclaredChange={setOnlyUnicoDeclared}
         unicoDeclaredCount={unicoDeclaredInBaseCount}
@@ -528,6 +665,7 @@ export function MapaView() {
             id="mobile-open-sections-btn"
             className="btn btn-secondary btn-sm"
             onClick={() => {
+              setNovedadesCalendarOpen(false);
               setMobilePanelOpen(false);
               setSectionsMenuOpen(true);
             }}
@@ -601,6 +739,9 @@ export function MapaView() {
               if (onlyUnicoDeclared && !declaredRealAntennasById.has(found.id)) {
                 setOnlyUnicoDeclared(false);
               }
+              if (onlyNovedades && !antennaMatchesActiveNovedades(found)) {
+                setOnlyNovedades(false);
+              }
               focusAntennaOnMap(found);
             }}
           />
@@ -615,6 +756,9 @@ export function MapaView() {
         onSelectAntenna={(ant) => {
           if (onlyUnicoDeclared && !declaredRealAntennasById.has(ant.id)) {
             setOnlyUnicoDeclared(false);
+          }
+          if (onlyNovedades && !antennaMatchesActiveNovedades(ant)) {
+            setOnlyNovedades(false);
           }
           focusAntennaOnMap(ant);
         }}

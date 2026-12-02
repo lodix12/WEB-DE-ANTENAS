@@ -10,6 +10,7 @@ import type {
   HighlightedAntennaTarget,
   MeasurePoint,
 } from '../types/map';
+import type { NovedadesDateRange } from '../utils/novedadesMapFilter';
 
 export type ThemeMode = 'light' | 'dark';
 export type ViewMode = 'mobile' | 'desktop';
@@ -90,6 +91,10 @@ export interface WorkspaceContextValue {
   setExclusiveBands: (exclusive: boolean) => void;
   excludeBands: boolean;
   setExcludeBands: (exclude: boolean) => void;
+  onlyNovedades: boolean;
+  setOnlyNovedades: (only: boolean) => void;
+  novedadesDateRange: NovedadesDateRange | null;
+  setNovedadesDateRange: (range: NovedadesDateRange | null) => void;
   onlyUnicoDeclared: boolean;
   setOnlyUnicoDeclared: (only: boolean) => void;
   activeOperators: OperatorKey[];

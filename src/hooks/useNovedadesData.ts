@@ -1410,10 +1410,17 @@ export function computeLatestScanNovedadesCounts(
   };
 }
 
-export function useNovedadesData() {
+export interface UseNovedadesDataOptions {
+  /** Si es `false`, difiere la descarga y el seguimiento en vivo hasta que se active el filtro o calendario */
+  enabled?: boolean;
+}
+
+export function useNovedadesData(options?: UseNovedadesDataOptions) {
+  const enabled = options?.enabled ?? true;
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ['novedades-dataset'],
+    enabled,
     queryFn: async ({ signal }) => {
       if (signal?.aborted) {
         throw createDatasetAbortError();
@@ -1445,7 +1452,7 @@ export function useNovedadesData() {
   });
 
   const liveDelta = useLiveScanDelta({
-    enabled: true,
+    enabled,
     referenceUpdatedAt: query.data?.updatedAt ?? null,
     isBaselineScan: query.data?.isBaselineScan,
   });

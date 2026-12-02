@@ -36,6 +36,7 @@ import {
   computeNextActiveOperators,
   matchesAntennaBandsFilter,
 } from '../utils/rfBands';
+import type { NovedadesDateRange } from '../utils/novedadesMapFilter';
 import { getComunidadAutonomaByProvince } from '../utils/spanishProvinces';
 import {
   MOBILE_VIEW_MEDIA_QUERY,
@@ -93,6 +94,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [selectedBands, setSelectedBands] = useState<string[]>([]);
   const [exclusiveBands, setExclusiveBands] = useState<boolean>(false);
   const [excludeBands, setExcludeBands] = useState<boolean>(false);
+  const [onlyNovedades, setOnlyNovedades] = useState<boolean>(false);
+  const [novedadesDateRange, setNovedadesDateRange] =
+    useState<NovedadesDateRange | null>(null);
   const [onlyUnicoDeclared, setOnlyUnicoDeclared] = useState<boolean>(false);
   const [activeOperators, setActiveOperators] = useState<OperatorKey[]>(() => [
     ...OPERATOR_ORDER,
@@ -270,6 +274,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setSelectedBands([]);
     setExclusiveBands(false);
     setExcludeBands(false);
+    setOnlyNovedades(false);
+    setNovedadesDateRange(null);
     setOnlyUnicoDeclared(false);
     setActiveOperators([...OPERATOR_ORDER]);
   }, []);
@@ -281,6 +287,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     selectedBands.length > 0 ||
     exclusiveBands ||
     excludeBands ||
+    onlyNovedades ||
+    novedadesDateRange !== null ||
     onlyUnicoDeclared ||
     activeOperators.length !== OPERATOR_ORDER.length;
 
@@ -533,6 +541,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setExclusiveBands,
       excludeBands,
       setExcludeBands,
+      onlyNovedades,
+      setOnlyNovedades,
+      novedadesDateRange,
+      setNovedadesDateRange,
       onlyUnicoDeclared,
       setOnlyUnicoDeclared,
       activeOperators,
@@ -583,6 +595,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       clearBands,
       exclusiveBands,
       excludeBands,
+      onlyNovedades,
+      novedadesDateRange,
       onlyUnicoDeclared,
       activeOperators,
       toggleOperator,

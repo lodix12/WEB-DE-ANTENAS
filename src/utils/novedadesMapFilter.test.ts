@@ -1,0 +1,540 @@
+import { createElement, createRef } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { FilterPanel } from '../components/ui/FilterPanel';
+import { NovedadesDateRangePopover } from '../components/ui/NovedadesDateRangePopover';
+import {
+  buildDerivedAntenasStructures,
+  computeMapFilterFacetCounts,
+  filterAntenas,
+} from '../hooks/useAntenasData';
+import {
+  OPERATOR_ORDER,
+  type AntenasDataset,
+  type AntennaRecord,
+  type NovedadRecord,
+} from '../types/antena';
+import {
+  buildCalendarMonthCells,
+  buildNovedadesMapMatchIndex,
+  collectAvailableNovedadesDates,
+  extractNovedadMadridIsoDate,
+  formatIsoDateToDmy,
+  getDefaultNovedadesDateRange,
+  getSelectableCalendarYears,
+  getTodayMadridIsoDate,
+  isDefaultNovedadesDateRange,
+  isValidIsoDate,
+  normalizeNovedadesDateRange,
+  shiftIsoDateDays,
+} from './novedadesMapFilter';
+
+function makeAntenna(
+  overrides: Partial<AntennaRecord> &
+    Pick<AntennaRecord, 'id' | 'gid' | 'op' | 'opRaw' | 'prov'>,
+): AntennaRecord {
+  return {
+    lat: 40.4168,
+    lon: -3.7038,
+    dir: 'C/ TEST, 1',
+    mun: overrides.prov,
+    ...overrides,
+  };
+}
+
+function makeDataset(antenas: AntennaRecord[]): AntenasDataset {
+  return {
+    schemaVersion: 2,
+    updatedAt: '2026-12-02T12:00:00Z',
+    sourceUrl: 'https://geoportal.minetur.gob.es/VCTEL/vcne.do',
+    total: antenas.length,
+    crawlStats: {
+      requestsCount: 1,
+      durationSeconds: 1,
+      gridBoxesVisited: 1,
+      subdividedBoxes: 0,
+      zoomParam: 14,
+      delaySeconds: 0,
+    },
+    operators: {
+      movistar: { key: 'movistar', name: 'Movistar', count: 0, legalEntities: [] },
+      orange: { key: 'orange', name: 'Orange', count: 0, legalEntities: [] },
+      vodafone: { key: 'vodafone', name: 'Vodafone', count: 0, legalEntities: [] },
+      digi: { key: 'digi', name: 'DIGI', count: 0, legalEntities: [] },
+      otros: { key: 'otros', name: 'Otros', count: 0, legalEntities: [] },
+    },
+    provinces: [],
+    antenas,
+  };
+}
+
+function makeNovedad(
+  overrides: Partial<NovedadRecord> &
+    Pick<
+      NovedadRecord,
+      'id' | 'tipo' | 'op' | 'opRaw' | 'codigo' | 'antennaId' | 'scannedAt' | 'fecha'
+    >,
+): NovedadRecord {
+  return {
+    codigoBanda: '',
+    frecuencia: '',
+    ubicacion: 'MADRID',
+    prov: 'MADRID',
+    ...overrides,
+  };
+}
+
+describe('novedadesMapFilter — fechas Europe/Madrid y calendario', () => {
+  it('calcula hoy y el rango por defecto de 7 días naturales en hora de España', () => {
+    // 2026-12-01 23:15 UTC equivale al 2026-12-02 00:15 en Europe/Madrid
+    const madridMidnightCross = new Date('2026-12-01T23:15:00Z');
+    expect(getTodayMadridIsoDate(madridMidnightCross)).toBe('2026-12-02');
+
+    const defaultRange = getDefaultNovedadesDateRange(madridMidnightCross);
+    expect(defaultRange).toEqual({ start: '2026-11-26', end: '2026-12-02' });
+    expect(isDefaultNovedadesDateRange(null, madridMidnightCross)).toBe(true);
+    expect(isDefaultNovedadesDateRange(defaultRange, madridMidnightCross)).toBe(true);
+    expect(
+      isDefaultNovedadesDateRange(
+        { start: '2026-11-20', end: '2026-12-02' },
+        madridMidnightCross,
+      ),
+    ).toBe(false);
+  });
+
+  it('valida fechas ISO, desplaza días sin errores DST/bisiestos y formatea DD/MM/YYYY', () => {
+    expect(isValidIsoDate('2026-12-02')).toBe(true);
+    expect(isValidIsoDate('2024-02-29')).toBe(true);
+    expect(isValidIsoDate('2026-02-29')).toBe(false);
+    expect(isValidIsoDate('2026-13-01')).toBe(false);
+
+    expect(shiftIsoDateDays('2026-03-01', -1)).toBe('2026-02-28');
+    expect(shiftIsoDateDays('2024-03-01', -1)).toBe('2024-02-29');
+    expect(shiftIsoDateDays('2026-01-02', -5)).toBe('2025-12-28');
+    expect(formatIsoDateToDmy('2026-11-26')).toBe('26/11/2026');
+    expect(
+      normalizeNovedadesDateRange({ start: '2026-12-02', end: '2026-11-26' }),
+    ).toEqual({ start: '2026-11-26', end: '2026-12-02' });
+  });
+
+  it('extrae el día Europe/Madrid de filas de novedades y construye cuadrícula lunes-domingo', () => {
+    const row = makeNovedad({
+      id: 'ant:1',
+      tipo: 'antena',
+      op: 'vodafone',
+      opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+      codigo: '207949',
+      antennaId: 'VODAFONE ESPAÑA, S.A.U. - 207949',
+      scannedAt: '2026-12-01T23:09:10Z',
+      fecha: '02/12/2026 00:09:10',
+    });
+    expect(extractNovedadMadridIsoDate(row)).toBe('2026-12-02');
+    expect(Array.from(collectAvailableNovedadesDates([row]))).toEqual([
+      '2026-12-02',
+    ]);
+
+    // Diciembre 2026 empieza en martes (1 hueco el lunes) y tiene 31 días -> 35 celdas (5 filas de 7)
+    const dec2026 = buildCalendarMonthCells(2026, 11);
+    expect(dec2026.length).toBe(35);
+    expect(dec2026[0]).toEqual({ iso: null, day: null });
+    expect(dec2026[1]).toEqual({ iso: '2026-12-01', day: 1 });
+    expect(dec2026[31]).toEqual({ iso: '2026-12-31', day: 31 });
+    expect(dec2026[34]).toEqual({ iso: null, day: null });
+
+    expect(
+      getSelectableCalendarYears(
+        new Set(['2026-11-17', '2026-12-02']),
+        '2026-12-02',
+        '2026-11-26',
+        '2026-12-02',
+      ),
+    ).toEqual([2025, 2026]);
+  });
+});
+
+describe('novedadesMapFilter — filtrado en mapa a nivel banda de novedad y fusión de GIDs', () => {
+  const antA = makeAntenna({
+    id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 1001',
+    gid: '1001',
+    op: 'movistar',
+    opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+    prov: 'Madrid',
+    // Ya tenía N78 hace meses y recibe B20 como novedad reciente
+    concesiones: [
+      { ref: 'M-N78-OLD', freq: '3460.00 - 3600.00' },
+      { ref: 'M-B20-NEW', freq: '811.00 - 821.00' },
+    ],
+  });
+
+  const antB = makeAntenna({
+    id: 'ORANGE ESPAGNE, S.A.U. - 2002',
+    gid: '2002',
+    mergedGids: ['2002', '2002B'],
+    op: 'orange',
+    opRaw: 'ORANGE ESPAGNE, S.A.U.',
+    prov: 'Barcelona',
+    // Antena fusionada que recibe N78 por su GID absorbido 2002B
+    concesiones: [{ ref: 'O-N78-NEW', freq: '3600.00 - 3700.00' }],
+  });
+
+  const antC = makeAntenna({
+    id: 'VODAFONE ESPAÑA, S.A.U. - 3003',
+    gid: '3003',
+    op: 'vodafone',
+    opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+    prov: 'Madrid',
+    // Antena nueva con N28+ y N78
+    concesiones: [
+      { ref: 'V-N28P', freq: '758.00 - 788.00' },
+      { ref: 'V-N78', freq: '3700.00 - 3800.00' },
+    ],
+  });
+
+  // Otra operadora compartiendo GID 2002B para comprobar que el fallback por mergedGid NO colisiona
+  const antDigiSharedGid = makeAntenna({
+    id: 'DIGI SPAIN TELECOM, S.L. - 2002B',
+    gid: '2002B',
+    op: 'digi',
+    opRaw: 'DIGI SPAIN TELECOM, S.L.',
+    prov: 'Barcelona',
+    concesiones: [{ ref: 'D-N78', freq: '3500.00 - 3550.00' }],
+  });
+
+  const antOld = makeAntenna({
+    id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 9999',
+    gid: '9999',
+    op: 'movistar',
+    opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+    prov: 'Sevilla',
+    concesiones: [{ ref: 'M-OLD', freq: '3460.00 - 3600.00' }],
+  });
+
+  const derived = buildDerivedAntenasStructures(
+    makeDataset([antDigiSharedGid, antA, antB, antC, antOld]),
+  );
+
+  const novedades: NovedadRecord[] = [
+    // Antena A: B20 nueva el 30/11/2026 (su N78 era antigua)
+    makeNovedad({
+      id: 'freq:A:B20',
+      tipo: 'frecuencia',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      codigo: '1001',
+      antennaId: antA.id,
+      codigoBanda: 'M-B20-NEW',
+      frecuencia: '811.00 - 821.00 MHz',
+      scannedAt: '2026-11-30T10:00:00Z',
+      fecha: '30/11/2026 11:00:00',
+    }),
+    // Antena B: novedad grabada antes de fusión con antennaId antiguo (GID 2002B -> mergedGids de Orange 2002)
+    makeNovedad({
+      id: 'freq:B:N78',
+      tipo: 'frecuencia',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      codigo: '2002B',
+      antennaId: 'ORANGE ESPAGNE, S.A.U. - 2002B',
+      codigoBanda: 'O-N78-NEW',
+      frecuencia: '3600.00 - 3700.00 MHz',
+      scannedAt: '2026-12-01T23:10:00Z',
+      fecha: '02/12/2026 00:10:00',
+    }),
+    // Antena C: nueva antena + N28+ y N78 el 27/11/2026
+    makeNovedad({
+      id: 'ant:C',
+      tipo: 'antena',
+      op: 'vodafone',
+      opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+      codigo: '3003',
+      antennaId: antC.id,
+      scannedAt: '2026-11-27T08:00:00Z',
+      fecha: '27/11/2026 09:00:00',
+    }),
+    makeNovedad({
+      id: 'freq:C:N28P',
+      tipo: 'frecuencia',
+      op: 'vodafone',
+      opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+      codigo: '3003',
+      antennaId: antC.id,
+      codigoBanda: 'V-N28P',
+      frecuencia: '758.00 - 788.00 MHz',
+      scannedAt: '2026-11-27T08:00:00Z',
+      fecha: '27/11/2026 09:00:00',
+    }),
+    makeNovedad({
+      id: 'freq:C:N78',
+      tipo: 'frecuencia',
+      op: 'vodafone',
+      opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+      codigo: '3003',
+      antennaId: antC.id,
+      codigoBanda: 'V-N78',
+      frecuencia: '3700.00 - 3800.00 MHz',
+      scannedAt: '2026-11-27T08:00:00Z',
+      fecha: '27/11/2026 09:00:00',
+    }),
+    // Antena antigua fuera del rango de últimos 7 días (18/11/2026)
+    makeNovedad({
+      id: 'ant:OLD',
+      tipo: 'antena',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      codigo: '9999',
+      antennaId: antOld.id,
+      scannedAt: '2026-11-18T10:00:00Z',
+      fecha: '18/11/2026 11:00:00',
+    }),
+  ];
+
+  it('filtra por rango de fechas y resuelve mergedGids por operadora sin colisiones', () => {
+    const idx = buildNovedadesMapMatchIndex(derived, novedades, {
+      start: '2026-11-26',
+      end: '2026-12-02',
+    });
+
+    expect(Array.from(idx.matchedAntennaIds).sort()).toEqual(
+      [antA.id, antB.id, antC.id].sort(),
+    );
+    expect(idx.matchedAntennaIds.has(antDigiSharedGid.id)).toBe(false);
+    expect(idx.matchedAntennaIds.has(antOld.id)).toBe(false);
+
+    // Rango personalizado anterior: solo incluye antOld (18/11)
+    const oldIdx = buildNovedadesMapMatchIndex(derived, novedades, {
+      start: '2026-11-17',
+      end: '2026-11-20',
+    });
+    expect(Array.from(oldIdx.matchedAntennaIds)).toEqual([antOld.id]);
+  });
+
+  it('combina NOVEDADES con bandas a nivel de banda nueva (incluyendo Exclusivamente, Excluir y facetas)', () => {
+    const idx = buildNovedadesMapMatchIndex(derived, novedades, {
+      start: '2026-11-26',
+      end: '2026-12-02',
+    });
+
+    // Sin bandas seleccionadas -> todas las antenas con novedad en el rango (A, B, C)
+    const allNov = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      selectedBands: [],
+      onlyNovedades: true,
+      novedadesMatchedIds: idx.matchedAntennaIds,
+      novedadBandMaskById: idx.novedadBandMaskByAntennaId,
+    });
+    expect(allNov.map((a) => a.id).sort()).toEqual([antA.id, antB.id, antC.id].sort());
+
+    // Con N78 marcado -> SOLO B y C (NO A, aunque A ya tenía N78 antigua)
+    const novN78 = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      selectedBands: ['N78'],
+      onlyNovedades: true,
+      novedadesMatchedIds: idx.matchedAntennaIds,
+      novedadBandMaskById: idx.novedadBandMaskByAntennaId,
+    });
+    expect(novN78.map((a) => a.id).sort()).toEqual([antB.id, antC.id].sort());
+
+    // Con N78 + Exclusivamente -> SOLO B (C también recibió N28+)
+    const novN78Exclusive = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      selectedBands: ['N78'],
+      exclusiveBands: true,
+      onlyNovedades: true,
+      novedadesMatchedIds: idx.matchedAntennaIds,
+      novedadBandMaskById: idx.novedadBandMaskByAntennaId,
+    });
+    expect(novN78Exclusive.map((a) => a.id)).toEqual([antB.id]);
+
+    // Con B20 + Excluir -> oculta A (novedad B20), deja B y C
+    const novExcludeB20 = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      selectedBands: ['B20'],
+      excludeBands: true,
+      onlyNovedades: true,
+      novedadesMatchedIds: idx.matchedAntennaIds,
+      novedadBandMaskById: idx.novedadBandMaskByAntennaId,
+    });
+    expect(novExcludeB20.map((a) => a.id).sort()).toEqual([antB.id, antC.id].sort());
+
+    // Con N28 marcado -> coincide con N28+ de C
+    const novN28 = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      selectedBands: ['N28'],
+      onlyNovedades: true,
+      novedadesMatchedIds: idx.matchedAntennaIds,
+      novedadBandMaskById: idx.novedadBandMaskByAntennaId,
+    });
+    expect(novN28.map((a) => a.id)).toEqual([antC.id]);
+
+    // Contadores facetados reflejan bandas nuevas (N78 = 2, B20 = 1, N28 = 1, N28+ = 1)
+    const facets = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      selectedBands: [],
+      onlyNovedades: true,
+      novedadesMatchedIds: idx.matchedAntennaIds,
+      novedadBandMaskById: idx.novedadBandMaskByAntennaId,
+    });
+    const bandMap = new Map(facets.availableBands.map((b) => [b.band, b.count]));
+    expect(bandMap.get('N78')).toBe(2);
+    expect(bandMap.get('B20')).toBe(1);
+    expect(bandMap.get('N28')).toBe(1);
+    expect(bandMap.get('N28+')).toBe(1);
+    expect(facets.operatorCounts.movistar).toBe(1);
+    expect(facets.operatorCounts.orange).toBe(1);
+    expect(facets.operatorCounts.vodafone).toBe(1);
+    expect(facets.operatorCounts.digi).toBe(0);
+  });
+});
+
+describe('FilterPanel & NovedadesDateRangePopover — SSR, estilos Versión 3 y móvil con pestañas', () => {
+  const sampleDerived = buildDerivedAntenasStructures(
+    makeDataset([
+      makeAntenna({
+        id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 1001',
+        gid: '1001',
+        op: 'movistar',
+        opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+        prov: 'Madrid',
+        concesiones: [{ ref: 'M-1', freq: '3460.00 - 3600.00' }],
+      }),
+    ]),
+  );
+
+  it('renderiza Excluir y NOVEDADES minimalista con icono calendario y puntito solo en rango personalizado', async () => {
+    const renderPanel = (overrides: Partial<Parameters<typeof FilterPanel>[0]> = {}) =>
+      renderToStaticMarkup(
+        createElement(FilterPanel, {
+          derived: sampleDerived,
+          filteredAntenas: sampleDerived.dataset.antenas,
+          collapsed: false,
+          mobileOpen: false,
+          onCollapseDesktop: () => {},
+          onCloseMobile: () => {},
+          searchQuery: '',
+          onSearchChange: () => {},
+          selectedComunidad: '',
+          onComunidadChange: () => {},
+          selectedProvince: '',
+          onProvinceChange: () => {},
+          selectedBands: [],
+          onToggleBand: () => {},
+          onClearBands: () => {},
+          exclusiveBands: false,
+          onExclusiveBandsChange: () => {},
+          excludeBands: false,
+          onExcludeBandsChange: () => {},
+          onlyNovedades: false,
+          onOnlyNovedadesChange: () => {},
+          novedadesDateRange: null,
+          onApplyNovedadesDateRange: () => {},
+          onlyUnicoDeclared: false,
+          onOnlyUnicoDeclaredChange: () => {},
+          activeOperators: [...OPERATOR_ORDER],
+          onToggleOperator: () => {},
+          onSelectAllOperators: () => {},
+          onClearAllOperators: () => {},
+          hasActiveFilters: false,
+          onResetFilters: () => {},
+          onFlyTo: () => {},
+          ...overrides,
+        }),
+      );
+
+    const defaultHtml = renderPanel();
+    const excludeRowHtml =
+      defaultHtml.split('class="bands-exclude-actions-row"')[1]?.split('</section>')[0] ??
+      '';
+
+    expect(excludeRowHtml).toContain('id="filter-bands-exclude-checkbox"');
+    expect(excludeRowHtml).toContain('id="filter-novedades-checkbox"');
+    expect(excludeRowHtml).toContain('>NOVEDADES<');
+    expect(excludeRowHtml).toContain('id="filter-novedades-calendar-btn"');
+    expect(excludeRowHtml.indexOf('id="filter-bands-exclude-checkbox"')).toBeLessThan(
+      excludeRowHtml.indexOf('id="filter-novedades-checkbox"'),
+    );
+    expect(excludeRowHtml.indexOf('>NOVEDADES<')).toBeLessThan(
+      excludeRowHtml.indexOf('id="filter-novedades-calendar-btn"'),
+    );
+    expect(excludeRowHtml).not.toContain('novedades-calendar-custom-dot');
+
+    const customHtml = renderPanel({
+      onlyNovedades: true,
+      novedadesDateRange: { start: '2026-11-18', end: '2026-11-25' },
+    });
+    expect(customHtml).toContain('novedades-filter-row is-active');
+    expect(customHtml).toContain('novedades-calendar-custom-dot');
+
+    // Verificar estilos CSS: borde rojo en Excluir inactivo + mayor ancho, borde amarillo en NOVEDADES
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const css = readFileSync(new URL('../styles/index.css', import.meta.url), 'utf-8');
+    expect(css).toMatch(/\.bands-exclusive-row\.bands-exclude-row\s*\{[^}]*min-width:\s*80px;[^}]*border-color:\s*#dc2626;/s);
+    expect(css).toMatch(/\[data-theme='dark'\]\s+\.bands-exclusive-row\.bands-exclude-row\s*\{[^}]*border-color:\s*#ef4444;/s);
+    expect(css).toMatch(/\.bands-exclusive-row\.novedades-filter-row\s*\{[^}]*border-color:\s*#eab308;/s);
+    expect(css).toMatch(/\[data-theme='dark'\]\s+\.bands-exclusive-row\.novedades-filter-row\s*\{[^}]*border-color:\s*#facc15;/s);
+  });
+
+  it('renderiza el popover dual INICIO/FIN en escritorio y con pestañas Inicio/Fin en móvil', () => {
+    const anchorRef = createRef<HTMLElement>();
+    const availableDates = new Set(['2026-11-26', '2026-12-01']);
+
+    const desktopHtml = renderToStaticMarkup(
+      createElement(NovedadesDateRangePopover, {
+        appliedRange: { start: '2026-11-26', end: '2026-12-02' },
+        availableDates,
+        anchorRef,
+        isMobileView: false,
+        onApply: () => {},
+        onClose: () => {},
+      }),
+    );
+
+    expect(desktopHtml).toContain('id="novedades-date-range-popover"');
+    expect(desktopHtml).toContain('>INICIO<');
+    expect(desktopHtml).toContain('>FIN<');
+    expect(desktopHtml).toContain('id="novedades-cal-year-start"');
+    expect(desktopHtml).toContain('id="novedades-cal-year-end"');
+    expect(desktopHtml).toContain('26/11/2026 – 02/12/2026');
+    expect(desktopHtml).toContain('Últimos 7 días');
+    expect(desktopHtml).toContain('Aplicar');
+    expect(desktopHtml).toContain('novedades-cal-day-dot');
+    expect(desktopHtml).toContain('novedades-cal-caret');
+    expect(desktopHtml).not.toContain('novedades-cal-mobile-tabs');
+
+    const mobileHtml = renderToStaticMarkup(
+      createElement(NovedadesDateRangePopover, {
+        appliedRange: { start: '2026-11-26', end: '2026-12-02' },
+        availableDates,
+        anchorRef,
+        isMobileView: true,
+        onApply: () => {},
+        onClose: () => {},
+      }),
+    );
+
+    expect(mobileHtml).toContain('is-compact-tabs');
+    expect(mobileHtml).toContain('id="novedades-cal-tab-start"');
+    expect(mobileHtml).toContain('id="novedades-cal-tab-end"');
+    expect(mobileHtml).not.toContain('novedades-cal-caret');
+  });
+});

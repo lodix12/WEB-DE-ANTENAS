@@ -2981,6 +2981,15 @@ export interface AntenasFilterInput {
   selectedBands?: string[];
   exclusiveBands?: boolean;
   excludeBands?: boolean;
+  /** Si es `true` junto con `novedadesMatchedIds`, filtra únicamente antenas con novedades en el rango de fechas */
+  onlyNovedades?: boolean;
+  /** Conjunto O(1) de IDs canónicos de antenas con novedades en el rango de fechas activo */
+  novedadesMatchedIds?: ReadonlySet<string> | null;
+  /**
+   * Máscara RF de 11 bits por ID de antena correspondiente únicamente a las bandas nuevas
+   * en el rango de fechas activo (para evaluar los filtros de bandas a nivel de novedad).
+   */
+  novedadBandMaskById?: ReadonlyMap<string, number> | null;
 }
 
 interface SearchMatcher {
@@ -3040,6 +3049,9 @@ export function filterAntenas({
   selectedBands,
   exclusiveBands = false,
   excludeBands = false,
+  onlyNovedades = false,
+  novedadesMatchedIds,
+  novedadBandMaskById,
 }: AntenasFilterInput): AntennaRecord[] {
   if (!derived) return [];
   const { antenas } = derived.dataset;
@@ -3058,6 +3070,11 @@ export function filterAntenas({
         : [];
   const selectedBandsMask = buildSelectedRfBandsMask(rawBands);
 
+  const applyNovedadesFilter =
+    onlyNovedades &&
+    novedadesMatchedIds !== undefined &&
+    novedadesMatchedIds !== null;
+
   // Si el usuario escribe coordenadas válidas ("40.4168, -3.7038"), no filtramos el texto literal
   // para que pueda ver las antenas alrededor de ese punto en el mapa.
   const isCoordQuery = parseCoordinateInput(searchQuery) !== null;
@@ -3070,9 +3087,14 @@ export function filterAntenas({
     !selectedProvince &&
     !selectedMunicipality &&
     selectedBandsMask === 0 &&
-    matchers.length === 0
+    matchers.length === 0 &&
+    !applyNovedadesFilter
   ) {
     return antenas;
+  }
+
+  if (applyNovedadesFilter && novedadesMatchedIds.size === 0) {
+    return [];
   }
 
   const bandCodeMasks =
@@ -3084,6 +3106,7 @@ export function filterAntenas({
   const result: AntennaRecord[] = [];
   for (let i = 0; i < antenas.length; i++) {
     const ant = antenas[i];
+    if (applyNovedadesFilter && !novedadesMatchedIds.has(ant.id)) continue;
     if (opSet && !opSet.has(ant.op)) continue;
     if (selectedProvince && ant.prov !== selectedProvince) continue;
     if (
@@ -3095,9 +3118,11 @@ export function filterAntenas({
     if (selectedMunicipality && ant.mun !== selectedMunicipality) continue;
     if (selectedBandsMask !== 0) {
       const antMask =
-        bandCodeMasks !== null
-          ? bandCodeMasks[i]
-          : computeAntennaRfBandMask(ant);
+        applyNovedadesFilter && novedadBandMaskById
+          ? (novedadBandMaskById.get(ant.id) ?? 0)
+          : bandCodeMasks !== null
+            ? bandCodeMasks[i]
+            : computeAntennaRfBandMask(ant);
       if (
         !matchesRfBandMask(
           antMask,
@@ -3147,6 +3172,9 @@ export function useFilteredAntenas({
   selectedBands,
   exclusiveBands = false,
   excludeBands = false,
+  onlyNovedades = false,
+  novedadesMatchedIds,
+  novedadBandMaskById,
 }: AntenasFilterInput): AntennaRecord[] {
   return useMemo(
     () =>
@@ -3161,6 +3189,9 @@ export function useFilteredAntenas({
         selectedBands,
         exclusiveBands,
         excludeBands,
+        onlyNovedades,
+        novedadesMatchedIds,
+        novedadBandMaskById,
       }),
     [
       derived,
@@ -3173,6 +3204,9 @@ export function useFilteredAntenas({
       selectedBands,
       exclusiveBands,
       excludeBands,
+      onlyNovedades,
+      novedadesMatchedIds,
+      novedadBandMaskById,
     ],
   );
 }
@@ -3201,10 +3235,10 @@ export interface MapFilterFacetCounts {
 
 /**
  * Calcula en un único barrido los contadores dinámicos (facetados) del panel de filtros del mapa:
- * - Cada operadora muestra cuántas antenas tiene cumpliendo búsqueda, territorio, bandas y UNICO 5G.
- * - Cada banda RF muestra cuántas antenas la tienen cumpliendo búsqueda, territorio, operadoras y UNICO 5G
- *   (con `N28` incluyendo también `N28+`).
- * - Cada comunidad autónoma y provincia muestra cuántas antenas cumplen búsqueda, operadoras, bandas y UNICO 5G.
+ * - Cada operadora muestra cuántas antenas tiene cumpliendo búsqueda, territorio, bandas, UNICO 5G y novedades.
+ * - Cada banda RF muestra cuántas antenas la tienen cumpliendo búsqueda, territorio, operadoras, UNICO 5G y novedades
+ *   (con `N28` incluyendo también `N28+`; con `onlyNovedades` activo se evalúa a nivel de banda nueva en el rango).
+ * - Cada comunidad autónoma y provincia muestra cuántas antenas cumplen búsqueda, operadoras, bandas, UNICO 5G y novedades.
  */
 export function computeMapFilterFacetCounts({
   derived,
@@ -3217,6 +3251,9 @@ export function computeMapFilterFacetCounts({
   selectedBands,
   exclusiveBands = false,
   excludeBands = false,
+  onlyNovedades = false,
+  novedadesMatchedIds,
+  novedadBandMaskById,
   onlyUnicoDeclared = false,
   unicoDeclaredIds,
 }: MapFilterFacetCountsInput): MapFilterFacetCounts {
@@ -3264,6 +3301,10 @@ export function computeMapFilterFacetCounts({
     onlyUnicoDeclared &&
     unicoDeclaredIds !== undefined &&
     unicoDeclaredIds !== null;
+  const applyNovedadesFilter =
+    onlyNovedades &&
+    novedadesMatchedIds !== undefined &&
+    novedadesMatchedIds !== null;
 
   const hasNonOperatorFilters = Boolean(
     targetComunidad ||
@@ -3271,7 +3312,8 @@ export function computeMapFilterFacetCounts({
       selectedMunicipality ||
       selectedBandsMask !== 0 ||
       matchers.length > 0 ||
-      applyUnicoFilter,
+      applyUnicoFilter ||
+      applyNovedadesFilter,
   );
   const hasNonBandFilters = Boolean(
     !allOpsSelected ||
@@ -3279,14 +3321,16 @@ export function computeMapFilterFacetCounts({
       selectedProvince ||
       selectedMunicipality ||
       matchers.length > 0 ||
-      applyUnicoFilter,
+      applyUnicoFilter ||
+      applyNovedadesFilter,
   );
   const hasNonTerritorialFilters = Boolean(
     !allOpsSelected ||
       selectedMunicipality ||
       selectedBandsMask !== 0 ||
       matchers.length > 0 ||
-      applyUnicoFilter,
+      applyUnicoFilter ||
+      applyNovedadesFilter,
   );
 
   const buildStaticComunidadCounts = (): Map<string, number> => {
@@ -3356,6 +3400,7 @@ export function computeMapFilterFacetCounts({
   for (let i = 0; i < antenas.length; i++) {
     const ant = antenas[i];
 
+    if (applyNovedadesFilter && !novedadesMatchedIds.has(ant.id)) continue;
     if (applyUnicoFilter && !unicoDeclaredIds.has(ant.id)) continue;
     if (selectedMunicipality && ant.mun !== selectedMunicipality) continue;
 
@@ -3398,9 +3443,11 @@ export function computeMapFilterFacetCounts({
     let matchesBands = true;
     if (needAntMask) {
       antMask =
-        bandCodeMasks !== null
-          ? bandCodeMasks[i]
-          : computeAntennaRfBandMask(ant);
+        applyNovedadesFilter && novedadBandMaskById
+          ? (novedadBandMaskById.get(ant.id) ?? 0)
+          : bandCodeMasks !== null
+            ? bandCodeMasks[i]
+            : computeAntennaRfBandMask(ant);
       if (selectedBandsMask !== 0) {
         matchesBands = matchesRfBandMask(
           antMask,
@@ -3472,6 +3519,9 @@ export function useMapFilterFacetCounts({
   selectedBands,
   exclusiveBands = false,
   excludeBands = false,
+  onlyNovedades = false,
+  novedadesMatchedIds,
+  novedadBandMaskById,
   onlyUnicoDeclared = false,
   unicoDeclaredIds,
 }: MapFilterFacetCountsInput): MapFilterFacetCounts {
@@ -3488,6 +3538,9 @@ export function useMapFilterFacetCounts({
         selectedBands,
         exclusiveBands,
         excludeBands,
+        onlyNovedades,
+        novedadesMatchedIds,
+        novedadBandMaskById,
         onlyUnicoDeclared,
         unicoDeclaredIds,
       }),
@@ -3502,6 +3555,9 @@ export function useMapFilterFacetCounts({
       selectedBands,
       exclusiveBands,
       excludeBands,
+      onlyNovedades,
+      novedadesMatchedIds,
+      novedadBandMaskById,
       onlyUnicoDeclared,
       unicoDeclaredIds,
     ],
