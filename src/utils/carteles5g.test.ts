@@ -621,4 +621,143 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
     expect(facetsHidden.operatorCounts.digi).toBe(derived.operatorCounts.digi);
     expect(facetsHidden.operatorCounts.otros).toBe(derived.operatorCounts.otros);
   });
+
+  it('renderiza el sprite cuadrado de Carteles 5G a escala 0.5x respecto a una antena normal con bordeado marrón de 4.8 px (+50 %)', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const mapSource = readFileSync(
+      new URL('../components/map/AntenasMap.tsx', import.meta.url),
+      'utf-8',
+    );
+
+    const readNumericConst = (name: string): number => {
+      const match = mapSource.match(
+        new RegExp(`const\\s+${name}\\s*=\\s*([0-9.]+);`),
+      );
+      expect(match, `Falta constante numérica ${name} en AntenasMap.tsx`).not.toBeNull();
+      return Number(match![1]);
+    };
+
+    const normalRadius = readNumericConst('MULTI_SPRITE_RADIUS_PX');
+    const normalBorder = readNumericConst('MULTI_SPRITE_BORDER_WIDTH_PX');
+    const cartelScale = readNumericConst('CARTEL_5G_SIZE_SCALE');
+    const cartelCanvasPx = readNumericConst('CARTEL_5G_SPRITE_CANVAS_PX');
+    const cartelBorderWidth = readNumericConst('CARTEL_5G_BORDER_WIDTH_PX');
+
+    expect(mapSource).toContain("const CARTEL_5G_BORDER_COLOR = '#8B4513';");
+    expect(cartelScale).toBe(0.5);
+    expect(cartelBorderWidth).toBeCloseTo(3.2 * 1.5, 6);
+
+    const normalOuterDiameterPx = 2 * (normalRadius + normalBorder);
+    const expectedOuterSidePx = normalOuterDiameterPx * 0.5;
+    expect(expectedOuterSidePx).toBeCloseTo(29.4, 6);
+
+    // Extrae y ejecuta createCartel5gSquareSprite sobre un Canvas 2D instrumentado
+    const fnStart = mapSource.indexOf('function createCartel5gSquareSprite');
+    expect(fnStart).toBeGreaterThan(-1);
+    const openBrace = mapSource.indexOf('{', fnStart);
+    let depth = 0;
+    let fnEnd = -1;
+    for (let i = openBrace; i < mapSource.length; i++) {
+      if (mapSource[i] === '{') depth += 1;
+      else if (mapSource[i] === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          fnEnd = i + 1;
+          break;
+        }
+      }
+    }
+    expect(fnEnd).toBeGreaterThan(openBrace);
+
+    const fnSource = mapSource
+      .slice(fnStart, fnEnd)
+      .replace(/\):\s*ImageData\s*\{/, ') {');
+
+    const fillRectCalls: Array<[number, number, number, number]> = [];
+    const strokeRectCalls: Array<[number, number, number, number]> = [];
+    const ctxState = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 0,
+      lineJoin: '',
+    };
+
+    const mockDocument = {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          set fillStyle(v: string) {
+            ctxState.fillStyle = v;
+          },
+          set strokeStyle(v: string) {
+            ctxState.strokeStyle = v;
+          },
+          set lineWidth(v: number) {
+            ctxState.lineWidth = v;
+          },
+          set lineJoin(v: string) {
+            ctxState.lineJoin = v;
+          },
+          fillRect: (x: number, y: number, w: number, h: number) => {
+            fillRectCalls.push([x, y, w, h]);
+          },
+          strokeRect: (x: number, y: number, w: number, h: number) => {
+            strokeRectCalls.push([x, y, w, h]);
+          },
+          getImageData: (_x: number, _y: number, w: number, h: number) => ({
+            width: w,
+            height: h,
+            data: new Uint8ClampedArray(w * h * 4),
+          }),
+        }),
+      }),
+    };
+
+    const createSprite = new Function(
+      'document',
+      'OPERATOR_META',
+      'CARTEL_5G_SPRITE_CANVAS_PX',
+      'CARTEL_5G_OUTER_SIDE_PX',
+      'CARTEL_5G_BORDER_WIDTH_PX',
+      'CARTEL_5G_BORDER_COLOR',
+      `${fnSource}\nreturn createCartel5gSquareSprite;`,
+    )(
+      mockDocument,
+      OPERATOR_META,
+      cartelCanvasPx,
+      expectedOuterSidePx,
+      cartelBorderWidth,
+      '#8B4513',
+    ) as () => { width: number; height: number };
+
+    const imageData = createSprite();
+    expect(imageData.width).toBe(cartelCanvasPx);
+    expect(imageData.height).toBe(cartelCanvasPx);
+    expect(ctxState.fillStyle).toBe(OPERATOR_META.movistar.color);
+    expect(ctxState.strokeStyle).toBe('#8B4513');
+    expect(ctxState.lineWidth).toBeCloseTo(4.8, 6);
+    expect(ctxState.lineJoin).toBe('miter');
+    expect(fillRectCalls).toHaveLength(1);
+    expect(strokeRectCalls).toHaveLength(1);
+
+    const [sx, sy, sw, sh] = strokeRectCalls[0];
+    expect(sw).toBeCloseTo(sh, 6);
+    expect(sx).toBeCloseTo(sy, 6);
+
+    // El borde exterior total del cuadrado debe medir exactamente 0.5x el diámetro total de una antena normal
+    const actualOuterSidePx = sw + ctxState.lineWidth;
+    expect(actualOuterSidePx).toBeCloseTo(normalOuterDiameterPx * 0.5, 6);
+
+    // Centrado simétrico con margen transparente positivo en los 4 lados y núcleo azul visible
+    const outerMin = sx - ctxState.lineWidth / 2;
+    const outerMax = sx + sw + ctxState.lineWidth / 2;
+    expect(outerMin).toBeGreaterThan(2);
+    expect(cartelCanvasPx - outerMax).toBeCloseTo(outerMin, 6);
+    const innerBlueSidePx = sw - ctxState.lineWidth;
+    expect(innerBlueSidePx).toBeGreaterThan(15);
+  });
 });

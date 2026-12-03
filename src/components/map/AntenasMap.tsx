@@ -327,30 +327,28 @@ function registerMultiOperatorSprite(
 
 const CARTEL_5G_ICON_KEY = 'cartel5g:movistar';
 const CARTEL_5G_BORDER_COLOR = '#8B4513';
-const CARTEL_5G_SIZE_SCALE = 0.6;
-const CARTEL_5G_SPRITE_CANVAS_PX = 48;
+const CARTEL_5G_SIZE_SCALE = 0.5;
+const CARTEL_5G_SPRITE_CANVAS_PX = 36;
 /**
- * Lado total exterior en píxeles 2× del cuadrado Cartel 5G: exactamente un 40 % más pequeño
- * (`0.6×`) que el diámetro total de un marcador circular normal (`2 * (27 + 2.4) = 58.8 px` -> `35.28 px`).
+ * Lado total exterior en píxeles 2× del cuadrado Cartel 5G: exactamente la mitad (`0.5×`)
+ * del diámetro total de un marcador circular normal (`2 * (27 + 2.4) = 58.8 px` -> `29.4 px`).
  */
 const CARTEL_5G_OUTER_SIDE_PX =
   2 *
   (MULTI_SPRITE_RADIUS_PX + MULTI_SPRITE_BORDER_WIDTH_PX) *
   CARTEL_5G_SIZE_SCALE;
-const CARTEL_5G_BORDER_WIDTH_PX = 3.2;
+const CARTEL_5G_BORDER_WIDTH_PX = 4.8;
 
 let cachedCartel5gSprite: ImageData | null = null;
 
 /**
- * Genera en Canvas 2D (`48×48` px, `pixelRatio: 2`) el marcador cuadrado de los "Carteles 5G"
- * de Telefónica: relleno azul Movistar (`#0066CC`), tamaño un 40 % más pequeño que una antena
- * circular normal y bordeado marrón (`#8B4513`) en vez de amarillo.
+ * Genera en Canvas 2D (`36×36` px, `pixelRatio: 2`) el marcador cuadrado de los "Carteles 5G"
+ * de Telefónica: relleno azul Movistar (`#0066CC`), tamaño `0.5×` respecto a una antena
+ * circular normal y bordeado marrón (`#8B4513`) reforzado en vez de amarillo.
  */
 function createCartel5gSquareSprite(): ImageData {
   const size = CARTEL_5G_SPRITE_CANVAS_PX;
-  const strokeSide = Math.round(
-    CARTEL_5G_OUTER_SIDE_PX - CARTEL_5G_BORDER_WIDTH_PX,
-  );
+  const strokeSide = CARTEL_5G_OUTER_SIDE_PX - CARTEL_5G_BORDER_WIDTH_PX;
   const origin = (size - strokeSide) / 2;
 
   const canvas = document.createElement('canvas');
@@ -1795,9 +1793,9 @@ export function AntenasMap(props: AntenasMapProps) {
       });
     }
 
-    // "Carteles 5G" de Telefónica (small cells exclusivas N78+B3 o N78+B7): cuadrado 40 % más pequeño
-    // con bordeado marrón, dibujado por encima de las antenas circulares para seguir visible y clicable
-    // incluso cuando coincide en la misma coordenada exacta.
+    // "Carteles 5G" de Telefónica (small cells exclusivas N78+B3 o N78+B7): cuadrado 0.5× respecto
+    // a una antena normal con bordeado marrón reforzado, dibujado por encima de las antenas circulares
+    // para seguir visible y clicable incluso cuando coincide en la misma coordenada exacta.
     if (!map.getLayer(LAYER_UNCLUSTERED_CARTEL_5G)) {
       map.addLayer({
         id: LAYER_UNCLUSTERED_CARTEL_5G,
