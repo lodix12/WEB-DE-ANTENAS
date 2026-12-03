@@ -646,7 +646,7 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
     const cartelCanvasPx = readNumericConst('CARTEL_5G_SPRITE_CANVAS_PX');
     const cartelBorderWidth = readNumericConst('CARTEL_5G_BORDER_WIDTH_PX');
 
-    expect(mapSource).toContain("const CARTEL_5G_BORDER_COLOR = '#8B4513';");
+    expect(mapSource).toContain("const CARTEL_5G_BORDER_COLOR = '#5C2D0C';");
     expect(cartelScale).toBe(0.5);
     expect(cartelBorderWidth).toBeCloseTo(3.2 * 1.5, 6);
 
@@ -731,14 +731,14 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
       cartelCanvasPx,
       expectedOuterSidePx,
       cartelBorderWidth,
-      '#8B4513',
+      '#5C2D0C',
     ) as () => { width: number; height: number };
 
     const imageData = createSprite();
     expect(imageData.width).toBe(cartelCanvasPx);
     expect(imageData.height).toBe(cartelCanvasPx);
     expect(ctxState.fillStyle).toBe(OPERATOR_META.movistar.color);
-    expect(ctxState.strokeStyle).toBe('#8B4513');
+    expect(ctxState.strokeStyle).toBe('#5C2D0C');
     expect(ctxState.lineWidth).toBeCloseTo(4.8, 6);
     expect(ctxState.lineJoin).toBe('miter');
     expect(fillRectCalls).toHaveLength(1);

@@ -326,7 +326,7 @@ function registerMultiOperatorSprite(
 }
 
 const CARTEL_5G_ICON_KEY = 'cartel5g:movistar';
-const CARTEL_5G_BORDER_COLOR = '#8B4513';
+const CARTEL_5G_BORDER_COLOR = '#5C2D0C';
 const CARTEL_5G_SIZE_SCALE = 0.5;
 const CARTEL_5G_SPRITE_CANVAS_PX = 36;
 /**
@@ -344,7 +344,7 @@ let cachedCartel5gSprite: ImageData | null = null;
 /**
  * Genera en Canvas 2D (`36×36` px, `pixelRatio: 2`) el marcador cuadrado de los "Carteles 5G"
  * de Telefónica: relleno azul Movistar (`#0066CC`), tamaño `0.5×` respecto a una antena
- * circular normal y bordeado marrón (`#8B4513`) reforzado en vez de amarillo.
+ * circular normal y bordeado marrón oscuro (`#5C2D0C`) reforzado en vez de amarillo.
  */
 function createCartel5gSquareSprite(): ImageData {
   const size = CARTEL_5G_SPRITE_CANVAS_PX;

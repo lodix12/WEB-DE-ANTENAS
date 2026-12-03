@@ -1621,72 +1621,72 @@ code {
   accent-color: #facc15;
 }
 
-/* Filtro compacto Carteles 5G con bordeado marrón a juego con el marcador cuadrado del mapa */
+/* Filtro compacto Carteles 5G con bordeado marrón oscuro a juego con el marcador cuadrado del mapa */
 
 .bands-exclusive-row.carteles-5g-filter-row {
   padding: 0 8px;
   gap: 5px;
-  border-color: #8b4513;
+  border-color: #5c2d0c;
 }
 
 .bands-exclusive-row.carteles-5g-filter-row:hover {
-  background: rgba(139, 69, 19, 0.08);
-  border-color: #7c3a0f;
+  background: rgba(92, 45, 12, 0.08);
+  border-color: #4a2308;
 }
 
 .bands-exclusive-row.carteles-5g-filter-row.is-active {
-  background: rgba(139, 69, 19, 0.13);
-  border-color: #8b4513;
+  background: rgba(92, 45, 12, 0.13);
+  border-color: #5c2d0c;
 }
 
 .bands-exclusive-row.carteles-5g-filter-row.is-active:hover {
-  background: rgba(139, 69, 19, 0.19);
-  border-color: #6b310c;
+  background: rgba(92, 45, 12, 0.19);
+  border-color: #3d1c06;
 }
 
 .bands-exclusive-row.carteles-5g-filter-row.is-active .carteles-5g-filter-title {
-  color: #7c3a0f;
+  color: #5c2d0c;
 }
 
 .bands-exclusive-row.carteles-5g-filter-row:focus-within {
-  border-color: #8b4513;
-  box-shadow: 0 0 0 3px rgba(139, 69, 19, 0.22);
+  border-color: #5c2d0c;
+  box-shadow: 0 0 0 3px rgba(92, 45, 12, 0.22);
 }
 
 .carteles-5g-filter-checkbox {
-  accent-color: #8b4513;
+  accent-color: #5c2d0c;
 }
 
 [data-theme='dark'] .bands-exclusive-row.carteles-5g-filter-row {
-  border-color: #b86b35;
+  border-color: #9a5220;
 }
 
 [data-theme='dark'] .bands-exclusive-row.carteles-5g-filter-row:hover {
-  background: rgba(184, 107, 53, 0.12);
-  border-color: #cf824b;
+  background: rgba(154, 82, 32, 0.14);
+  border-color: #b4642c;
 }
 
 [data-theme='dark'] .bands-exclusive-row.carteles-5g-filter-row.is-active {
-  background: rgba(184, 107, 53, 0.18);
-  border-color: #b86b35;
+  background: rgba(154, 82, 32, 0.2);
+  border-color: #9a5220;
 }
 
 [data-theme='dark'] .bands-exclusive-row.carteles-5g-filter-row.is-active:hover {
-  background: rgba(184, 107, 53, 0.25);
-  border-color: #cf824b;
+  background: rgba(154, 82, 32, 0.28);
+  border-color: #b4642c;
 }
 
 [data-theme='dark'] .bands-exclusive-row.carteles-5g-filter-row.is-active .carteles-5g-filter-title {
-  color: #e09a68;
+  color: #d48952;
 }
 
 [data-theme='dark'] .bands-exclusive-row.carteles-5g-filter-row:focus-within {
-  border-color: #cf824b;
-  box-shadow: 0 0 0 3px rgba(184, 107, 53, 0.25);
+  border-color: #b4642c;
+  box-shadow: 0 0 0 3px rgba(154, 82, 32, 0.25);
 }
 
 [data-theme='dark'] .carteles-5g-filter-checkbox {
-  accent-color: #c27842;
+  accent-color: #a85b25;
 }
 
 .novedades-filter-title {
