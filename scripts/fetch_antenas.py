@@ -2612,11 +2612,17 @@ class InfoantenasCrawler:
             prior_index=self._prior_index,
         )
 
-    def _fetch_bbox_strict_calm(self, bbox: BBox) -> list[dict[str, Any]]:
+    def _fetch_bbox_strict_calm(
+        self,
+        bbox: BBox,
+        *,
+        http_client: _ThreadLocalKeepAliveClient | None = None,
+    ) -> list[dict[str, Any]]:
         """
         Consulta una micro-celda GeoJSON en calma con sesión TLS limpia y decodificación
         estricta para confirmar si una antena desaparecida realmente ya no figura en MINETUR.
         """
+        client = http_client if http_client is not None else self._http_client
         url = build_bbox_url(bbox, zoom=self.zoom)
         headers = {
             "User-Agent": (
@@ -2628,7 +2634,7 @@ class InfoantenasCrawler:
         last_err: Exception | None = None
 
         for attempt in range(len(backoffs)):
-            self._http_client.discard_tls_session()
+            client.discard_tls_session()
             self._wait_rate_limit()
             with self._stats_lock:
                 self.requests_count += 1
@@ -2639,7 +2645,7 @@ class InfoantenasCrawler:
                     if not isinstance(features, list):
                         raise ValueError("Respuesta GeoJSON inválida en verificación")
                     return features
-                raw_bytes = self._http_client.fetch_bytes(
+                raw_bytes = client.fetch_bytes(
                     url,
                     headers=headers,
                     timeout=self.timeout_seconds,
@@ -2649,7 +2655,7 @@ class InfoantenasCrawler:
                 return decode_infoantenas_payload_strict(raw_bytes)
             except Exception as exc:
                 self._last_request_ts = self._clock()
-                self._http_client.discard_tls_session()
+                client.discard_tls_session()
                 last_err = exc
                 if isinstance(exc, urllib.error.HTTPError) and exc.code in (
                     400,
@@ -2739,6 +2745,10 @@ class InfoantenasCrawler:
                 clusters.append(([r_min_lon, r_min_lat, r_max_lon, r_max_lat], [old_rec]))
 
         needed_empty_checks = max(1, int(empty_confirmations))
+        # Cliente HTTP aislado para la verificación en calma con sesión TLS limpia:
+        # evita cerrar o alterar las conexiones Keep-Alive calientes del censo en
+        # `self._http_client` que deben transferirse después a `BandEnricher`.
+        verify_http_client = _ThreadLocalKeepAliveClient(connect_stagger_seconds=0.0)
         try:
             if clusters and self._sleep is time.sleep:
                 self._sleep(0.5)
@@ -2747,12 +2757,16 @@ class InfoantenasCrawler:
                     self._sleep(0.3)
                 micro_bbox: BBox = (c_box[0], c_box[1], c_box[2], c_box[3])
                 try:
-                    features = self._fetch_bbox_strict_calm(micro_bbox)
+                    features = self._fetch_bbox_strict_calm(
+                        micro_bbox, http_client=verify_http_client
+                    )
                     if len(features) == 0 and needed_empty_checks > 1:
                         for _ in range(needed_empty_checks - 1):
                             if self._sleep is time.sleep:
                                 self._sleep(0.5)
-                            features = self._fetch_bbox_strict_calm(micro_bbox)
+                            features = self._fetch_bbox_strict_calm(
+                                micro_bbox, http_client=verify_http_client
+                            )
                             if len(features) > 0:
                                 break
                 except RuntimeError as exc:
@@ -2811,7 +2825,7 @@ class InfoantenasCrawler:
                     elif old_id:
                         confirmed_removed_ids.add(old_id)
         finally:
-            self._http_client.close_all()
+            verify_http_client.close_all()
 
         logging.info(
             "Verificación de antenas ausentes completada: %d bajas reales confirmadas, %d restauradas/preservadas (%d micro-celdas consultadas).",

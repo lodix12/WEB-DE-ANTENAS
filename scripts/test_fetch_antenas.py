@@ -9862,6 +9862,131 @@ class FetchAntenasUnitTests(unittest.TestCase):
             server.server_close()
             srv_thread.join(timeout=3.0)
 
+    def test_verify_missing_antennas_preserves_warm_census_connections_for_handoff(
+        self,
+    ) -> None:
+        recorded_requests: list[tuple[str, tuple[str, int], str]] = []
+        neighbor_payload = json.dumps(
+            {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - NEIGHBOR_1",
+                        "geometry": {"type": "Point", "coordinates": [-3.701, 40.401]},
+                        "properties": {
+                            "Operador": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                            "Gis_ID": "NEIGHBOR_1",
+                            "Direccion": "CL NEIGHBOR_1",
+                            "Municipio": "MADRID",
+                            "Provincia": "MADRID",
+                        },
+                    }
+                ],
+            }
+        ).encode("utf-8")
+
+        class _CensusAndVerifyHandler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+                return None
+
+            def do_GET(self) -> None:  # noqa: N802
+                cookie = str(self.headers.get("Cookie") or "")
+                recorded_requests.append((self.path, self.client_address, cookie))
+                body = (
+                    neighbor_payload
+                    if self.path.startswith("/VCTEL/infoantenasGeoJSON.do")
+                    else b"<html>ok</html>"
+                )
+                self.send_response(200)
+                if not cookie:
+                    self.send_header(
+                        "Set-Cookie", "JSESSIONID=CENSUS_WARM; Path=/; HttpOnly"
+                    )
+                self.send_header("Connection", "keep-alive")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _CensusAndVerifyHandler)
+        port = server.server_address[1]
+        srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        srv_thread.start()
+        clock = FakeClock()
+        crawler = fa.InfoantenasCrawler(
+            delay_seconds=0.0,
+            workers=1,
+            sleep_fn=clock.sleep,
+            clock_fn=clock.time,
+        )
+        crawler.set_keep_connections_open(True)
+        bands_client = fa._ThreadLocalKeepAliveClient(connect_stagger_seconds=0.50)
+        missing = [
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - GONE_1",
+                "gid": "GONE_1",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "lat": 40.40,
+                "lon": -3.70,
+                "dir": "CL GONE_1",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "concesiones": [{"ref": "M M -1", "freq": "758.00 - 768.00"}],
+            }
+        ]
+        try:
+            with mock.patch.object(
+                fa,
+                "ENDPOINT_URL",
+                f"http://127.0.0.1:{port}/VCTEL/infoantenasGeoJSON.do",
+            ):
+                # 1) Consulta censal normal: deja 1 conexión Keep-Alive caliente + JSESSIONID
+                feats = crawler._http_fetch_bbox((-3.80, 40.30, -3.60, 40.50))
+                self.assertEqual(len(feats), 1)
+                self.assertEqual(len(recorded_requests), 1)
+                census_socket = recorded_requests[0][1]
+
+                # 2) Verificación de antena ausente: usa sesión aislada sin cerrar ni contaminar
+                #    las conexiones calientes del censo
+                restored, confirmed = crawler.verify_missing_antennas(missing)
+                self.assertEqual(restored, [])
+                self.assertEqual(confirmed, {"ORANGE ESPAGNE, S.A.U. - GONE_1"})
+                self.assertEqual(len(recorded_requests), 2)
+                verify_socket = recorded_requests[1][1]
+                verify_cookie = recorded_requests[1][2]
+                self.assertNotEqual(verify_socket, census_socket)
+                self.assertEqual(verify_cookie, "")
+
+                # 3) Las conexiones Keep-Alive del censo siguen intactas para transferirlas a BandEnricher
+                handed = crawler.extract_idle_connections()
+                self.assertEqual(len(handed), 1)
+                self.assertEqual(bands_client.seed_idle_connections(handed), 1)
+
+                with mock.patch.object(
+                    bands_client,
+                    "_pace_cold_connect",
+                    wraps=bands_client._pace_cold_connect,
+                ) as stagger_spy:
+                    bands_client.fetch_bytes(
+                        f"http://127.0.0.1:{port}/VCTEL/detalleEstacion.do?emplazamiento=NEIGHBOR_1",
+                        headers={"User-Agent": "Test/1.0"},
+                        timeout=10.0,
+                    )
+                    self.assertEqual(stagger_spy.call_count, 0)
+
+                self.assertEqual(len(recorded_requests), 3)
+                self.assertEqual(recorded_requests[2][1], census_socket)
+                self.assertEqual(recorded_requests[2][2], "JSESSIONID=CENSUS_WARM")
+        finally:
+            crawler.close_http_connections()
+            bands_client.close_all()
+            server.shutdown()
+            server.server_close()
+            srv_thread.join(timeout=3.0)
+
     def test_soft_anomaly_deduplicates_retries_of_same_gid_without_throttling_aimd(
         self,
     ) -> None:
