@@ -183,8 +183,23 @@ describe('Cambio #2 — Caché persistente de datasets en Cache Storage API y re
 
     const metaWithoutDeclared = makeMeta({
       unico5g: { total: 9291, declaredUpdatedAt: null },
+      redesMuyRurales5g: { total: 129, declaredUpdatedAt: null },
     });
     expect(resolveDatasetVersionFromMeta(metaWithoutDeclared, 'unico5g')).toBeNull();
+    expect(
+      resolveDatasetVersionFromMeta(metaWithoutDeclared, 'redesMuyRurales5g'),
+    ).toBeNull();
+
+    const metaWithRmr = makeMeta({
+      redesMuyRurales5g: {
+        total: 129,
+        declaredUpdatedAt: '2026-11-29T23:49:28Z',
+      },
+    });
+    expect(resolveDatasetVersionFromMeta(metaWithRmr, 'redesMuyRurales5g')).toBe(
+      '2026-11-29T23:49:28Z|129',
+    );
+    expect(resolveDatasetVersionFromMeta(meta, 'redesMuyRurales5g')).toBeNull();
   });
 
   it('en fallo de caché descarga con cache: no-cache, almacena versión y en visitas sucesivas devuelve 0 bytes de red', async () => {
@@ -546,7 +561,7 @@ describe('Cambio #2 — Caché persistente de datasets en Cache Storage API y re
     );
 
     const heavyImportRe =
-      /from\s+['"][^'"]*(?:useAntenasData|useNovedadesData|useEliminacionesData|useUnico5gData|useScanProgress|useCnmcData|cnmcApi|utils\/export|utils\/geo|maplibre-gl)['"]/;
+      /from\s+['"][^'"]*(?:useAntenasData|useNovedadesData|useEliminacionesData|useUnico5gData|useRedesMuyRurales5gData|useScanProgress|useCnmcData|cnmcApi|utils\/export|utils\/geo|maplibre-gl)['"]/;
 
     expect(datasetCacheSrc).not.toMatch(heavyImportRe);
     expect(datasetMetaSrc).not.toMatch(heavyImportRe);
@@ -567,6 +582,10 @@ describe('Cambio #2 — Caché persistente de datasets en Cache Storage API y re
         datasetKey: 'eliminaciones',
       },
       { relHookPath: '../hooks/useUnico5gData.ts', datasetKey: 'unico5g' },
+      {
+        relHookPath: '../hooks/useRedesMuyRurales5gData.ts',
+        datasetKey: 'redesMuyRurales5g',
+      },
     ] as const;
 
     for (const { relHookPath, datasetKey } of hookCases) {

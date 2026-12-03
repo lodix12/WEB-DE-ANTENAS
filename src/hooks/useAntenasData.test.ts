@@ -10884,13 +10884,14 @@ describe('Mapa — Eliminación de tarjetas flotantes en antenas conservando pop
       'Clic para inspeccionar operadores integrados',
     );
 
-    // 2. Se mantienen intactas la selección por clic en antenas y los popups de coordenadas oficiales UNICO 5G,
+    // 2. Se mantienen intactas la selección por clic en antenas y los popups de coordenadas oficiales UNICO 5G y 5G Redes Muy Rurales,
     // usando exactamente la misma tarjeta interactiva tanto al pasar el ratón encima (hover) como al hacer clic
     expect(antenasMapRawSource).toContain('onSelectAntennaRef.current(resolvedStation)');
-    expect(antenasMapRawSource).toContain('openPinnedUnicoPopup(projectsAtCoord, fallbackStation)');
-    expect(antenasMapRawSource).toContain('openPinnedUnicoPopup(projectsAtCoord, fallbackStation, {');
+    expect(antenasMapRawSource).toContain('openPinnedCoordPopup(coordGroup, fallbackStation)');
+    expect(antenasMapRawSource).toContain('openPinnedCoordPopup(coordGroup, fallbackStation, {');
     expect(antenasMapRawSource).toContain('pinned: false,');
-    expect(antenasMapRawSource).toContain('buildUnicoProjectsPopupHtml(projects, {');
+    expect(antenasMapRawSource).toContain('buildUnicoProjectsPopupHtml(group.projects, {');
+    expect(antenasMapRawSource).toContain('buildRmrProjectsPopupHtml(group.projects, {');
     expect(antenasMapRawSource).toContain('interactive: true,');
     expect(antenasMapRawSource).not.toContain('interactive: false');
     expect(antenasMapRawSource).toContain('antenas-map-popup-interactive');

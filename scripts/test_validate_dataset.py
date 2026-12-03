@@ -538,6 +538,78 @@ class TestValidateDataset(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("FAIL", summary_path.read_text(encoding="utf-8"))
 
+    def test_group6_redes_muy_rurales_5g_validation(self) -> None:
+        base = _build_valid_dataset_bundle(schema_version=2)
+        updated_at = base["antenas.json"]["updatedAt"]
+        base["redes-muy-rurales-5g.json"] = {
+            "schemaVersion": 1,
+            "program": "5G Redes Muy Rurales",
+            "updatedAt": "2026-12-03T19:00:00Z",
+            "total": 2,
+            "declaredUpdatedAt": updated_at,
+            "declaredMasks": [513, 0],
+            "antenas": [
+                {"id": "rmr-1", "op": "movistar", "lat": 43.535122, "lon": -6.533509},
+                {"id": "rmr-2", "op": "orange", "lat": 43.710778, "lon": -7.644438},
+            ],
+        }
+        base["meta.json"]["redesMuyRurales5g"] = {
+            "total": 2,
+            "declaredUpdatedAt": updated_at,
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            _write_bundle(Path(tmpdir), base)
+            res_ok = vd.validate_dataset_dir(
+                tmpdir, expect_schema_version="2", min_antenas=50
+            )
+            self.assertTrue(res_ok["ok"], msg=res_ok["errors"])
+            self.assertIn("redes-muy-rurales-5g.json", res_ok["metrics"]["filesChecked"])
+
+        cases: list[tuple[str, object]] = [
+            (
+                "rmr_antenas_not_list",
+                lambda b: b["redes-muy-rurales-5g.json"].__setitem__("antenas", {}),
+            ),
+            (
+                "rmr_total_mismatch",
+                lambda b: b["redes-muy-rurales-5g.json"].__setitem__("total", 99),
+            ),
+            (
+                "rmr_declaredUpdatedAt_mismatch",
+                lambda b: b["redes-muy-rurales-5g.json"].__setitem__(
+                    "declaredUpdatedAt", "2020-01-01T00:00:00Z"
+                ),
+            ),
+            (
+                "rmr_declaredMasks_len_mismatch",
+                lambda b: b["redes-muy-rurales-5g.json"].__setitem__("declaredMasks", [1]),
+            ),
+            (
+                "meta_rmr_missing",
+                lambda b: b["meta.json"].pop("redesMuyRurales5g", None),
+            ),
+            (
+                "meta_rmr_total_mismatch",
+                lambda b: b["meta.json"]["redesMuyRurales5g"].__setitem__("total", 99),
+            ),
+            (
+                "meta_rmr_declaredUpdatedAt_mismatch",
+                lambda b: b["meta.json"]["redesMuyRurales5g"].__setitem__(
+                    "declaredUpdatedAt", "2020-01-01T00:00:00Z"
+                ),
+            ),
+        ]
+        for name, mutator in cases:
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as tmpdir:
+                b = copy.deepcopy(base)
+                mutator(b)
+                _write_bundle(Path(tmpdir), b)
+                res = vd.validate_dataset_dir(
+                    tmpdir, expect_schema_version="2", min_antenas=50
+                )
+                self.assertFalse(res["ok"], msg=f"Caso {name} debió fallar")
+
     def test_real_public_data_directory_passes_auto_mode(self) -> None:
         repo_root = Path(__file__).resolve().parent.parent
         data_dir = repo_root / "public" / "data"
@@ -547,6 +619,8 @@ class TestValidateDataset(unittest.TestCase):
         self.assertTrue(res["ok"], msg=res["errors"])
         self.assertEqual(res["metrics"]["provincesCount"], 52)
         self.assertGreaterEqual(res["metrics"]["totalAntenas"], 50000)
+        if (data_dir / "redes-muy-rurales-5g.json").exists():
+            self.assertIn("redes-muy-rurales-5g.json", res["metrics"]["filesChecked"])
 
 
 if __name__ == "__main__":

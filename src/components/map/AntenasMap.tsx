@@ -16,6 +16,7 @@ import {
   type AntennaRecord,
   type OperatorKey,
 } from '../../types/antena';
+import { isRedesMuyRuralesOperatorKey } from '../../hooks/useRedesMuyRurales5gData';
 import { isUnicoOperatorKey } from '../../hooks/useUnico5gData';
 import {
   ANTENNA_LONG_PRESS_DURATION_MS,
@@ -27,6 +28,11 @@ import {
   type ClusteringLevel,
   type MeasurePoint,
 } from '../../types/map';
+import {
+  RMR_OPERATOR_ORDER,
+  type RedesMuyRuralesAntennaRecord,
+  type RedesMuyRuralesOperatorKey,
+} from '../../types/redesMuyRurales5g';
 import {
   UNICO_OPERATOR_ORDER,
   type UnicoAntennaRecord,
@@ -57,6 +63,17 @@ import {
 } from '../../utils/geo';
 import { createLongPressTracker } from '../../utils/longPress';
 import {
+  RMR_COORD_ICON_PREFIX,
+  RMR_PROJECT_ICON_ANCHOR,
+  RMR_PROJECT_ICON_OFFSET,
+  RMR_PROJECT_ICON_STOPS,
+  RMR_PROJECT_SPRITE_PIXEL_RATIO,
+  buildRmrProjectsGeoJson,
+  buildRmrProjectsPopupHtml,
+  getOrCreateRmrProjectSprite,
+  type RmrProjectFeatureProperties,
+} from '../../utils/redesMuyRuralesMap';
+import {
   UNICO_COORD_ICON_PREFIX,
   UNICO_PROJECT_ICON_ANCHOR,
   UNICO_PROJECT_ICON_OFFSET,
@@ -83,6 +100,7 @@ if (typeof window !== 'undefined') {
 
 const ANTENAS_SOURCE_ID = 'antenas-source';
 const UNICO_PROJECTS_SOURCE_ID = 'unico-projects-source';
+const RMR_PROJECTS_SOURCE_ID = 'rmr-projects-source';
 const CODE_HIGHLIGHT_SOURCE_ID = 'code-highlight-source';
 const MEASURE_SOURCE_ID = 'measure-source';
 
@@ -98,10 +116,13 @@ const LAYER_CLUSTERS = 'antenas-clusters';
 const LAYER_CLUSTER_COUNT = 'antenas-cluster-count';
 const LAYER_UNICO_DECLARED_HALO = 'antenas-unico-declared-halo';
 const LAYER_UNICO_DECLARED_RING = 'antenas-unico-declared-ring';
+const LAYER_RMR_DECLARED_HALO = 'antenas-rmr-declared-halo';
+const LAYER_RMR_DECLARED_RING = 'antenas-rmr-declared-ring';
 const LAYER_UNCLUSTERED = 'antenas-unclustered';
 const LAYER_UNCLUSTERED_MULTI = 'antenas-unclustered-multi';
 const LAYER_UNCLUSTERED_CARTEL_5G = 'antenas-unclustered-cartel-5g';
 const LAYER_UNICO_PROJECTS = 'unico-projects-points';
+const LAYER_RMR_PROJECTS = 'rmr-projects-points';
 const LAYER_SELECTED_HALO = 'antenas-selected-halo';
 const LAYER_SELECTED_RING = 'antenas-selected-ring';
 const LAYER_UNCLUSTERED_BANDS = 'antenas-unclustered-bands';
@@ -114,6 +135,12 @@ const UNICO_DECLARED_FILTER: maplibregl.FilterSpecification = [
   'all',
   ['!', ['has', 'point_count']],
   ['==', ['get', 'isUnicoDeclared'], true],
+];
+
+const RMR_DECLARED_FILTER: maplibregl.FilterSpecification = [
+  'all',
+  ['!', ['has', 'point_count']],
+  ['==', ['get', 'isRmrDeclared'], true],
 ];
 
 const UNICO_PIN_POPUP_OFFSET: maplibregl.Offset = {
@@ -137,6 +164,7 @@ interface AntennaFeatureProperties {
   isMultiOp: boolean;
   isCartel5g: boolean;
   isUnicoDeclared: boolean;
+  isRmrDeclared: boolean;
   iconKey: string;
   bandCardKey: string;
   stationCount: number;
@@ -424,6 +452,33 @@ function registerAllUnicoProjectSprites(map: maplibregl.Map): void {
   }
 }
 
+function registerRmrProjectSprite(
+  map: maplibregl.Map,
+  iconKey: string,
+): void {
+  if (!iconKey.startsWith(RMR_COORD_ICON_PREFIX) || map.hasImage(iconKey)) {
+    return;
+  }
+  const imageData = getOrCreateRmrProjectSprite(iconKey);
+  if (!imageData) {
+    return;
+  }
+  if (!map.hasImage(iconKey)) {
+    map.addImage(iconKey, imageData, {
+      pixelRatio: RMR_PROJECT_SPRITE_PIXEL_RATIO,
+    });
+  }
+}
+
+function registerAllRmrProjectSprites(map: maplibregl.Map): void {
+  for (let i = 0; i < RMR_OPERATOR_ORDER.length; i++) {
+    registerRmrProjectSprite(
+      map,
+      `${RMR_COORD_ICON_PREFIX}${RMR_OPERATOR_ORDER[i]}`,
+    );
+  }
+}
+
 function buildSelectedFilter(
   selectedId: string | null | undefined,
 ): maplibregl.FilterSpecification {
@@ -694,6 +749,97 @@ function collectUnicoProjectsAtSameCoord(
   return result;
 }
 
+function buildRmrProjectsIconSizeExpr(): maplibregl.ExpressionSpecification {
+  const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
+  for (let i = 0; i < RMR_PROJECT_ICON_STOPS.length; i++) {
+    expr.push(RMR_PROJECT_ICON_STOPS[i][0], RMR_PROJECT_ICON_STOPS[i][1]);
+  }
+  return expr as maplibregl.ExpressionSpecification;
+}
+
+function parseRmrProjectFeature(
+  feature: maplibregl.MapGeoJSONFeature,
+): RmrProjectFeatureProperties | null {
+  if (feature.geometry.type !== 'Point') {
+    return null;
+  }
+  const raw = feature.properties as Record<string, unknown> | undefined;
+  if (!raw) {
+    return null;
+  }
+  const [geomLon, geomLat] = feature.geometry.coordinates;
+  const lat = Number(raw.lat ?? geomLat);
+  const lon = Number(raw.lon ?? geomLon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+    return null;
+  }
+  const op: RedesMuyRuralesOperatorKey = isRedesMuyRuralesOperatorKey(raw.op)
+    ? raw.op
+    : 'orange';
+  const declaredBits = Number(raw.declaredBits ?? 0);
+  const matchedDistanceKm = Number(raw.matchedDistanceKm ?? -1);
+
+  return {
+    idx: Number(raw.idx ?? 0),
+    id: String(raw.id ?? ''),
+    op,
+    empresa: String(raw.empresa ?? ''),
+    ccaa: String(raw.ccaa ?? ''),
+    prov: String(raw.prov ?? ''),
+    mun: String(raw.mun ?? ''),
+    lat,
+    lon,
+    iconKey: String(raw.iconKey ?? `${RMR_COORD_ICON_PREFIX}${op}`),
+    declaredBits: Number.isFinite(declaredBits) ? declaredBits : 0,
+    isDeclared:
+      raw.isDeclared === true ||
+      raw.isDeclared === 'true' ||
+      (Number.isFinite(declaredBits) && declaredBits !== 0),
+    matchedAntennaId: String(raw.matchedAntennaId ?? ''),
+    matchedDistanceKm: Number.isFinite(matchedDistanceKm)
+      ? matchedDistanceKm
+      : -1,
+  };
+}
+
+function collectRmrProjectsAtSameCoord(
+  hits: readonly maplibregl.MapGeoJSONFeature[],
+  anchor?: { lat: number; lon: number },
+): RmrProjectFeatureProperties[] {
+  const result: RmrProjectFeatureProperties[] = [];
+  const seenIds = new Set<string>();
+  let anchorLat: number | null = anchor ? anchor.lat : null;
+  let anchorLon: number | null = anchor ? anchor.lon : null;
+
+  for (let i = 0; i < hits.length; i++) {
+    const hit = hits[i];
+    if (hit.layer.id !== LAYER_RMR_PROJECTS) {
+      continue;
+    }
+    const parsed = parseRmrProjectFeature(hit);
+    if (!parsed || (parsed.id && seenIds.has(parsed.id))) {
+      continue;
+    }
+    if (anchorLat === null || anchorLon === null) {
+      anchorLat = parsed.lat;
+      anchorLon = parsed.lon;
+    } else if (
+      Math.abs(parsed.lat - anchorLat) > 1e-6 ||
+      Math.abs(parsed.lon - anchorLon) > 1e-6
+    ) {
+      continue;
+    }
+    if (parsed.id) {
+      seenIds.add(parsed.id);
+    }
+    result.push(parsed);
+  }
+  if (result.length > 1) {
+    result.sort((a, b) => a.idx - b.idx || a.id.localeCompare(b.id));
+  }
+  return result;
+}
+
 function buildUnclusteredCircleRadiusExpr(
   disableClustering: boolean,
 ): maplibregl.ExpressionSpecification {
@@ -912,6 +1058,30 @@ function syncClusteringVisualLayers(
       buildUnicoRingStrokeWidthExpr(disableClustering),
     );
   }
+  if (map.getLayer(LAYER_RMR_DECLARED_HALO)) {
+    map.setPaintProperty(
+      LAYER_RMR_DECLARED_HALO,
+      'circle-radius',
+      buildUnicoHaloRadiusExpr(disableClustering),
+    );
+    map.setPaintProperty(
+      LAYER_RMR_DECLARED_HALO,
+      'circle-stroke-width',
+      buildUnicoHaloStrokeWidthExpr(disableClustering),
+    );
+  }
+  if (map.getLayer(LAYER_RMR_DECLARED_RING)) {
+    map.setPaintProperty(
+      LAYER_RMR_DECLARED_RING,
+      'circle-radius',
+      buildUnicoRingRadiusExpr(disableClustering),
+    );
+    map.setPaintProperty(
+      LAYER_RMR_DECLARED_RING,
+      'circle-stroke-width',
+      buildUnicoRingStrokeWidthExpr(disableClustering),
+    );
+  }
   if (map.getLayer(LAYER_UNCLUSTERED)) {
     map.setPaintProperty(
       LAYER_UNCLUSTERED,
@@ -945,6 +1115,14 @@ const EMPTY_UNICO_PROJECTS: readonly UnicoAntennaRecord[] = [];
 const EMPTY_UNICO_PROJECTS_GEOJSON: FeatureCollection<
   Point,
   UnicoProjectFeatureProperties
+> = {
+  type: 'FeatureCollection',
+  features: [],
+};
+const EMPTY_RMR_PROJECTS: readonly RedesMuyRuralesAntennaRecord[] = [];
+const EMPTY_RMR_PROJECTS_GEOJSON: FeatureCollection<
+  Point,
+  RmrProjectFeatureProperties
 > = {
   type: 'FeatureCollection',
   features: [],
@@ -987,6 +1165,14 @@ export function AntenasMap(props: AntenasMapProps) {
     showUnicoProjects,
     onToggleShowUnicoProjects,
     onFocusUnicoMatchedAntenna,
+    rmrDeclaredById,
+    highlightRmrDeclared,
+    onToggleHighlightRmrDeclared,
+    rmrProjects = EMPTY_RMR_PROJECTS,
+    rmrDeclaredMasks,
+    showRmrProjects,
+    onToggleShowRmrProjects,
+    onFocusRmrMatchedAntenna,
     highlightedAntenna,
     onTogglePermanentHighlight,
     onClearHighlightedAntenna,
@@ -994,12 +1180,14 @@ export function AntenasMap(props: AntenasMapProps) {
     novedadBandMasksById,
     colocatedSiteIndex,
     isUnicoDeclaredPending = false,
+    isRmrDeclaredPending = false,
   } = props;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const pinnedUnicoPopupRef = useRef<maplibregl.Popup | null>(null);
   const pinnedUnicoCoordKeyRef = useRef<string | null>(null);
+  const pinnedCoordProgramRef = useRef<'unico' | 'rmr' | null>(null);
   const isUnicoPopupPinnedRef = useRef<boolean>(false);
   const isPointerOverUnicoPopupRef = useRef<boolean>(false);
   const unicoHoverCloseTimerRef = useRef<number | null>(null);
@@ -1010,6 +1198,7 @@ export function AntenasMap(props: AntenasMapProps) {
   const styleLoadedRef = useRef(false);
   const lastCursorRef = useRef<string>('');
   const isUnicoDeclaredPendingRef = useRef<boolean>(isUnicoDeclaredPending);
+  const isRmrDeclaredPendingRef = useRef<boolean>(isRmrDeclaredPending);
   const hasAppliedInitialAntenasRef = useRef(false);
   const unicoCoalesceExpiredRef = useRef(false);
   const unicoCoalesceTimerRef = useRef<number | null>(null);
@@ -1020,6 +1209,10 @@ export function AntenasMap(props: AntenasMapProps) {
   const lastAppliedUnicoGeoJsonRef = useRef<FeatureCollection<
     Point,
     UnicoProjectFeatureProperties
+  > | null>(null);
+  const lastAppliedRmrGeoJsonRef = useRef<FeatureCollection<
+    Point,
+    RmrProjectFeatureProperties
   > | null>(null);
 
   const setCanvasCursor = useCallback(
@@ -1063,6 +1256,7 @@ export function AntenasMap(props: AntenasMapProps) {
       pinnedUnicoPopupRef.current = null;
     }
     pinnedUnicoCoordKeyRef.current = null;
+    pinnedCoordProgramRef.current = null;
     isUnicoPopupPinnedRef.current = false;
   }, [cancelUnicoHoverCloseTimer, clearUnicoCopyTimer]);
 
@@ -1167,6 +1361,38 @@ export function AntenasMap(props: AntenasMapProps) {
       setInternalShowUnicoProjects((prev) => !prev);
     }
   }, [onToggleShowUnicoProjects]);
+
+  // Resaltado visual de antenas seleccionadas como declaración 5G Redes Muy Rurales (activo por defecto)
+  const [internalHighlightRmrDeclared, setInternalHighlightRmrDeclared] =
+    useState<boolean>(true);
+  const effectiveHighlightRmrDeclared =
+    highlightRmrDeclared ?? internalHighlightRmrDeclared;
+  const highlightRmrDeclaredRef = useRef<boolean>(
+    effectiveHighlightRmrDeclared,
+  );
+
+  const handleToggleHighlightRmrDeclared = useCallback(() => {
+    if (onToggleHighlightRmrDeclared) {
+      onToggleHighlightRmrDeclared();
+    } else {
+      setInternalHighlightRmrDeclared((prev) => !prev);
+    }
+  }, [onToggleHighlightRmrDeclared]);
+
+  // Capa de puntos con coordenadas oficiales exactas de los proyectos 5G Redes Muy Rurales (desactivada por defecto)
+  const [internalShowRmrProjects, setInternalShowRmrProjects] =
+    useState<boolean>(false);
+  const effectiveShowRmrProjects =
+    showRmrProjects ?? internalShowRmrProjects;
+  const showRmrProjectsRef = useRef<boolean>(effectiveShowRmrProjects);
+
+  const handleToggleShowRmrProjects = useCallback(() => {
+    if (onToggleShowRmrProjects) {
+      onToggleShowRmrProjects();
+    } else {
+      setInternalShowRmrProjects((prev) => !prev);
+    }
+  }, [onToggleShowRmrProjects]);
 
   // Soporte híbrido controlado o autónomo para la regla de distancia multi-punto (0..10 puntos, "Medir en mapa")
   const [internalMeasurePoints, setInternalMeasurePoints] = useState<
@@ -1288,6 +1514,7 @@ export function AntenasMap(props: AntenasMapProps) {
     const hasUnicoLookup = Boolean(
       unicoDeclaredById && unicoDeclaredById.size > 0,
     );
+    const hasRmrLookup = Boolean(rmrDeclaredById && rmrDeclaredById.size > 0);
 
     for (let i = 0; i < groupedSites.length; i++) {
       const site = groupedSites[i];
@@ -1297,6 +1524,16 @@ export function AntenasMap(props: AntenasMapProps) {
         for (let m = 0; m < site.memberIds.length; m++) {
           if (unicoDeclaredById.has(site.memberIds[m])) {
             isUnicoDeclared = true;
+            break;
+          }
+        }
+      }
+
+      let isRmrDeclared = false;
+      if (hasRmrLookup && rmrDeclaredById) {
+        for (let m = 0; m < site.memberIds.length; m++) {
+          if (rmrDeclaredById.has(site.memberIds[m])) {
+            isRmrDeclared = true;
             break;
           }
         }
@@ -1315,6 +1552,7 @@ export function AntenasMap(props: AntenasMapProps) {
           isMultiOp: site.isMultiOperator,
           isCartel5g: site.isCartel5g,
           isUnicoDeclared,
+          isRmrDeclared,
           iconKey: site.iconKey,
           bandCardKey: siteBandCardKeys ? siteBandCardKeys[i] : '',
           stationCount: site.members.length,
@@ -1327,7 +1565,7 @@ export function AntenasMap(props: AntenasMapProps) {
       type: 'FeatureCollection',
       features,
     };
-  }, [groupedSites, siteBandCardKeys, unicoDeclaredById]);
+  }, [groupedSites, siteBandCardKeys, unicoDeclaredById, rmrDeclaredById]);
 
   // Construcción perezosa del GeoJSON puntual con las 9.291 coordenadas oficiales exactas de proyectos UNICO 5G
   const unicoProjectsGeoJson = useMemo<
@@ -1346,6 +1584,25 @@ export function AntenasMap(props: AntenasMapProps) {
     unicoProjects,
     unicoDeclaredMasks,
     unicoDeclaredById,
+  ]);
+
+  // Construcción perezosa del GeoJSON puntual con las coordenadas oficiales exactas de proyectos 5G Redes Muy Rurales
+  const rmrProjectsGeoJson = useMemo<
+    FeatureCollection<Point, RmrProjectFeatureProperties>
+  >(() => {
+    if (!effectiveShowRmrProjects || rmrProjects.length === 0) {
+      return EMPTY_RMR_PROJECTS_GEOJSON;
+    }
+    return buildRmrProjectsGeoJson(
+      rmrProjects,
+      rmrDeclaredMasks,
+      rmrDeclaredById,
+    );
+  }, [
+    effectiveShowRmrProjects,
+    rmrProjects,
+    rmrDeclaredMasks,
+    rmrDeclaredById,
   ]);
 
   // Construcción memorizada de la polilínea de medición (hasta 10 puntos, tramos intermedios y total acumulado)
@@ -1373,6 +1630,7 @@ export function AntenasMap(props: AntenasMapProps) {
   // Referencias vivas sincronizadas en efectos para acceso estable desde listeners imperativos de MapLibre
   const antenasGeoJsonRef = useRef(antenasGeoJson);
   const unicoProjectsGeoJsonRef = useRef(unicoProjectsGeoJson);
+  const rmrProjectsGeoJsonRef = useRef(rmrProjectsGeoJson);
   const codeHighlightGeoJsonRef = useRef(codeHighlightGeoJson);
   const antenasByIdRef = useRef(antenasById);
   const sitesByIdRef = useRef(sitesById);
@@ -1385,6 +1643,7 @@ export function AntenasMap(props: AntenasMapProps) {
   const onTogglePermanentHighlightRef = useRef(onTogglePermanentHighlight);
   const onClearHighlightedAntennaRef = useRef(onClearHighlightedAntenna);
   const onFocusUnicoMatchedAntennaRef = useRef(onFocusUnicoMatchedAntenna);
+  const onFocusRmrMatchedAntennaRef = useRef(onFocusRmrMatchedAntenna);
   const measureModeActiveRef = useRef(effectiveMeasureModeActive);
   const measurePointsRef = useRef(effectiveMeasurePoints);
   const onMeasurePointsChangeRef = useRef(handleMeasurePointsChange);
@@ -1395,7 +1654,7 @@ export function AntenasMap(props: AntenasMapProps) {
     return (
       !hasAppliedInitialAntenasRef.current &&
       !unicoCoalesceExpiredRef.current &&
-      isUnicoDeclaredPendingRef.current &&
+      (isUnicoDeclaredPendingRef.current || isRmrDeclaredPendingRef.current) &&
       antenasGeoJsonRef.current.features.length > 0
     );
   }, []);
@@ -1451,8 +1710,16 @@ export function AntenasMap(props: AntenasMapProps) {
   }, [isUnicoDeclaredPending]);
 
   useEffect(() => {
+    isRmrDeclaredPendingRef.current = isRmrDeclaredPending;
+  }, [isRmrDeclaredPending]);
+
+  useEffect(() => {
     unicoProjectsGeoJsonRef.current = unicoProjectsGeoJson;
   }, [unicoProjectsGeoJson]);
+
+  useEffect(() => {
+    rmrProjectsGeoJsonRef.current = rmrProjectsGeoJson;
+  }, [rmrProjectsGeoJson]);
 
   useEffect(() => {
     codeHighlightGeoJsonRef.current = codeHighlightGeoJson;
@@ -1469,6 +1736,7 @@ export function AntenasMap(props: AntenasMapProps) {
     onTogglePermanentHighlightRef.current = onTogglePermanentHighlight;
     onClearHighlightedAntennaRef.current = onClearHighlightedAntenna;
     onFocusUnicoMatchedAntennaRef.current = onFocusUnicoMatchedAntenna;
+    onFocusRmrMatchedAntennaRef.current = onFocusRmrMatchedAntenna;
   }, [
     selectedAntenna,
     highlightedAntenna,
@@ -1476,6 +1744,7 @@ export function AntenasMap(props: AntenasMapProps) {
     onTogglePermanentHighlight,
     onClearHighlightedAntenna,
     onFocusUnicoMatchedAntenna,
+    onFocusRmrMatchedAntenna,
   ]);
 
   useEffect(() => {
@@ -1550,6 +1819,22 @@ export function AntenasMap(props: AntenasMapProps) {
     }
   }, [effectiveHighlightUnicoDeclared]);
 
+  // Sincronización inmediata en GPU del resaltado visual de antenas seleccionadas como declaración 5G Redes Muy Rurales
+  useEffect(() => {
+    highlightRmrDeclaredRef.current = effectiveHighlightRmrDeclared;
+    const map = mapRef.current;
+    if (!map) {
+      return;
+    }
+    const visibility = effectiveHighlightRmrDeclared ? 'visible' : 'none';
+    if (map.getLayer(LAYER_RMR_DECLARED_HALO)) {
+      map.setLayoutProperty(LAYER_RMR_DECLARED_HALO, 'visibility', visibility);
+    }
+    if (map.getLayer(LAYER_RMR_DECLARED_RING)) {
+      map.setLayoutProperty(LAYER_RMR_DECLARED_RING, 'visibility', visibility);
+    }
+  }, [effectiveHighlightRmrDeclared]);
+
   // Sincronización inmediata en GPU de la capa de puntos con coordenadas oficiales exactas UNICO 5G
   useEffect(() => {
     showUnicoProjectsRef.current = effectiveShowUnicoProjects;
@@ -1567,14 +1852,36 @@ export function AntenasMap(props: AntenasMapProps) {
         effectiveShowUnicoProjects ? 'visible' : 'none',
       );
     }
-    if (!effectiveShowUnicoProjects) {
+    if (!effectiveShowUnicoProjects && pinnedCoordProgramRef.current === 'unico') {
       clearPinnedUnicoPopup();
     }
   }, [effectiveShowUnicoProjects, clearPinnedUnicoPopup]);
 
-  // Permitir cerrar un popup abierto de coordenada UNICO 5G pulsando la tecla Escape
+  // Sincronización inmediata en GPU de la capa de puntos con coordenadas oficiales exactas 5G Redes Muy Rurales
   useEffect(() => {
-    if (!effectiveShowUnicoProjects) {
+    showRmrProjectsRef.current = effectiveShowRmrProjects;
+    const map = mapRef.current;
+    if (!map) {
+      return;
+    }
+    if (effectiveShowRmrProjects && styleLoadedRef.current) {
+      registerAllRmrProjectSprites(map);
+    }
+    if (map.getLayer(LAYER_RMR_PROJECTS)) {
+      map.setLayoutProperty(
+        LAYER_RMR_PROJECTS,
+        'visibility',
+        effectiveShowRmrProjects ? 'visible' : 'none',
+      );
+    }
+    if (!effectiveShowRmrProjects && pinnedCoordProgramRef.current === 'rmr') {
+      clearPinnedUnicoPopup();
+    }
+  }, [effectiveShowRmrProjects, clearPinnedUnicoPopup]);
+
+  // Permitir cerrar un popup abierto de coordenada UNICO 5G o 5G Redes Muy Rurales pulsando la tecla Escape
+  useEffect(() => {
+    if (!effectiveShowUnicoProjects && !effectiveShowRmrProjects) {
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -1590,7 +1897,7 @@ export function AntenasMap(props: AntenasMapProps) {
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [effectiveShowUnicoProjects, clearPinnedUnicoPopup]);
+  }, [effectiveShowUnicoProjects, effectiveShowRmrProjects, clearPinnedUnicoPopup]);
 
   // Sincronización inmediata en GPU al cambiar el nivel de agrupación en clústeres ('none' | 'normal' | 'high' | 'max')
   useEffect(() => {
@@ -1653,6 +1960,8 @@ export function AntenasMap(props: AntenasMapProps) {
     const disableClusteringActive = !clusterOptions.cluster;
     const highlightUnicoActive = highlightUnicoDeclaredRef.current;
     const showUnicoProjectsActive = showUnicoProjectsRef.current;
+    const highlightRmrActive = highlightRmrDeclaredRef.current;
+    const showRmrProjectsActive = showRmrProjectsRef.current;
 
     // Registrar el sprite cuadrado marrón de Carteles 5G y los sprites multicolor activos en el atlas WebGL
     registerCartel5gSprite(map);
@@ -1662,6 +1971,9 @@ export function AntenasMap(props: AntenasMapProps) {
     }
     if (showUnicoProjectsActive) {
       registerAllUnicoProjectSprites(map);
+    }
+    if (showRmrProjectsActive) {
+      registerAllRmrProjectSprites(map);
     }
 
     // 1. Fuente principal clusterizada con suma exacta de estaciones integradas (`stationSum`)
@@ -1724,6 +2036,53 @@ export function AntenasMap(props: AntenasMapProps) {
         filter: UNICO_DECLARED_FILTER,
         layout: {
           visibility: highlightUnicoActive ? 'visible' : 'none',
+        },
+        paint: {
+          'circle-color': isDark ? '#0B1120' : '#FFFFFF',
+          'circle-radius': buildUnicoRingRadiusExpr(disableClusteringActive),
+          'circle-pitch-scale': 'viewport',
+          'circle-stroke-width': buildUnicoRingStrokeWidthExpr(
+            disableClusteringActive,
+          ),
+          'circle-stroke-color': isDark ? '#4ADE80' : '#16A34A',
+        },
+      });
+    }
+
+    // Resaltado concéntrico marrón (halo y borde exterior marrón) + collar de contraste y aro verde
+    // interior para antenas seleccionadas como declaración de 5G Redes Muy Rurales (sobre UNICO 5G)
+    if (!map.getLayer(LAYER_RMR_DECLARED_HALO)) {
+      map.addLayer({
+        id: LAYER_RMR_DECLARED_HALO,
+        type: 'circle',
+        source: ANTENAS_SOURCE_ID,
+        filter: RMR_DECLARED_FILTER,
+        layout: {
+          visibility: highlightRmrActive ? 'visible' : 'none',
+        },
+        paint: {
+          'circle-color': isDark ? '#A1622B' : '#8B4513',
+          'circle-opacity': isDark ? 0.38 : 0.34,
+          'circle-radius': buildUnicoHaloRadiusExpr(disableClusteringActive),
+          'circle-pitch-scale': 'viewport',
+          'circle-stroke-width': buildUnicoHaloStrokeWidthExpr(
+            disableClusteringActive,
+          ),
+          'circle-stroke-color': isDark
+            ? 'rgba(205, 138, 82, 0.88)'
+            : 'rgba(107, 52, 16, 0.82)',
+        },
+      });
+    }
+
+    if (!map.getLayer(LAYER_RMR_DECLARED_RING)) {
+      map.addLayer({
+        id: LAYER_RMR_DECLARED_RING,
+        type: 'circle',
+        source: ANTENAS_SOURCE_ID,
+        filter: RMR_DECLARED_FILTER,
+        layout: {
+          visibility: highlightRmrActive ? 'visible' : 'none',
         },
         paint: {
           'circle-color': isDark ? '#0B1120' : '#FFFFFF',
@@ -1846,6 +2205,37 @@ export function AntenasMap(props: AntenasMapProps) {
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
           'icon-size': buildUnicoProjectsIconSizeExpr(),
+        },
+      });
+    }
+
+    // Capa independiente con las coordenadas oficiales exactas de los proyectos 5G Redes Muy Rurales
+    // (sin clustering, dibujada sobre UNICO 5G y antenas para garantizar máxima visibilidad y prioridad)
+    if (!map.getSource(RMR_PROJECTS_SOURCE_ID)) {
+      map.addSource(RMR_PROJECTS_SOURCE_ID, {
+        type: 'geojson',
+        data: rmrProjectsGeoJsonRef.current,
+        cluster: false,
+      });
+      lastAppliedRmrGeoJsonRef.current = rmrProjectsGeoJsonRef.current;
+    }
+
+    if (!map.getLayer(LAYER_RMR_PROJECTS)) {
+      map.addLayer({
+        id: LAYER_RMR_PROJECTS,
+        type: 'symbol',
+        source: RMR_PROJECTS_SOURCE_ID,
+        layout: {
+          visibility: showRmrProjectsActive ? 'visible' : 'none',
+          'icon-image': ['get', 'iconKey'],
+          'icon-anchor': RMR_PROJECT_ICON_ANCHOR,
+          'icon-offset': [
+            RMR_PROJECT_ICON_OFFSET[0],
+            RMR_PROJECT_ICON_OFFSET[1],
+          ],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'icon-size': buildRmrProjectsIconSizeExpr(),
         },
       });
     }
@@ -2299,6 +2689,8 @@ export function AntenasMap(props: AntenasMapProps) {
         registerBandCardSprite(map, id);
       } else if (id.startsWith(UNICO_COORD_ICON_PREFIX)) {
         registerUnicoProjectSprite(map, id);
+      } else if (id.startsWith(RMR_COORD_ICON_PREFIX)) {
+        registerRmrProjectSprite(map, id);
       }
     };
 
@@ -2334,6 +2726,23 @@ export function AntenasMap(props: AntenasMapProps) {
           unicoVisibility,
         );
       }
+      const rmrVisibility = highlightRmrDeclaredRef.current
+        ? 'visible'
+        : 'none';
+      if (map.getLayer(LAYER_RMR_DECLARED_HALO)) {
+        map.setLayoutProperty(
+          LAYER_RMR_DECLARED_HALO,
+          'visibility',
+          rmrVisibility,
+        );
+      }
+      if (map.getLayer(LAYER_RMR_DECLARED_RING)) {
+        map.setLayoutProperty(
+          LAYER_RMR_DECLARED_RING,
+          'visibility',
+          rmrVisibility,
+        );
+      }
       if (map.getLayer(LAYER_UNICO_PROJECTS)) {
         map.setLayoutProperty(
           LAYER_UNICO_PROJECTS,
@@ -2350,6 +2759,23 @@ export function AntenasMap(props: AntenasMapProps) {
       ) {
         unicoSource.setData(unicoProjectsGeoJsonRef.current);
         lastAppliedUnicoGeoJsonRef.current = unicoProjectsGeoJsonRef.current;
+      }
+      if (map.getLayer(LAYER_RMR_PROJECTS)) {
+        map.setLayoutProperty(
+          LAYER_RMR_PROJECTS,
+          'visibility',
+          showRmrProjectsRef.current ? 'visible' : 'none',
+        );
+      }
+      const rmrSource = map.getSource(RMR_PROJECTS_SOURCE_ID) as
+        | maplibregl.GeoJSONSource
+        | undefined;
+      if (
+        rmrSource &&
+        lastAppliedRmrGeoJsonRef.current !== rmrProjectsGeoJsonRef.current
+      ) {
+        rmrSource.setData(rmrProjectsGeoJsonRef.current);
+        lastAppliedRmrGeoJsonRef.current = rmrProjectsGeoJsonRef.current;
       }
       const antSource = map.getSource(ANTENAS_SOURCE_ID) as
         | maplibregl.GeoJSONSource
@@ -2425,10 +2851,27 @@ export function AntenasMap(props: AntenasMapProps) {
         layers.push(LAYER_UNCLUSTERED);
       }
       if (
+        highlightRmrDeclaredRef.current &&
+        map.getLayer(LAYER_RMR_DECLARED_RING)
+      ) {
+        layers.push(LAYER_RMR_DECLARED_RING);
+      }
+      if (
         highlightUnicoDeclaredRef.current &&
         map.getLayer(LAYER_UNICO_DECLARED_RING)
       ) {
         layers.push(LAYER_UNICO_DECLARED_RING);
+      }
+      return layers;
+    };
+
+    const getActiveCoordPinLayers = (): string[] => {
+      const layers: string[] = [];
+      if (showRmrProjectsRef.current && map.getLayer(LAYER_RMR_PROJECTS)) {
+        layers.push(LAYER_RMR_PROJECTS);
+      }
+      if (showUnicoProjectsRef.current && map.getLayer(LAYER_UNICO_PROJECTS)) {
+        layers.push(LAYER_UNICO_PROJECTS);
       }
       return layers;
     };
@@ -2544,17 +2987,42 @@ export function AntenasMap(props: AntenasMapProps) {
       return dx * dx + dy * dy <= hitRadius * hitRadius;
     };
 
-    const findPriorityUnicoHit = (
+    type CoordPinHit =
+      | { program: 'rmr'; feature: RmrProjectFeatureProperties }
+      | { program: 'unico'; feature: UnicoProjectFeatureProperties };
+
+    type CoordPinGroup =
+      | { program: 'rmr'; projects: RmrProjectFeatureProperties[] }
+      | { program: 'unico'; projects: UnicoProjectFeatureProperties[] };
+
+    const isCoordPinLayer = (layerId: string): boolean =>
+      layerId === LAYER_RMR_PROJECTS || layerId === LAYER_UNICO_PROJECTS;
+
+    const findPriorityCoordPinHit = (
       hits: readonly maplibregl.MapGeoJSONFeature[],
       point: maplibregl.Point,
-    ): UnicoProjectFeatureProperties | null => {
+    ): CoordPinHit | null => {
       const maxDistSq = 64 * 64;
+      let firstUnicoMatch: UnicoProjectFeatureProperties | null = null;
       for (let i = 0; i < hits.length; i++) {
         const layerId = hits[i].layer.id;
         if (layerId === LAYER_CLUSTERS) {
-          return null;
+          return firstUnicoMatch
+            ? { program: 'unico', feature: firstUnicoMatch }
+            : null;
         }
-        if (layerId === LAYER_UNICO_PROJECTS) {
+        if (layerId === LAYER_RMR_PROJECTS) {
+          const parsed = parseRmrProjectFeature(hits[i]);
+          if (!parsed) {
+            continue;
+          }
+          const projected = map.project([parsed.lon, parsed.lat]);
+          const dx = projected.x - point.x;
+          const dy = projected.y - point.y;
+          if (dx * dx + dy * dy <= maxDistSq) {
+            return { program: 'rmr', feature: parsed };
+          }
+        } else if (layerId === LAYER_UNICO_PROJECTS && !firstUnicoMatch) {
           const parsed = parseUnicoProjectFeature(hits[i]);
           if (!parsed) {
             continue;
@@ -2563,16 +3031,41 @@ export function AntenasMap(props: AntenasMapProps) {
           const dx = projected.x - point.x;
           const dy = projected.y - point.y;
           if (dx * dx + dy * dy <= maxDistSq) {
-            return parsed;
+            firstUnicoMatch = parsed;
           }
         }
       }
-      return null;
+      return firstUnicoMatch
+        ? { program: 'unico', feature: firstUnicoMatch }
+        : null;
     };
 
-    const bindUnicoPopupInnerControls = (
+    const collectCoordPinGroupAtHit = (
+      hits: readonly maplibregl.MapGeoJSONFeature[],
+      hit: CoordPinHit,
+    ): CoordPinGroup => {
+      if (hit.program === 'rmr') {
+        return {
+          program: 'rmr',
+          projects: collectRmrProjectsAtSameCoord(hits, {
+            lat: hit.feature.lat,
+            lon: hit.feature.lon,
+          }),
+        };
+      }
+      return {
+        program: 'unico',
+        projects: collectUnicoProjectsAtSameCoord(hits, {
+          lat: hit.feature.lat,
+          lon: hit.feature.lon,
+        }),
+      };
+    };
+
+    const bindCoordPopupInnerControls = (
       popup: maplibregl.Popup,
-      first: UnicoProjectFeatureProperties,
+      program: 'unico' | 'rmr',
+      coords: { lat: number; lon: number },
       canFocusMatched: boolean,
       matchedAntennaId: string | null,
       matchedAntenna: AntennaRecord | null,
@@ -2591,9 +3084,11 @@ export function AntenasMap(props: AntenasMapProps) {
         closeBtn.setAttribute('title', 'Cerrar');
       }
 
-      const coordsText = `${first.lat.toFixed(6)}, ${first.lon.toFixed(6)}`;
+      const actionAttr =
+        program === 'rmr' ? 'data-rmr-action' : 'data-unico-action';
+      const coordsText = `${coords.lat.toFixed(6)}, ${coords.lon.toFixed(6)}`;
       const copyBtn = popupEl.querySelector<HTMLButtonElement>(
-        '[data-unico-action="copy"]',
+        `[${actionAttr}="copy"]`,
       );
       copyBtn?.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -2623,7 +3118,7 @@ export function AntenasMap(props: AntenasMapProps) {
       });
 
       const focusMatchedBtn = popupEl.querySelector<HTMLButtonElement>(
-        '[data-unico-action="focus-matched"]',
+        `[${actionAttr}="focus-matched"]`,
       );
       if (focusMatchedBtn && canFocusMatched) {
         const targetId = matchedAntennaId;
@@ -2631,8 +3126,12 @@ export function AntenasMap(props: AntenasMapProps) {
         focusMatchedBtn.addEventListener('click', (ev) => {
           ev.stopPropagation();
           clearPinnedUnicoPopup();
-          if (targetId && onFocusUnicoMatchedAntennaRef.current) {
-            onFocusUnicoMatchedAntennaRef.current(targetId);
+          const focusCallback =
+            program === 'rmr'
+              ? onFocusRmrMatchedAntennaRef.current
+              : onFocusUnicoMatchedAntennaRef.current;
+          if (targetId && focusCallback) {
+            focusCallback(targetId);
           } else if (targetAnt) {
             onSelectAntennaRef.current(targetAnt);
           }
@@ -2640,7 +3139,7 @@ export function AntenasMap(props: AntenasMapProps) {
       }
 
       const focusFallbackBtn = popupEl.querySelector<HTMLButtonElement>(
-        '[data-unico-action="focus-fallback"]',
+        `[${actionAttr}="focus-fallback"]`,
       );
       if (focusFallbackBtn && fallbackStation) {
         const targetAnt = fallbackStation;
@@ -2652,17 +3151,21 @@ export function AntenasMap(props: AntenasMapProps) {
       }
     };
 
-    const openPinnedUnicoPopup = (
-      projects: UnicoProjectFeatureProperties[],
+    const openPinnedCoordPopup = (
+      group: CoordPinGroup,
       fallbackStation: AntennaRecord | null,
       options: { pinned?: boolean } = {},
     ) => {
-      if (projects.length === 0) {
+      if (group.projects.length === 0) {
         return;
       }
       const shouldPin = options.pinned !== false;
-      const first = projects[0];
-      const coordKey = `${UNICO_COORD_ICON_PREFIX}${projects
+      const first = group.projects[0];
+      const prefix =
+        group.program === 'rmr'
+          ? RMR_COORD_ICON_PREFIX
+          : UNICO_COORD_ICON_PREFIX;
+      const coordKey = `${prefix}${group.projects
         .map((item) => item.id)
         .join('|')}`;
 
@@ -2682,10 +3185,15 @@ export function AntenasMap(props: AntenasMapProps) {
         return;
       }
 
+      const focusCallback =
+        group.program === 'rmr'
+          ? onFocusRmrMatchedAntennaRef.current
+          : onFocusUnicoMatchedAntennaRef.current;
+
       let matchedAntennaId: string | null = null;
       let matchedAntenna: AntennaRecord | null = null;
-      for (let i = 0; i < projects.length; i++) {
-        const candidateId = projects[i].matchedAntennaId;
+      for (let i = 0; i < group.projects.length; i++) {
+        const candidateId = group.projects[i].matchedAntennaId;
         if (candidateId) {
           const foundInVisible = antenasByIdRef.current.get(candidateId);
           if (foundInVisible) {
@@ -2693,26 +3201,32 @@ export function AntenasMap(props: AntenasMapProps) {
             matchedAntenna = foundInVisible;
             break;
           }
-          if (!matchedAntennaId && onFocusUnicoMatchedAntennaRef.current) {
+          if (!matchedAntennaId && focusCallback) {
             matchedAntennaId = candidateId;
           }
         }
       }
 
       const canFocusMatched = Boolean(
-        matchedAntenna ||
-          (matchedAntennaId && onFocusUnicoMatchedAntennaRef.current),
+        matchedAntenna || (matchedAntennaId && focusCallback),
       );
       const fallbackLabel =
         !canFocusMatched && fallbackStation
           ? `${OPERATOR_META[fallbackStation.op]?.shortName ?? 'Estación'} #${fallbackStation.gid}`
           : null;
 
-      const popupHtml = buildUnicoProjectsPopupHtml(projects, {
-        interactive: true,
-        hasMatchedAntenna: canFocusMatched,
-        fallbackStationLabel: fallbackLabel,
-      });
+      const popupHtml =
+        group.program === 'rmr'
+          ? buildRmrProjectsPopupHtml(group.projects, {
+              interactive: true,
+              hasMatchedAntenna: canFocusMatched,
+              fallbackStationLabel: fallbackLabel,
+            })
+          : buildUnicoProjectsPopupHtml(group.projects, {
+              interactive: true,
+              hasMatchedAntenna: canFocusMatched,
+              fallbackStationLabel: fallbackLabel,
+            });
 
       const existingPopup = pinnedUnicoPopupRef.current;
       if (
@@ -2726,8 +3240,10 @@ export function AntenasMap(props: AntenasMapProps) {
         isPointerOverUnicoPopupRef.current = false;
         existingPopup.setLngLat([first.lon, first.lat]).setHTML(popupHtml);
         pinnedUnicoCoordKeyRef.current = coordKey;
-        bindUnicoPopupInnerControls(
+        pinnedCoordProgramRef.current = group.program;
+        bindCoordPopupInnerControls(
           existingPopup,
+          group.program,
           first,
           canFocusMatched,
           matchedAntennaId,
@@ -2752,6 +3268,7 @@ export function AntenasMap(props: AntenasMapProps) {
 
       pinnedUnicoPopupRef.current = pinned;
       pinnedUnicoCoordKeyRef.current = coordKey;
+      pinnedCoordProgramRef.current = group.program;
       isUnicoPopupPinnedRef.current = shouldPin;
 
       pinned.on('close', () => {
@@ -2761,6 +3278,7 @@ export function AntenasMap(props: AntenasMapProps) {
           isPointerOverUnicoPopupRef.current = false;
           pinnedUnicoPopupRef.current = null;
           pinnedUnicoCoordKeyRef.current = null;
+          pinnedCoordProgramRef.current = null;
           isUnicoPopupPinnedRef.current = false;
         }
       });
@@ -2777,8 +3295,9 @@ export function AntenasMap(props: AntenasMapProps) {
         });
       }
 
-      bindUnicoPopupInnerControls(
+      bindCoordPopupInnerControls(
         pinned,
+        group.program,
         first,
         canFocusMatched,
         matchedAntennaId,
@@ -2805,15 +3324,13 @@ export function AntenasMap(props: AntenasMapProps) {
       siteMemberIds?: readonly string[];
     } | null => {
       const unclusteredLayers = getActiveUnclusteredLayers();
-      const hasUnicoProjectsLayer =
-        showUnicoProjectsRef.current &&
-        Boolean(map.getLayer(LAYER_UNICO_PROJECTS));
+      const coordPinLayers = getActiveCoordPinLayers();
       const hasClusterLayer =
         clusteringLevelRef.current !== 'none' &&
         Boolean(map.getLayer(LAYER_CLUSTERS));
       const queryLayers = [
         ...unclusteredLayers,
-        ...(hasUnicoProjectsLayer ? [LAYER_UNICO_PROJECTS] : []),
+        ...coordPinLayers,
         ...(hasClusterLayer ? [LAYER_CLUSTERS] : []),
       ];
 
@@ -2826,14 +3343,13 @@ export function AntenasMap(props: AntenasMapProps) {
         if (hitFeatures.length > 0) {
           const topFeature = hitFeatures[0];
           if (topFeature.layer.id !== LAYER_CLUSTERS) {
-            const unicoHit = findPriorityUnicoHit(hitFeatures, point);
-            if (unicoHit) {
+            const coordPinHit = findPriorityCoordPinHit(hitFeatures, point);
+            if (coordPinHit) {
               return null;
             }
             const stationFeature = hitFeatures.find(
               (f) =>
-                f.layer.id !== LAYER_UNICO_PROJECTS &&
-                f.layer.id !== LAYER_CLUSTERS,
+                !isCoordPinLayer(f.layer.id) && f.layer.id !== LAYER_CLUSTERS,
             );
             if (stationFeature) {
               const resolvedStation = resolveStationFromFeature(stationFeature);
@@ -2951,17 +3467,16 @@ export function AntenasMap(props: AntenasMapProps) {
 
       cancelPendingMouseMove();
       const unclusteredLayers = getActiveUnclusteredLayers();
-      const hasUnicoProjectsLayer =
-        showUnicoProjectsRef.current &&
-        Boolean(map.getLayer(LAYER_UNICO_PROJECTS));
-      const clickablePointLayers = hasUnicoProjectsLayer
-        ? [...unclusteredLayers, LAYER_UNICO_PROJECTS]
-        : unclusteredLayers;
+      const coordPinLayers = getActiveCoordPinLayers();
+      const clickablePointLayers =
+        coordPinLayers.length > 0
+          ? [...unclusteredLayers, ...coordPinLayers]
+          : unclusteredLayers;
       const hasClusterLayer =
         clusteringLevelRef.current !== 'none' &&
         Boolean(map.getLayer(LAYER_CLUSTERS));
 
-      // 0. Modo "Medir en mapa" (hasta 10 puntos: ajusta exactamente a coordenadas UNICO 5G o antenas reales)
+      // 0. Modo "Medir en mapa" (hasta 10 puntos: ajusta exactamente a coordenadas 5G Redes Muy Rurales, UNICO 5G o antenas reales)
       if (measureModeActiveRef.current) {
         const currentPts = measurePointsRef.current;
         if (currentPts.length >= MAX_MEASURE_POINTS) {
@@ -2977,16 +3492,16 @@ export function AntenasMap(props: AntenasMapProps) {
             clickablePointLayers,
           );
           if (snappedFeatures.length > 0) {
-            const parsedUnico = findPriorityUnicoHit(
+            const parsedPin = findPriorityCoordPinHit(
               snappedFeatures,
               event.point,
             );
-            if (parsedUnico) {
-              targetLat = Number(parsedUnico.lat.toFixed(6));
-              targetLon = Number(parsedUnico.lon.toFixed(6));
+            if (parsedPin) {
+              targetLat = Number(parsedPin.feature.lat.toFixed(6));
+              targetLon = Number(parsedPin.feature.lon.toFixed(6));
             } else {
               const topSnap = snappedFeatures.find(
-                (f) => f.layer.id !== LAYER_UNICO_PROJECTS,
+                (f) => !isCoordPinLayer(f.layer.id),
               );
               if (topSnap) {
                 const snapRaw = topSnap.properties as Record<string, unknown>;
@@ -3019,7 +3534,7 @@ export function AntenasMap(props: AntenasMapProps) {
         return;
       }
 
-      // 1. Orden de interacción al clic: volver a pulsar antena resaltada permanentemente -> clústeres -> coordenadas UNICO 5G -> antenas reales
+      // 1. Orden de interacción al clic: volver a pulsar antena resaltada permanentemente -> clústeres -> pines 5G Redes Muy Rurales / UNICO 5G -> antenas reales
       const activeHighlight = highlightedAntennaRef.current;
       const hasPermanentHighlight =
         isPermanentHighlightedAntenna(activeHighlight) &&
@@ -3033,16 +3548,15 @@ export function AntenasMap(props: AntenasMapProps) {
           : [];
 
       const topFeature = hitFeatures[0];
-      const unicoHit =
+      const coordPinHit =
         topFeature && topFeature.layer.id !== LAYER_CLUSTERS
-          ? findPriorityUnicoHit(hitFeatures, event.point)
+          ? findPriorityCoordPinHit(hitFeatures, event.point)
           : null;
       const stationFeature =
-        topFeature && topFeature.layer.id !== LAYER_CLUSTERS && !unicoHit
+        topFeature && topFeature.layer.id !== LAYER_CLUSTERS && !coordPinHit
           ? hitFeatures.find(
               (f) =>
-                f.layer.id !== LAYER_UNICO_PROJECTS &&
-                f.layer.id !== LAYER_CLUSTERS,
+                !isCoordPinLayer(f.layer.id) && f.layer.id !== LAYER_CLUSTERS,
             )
           : undefined;
 
@@ -3064,7 +3578,7 @@ export function AntenasMap(props: AntenasMapProps) {
             onClearHighlightedAntennaRef.current?.();
             return;
           }
-        } else if (!unicoHit && isPointOnPermanentHighlight(event.point)) {
+        } else if (!coordPinHit && isPointOnPermanentHighlight(event.point)) {
           clearPinnedUnicoPopup();
           onClearHighlightedAntennaRef.current?.();
           return;
@@ -3109,21 +3623,20 @@ export function AntenasMap(props: AntenasMapProps) {
           return;
         }
 
-        if (unicoHit) {
-          const projectsAtCoord = collectUnicoProjectsAtSameCoord(
+        if (coordPinHit) {
+          const coordGroup = collectCoordPinGroupAtHit(
             hitFeatures,
-            { lat: unicoHit.lat, lon: unicoHit.lon },
+            coordPinHit,
           );
-          if (projectsAtCoord.length > 0) {
+          if (coordGroup.projects.length > 0) {
             const underlyingStationFeature = hitFeatures.find(
               (f) =>
-                f.layer.id !== LAYER_UNICO_PROJECTS &&
-                f.layer.id !== LAYER_CLUSTERS,
+                !isCoordPinLayer(f.layer.id) && f.layer.id !== LAYER_CLUSTERS,
             );
             const fallbackStation = underlyingStationFeature
               ? resolveStationFromFeature(underlyingStationFeature)
               : null;
-            openPinnedUnicoPopup(projectsAtCoord, fallbackStation);
+            openPinnedCoordPopup(coordGroup, fallbackStation);
             return;
           }
         }
@@ -3160,13 +3673,10 @@ export function AntenasMap(props: AntenasMapProps) {
       const isCrosshairActive =
         measureModeActiveRef.current &&
         measurePointsRef.current.length < MAX_MEASURE_POINTS;
-      const interactiveLayers = getActiveUnclusteredLayers();
-      if (
-        showUnicoProjectsRef.current &&
-        map.getLayer(LAYER_UNICO_PROJECTS)
-      ) {
-        interactiveLayers.push(LAYER_UNICO_PROJECTS);
-      }
+      const interactiveLayers = [
+        ...getActiveUnclusteredLayers(),
+        ...getActiveCoordPinLayers(),
+      ];
       if (
         clusteringLevelRef.current !== 'none' &&
         map.getLayer(LAYER_CLUSTERS)
@@ -3181,15 +3691,13 @@ export function AntenasMap(props: AntenasMapProps) {
             })
           : [];
 
-      const priorityUnicoHit =
-        hits.length > 0 ? findPriorityUnicoHit(hits, point) : null;
-      const topNonUnicoHit = hits.find(
-        (f) => f.layer.id !== LAYER_UNICO_PROJECTS,
-      );
+      const priorityPinHit =
+        hits.length > 0 ? findPriorityCoordPinHit(hits, point) : null;
+      const topNonPinHit = hits.find((f) => !isCoordPinLayer(f.layer.id));
       const isOverPermanentHighlight =
         !measureModeActiveRef.current && isPointOnPermanentHighlight(point);
 
-      if (!priorityUnicoHit && !topNonUnicoHit && !isOverPermanentHighlight) {
+      if (!priorityPinHit && !topNonPinHit && !isOverPermanentHighlight) {
         setCanvasCursor(map, isCrosshairActive ? 'crosshair' : '');
         scheduleUnicoHoverClose();
         return;
@@ -3204,7 +3712,7 @@ export function AntenasMap(props: AntenasMapProps) {
           : 'pointer',
       );
 
-      // Mientras haya una tarjeta fijada por clic de UNICO abierta, no sustituirla al pasar el ratón por otro punto
+      // Mientras haya una tarjeta fijada por clic abierta, no sustituirla al pasar el ratón por otro punto
       if (
         pinnedUnicoPopupRef.current !== null &&
         isUnicoPopupPinnedRef.current
@@ -3212,21 +3720,17 @@ export function AntenasMap(props: AntenasMapProps) {
         return;
       }
 
-      if (priorityUnicoHit) {
-        const projectsAtCoord = collectUnicoProjectsAtSameCoord(hits, {
-          lat: priorityUnicoHit.lat,
-          lon: priorityUnicoHit.lon,
-        });
-        if (projectsAtCoord.length > 0) {
+      if (priorityPinHit) {
+        const coordGroup = collectCoordPinGroupAtHit(hits, priorityPinHit);
+        if (coordGroup.projects.length > 0) {
           const underlyingStationFeature = hits.find(
             (f) =>
-              f.layer.id !== LAYER_UNICO_PROJECTS &&
-              f.layer.id !== LAYER_CLUSTERS,
+              !isCoordPinLayer(f.layer.id) && f.layer.id !== LAYER_CLUSTERS,
           );
           const fallbackStation = underlyingStationFeature
             ? resolveStationFromFeature(underlyingStationFeature)
             : null;
-          openPinnedUnicoPopup(projectsAtCoord, fallbackStation, {
+          openPinnedCoordPopup(coordGroup, fallbackStation, {
             pinned: false,
           });
           return;
@@ -3336,6 +3840,7 @@ export function AntenasMap(props: AntenasMapProps) {
       unicoCoalesceExpiredRef.current = false;
       lastAppliedGeoJsonRef.current = null;
       lastAppliedUnicoGeoJsonRef.current = null;
+      lastAppliedRmrGeoJsonRef.current = null;
       lastFlyTokenRef.current = null;
     };
   }, [
@@ -3361,6 +3866,7 @@ export function AntenasMap(props: AntenasMapProps) {
     styleLoadedRef.current = false;
     lastAppliedGeoJsonRef.current = null;
     lastAppliedUnicoGeoJsonRef.current = null;
+    lastAppliedRmrGeoJsonRef.current = null;
     clearPinnedUnicoPopup();
 
     map.setStyle(resolveMapStyleInput(currentStyleOption), { diff: false });
@@ -3370,6 +3876,7 @@ export function AntenasMap(props: AntenasMapProps) {
   useEffect(() => {
     antenasGeoJsonRef.current = antenasGeoJson;
     isUnicoDeclaredPendingRef.current = isUnicoDeclaredPending;
+    isRmrDeclaredPendingRef.current = isRmrDeclaredPending;
     const map = mapRef.current;
     if (!map) {
       return;
@@ -3399,6 +3906,7 @@ export function AntenasMap(props: AntenasMapProps) {
     antenasGeoJson,
     multiIconKeys,
     isUnicoDeclaredPending,
+    isRmrDeclaredPending,
     shouldDeferInitialAntenasUpload,
     scheduleUnicoCoalesceFallback,
     cancelUnicoCoalesceTimer,
@@ -3422,6 +3930,25 @@ export function AntenasMap(props: AntenasMapProps) {
       lastAppliedUnicoGeoJsonRef.current = unicoProjectsGeoJson;
     }
   }, [unicoProjectsGeoJson, effectiveShowUnicoProjects]);
+
+  // Sincronización reactiva de las coordenadas oficiales exactas de proyectos 5G Redes Muy Rurales hacia WebGL
+  useEffect(() => {
+    rmrProjectsGeoJsonRef.current = rmrProjectsGeoJson;
+    const map = mapRef.current;
+    if (!map) {
+      return;
+    }
+    if (effectiveShowRmrProjects && styleLoadedRef.current) {
+      registerAllRmrProjectSprites(map);
+    }
+    const source = map.getSource(RMR_PROJECTS_SOURCE_ID) as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (source && lastAppliedRmrGeoJsonRef.current !== rmrProjectsGeoJson) {
+      source.setData(rmrProjectsGeoJson);
+      lastAppliedRmrGeoJsonRef.current = rmrProjectsGeoJson;
+    }
+  }, [rmrProjectsGeoJson, effectiveShowRmrProjects]);
 
   // Sincronización reactiva aislada de la regla de distancia multi-punto (0..10 puntos)
   useEffect(() => {
@@ -3745,6 +4272,11 @@ export function AntenasMap(props: AntenasMapProps) {
         showUnicoProjects={effectiveShowUnicoProjects}
         onToggleShowUnicoProjects={handleToggleShowUnicoProjects}
         unicoProjectsCount={unicoProjects.length}
+        highlightRmrDeclared={effectiveHighlightRmrDeclared}
+        onToggleHighlightRmrDeclared={handleToggleHighlightRmrDeclared}
+        showRmrProjects={effectiveShowRmrProjects}
+        onToggleShowRmrProjects={handleToggleShowRmrProjects}
+        rmrProjectsCount={rmrProjects.length}
         onFlyToRegion={handleFlyToRegion}
       />
     </div>

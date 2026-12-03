@@ -6,6 +6,7 @@ import {
   Layers,
   Radio,
   RadioTower,
+  TreeDeciduous,
   X,
 } from 'lucide-react';
 import {
@@ -22,6 +23,7 @@ import {
   OPERATOR_META,
   type AntennaRecord,
 } from '../../types/antena';
+import type { RedesMuyRuralesDeclaredRealAntennaMatch } from '../../types/redesMuyRurales5g';
 import type { UnicoDeclaredRealAntennaMatch } from '../../types/unico5g';
 import {
   MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
@@ -72,6 +74,7 @@ export interface StationDetailDrawerProps {
   antenna: AntennaRecord | null;
   allAntenas: AntennaRecord[];
   unicoDeclaredById?: ReadonlyMap<string, UnicoDeclaredRealAntennaMatch>;
+  rmrDeclaredById?: ReadonlyMap<string, RedesMuyRuralesDeclaredRealAntennaMatch>;
   onClose: () => void;
   onSelectAntenna: (ant: AntennaRecord) => void;
 }
@@ -80,6 +83,7 @@ export function StationDetailDrawer({
   antenna,
   allAntenas,
   unicoDeclaredById,
+  rmrDeclaredById,
   onClose,
   onSelectAntenna,
 }: StationDetailDrawerProps) {
@@ -153,6 +157,10 @@ export function StationDetailDrawer({
   const unicoDeclaredBands = unicoMatch
     ? formatUnicoDeclaredBitsList(unicoMatch.declaredBits)
     : [];
+  const rmrMatch = rmrDeclaredById?.get(antenna.id) ?? null;
+  const rmrDeclaredBands = rmrMatch
+    ? formatUnicoDeclaredBitsList(rmrMatch.declaredBits)
+    : [];
   const coordsText = `${antenna.lat.toFixed(6)}, ${antenna.lon.toFixed(6)}`;
   const mineturUrl = getDetalleEstacionUrl(antenna);
   const osmUrl = `https://www.openstreetmap.org/?mlat=${antenna.lat}&mlon=${antenna.lon}#map=18/${antenna.lat}/${antenna.lon}`;
@@ -198,6 +206,13 @@ export function StationDetailDrawer({
                 <span>
                   UNICO 5G · {formatUnicoFasesLabel(unicoMatch.fases)}
                 </span>
+              </span>
+            )}
+
+            {rmrMatch && (
+              <span className="station-unico-badge station-rmr-badge">
+                <TreeDeciduous size={11} aria-hidden="true" />
+                <span>5G Redes Muy Rurales</span>
               </span>
             )}
           </div>
@@ -251,6 +266,7 @@ export function StationDetailDrawer({
                 const isMemberUnico = Boolean(
                   unicoDeclaredById?.has(member.id),
                 );
+                const isMemberRmr = Boolean(rmrDeclaredById?.has(member.id));
                 return (
                   <button
                     key={member.id}
@@ -279,6 +295,9 @@ export function StationDetailDrawer({
                     </span>
                     {isMemberUnico && (
                       <span className="integrated-op-unico-tag">UNICO</span>
+                    )}
+                    {isMemberRmr && (
+                      <span className="integrated-op-unico-tag is-rmr">RMR</span>
                     )}
                   </button>
                 );
@@ -341,6 +360,68 @@ export function StationDetailDrawer({
                     </span>
                   </div>
                   <span className="station-unico-entry-dist mono">
+                    {formatUnicoDistance(entry.distanceKm)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Declaración 5G Redes Muy Rurales */}
+        {rmrMatch && (
+          <section
+            id="station-rmr-card"
+            className="station-unico-card station-rmr-card"
+            aria-label="Declaración 5G Redes Muy Rurales"
+          >
+            <div className="station-unico-head">
+              <span className="station-unico-title station-rmr-title">
+                <TreeDeciduous size={13} aria-hidden="true" />
+                <span>Declaración 5G Redes Muy Rurales</span>
+              </span>
+            </div>
+
+            <p className="station-unico-desc">
+              Antena disponible de la operadora (a{' '}
+              <strong className="mono">
+                {formatUnicoDistance(rmrMatch.minDistanceKm)}
+              </strong>
+              , ≤&nbsp;1.200&nbsp;m; prioridad N78/N28+ frente a solo N28) con
+              5G declarado en 5G Redes Muy Rurales.
+            </p>
+
+            {rmrDeclaredBands.length > 0 && (
+              <div
+                className="station-unico-bands"
+                aria-label="Bandas 5G Redes Muy Rurales detectadas"
+              >
+                {rmrDeclaredBands.map((bandCode) => (
+                  <span
+                    key={bandCode}
+                    className="station-unico-band-chip station-rmr-band-chip mono"
+                  >
+                    {bandCode}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="station-unico-entries">
+              {rmrMatch.entries.map((entry) => (
+                <div key={entry.rmrId} className="station-unico-entry-row">
+                  <div className="station-unico-entry-main">
+                    <span className="station-unico-entry-fase">
+                      {entry.mun}
+                    </span>
+                    <span
+                      className="station-unico-entry-empresa"
+                      title={entry.empresa}
+                    >
+                      {entry.empresa}
+                    </span>
+                  </div>
+                  <span className="station-unico-entry-dist station-rmr-entry-dist mono">
                     {formatUnicoDistance(entry.distanceKm)}
                   </span>
                 </div>
@@ -563,6 +644,7 @@ export function StationDetailDrawer({
                 const otherMeta = OPERATOR_META[other.op];
                 const meters = Math.round(other.distanceKm * 1000);
                 const isOtherUnico = Boolean(unicoDeclaredById?.has(other.id));
+                const isOtherRmr = Boolean(rmrDeclaredById?.has(other.id));
                 return (
                   <button
                     key={other.id}
@@ -591,6 +673,11 @@ export function StationDetailDrawer({
                         </span>
                         {isOtherUnico && (
                           <span className="integrated-op-unico-tag">UNICO</span>
+                        )}
+                        {isOtherRmr && (
+                          <span className="integrated-op-unico-tag is-rmr">
+                            RMR
+                          </span>
                         )}
                       </div>
                       <div className="nearest-item-addr">{other.opRaw}</div>

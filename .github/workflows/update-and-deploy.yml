@@ -155,6 +155,7 @@ jobs:
             --eliminaciones-output public/data/eliminaciones.json \
             --eliminaciones-mode append \
             --unico-output public/data/unico-5g.json \
+            --redes-muy-rurales-output public/data/redes-muy-rurales-5g.json \
             --meta-output public/data/meta.json \
             --scan-id "$SCAN_ID" \
             --status-output /tmp/scan-live/scan-status.json \
@@ -216,9 +217,9 @@ jobs:
             REMOTE_SHA=$(git rev-parse origin/main)
             if [ "$ATTEMPT" -eq 1 ] && [ -n "${BASE_SHA:-}" ] && [ "$REMOTE_SHA" = "$BASE_SHA" ]; then
               echo "Camino rápido (REMOTE_SHA == BASE_SHA): omitiendo reset y re-sincronización redundante."
-              git add public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/meta.json
+              git add public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/redes-muy-rurales-5g.json public/data/meta.json
               if git diff --cached --quiet; then
-                echo "Sin cambios en public/data/antenas.json, public/data/novedades.json, public/data/eliminaciones.json, public/data/unico-5g.json ni public/data/meta.json"
+                echo "Sin cambios en public/data/antenas.json, public/data/novedades.json, public/data/eliminaciones.json, public/data/unico-5g.json, public/data/redes-muy-rurales-5g.json ni public/data/meta.json"
                 PUSHED="true"
                 break
               fi
@@ -241,7 +242,7 @@ jobs:
                 fi
                 BACKUP_READY="true"
               fi
-              git checkout -- public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/meta.json 2>/dev/null || true
+              git checkout -- public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/redes-muy-rurales-5g.json public/data/meta.json 2>/dev/null || true
               git reset --hard origin/main
               cp -f /tmp/scan-commit-backup/antenas.json public/data/antenas.json
               if [ -f /tmp/scan-commit-backup/novedades.json ]; then
@@ -260,18 +261,25 @@ jobs:
                   --sync-antenas public/data/antenas.json \
                   --unico-file public/data/unico-5g.json
               fi
+              if [ -f public/data/redes-muy-rurales-5g.json ]; then
+                python3 scripts/build_redes_muy_rurales_5g.py \
+                  --sync-antenas public/data/antenas.json \
+                  --rmr-file public/data/redes-muy-rurales-5g.json \
+                  --unico-file public/data/unico-5g.json
+              fi
               python3 scripts/fetch_antenas.py \
                 --build-meta \
                 --output public/data/antenas.json \
                 --novedades-output public/data/novedades.json \
                 --eliminaciones-output public/data/eliminaciones.json \
                 --unico-output public/data/unico-5g.json \
+                --redes-muy-rurales-output public/data/redes-muy-rurales-5g.json \
                 --meta-output public/data/meta.json \
                 --refresh-eliminaciones-census
               python3 scripts/validate_dataset.py "${VALIDATE_ARGS[@]}"
-              git add public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/meta.json
+              git add public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/redes-muy-rurales-5g.json public/data/meta.json
               if git diff --cached --quiet; then
-                echo "Sin cambios en public/data/antenas.json, public/data/novedades.json, public/data/eliminaciones.json, public/data/unico-5g.json ni public/data/meta.json"
+                echo "Sin cambios en public/data/antenas.json, public/data/novedades.json, public/data/eliminaciones.json, public/data/unico-5g.json, public/data/redes-muy-rurales-5g.json ni public/data/meta.json"
                 PUSHED="true"
                 break
               fi
@@ -382,7 +390,7 @@ jobs:
                   f"| Antenas totales / con bandas | `{s.get('totalAntennas')}` / `{s.get('bandsPopulatedCount')}` |",
                   f"| Peticiones censo / bandas | `{s.get('requestsCount')}` / `{s.get('bandRequestsCount')}` (`{s.get('requestsPerSecond')} req/s`) |",
                   f"| Telemetría AIMD | {aimd_str} |",
-                  f"| Cambios semánticos (`hasDataChanges`) | `{s.get('hasDataChanges')}` (`+{s.get('newAntennas', 0)}` altas, `-{s.get('removedAntennas', 0)}` bajas, `+{s.get('newFrequencies', 0)}` freq+, `-{s.get('removedFrequencies', 0)}` freq-, `elimCensus={s.get('eliminacionesCensusChanged')}`, `unico={s.get('unicoMasksChanged')}`) |",
+                  f"| Cambios semánticos (`hasDataChanges`) | `{s.get('hasDataChanges')}` (`+{s.get('newAntennas', 0)}` altas, `-{s.get('removedAntennas', 0)}` bajas, `+{s.get('newFrequencies', 0)}` freq+, `-{s.get('removedFrequencies', 0)}` freq-, `elimCensus={s.get('eliminacionesCensusChanged')}`, `unico={s.get('unicoMasksChanged')}`, `rmr={s.get('rmrMasksChanged')}`) |",
                   f"| `failedGids` (`failedGidsCount`) | `{s.get('failedGidsCount', 0)}`" + (f" (`{failed_sample}`)" if failed_sample else "") + " |",
                   f"| `cappedAtMaxDepthBoxes` | `{s.get('cappedAtMaxDepthBoxes', 0)}` |",
                   f"| `emptyHtmlStatusCounts` | `{empty_str}` |",
@@ -500,6 +508,7 @@ jobs:
             --eliminaciones-output public/data/eliminaciones.json \
             --eliminaciones-mode append \
             --unico-output public/data/unico-5g.json \
+            --redes-muy-rurales-output public/data/redes-muy-rurales-5g.json \
             --meta-output public/data/meta.json \
             --scan-id "$SCAN_ID" \
             --status-output /tmp/scan-live/scan-status.json \
@@ -561,9 +570,9 @@ jobs:
             REMOTE_SHA=$(git rev-parse origin/main)
             if [ "$ATTEMPT" -eq 1 ] && [ -n "${BASE_SHA:-}" ] && [ "$REMOTE_SHA" = "$BASE_SHA" ]; then
               echo "Camino rápido (REMOTE_SHA == BASE_SHA): omitiendo reset y re-sincronización redundante."
-              git add public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/meta.json
+              git add public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/redes-muy-rurales-5g.json public/data/meta.json
               if git diff --cached --quiet; then
-                echo "Sin cambios en public/data/antenas.json, public/data/novedades.json, public/data/eliminaciones.json, public/data/unico-5g.json ni public/data/meta.json"
+                echo "Sin cambios en public/data/antenas.json, public/data/novedades.json, public/data/eliminaciones.json, public/data/unico-5g.json, public/data/redes-muy-rurales-5g.json ni public/data/meta.json"
                 PUSHED="true"
                 break
               fi
@@ -586,7 +595,7 @@ jobs:
                 fi
                 BACKUP_READY="true"
               fi
-              git checkout -- public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/meta.json 2>/dev/null || true
+              git checkout -- public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/redes-muy-rurales-5g.json public/data/meta.json 2>/dev/null || true
               git reset --hard origin/main
               cp -f /tmp/scan-commit-backup/antenas.json public/data/antenas.json
               if [ -f /tmp/scan-commit-backup/novedades.json ]; then
@@ -605,18 +614,25 @@ jobs:
                   --sync-antenas public/data/antenas.json \
                   --unico-file public/data/unico-5g.json
               fi
+              if [ -f public/data/redes-muy-rurales-5g.json ]; then
+                python3 scripts/build_redes_muy_rurales_5g.py \
+                  --sync-antenas public/data/antenas.json \
+                  --rmr-file public/data/redes-muy-rurales-5g.json \
+                  --unico-file public/data/unico-5g.json
+              fi
               python3 scripts/fetch_antenas.py \
                 --build-meta \
                 --output public/data/antenas.json \
                 --novedades-output public/data/novedades.json \
                 --eliminaciones-output public/data/eliminaciones.json \
                 --unico-output public/data/unico-5g.json \
+                --redes-muy-rurales-output public/data/redes-muy-rurales-5g.json \
                 --meta-output public/data/meta.json \
                 --refresh-eliminaciones-census
               python3 scripts/validate_dataset.py "${VALIDATE_ARGS[@]}"
-              git add public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/meta.json
+              git add public/data/antenas.json public/data/novedades.json public/data/eliminaciones.json public/data/unico-5g.json public/data/redes-muy-rurales-5g.json public/data/meta.json
               if git diff --cached --quiet; then
-                echo "Sin cambios en public/data/antenas.json, public/data/novedades.json, public/data/eliminaciones.json, public/data/unico-5g.json ni public/data/meta.json"
+                echo "Sin cambios en public/data/antenas.json, public/data/novedades.json, public/data/eliminaciones.json, public/data/unico-5g.json, public/data/redes-muy-rurales-5g.json ni public/data/meta.json"
                 PUSHED="true"
                 break
               fi
@@ -743,7 +759,7 @@ jobs:
                   f"| Antenas totales / con bandas | `{s.get('totalAntennas')}` / `{s.get('bandsPopulatedCount')}` |",
                   f"| Peticiones censo / bandas | `{s.get('requestsCount')}` / `{s.get('bandRequestsCount')}` (`{s.get('requestsPerSecond')} req/s`) |",
                   f"| Telemetría AIMD | {aimd_str} |",
-                  f"| Cambios semánticos (`hasDataChanges`) | `{s.get('hasDataChanges')}` (`+{s.get('newFrequencies', 0)}` freq+, `-{s.get('removedFrequencies', 0)}` freq-, `elimCensus={s.get('eliminacionesCensusChanged')}`, `unico={s.get('unicoMasksChanged')}`, `overallNoChanges={s.get('overallNoChanges')}`) |",
+                  f"| Cambios semánticos (`hasDataChanges`) | `{s.get('hasDataChanges')}` (`+{s.get('newFrequencies', 0)}` freq+, `-{s.get('removedFrequencies', 0)}` freq-, `elimCensus={s.get('eliminacionesCensusChanged')}`, `unico={s.get('unicoMasksChanged')}`, `rmr={s.get('rmrMasksChanged')}`, `overallNoChanges={s.get('overallNoChanges')}`) |",
                   f"| `failedGids` (`failedGidsCount`) | `{s.get('failedGidsCount', 0)}`" + (f" (`{failed_sample}`)" if failed_sample else "") + " |",
                   f"| `cappedAtMaxDepthBoxes` | `{s.get('cappedAtMaxDepthBoxes', 0)}` |",
                   f"| `emptyHtmlStatusCounts` | `{empty_str}` |",
@@ -798,9 +814,9 @@ jobs:
         id: validate_data
         run: python3 scripts/validate_dataset.py --data-dir public/data --expect-schema-version auto --summary-output /tmp/validator-summary.md
 
-      - name: Ejecutar pruebas automatizadas Python (Crawler + UNICO 5G + CNMC + Validador)
+      - name: Ejecutar pruebas automatizadas Python (Crawler + UNICO 5G + 5G Redes Muy Rurales + CNMC + Validador)
         id: py_tests
-        run: python3 -m unittest scripts/test_fetch_antenas.py scripts/test_build_unico_5g.py scripts/test_fetch_cnmc_anual.py scripts/test_validate_dataset.py
+        run: python3 -m unittest scripts/test_fetch_antenas.py scripts/test_build_unico_5g.py scripts/test_build_redes_muy_rurales_5g.py scripts/test_fetch_cnmc_anual.py scripts/test_validate_dataset.py
 
       - name: Analizar código con Oxlint
         id: lint
@@ -841,7 +857,7 @@ jobs:
             echo "| Paso | Resultado |"
             echo "| :--- | :--- |"
             echo "| Validador de dataset | \`${VALIDATE_OUTCOME:-skipped}\` |"
-            echo "| Tests Python (4 suites) | \`${PY_TESTS_OUTCOME:-skipped}\` |"
+            echo "| Tests Python (5 suites) | \`${PY_TESTS_OUTCOME:-skipped}\` |"
             echo "| Lint (\`oxlint\`) | \`${LINT_OUTCOME:-skipped}\` |"
             echo "| Tests Frontend (Vitest) | \`${VITEST_OUTCOME:-skipped}\` |"
             echo "| Compilación (\`tsc -b && vite build\`) | \`${BUILD_OUTCOME:-skipped}\` |"

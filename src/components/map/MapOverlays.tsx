@@ -30,7 +30,7 @@ import {
   type ClusteringLevel,
   type MeasurePoint,
 } from '../../types/map';
-import { Cartel5gIcon, EuFlagIcon } from './MapLayerIcons';
+import { Cartel5gIcon, EuFlagIcon, PrtrIcon } from './MapLayerIcons';
 
 const EMPTY_MEASURE_POINTS: MeasurePoint[] = [];
 
@@ -54,6 +54,11 @@ export interface MapOverlaysProps {
   showUnicoProjects?: boolean;
   onToggleShowUnicoProjects?: () => void;
   unicoProjectsCount?: number;
+  highlightRmrDeclared?: boolean;
+  onToggleHighlightRmrDeclared?: () => void;
+  showRmrProjects?: boolean;
+  onToggleShowRmrProjects?: () => void;
+  rmrProjectsCount?: number;
   onFlyToRegion: (lon: number, lat: number, zoom: number) => void;
 }
 
@@ -77,6 +82,11 @@ export function MapOverlays({
   showUnicoProjects = false,
   onToggleShowUnicoProjects,
   unicoProjectsCount = 0,
+  highlightRmrDeclared = true,
+  onToggleHighlightRmrDeclared,
+  showRmrProjects = false,
+  onToggleShowRmrProjects,
+  rmrProjectsCount = 0,
   onFlyToRegion,
 }: MapOverlaysProps) {
   const [styleMenuOpen, setStyleMenuOpen] = useState(false);
@@ -490,6 +500,86 @@ export function MapOverlays({
                                 : 'Mostrar coordenadas oficiales exactas de proyectos UNICO 5G'
                             }
                             onClick={() => onToggleShowUnicoProjects()}
+                          >
+                            <span
+                              className="map-unico-action-icon"
+                              aria-hidden="true"
+                            >
+                              <MapPin size={15} aria-hidden="true" />
+                            </span>
+                            <span className="map-unico-action-label">
+                              COORDENADAS
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {(onToggleHighlightRmrDeclared || onToggleShowRmrProjects) && (
+                  <>
+                    <div
+                      className="map-style-popover-divider"
+                      role="separator"
+                    />
+                    <div
+                      id="map-rmr-5g-section"
+                      className="map-layer-group-card map-unico-5g-card map-rmr-5g-card"
+                      role="group"
+                      aria-labelledby="map-rmr-5g-heading"
+                    >
+                      <div
+                        id="map-rmr-5g-heading"
+                        className="map-layer-group-header"
+                      >
+                        <PrtrIcon className="map-rmr-prtr-icon" />
+                        <span className="map-layer-group-title">
+                          5G REDES MUY RURALES
+                        </span>
+                        <PrtrIcon className="map-rmr-prtr-icon" />
+                      </div>
+
+                      <div className="map-unico-actions-grid">
+                        {onToggleHighlightRmrDeclared && (
+                          <button
+                            id="map-highlight-rmr-option"
+                            type="button"
+                            role="switch"
+                            aria-checked={highlightRmrDeclared}
+                            className={`map-unico-action-btn is-highlight is-rmr${highlightRmrDeclared ? ' is-rmr-active' : ''}`}
+                            title={
+                              highlightRmrDeclared
+                                ? 'Desactivar resaltado con aro marrón y verde en antenas declaradas 5G Redes Muy Rurales'
+                                : 'Destacar con aro marrón y verde las antenas declaradas en 5G Redes Muy Rurales'
+                            }
+                            onClick={() => onToggleHighlightRmrDeclared()}
+                          >
+                            <span
+                              className="map-unico-action-icon"
+                              aria-hidden="true"
+                            >
+                              <RadioTower size={15} aria-hidden="true" />
+                            </span>
+                            <span className="map-unico-action-label">
+                              RESALTAR
+                            </span>
+                          </button>
+                        )}
+
+                        {onToggleShowRmrProjects && (
+                          <button
+                            id="map-rmr-projects-option"
+                            type="button"
+                            role="switch"
+                            aria-checked={showRmrProjects}
+                            className={`map-unico-action-btn is-coords is-rmr${showRmrProjects ? ' is-rmr-coords-active' : ''}`}
+                            title={
+                              rmrProjectsCount > 0
+                                ? `Coordenadas oficiales exactas 5G Redes Muy Rurales (${formatUnicoInt(rmrProjectsCount)} ubicaciones)`
+                                : 'Mostrar coordenadas oficiales exactas de proyectos 5G Redes Muy Rurales'
+                            }
+                            onClick={() => onToggleShowRmrProjects()}
                           >
                             <span
                               className="map-unico-action-icon"

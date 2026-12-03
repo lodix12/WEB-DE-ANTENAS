@@ -311,6 +311,20 @@ code {
   gap: 8px;
 }
 
+.sections-nav-title-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.sections-nav-prtr-icon {
+  width: 15px;
+  height: 13px;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
 .sections-nav-title {
   font-size: 13px;
   font-weight: 700;
@@ -1466,12 +1480,12 @@ code {
   display: flex;
   align-items: stretch;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 4px;
 }
 
 .bands-exclusive-row.bands-exclude-row {
   min-width: 80px;
-  padding: 0 11px;
+  padding: 0 8px;
   justify-content: center;
   border-color: #dc2626;
 }
@@ -1539,8 +1553,8 @@ code {
 /* Filtro compacto NOVEDADES con bordeado amarillo y disparador de calendario */
 
 .bands-exclusive-row.novedades-filter-row {
-  padding: 0 4px 0 8px;
-  gap: 6px;
+  padding: 0 4px 0 6px;
+  gap: 4px;
   border-color: #eab308;
   cursor: default;
 }
@@ -1606,7 +1620,7 @@ code {
 .novedades-filter-toggle-label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-height: 32px;
   cursor: pointer;
   user-select: none;
@@ -2589,6 +2603,87 @@ code {
   accent-color: #22c55e;
 }
 
+/* Declaración 5G Redes Muy Rurales compacto a la derecha de NOVEDADES en FilterPanel */
+
+.bands-exclusive-row.unico-filter-compact.rmr-filter-row {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 4px;
+  gap: 4px;
+}
+
+.rmr-filter-compact-copy {
+  gap: 1.5px;
+}
+
+.rmr-filter-compact-head {
+  gap: 3.5px;
+  align-items: center;
+}
+
+.bands-exclusive-row.unico-filter-compact.rmr-filter-row .rmr-filter-compact-title {
+  font-size: 9.8px;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  white-space: normal;
+  min-width: 0;
+}
+
+.rmr-filter-prtr-icon {
+  display: block;
+  width: 15px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.unico-filter-count-badge.rmr-filter-count-badge {
+  gap: 4.5px;
+  color: #8b4513;
+}
+
+[data-theme='dark'] .unico-filter-count-badge.rmr-filter-count-badge {
+  color: #e0a46e;
+}
+
+.unico-filter-row.rmr-filter-row.is-active {
+  background: rgba(139, 69, 19, 0.11);
+  border-color: #8b4513;
+}
+
+.unico-filter-row.rmr-filter-row.is-active:hover {
+  background: rgba(139, 69, 19, 0.16);
+  border-color: #783a0f;
+}
+
+[data-theme='dark'] .unico-filter-row.rmr-filter-row.is-active {
+  background: rgba(180, 105, 50, 0.18);
+  border-color: #cd8a52;
+}
+
+[data-theme='dark'] .unico-filter-row.rmr-filter-row.is-active:hover {
+  background: rgba(180, 105, 50, 0.24);
+  border-color: #e0a46e;
+}
+
+.unico-filter-row.rmr-filter-row:focus-within {
+  border-color: #8b4513;
+  box-shadow: 0 0 0 3px rgba(139, 69, 19, 0.18);
+}
+
+[data-theme='dark'] .unico-filter-row.rmr-filter-row:focus-within {
+  border-color: #cd8a52;
+  box-shadow: 0 0 0 3px rgba(205, 138, 82, 0.22);
+}
+
+.unico-filter-checkbox.rmr-filter-checkbox {
+  accent-color: #8b4513;
+}
+
+[data-theme='dark'] .unico-filter-checkbox.rmr-filter-checkbox {
+  accent-color: #cd8a52;
+}
+
 /* ==========================================================================
    MapaView — Espacio de Trabajo a Pantalla Completa (/)
    ========================================================================== */
@@ -3344,6 +3439,18 @@ code {
   color: #4ade80;
 }
 
+.integrated-op-unico-tag.is-rmr {
+  background: rgba(139, 69, 19, 0.14);
+  border-color: rgba(139, 69, 19, 0.42);
+  color: #7c3a10;
+}
+
+[data-theme='dark'] .integrated-op-unico-tag.is-rmr {
+  background: rgba(180, 105, 50, 0.22);
+  border-color: rgba(205, 138, 82, 0.48);
+  color: #e0a46e;
+}
+
 .drawer-badges-row {
   display: flex;
   flex-wrap: wrap;
@@ -3371,6 +3478,18 @@ code {
   color: #4ade80;
 }
 
+.station-unico-badge.station-rmr-badge {
+  background: rgba(139, 69, 19, 0.12);
+  border-color: rgba(139, 69, 19, 0.38);
+  color: #7c3a10;
+}
+
+[data-theme='dark'] .station-unico-badge.station-rmr-badge {
+  background: rgba(180, 105, 50, 0.2);
+  border-color: rgba(205, 138, 82, 0.46);
+  color: #e0a46e;
+}
+
 .station-unico-card {
   display: flex;
   flex-direction: column;
@@ -3384,6 +3503,16 @@ code {
 [data-theme='dark'] .station-unico-card {
   background: rgba(34, 197, 94, 0.1);
   border-color: rgba(74, 222, 128, 0.36);
+}
+
+.station-unico-card.station-rmr-card {
+  background: rgba(139, 69, 19, 0.07);
+  border-color: rgba(139, 69, 19, 0.34);
+}
+
+[data-theme='dark'] .station-unico-card.station-rmr-card {
+  background: rgba(180, 105, 50, 0.12);
+  border-color: rgba(205, 138, 82, 0.38);
 }
 
 .station-unico-head {
@@ -3406,6 +3535,16 @@ code {
 
 [data-theme='dark'] .station-unico-title {
   color: #4ade80;
+}
+
+.station-unico-title.station-rmr-title,
+.station-rmr-card .station-unico-title {
+  color: #7c3a10;
+}
+
+[data-theme='dark'] .station-unico-title.station-rmr-title,
+[data-theme='dark'] .station-rmr-card .station-unico-title {
+  color: #e0a46e;
 }
 
 .station-unico-fase-pill {
@@ -3454,6 +3593,20 @@ code {
   background: rgba(34, 197, 94, 0.2);
   border-color: rgba(74, 222, 128, 0.42);
   color: #86efac;
+}
+
+.station-unico-band-chip.station-rmr-band-chip,
+.station-rmr-card .station-unico-band-chip {
+  background: rgba(139, 69, 19, 0.14);
+  border-color: rgba(139, 69, 19, 0.34);
+  color: #7c3a10;
+}
+
+[data-theme='dark'] .station-unico-band-chip.station-rmr-band-chip,
+[data-theme='dark'] .station-rmr-card .station-unico-band-chip {
+  background: rgba(180, 105, 50, 0.22);
+  border-color: rgba(205, 138, 82, 0.44);
+  color: #f0c293;
 }
 
 .station-unico-entries {
@@ -3505,6 +3658,16 @@ code {
 
 [data-theme='dark'] .station-unico-entry-dist {
   color: #4ade80;
+}
+
+.station-unico-entry-dist.station-rmr-entry-dist,
+.station-rmr-card .station-unico-entry-dist {
+  color: #7c3a10;
+}
+
+[data-theme='dark'] .station-unico-entry-dist.station-rmr-entry-dist,
+[data-theme='dark'] .station-rmr-card .station-unico-entry-dist {
+  color: #e0a46e;
 }
 
 .merged-gids-wrap {
@@ -5190,6 +5353,15 @@ code {
     .unico-filter-count-number {
       font-size: 8.8px;
     }
+
+    .unico-filter-count-badge.rmr-filter-count-badge {
+      gap: 4px;
+      font-size: 8.2px;
+    }
+
+    .rmr-filter-count-number {
+      font-size: 8.6px;
+    }
   }
 
   @media (max-width: 368px) {
@@ -5217,7 +5389,7 @@ code {
 
     .bands-exclude-actions-row {
       margin-top: 4px;
-      gap: 4px;
+      gap: 3px;
     }
 
     .bands-exclusive-row.bands-exclusive-compact {
@@ -5227,23 +5399,23 @@ code {
     }
 
     .bands-exclusive-row.bands-exclude-row {
-      min-width: 72px;
-      padding: 0 8px;
+      min-width: 64px;
+      padding: 0 6px;
     }
 
     .bands-exclusive-row.novedades-filter-row {
-      padding: 0 3px 0 6px;
-      gap: 4px;
+      padding: 0 3px 0 5px;
+      gap: 3px;
     }
 
     .novedades-filter-toggle-label {
       min-height: 30px;
-      gap: 4px;
+      gap: 3px;
     }
 
     .novedades-calendar-trigger-btn {
-      width: 22px;
-      height: 22px;
+      width: 21px;
+      height: 21px;
     }
 
     .bands-exclusive-row.bands-exclusive-compact .bands-exclusive-checkbox {
@@ -5261,6 +5433,22 @@ code {
       gap: 3px;
     }
 
+    .bands-exclusive-row.unico-filter-compact.rmr-filter-row {
+      padding: 2px 3px;
+      gap: 3px;
+    }
+
+    .bands-exclusive-row.unico-filter-compact.rmr-filter-row .rmr-filter-compact-title {
+      font-size: 8.8px;
+      line-height: 1.06;
+      white-space: normal;
+    }
+
+    .rmr-filter-prtr-icon {
+      width: 13px;
+      height: 11px;
+    }
+
     .unico-filter-eu-flag {
       width: 13.5px;
       height: 9px;
@@ -5273,6 +5461,15 @@ code {
 
     .unico-filter-count-number {
       font-size: 7.9px;
+    }
+
+    .unico-filter-count-badge.rmr-filter-count-badge {
+      gap: 3.5px;
+      font-size: 7.4px;
+    }
+
+    .rmr-filter-count-number {
+      font-size: 7.8px;
     }
 
     .filter-reset-btn,
@@ -5964,7 +6161,7 @@ html[data-view-mode='desktop'] .bands-actions-buttons {
 
 html[data-view-mode='desktop'] .bands-exclude-actions-row {
   margin-top: 6px;
-  gap: 6px;
+  gap: 4px;
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclusive-compact {
@@ -5975,17 +6172,17 @@ html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclusive-compact {
 
 html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclude-row {
   min-width: 80px;
-  padding: 0 11px;
+  padding: 0 8px;
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.novedades-filter-row {
-  padding: 0 4px 0 8px;
-  gap: 6px;
+  padding: 0 4px 0 6px;
+  gap: 4px;
 }
 
 html[data-view-mode='desktop'] .novedades-filter-toggle-label {
   min-height: 32px;
-  gap: 5px;
+  gap: 4px;
 }
 
 html[data-view-mode='desktop'] .novedades-calendar-trigger-btn {
@@ -6008,6 +6205,22 @@ html[data-view-mode='desktop'] .bands-exclusive-row.unico-filter-compact {
   gap: 4px;
 }
 
+html[data-view-mode='desktop'] .bands-exclusive-row.unico-filter-compact.rmr-filter-row {
+  padding: 2px 4px;
+  gap: 4px;
+}
+
+html[data-view-mode='desktop'] .bands-exclusive-row.unico-filter-compact.rmr-filter-row .rmr-filter-compact-title {
+  font-size: 9.8px;
+  line-height: 1.08;
+  white-space: normal;
+}
+
+html[data-view-mode='desktop'] .rmr-filter-prtr-icon {
+  width: 15px;
+  height: 13px;
+}
+
 html[data-view-mode='desktop'] .unico-filter-eu-flag {
   width: 15px;
   height: 10px;
@@ -6019,6 +6232,15 @@ html[data-view-mode='desktop'] .unico-filter-count-badge {
 }
 
 html[data-view-mode='desktop'] .unico-filter-count-number {
+  font-size: 9.2px;
+}
+
+html[data-view-mode='desktop'] .unico-filter-count-badge.rmr-filter-count-badge {
+  gap: 4.5px;
+  font-size: 8.8px;
+}
+
+html[data-view-mode='desktop'] .rmr-filter-count-number {
   font-size: 9.2px;
 }
 

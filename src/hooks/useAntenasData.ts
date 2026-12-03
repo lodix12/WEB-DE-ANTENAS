@@ -3262,6 +3262,17 @@ export interface MapFilterFacetCountsInput extends AntenasFilterInput {
    * carga el catálogo UNICO 5G), no se aplica el recorte UNICO todavía.
    */
   unicoDeclaredIds?: ReadonlySet<string> | ReadonlyMap<string, unknown> | null;
+  onlyRedesMuyRuralesDeclared?: boolean;
+  /**
+   * Conjunto/Mapa de IDs de antenas declaradas 5G Redes Muy Rurales.
+   * Si `onlyRedesMuyRuralesDeclared` es `true` y este parámetro está definido, solo se contabilizan
+   * antenas cuyo `id` exista en `redesMuyRuralesDeclaredIds` (o en la unión OR con `unicoDeclaredIds`
+   * cuando ambos filtros de subvención están activos simultáneamente).
+   */
+  redesMuyRuralesDeclaredIds?:
+    | ReadonlySet<string>
+    | ReadonlyMap<string, unknown>
+    | null;
 }
 
 export interface MapFilterFacetCounts {
@@ -3277,10 +3288,10 @@ export interface MapFilterFacetCounts {
 
 /**
  * Calcula en un único barrido los contadores dinámicos (facetados) del panel de filtros del mapa:
- * - Cada operadora muestra cuántas antenas tiene cumpliendo búsqueda, territorio, bandas, UNICO 5G y novedades.
- * - Cada banda RF muestra cuántas antenas la tienen cumpliendo búsqueda, territorio, operadoras, UNICO 5G y novedades
+ * - Cada operadora muestra cuántas antenas tiene cumpliendo búsqueda, territorio, bandas, subvenciones 5G y novedades.
+ * - Cada banda RF muestra cuántas antenas la tienen cumpliendo búsqueda, territorio, operadoras, subvenciones 5G y novedades
  *   (con `N28` incluyendo también `N28+`; con `onlyNovedades` activo se evalúa a nivel de banda nueva en el rango).
- * - Cada comunidad autónoma y provincia muestra cuántas antenas cumplen búsqueda, operadoras, bandas, UNICO 5G y novedades.
+ * - Cada comunidad autónoma y provincia muestra cuántas antenas cumplen búsqueda, operadoras, bandas, subvenciones 5G y novedades.
  */
 export function computeMapFilterFacetCounts({
   derived,
@@ -3300,6 +3311,8 @@ export function computeMapFilterFacetCounts({
   showCarteles5g = true,
   onlyUnicoDeclared = false,
   unicoDeclaredIds,
+  onlyRedesMuyRuralesDeclared = false,
+  redesMuyRuralesDeclaredIds,
 }: MapFilterFacetCountsInput): MapFilterFacetCounts {
   const emptyOperatorCounts: Record<OperatorKey, number> = {
     movistar: 0,
@@ -3345,6 +3358,11 @@ export function computeMapFilterFacetCounts({
     onlyUnicoDeclared &&
     unicoDeclaredIds !== undefined &&
     unicoDeclaredIds !== null;
+  const applyRmrFilter =
+    onlyRedesMuyRuralesDeclared &&
+    redesMuyRuralesDeclaredIds !== undefined &&
+    redesMuyRuralesDeclaredIds !== null;
+  const applySubsidyFilter = applyUnicoFilter || applyRmrFilter;
   const applyNovedadesFilter =
     onlyNovedades &&
     novedadesMatchedIds !== undefined &&
@@ -3363,7 +3381,7 @@ export function computeMapFilterFacetCounts({
       selectedMunicipality ||
       selectedBandsMask !== 0 ||
       matchers.length > 0 ||
-      applyUnicoFilter ||
+      applySubsidyFilter ||
       applyNovedadesFilter ||
       applyCarteles5gFilter,
   );
@@ -3373,7 +3391,7 @@ export function computeMapFilterFacetCounts({
       selectedProvince ||
       selectedMunicipality ||
       matchers.length > 0 ||
-      applyUnicoFilter ||
+      applySubsidyFilter ||
       applyNovedadesFilter ||
       applyCarteles5gFilter,
   );
@@ -3382,7 +3400,7 @@ export function computeMapFilterFacetCounts({
       selectedMunicipality ||
       selectedBandsMask !== 0 ||
       matchers.length > 0 ||
-      applyUnicoFilter ||
+      applySubsidyFilter ||
       applyNovedadesFilter ||
       applyCarteles5gFilter,
   );
@@ -3466,7 +3484,12 @@ export function computeMapFilterFacetCounts({
       }
     }
     if (applyNovedadesFilter && !novedadesMatchedIds.has(ant.id)) continue;
-    if (applyUnicoFilter && !unicoDeclaredIds.has(ant.id)) continue;
+    if (applySubsidyFilter) {
+      const matchesSubsidy =
+        (applyUnicoFilter && unicoDeclaredIds.has(ant.id)) ||
+        (applyRmrFilter && redesMuyRuralesDeclaredIds.has(ant.id));
+      if (!matchesSubsidy) continue;
+    }
     if (selectedMunicipality && ant.mun !== selectedMunicipality) continue;
 
     if (searchIndex !== null) {
@@ -3591,6 +3614,8 @@ export function useMapFilterFacetCounts({
   showCarteles5g = true,
   onlyUnicoDeclared = false,
   unicoDeclaredIds,
+  onlyRedesMuyRuralesDeclared = false,
+  redesMuyRuralesDeclaredIds,
 }: MapFilterFacetCountsInput): MapFilterFacetCounts {
   return useMemo(
     () =>
@@ -3612,6 +3637,8 @@ export function useMapFilterFacetCounts({
         showCarteles5g,
         onlyUnicoDeclared,
         unicoDeclaredIds,
+        onlyRedesMuyRuralesDeclared,
+        redesMuyRuralesDeclaredIds,
       }),
     [
       derived,
@@ -3631,6 +3658,8 @@ export function useMapFilterFacetCounts({
       showCarteles5g,
       onlyUnicoDeclared,
       unicoDeclaredIds,
+      onlyRedesMuyRuralesDeclared,
+      redesMuyRuralesDeclaredIds,
     ],
   );
 }

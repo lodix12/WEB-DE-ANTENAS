@@ -23,6 +23,7 @@ const DATASET_QUERY_KEYS_BY_CACHE_KEY: Readonly<
   novedades: ['novedades-dataset'],
   eliminaciones: ['eliminaciones-dataset'],
   unico5g: ['unico-5g-dataset'],
+  redesMuyRurales5g: ['redes-muy-rurales-5g-dataset'],
 };
 
 const DATASET_CACHE_KEYS: readonly DatasetCacheKey[] = [
@@ -30,6 +31,7 @@ const DATASET_CACHE_KEYS: readonly DatasetCacheKey[] = [
   'novedades',
   'eliminaciones',
   'unico5g',
+  'redesMuyRurales5g',
 ];
 
 type OfflineStaleFallbackTarget = DatasetCacheKey | 'all';
@@ -98,6 +100,10 @@ export interface DatasetMetaPayload {
     total: number;
     declaredUpdatedAt: string | null;
   };
+  redesMuyRurales5g?: {
+    total: number;
+    declaredUpdatedAt: string | null;
+  };
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -161,6 +167,27 @@ export function parseDatasetMetaJson(raw: unknown): DatasetMetaPayload {
     );
   }
 
+  let parsedRedesMuyRurales5g:
+    | { total: number; declaredUpdatedAt: string | null }
+    | undefined;
+  if (raw.redesMuyRurales5g !== undefined) {
+    const rmr = raw.redesMuyRurales5g;
+    if (
+      !isPlainRecord(rmr) ||
+      !isNonNegativeFiniteInteger(rmr.total) ||
+      (rmr.declaredUpdatedAt !== null &&
+        typeof rmr.declaredUpdatedAt !== 'string')
+    ) {
+      throw new Error(
+        'Esquema inválido en data/meta.json: bloque redesMuyRurales5g mal formado.',
+      );
+    }
+    parsedRedesMuyRurales5g = {
+      total: rmr.total,
+      declaredUpdatedAt: rmr.declaredUpdatedAt,
+    };
+  }
+
   return {
     schemaVersion: 1,
     generatedAt: raw.generatedAt,
@@ -180,6 +207,9 @@ export function parseDatasetMetaJson(raw: unknown): DatasetMetaPayload {
       total: unico5g.total,
       declaredUpdatedAt: unico5g.declaredUpdatedAt,
     },
+    ...(parsedRedesMuyRurales5g !== undefined
+      ? { redesMuyRurales5g: parsedRedesMuyRurales5g }
+      : {}),
   };
 }
 

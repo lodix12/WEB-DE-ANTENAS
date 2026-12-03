@@ -7,16 +7,23 @@ import {
 } from '@tanstack/react-router';
 import { NotFoundView, RootLayout } from './components/ui/RootLayout';
 import type { CnmcRouteSearch } from './types/cnmc';
+import type { RedesMuyRuralesRouteSearch } from './types/redesMuyRurales5g';
 import type { UnicoRouteSearch } from './types/unico5g';
 import { validateCnmcSearch } from './utils/cnmcSearch';
 import {
   validateEliminacionesSearch,
   validateNovedadesSearch,
+  validateRedesMuyRurales5gSearch,
   validateUnico5gSearch,
   type NovedadesRouteSearch,
 } from './utils/routeSearchValidators';
 
-export type { CnmcRouteSearch, NovedadesRouteSearch, UnicoRouteSearch };
+export type {
+  CnmcRouteSearch,
+  NovedadesRouteSearch,
+  RedesMuyRuralesRouteSearch,
+  UnicoRouteSearch,
+};
 
 export interface MapaRouteSearch {
   gid?: string;
@@ -124,6 +131,16 @@ const unico5gRoute = createRoute({
   ),
 });
 
+const redesMuyRurales5gRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/5g-redes-muy-rurales',
+  validateSearch: validateRedesMuyRurales5gSearch,
+  component: lazyRouteComponent(
+    () => import('./views/RedesMuyRurales5gView'),
+    'RedesMuyRurales5gView',
+  ),
+});
+
 const cnmcRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/cnmc',
@@ -136,6 +153,7 @@ const routeTree = rootRoute.addChildren([
   novedadesRoute,
   eliminacionesRoute,
   unico5gRoute,
+  redesMuyRurales5gRoute,
   cnmcRoute,
 ]);
 

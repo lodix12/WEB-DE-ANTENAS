@@ -100,6 +100,8 @@ export interface WorkspaceContextValue {
   setCarteles5gMode: (mode: Carteles5gMode) => void;
   onlyUnicoDeclared: boolean;
   setOnlyUnicoDeclared: (only: boolean) => void;
+  onlyRedesMuyRuralesDeclared: boolean;
+  setOnlyRedesMuyRuralesDeclared: (only: boolean) => void;
   activeOperators: OperatorKey[];
   toggleOperator: (op: OperatorKey) => void;
   selectAllOperators: () => void;
@@ -145,6 +147,14 @@ export interface WorkspaceContextValue {
   /* Capa de coordenadas oficiales exactas de proyectos UNICO 5G (9.291 ubicaciones) */
   showUnicoProjects: boolean;
   toggleShowUnicoProjects: () => void;
+
+  /* Resaltado visual de antenas seleccionadas como declaración 5G Redes Muy Rurales */
+  highlightRedesMuyRuralesDeclared: boolean;
+  toggleHighlightRedesMuyRuralesDeclared: () => void;
+
+  /* Capa de coordenadas oficiales exactas de proyectos 5G Redes Muy Rurales */
+  showRedesMuyRuralesProjects: boolean;
+  toggleShowRedesMuyRuralesProjects: () => void;
 
   /* Menú deslizable de secciones y apariencia */
   sectionsMenuOpen: boolean;

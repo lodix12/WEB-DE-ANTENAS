@@ -44,6 +44,7 @@ import {
   type NovedadesDateRange,
 } from '../../utils/novedadesMapFilter';
 import { NovedadesDateRangePopover } from './NovedadesDateRangePopover';
+import { PrtrIcon } from '../map/MapLayerIcons';
 
 const EMPTY_NOVEDADES_DATES: ReadonlySet<string> = new Set<string>();
 
@@ -103,6 +104,15 @@ export interface FilterPanelProps {
   unicoDeclaredCount?: number;
   unicoStatus?: 'idle' | 'ready' | 'loading' | 'error';
   highlightUnicoDeclared?: boolean;
+  onlyRedesMuyRuralesDeclared?: boolean;
+  onOnlyRedesMuyRuralesDeclaredChange?: (only: boolean) => void;
+  rmrDeclaredCount?: number;
+  rmrStatus?: 'idle' | 'ready' | 'loading' | 'error';
+  highlightRmrDeclared?: boolean;
+  redesMuyRuralesDeclaredIds?:
+    | ReadonlySet<string>
+    | ReadonlyMap<string, unknown>
+    | null;
   activeOperators: OperatorKey[];
   onToggleOperator: (op: OperatorKey) => void;
   onSelectAllOperators: () => void;
@@ -153,6 +163,11 @@ export function FilterPanel({
   onOnlyUnicoDeclaredChange,
   unicoDeclaredCount = 0,
   unicoStatus = 'ready',
+  onlyRedesMuyRuralesDeclared = false,
+  onOnlyRedesMuyRuralesDeclaredChange,
+  rmrDeclaredCount = 0,
+  rmrStatus = 'ready',
+  redesMuyRuralesDeclaredIds,
   activeOperators,
   onToggleOperator,
   onSelectAllOperators,
@@ -480,6 +495,8 @@ export function FilterPanel({
             novedadesMatchedIds,
             novedadBandMaskById,
             carteles5gMode,
+            onlyRedesMuyRuralesDeclared,
+            redesMuyRuralesDeclaredIds,
           }),
     [
       facetCounts,
@@ -495,6 +512,8 @@ export function FilterPanel({
       novedadesMatchedIds,
       novedadBandMaskById,
       carteles5gMode,
+      onlyRedesMuyRuralesDeclared,
+      redesMuyRuralesDeclaredIds,
     ],
   );
   const resolvedFacetCounts = facetCounts ?? fallbackFacetCounts;
@@ -663,6 +682,69 @@ export function FilterPanel({
             ) : (
               <strong className="unico-filter-count-number mono">
                 {unicoCountDisplay}
+              </strong>
+            )}
+          </span>
+        )}
+      </span>
+    </label>
+  ) : null;
+
+  const isRmrDisabled = rmrStatus === 'loading' || rmrStatus === 'error';
+
+  const rmrCountDisplay =
+    rmrStatus === 'loading'
+      ? '…'
+      : rmrStatus === 'error'
+        ? '—'
+        : formatUnicoInt(rmrDeclaredCount);
+
+  const rmrFilterTitle =
+    rmrStatus === 'loading'
+      ? 'Sincronizando declaraciones 5G Redes Muy Rurales…'
+      : rmrStatus === 'error'
+        ? 'No se pudo cargar el catálogo 5G Redes Muy Rurales'
+        : rmrStatus === 'idle'
+          ? 'Activar y cargar filtro de antenas declaradas 5G Redes Muy Rurales'
+          : onlyRedesMuyRuralesDeclared
+            ? `Mostrando solo antenas declaradas 5G Redes Muy Rurales (${formatUnicoInt(rmrDeclaredCount)})`
+            : `Filtrar solo antenas declaradas 5G Redes Muy Rurales (${formatUnicoInt(rmrDeclaredCount)} actuales)`;
+
+  const rmrDeclaredControl = onOnlyRedesMuyRuralesDeclaredChange ? (
+    <label
+      htmlFor="filter-rmr-declared-checkbox"
+      className={`bands-exclusive-row bands-exclusive-compact unico-filter-row unico-filter-compact rmr-filter-row${onlyRedesMuyRuralesDeclared ? ' is-active' : ''}${isRmrDisabled ? ' is-disabled' : ''}`}
+      title={rmrFilterTitle}
+    >
+      <input
+        id="filter-rmr-declared-checkbox"
+        type="checkbox"
+        className="bands-exclusive-checkbox unico-filter-checkbox rmr-filter-checkbox"
+        checked={onlyRedesMuyRuralesDeclared}
+        disabled={isRmrDisabled}
+        onChange={(e) => onOnlyRedesMuyRuralesDeclaredChange(e.target.checked)}
+      />
+      <span className="unico-filter-compact-copy rmr-filter-compact-copy">
+        <span className="unico-filter-compact-head rmr-filter-compact-head">
+          <span className="bands-exclusive-title unico-filter-compact-title rmr-filter-compact-title">
+            5G Redes Muy Rurales
+          </span>
+          <PrtrIcon className="rmr-filter-prtr-icon" />
+        </span>
+        {rmrStatus !== 'idle' && (
+          <span className="unico-filter-count-badge rmr-filter-count-badge">
+            {rmrStatus === 'ready' ? (
+              <>
+                <strong className="unico-filter-count-number rmr-filter-count-number mono">
+                  {rmrCountDisplay}
+                </strong>{' '}
+                <span className="unico-filter-count-label">
+                  Proyectos declarados.
+                </span>
+              </>
+            ) : (
+              <strong className="unico-filter-count-number rmr-filter-count-number mono">
+                {rmrCountDisplay}
               </strong>
             )}
           </span>
@@ -1382,6 +1464,8 @@ export function FilterPanel({
                   )}
                 </button>
               </div>
+
+              {rmrDeclaredControl}
             </div>
           </section>
         )}
@@ -1390,6 +1474,7 @@ export function FilterPanel({
           <section className="panel-section">
             <div className="bands-actions-row bands-actions-fallback">
               {unicoDeclaredControl}
+              {rmrDeclaredControl}
               <div className="bands-actions-buttons">{panelActionButtons}</div>
             </div>
           </section>

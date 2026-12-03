@@ -28,6 +28,46 @@ export function EuFlagIcon({ className }: { className?: string }) {
   );
 }
 
+export const PRTR_STARS_PATH =
+  'M4.28,6.04L4.53,6.75L5.28,6.77L4.68,7.22L4.90,7.94L4.28,7.51L3.66,7.94L3.88,7.22L3.28,6.77L4.03,6.75Z ' +
+  'M1.79,9.84L2.10,10.73L3.05,10.75L2.29,11.32L2.57,12.23L1.79,11.69L1.01,12.23L1.29,11.32L0.53,10.75L1.48,10.73Z ' +
+  'M2.03,14.73L2.40,15.79L3.51,15.81L2.62,16.48L2.95,17.55L2.03,16.91L1.11,17.55L1.44,16.48L0.55,15.81L1.66,15.79Z ' +
+  'M6.00,19.27L6.42,20.49L7.71,20.51L6.68,21.29L7.06,22.53L6.00,21.79L4.94,22.53L5.32,21.29L4.29,20.51L5.58,20.49Z';
+
+/**
+ * Emblema vectorial del Plan de Recuperación, Transformación y Resiliencia (PRTR)
+ * sin texto inferior: monograma "T" roja, arco superior de la "R" en amarillo,
+ * pierna diagonal inferior derecha en rojo y arco de 4 estrellas amarillas de 5 puntas.
+ */
+export function PrtrIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 28 24"
+      width="18"
+      height="15"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {/* 4 estrellas amarillas en arco a la izquierda de la T */}
+      <path d={PRTR_STARS_PATH} fill="#EFC711" />
+      {/* Letra T roja */}
+      <path d="M5 0.2 H17.6 V4.6 H13.6 V23.6 H9 V4.6 H5 Z" fill="#BD1717" />
+      {/* Arco superior y travesaño central de la R en amarillo */}
+      <path
+        d="M18.4 0.2 H18.9 A8.1 8.2 0 0 1 18.9 16.6 H14.4 V12.2 H18.4 A3.7 3.8 0 0 0 18.4 4.6 Z"
+        fill="#EFC711"
+      />
+      {/* Pierna diagonal inferior derecha de la R en rojo */}
+      <path
+        d="M17.8 17.6 Q20.6 17.5 22.7 16.5 L27.4 23.6 H21.8 Z"
+        fill="#BD1717"
+      />
+    </svg>
+  );
+}
+
 /**
  * Icono vectorial de Cartel 5G (panel cuadrado marrón con soportes laterales,
  * rótulo "5G" morado siempre al derecho y 3 ondas doradas orientadas hacia fuera).

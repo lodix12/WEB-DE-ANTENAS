@@ -104,6 +104,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     DEFAULT_CARTELES_5G_MODE,
   );
   const [onlyUnicoDeclared, setOnlyUnicoDeclared] = useState<boolean>(false);
+  const [onlyRedesMuyRuralesDeclared, setOnlyRedesMuyRuralesDeclared] =
+    useState<boolean>(false);
   const [activeOperators, setActiveOperators] = useState<OperatorKey[]>(() => [
     ...OPERATOR_ORDER,
   ]);
@@ -128,6 +130,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [highlightUnicoDeclared, setHighlightUnicoDeclared] =
     useState<boolean>(true);
   const [showUnicoProjects, setShowUnicoProjects] = useState<boolean>(false);
+  const [
+    highlightRedesMuyRuralesDeclared,
+    setHighlightRedesMuyRuralesDeclared,
+  ] = useState<boolean>(true);
+  const [showRedesMuyRuralesProjects, setShowRedesMuyRuralesProjects] =
+    useState<boolean>(false);
   const [sectionsMenuOpen, setSectionsMenuOpen] = useState<boolean>(false);
 
   const viewMode: ViewMode = resolveEffectiveViewMode(
@@ -284,6 +292,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setNovedadesDateRange(null);
     setCarteles5gMode(DEFAULT_CARTELES_5G_MODE);
     setOnlyUnicoDeclared(false);
+    setOnlyRedesMuyRuralesDeclared(false);
     setActiveOperators([...OPERATOR_ORDER]);
   }, []);
 
@@ -298,6 +307,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     novedadesDateRange !== null ||
     carteles5gMode !== DEFAULT_CARTELES_5G_MODE ||
     onlyUnicoDeclared ||
+    onlyRedesMuyRuralesDeclared ||
     activeOperators.length !== OPERATOR_ORDER.length;
 
   const clearHighlightTimer = useCallback(() => {
@@ -495,6 +505,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setShowUnicoProjects((prev) => !prev);
   }, []);
 
+  const toggleHighlightRedesMuyRuralesDeclared = useCallback(() => {
+    setHighlightRedesMuyRuralesDeclared((prev) => !prev);
+  }, []);
+
+  const toggleShowRedesMuyRuralesProjects = useCallback(() => {
+    setShowRedesMuyRuralesProjects((prev) => !prev);
+  }, []);
+
   const focusAntennaOnMap = useCallback(
     (ant: AntennaRecord) => {
       setActiveOperators((prev) =>
@@ -564,6 +582,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setCarteles5gMode,
       onlyUnicoDeclared,
       setOnlyUnicoDeclared,
+      onlyRedesMuyRuralesDeclared,
+      setOnlyRedesMuyRuralesDeclared,
       activeOperators,
       toggleOperator,
       selectAllOperators,
@@ -590,6 +610,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleHighlightUnicoDeclared,
       showUnicoProjects,
       toggleShowUnicoProjects,
+      highlightRedesMuyRuralesDeclared,
+      toggleHighlightRedesMuyRuralesDeclared,
+      showRedesMuyRuralesProjects,
+      toggleShowRedesMuyRuralesProjects,
       sectionsMenuOpen,
       setSectionsMenuOpen,
       focusAntennaOnMap,
@@ -616,6 +640,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       novedadesDateRange,
       carteles5gMode,
       onlyUnicoDeclared,
+      onlyRedesMuyRuralesDeclared,
       activeOperators,
       toggleOperator,
       selectAllOperators,
@@ -640,6 +665,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleHighlightUnicoDeclared,
       showUnicoProjects,
       toggleShowUnicoProjects,
+      highlightRedesMuyRuralesDeclared,
+      toggleHighlightRedesMuyRuralesDeclared,
+      showRedesMuyRuralesProjects,
+      toggleShowRedesMuyRuralesProjects,
       sectionsMenuOpen,
       setSectionsMenuOpen,
       focusAntennaOnMap,

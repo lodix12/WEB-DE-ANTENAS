@@ -6,7 +6,8 @@ export type DatasetCacheKey =
   | 'antenas'
   | 'novedades'
   | 'eliminaciones'
-  | 'unico5g';
+  | 'unico5g'
+  | 'redesMuyRurales5g';
 
 export interface DatasetJsonImportOptions {
   expectedVersion?: string | null;
@@ -54,7 +55,7 @@ export function isDatasetCacheAvailable(): boolean {
 /**
  * Resuelve la clave de versión determinista para cada dataset gestionado en `meta.json`.
  * Para `eliminaciones` incluye `meta.antenas.updatedAt` para invalidar tras `--refresh-eliminaciones-census`.
- * Para `unico5g` devuelve `null` cuando `declaredUpdatedAt === null` (sin versión persistida fiable).
+ * Para `unico5g` y `redesMuyRurales5g` devuelve `null` cuando `declaredUpdatedAt === null` (sin versión persistida fiable).
  */
 export function resolveDatasetVersionFromMeta(
   meta: DatasetMetaPayload,
@@ -85,6 +86,18 @@ export function resolveDatasetVersionFromMeta(
       const declaredUpdatedAt = meta.unico5g.declaredUpdatedAt.trim();
       return declaredUpdatedAt.length > 0
         ? `${declaredUpdatedAt}|${meta.unico5g.total}`
+        : null;
+    }
+    case 'redesMuyRurales5g': {
+      if (
+        !meta.redesMuyRurales5g ||
+        meta.redesMuyRurales5g.declaredUpdatedAt === null
+      ) {
+        return null;
+      }
+      const declaredUpdatedAt = meta.redesMuyRurales5g.declaredUpdatedAt.trim();
+      return declaredUpdatedAt.length > 0
+        ? `${declaredUpdatedAt}|${meta.redesMuyRurales5g.total}`
         : null;
     }
   }

@@ -12,8 +12,10 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  TreeDeciduous,
   X,
 } from 'lucide-react';
+import { PrtrIcon } from '../map/MapLayerIcons';
 import {
   computeLatestScanRowsTotal,
   useDatasetMeta,
@@ -27,6 +29,7 @@ import type {
   NovedadesDataset,
   ScanStatusPayload,
 } from '../../types/antena';
+import type { RedesMuyRuralesDataset } from '../../types/redesMuyRurales5g';
 import type { UnicoDataset } from '../../types/unico5g';
 import {
   formatDateTimeEs,
@@ -38,6 +41,7 @@ const ANTENAS_DATASET_QUERY_KEY = ['antenas-dataset'] as const;
 const NOVEDADES_DATASET_QUERY_KEY = ['novedades-dataset'] as const;
 const ELIMINACIONES_DATASET_QUERY_KEY = ['eliminaciones-dataset'] as const;
 const UNICO_5G_DATASET_QUERY_KEY = ['unico-5g-dataset'] as const;
+const RMR_5G_DATASET_QUERY_KEY = ['redes-muy-rurales-5g-dataset'] as const;
 const SCAN_STATUS_QUERY_KEY = ['scan-status'] as const;
 
 export function AppHeader() {
@@ -53,6 +57,9 @@ export function AppHeader() {
   );
   const cachedUnico = usePassiveQueryData<UnicoDataset>(
     UNICO_5G_DATASET_QUERY_KEY,
+  );
+  const cachedRmr = usePassiveQueryData<RedesMuyRuralesDataset>(
+    RMR_5G_DATASET_QUERY_KEY,
   );
   const cachedScanStatus = usePassiveQueryData<ScanStatusPayload | null>(
     SCAN_STATUS_QUERY_KEY,
@@ -111,6 +118,8 @@ export function AppHeader() {
     ? computeLatestScanRowsTotal(cachedEliminaciones, 'eliminaciones')
     : (datasetMeta?.eliminaciones.latestScanCount ?? 0);
   const unicoCount = cachedUnico?.total ?? datasetMeta?.unico5g.total ?? 0;
+  const rmrCount =
+    cachedRmr?.total ?? datasetMeta?.redesMuyRurales5g?.total ?? 0;
   const relativeDate = antenasUpdatedAt
     ? formatRelativeDateEs(antenasUpdatedAt)
     : '';
@@ -276,6 +285,38 @@ export function AppHeader() {
                   </span>
                   <span className="sections-nav-sub">
                     Antenas subvencionadas · Fase 1 y Fase 2
+                  </span>
+                </span>
+              </Link>
+
+              <Link
+                to="/5g-redes-muy-rurales"
+                id="nav-tab-redes-muy-rurales"
+                className="sections-nav-item"
+                onClick={() => setSectionsMenuOpen(false)}
+              >
+                <span className="sections-nav-icon" aria-hidden="true">
+                  <TreeDeciduous size={17} />
+                </span>
+                <span className="sections-nav-copy">
+                  <span className="sections-nav-title-row">
+                    <span className="sections-nav-title-with-icon">
+                      <span className="sections-nav-title">
+                        5G Redes Muy Rurales
+                      </span>
+                      <PrtrIcon className="sections-nav-prtr-icon" />
+                    </span>
+                    {rmrCount > 0 && (
+                      <span
+                        className="nav-tab-badge mono"
+                        title={`${formatEsInt(rmrCount)} antenas subvencionadas en 5G Redes Muy Rurales`}
+                      >
+                        {formatEsInt(rmrCount)}
+                      </span>
+                    )}
+                  </span>
+                  <span className="sections-nav-sub">
+                    Antenas subvencionadas · Convocatoria definitiva
                   </span>
                 </span>
               </Link>

@@ -19,6 +19,7 @@ import {
   useMapFilterFacetCounts,
 } from '../hooks/useAntenasData';
 import { useNovedadesData } from '../hooks/useNovedadesData';
+import { useRedesMuyRurales5gData } from '../hooks/useRedesMuyRurales5gData';
 import { useUnico5gData } from '../hooks/useUnico5gData';
 import { useWorkspace } from '../hooks/useWorkspace';
 import type { AntennaRecord } from '../types/antena';
@@ -61,6 +62,8 @@ export function MapaView() {
     setCarteles5gMode,
     onlyUnicoDeclared,
     setOnlyUnicoDeclared,
+    onlyRedesMuyRuralesDeclared,
+    setOnlyRedesMuyRuralesDeclared,
     activeOperators,
     toggleOperator,
     selectAllOperators,
@@ -87,16 +90,27 @@ export function MapaView() {
     toggleHighlightUnicoDeclared,
     showUnicoProjects,
     toggleShowUnicoProjects,
+    highlightRedesMuyRuralesDeclared,
+    toggleHighlightRedesMuyRuralesDeclared,
+    showRedesMuyRuralesProjects,
+    toggleShowRedesMuyRuralesProjects,
     sectionsMenuOpen,
     setSectionsMenuOpen,
     isMobileView,
     focusAntennaOnMap,
   } = useWorkspace();
 
+  const rmrEnabled =
+    onlyRedesMuyRuralesDeclared ||
+    highlightRedesMuyRuralesDeclared ||
+    showRedesMuyRuralesProjects ||
+    selectedAntenna !== null;
+
   const unicoEnabled =
     onlyUnicoDeclared ||
     highlightUnicoDeclared ||
     showUnicoProjects ||
+    rmrEnabled ||
     selectedAntenna !== null;
 
   const {
@@ -106,6 +120,17 @@ export function MapaView() {
     isLoading: isUnicoLoading,
     isError: isUnicoError,
   } = useUnico5gData({ enabled: unicoEnabled });
+
+  const {
+    dataset: rmrDataset,
+    declaredMasks: rmrDeclaredMasks,
+    declaredRealAntennasById: rmrDeclaredRealAntennasById,
+    isLoading: isRmrLoading,
+    isError: isRmrError,
+  } = useRedesMuyRurales5gData({
+    enabled: rmrEnabled,
+    excludedUnicoById: declaredRealAntennasById,
+  });
 
   const searchParams = useSearch({ from: '/' });
   const appliedGidRef = useRef<string | null>(null);
@@ -202,6 +227,37 @@ export function MapaView() {
     ],
   );
 
+  const relaxSubsidyFiltersForAntenna = useCallback(
+    (antennaId: string) => {
+      if (!onlyUnicoDeclared && !onlyRedesMuyRuralesDeclared) return;
+      const matchesUnico =
+        onlyUnicoDeclared &&
+        (!unicoDataset || declaredRealAntennasById.has(antennaId));
+      const matchesRmr =
+        onlyRedesMuyRuralesDeclared &&
+        (!rmrDataset || rmrDeclaredRealAntennasById.has(antennaId));
+      if (matchesUnico || matchesRmr) {
+        return;
+      }
+      if (onlyUnicoDeclared) {
+        setOnlyUnicoDeclared(false);
+      }
+      if (onlyRedesMuyRuralesDeclared) {
+        setOnlyRedesMuyRuralesDeclared(false);
+      }
+    },
+    [
+      onlyUnicoDeclared,
+      onlyRedesMuyRuralesDeclared,
+      unicoDataset,
+      declaredRealAntennasById,
+      rmrDataset,
+      rmrDeclaredRealAntennasById,
+      setOnlyUnicoDeclared,
+      setOnlyRedesMuyRuralesDeclared,
+    ],
+  );
+
   useEffect(() => {
     document.title =
       'Redes Moviles España · Mapa Interactivo de Antenas de Redes Móviles';
@@ -285,13 +341,7 @@ export function MapaView() {
         setExclusiveBands(false);
         setExcludeBands(false);
       }
-      if (
-        onlyUnicoDeclared &&
-        unicoDataset &&
-        !declaredRealAntennasById.has(found.id)
-      ) {
-        setOnlyUnicoDeclared(false);
-      }
+      relaxSubsidyFiltersForAntenna(found.id);
       if (searchQuery.trim().length > 0) {
         setSearchQuery('');
       }
@@ -316,16 +366,13 @@ export function MapaView() {
     setOnlyNovedades,
     carteles5gMode,
     setCarteles5gMode,
-    onlyUnicoDeclared,
-    unicoDataset,
-    declaredRealAntennasById,
+    relaxSubsidyFiltersForAntenna,
     searchQuery,
     setSelectedComunidad,
     setSelectedProvince,
     clearBands,
     setExclusiveBands,
     setExcludeBands,
-    setOnlyUnicoDeclared,
     setSearchQuery,
     focusAntennaOnMap,
     triggerFlyTo,
@@ -363,53 +410,94 @@ export function MapaView() {
     !isUnicoError &&
     declaredRealAntennasById.size === 0;
 
-  const { filteredAntenas, unicoDeclaredInBaseCount } = useMemo(() => {
-    if (!unicoDataset && isUnicoAwaitingData) {
-      return {
-        filteredAntenas: baseFilteredAntenas,
-        unicoDeclaredInBaseCount: 0,
-      };
-    }
+  const isRmrPendingLoad = rmrEnabled && !rmrDataset && !isRmrError;
+  const isRmrAwaitingData = isRmrLoading || isRmrPendingLoad;
 
-    if (declaredRealAntennasById.size === 0) {
-      return {
-        filteredAntenas: onlyUnicoDeclared ? [] : baseFilteredAntenas,
-        unicoDeclaredInBaseCount: 0,
-      };
-    }
+  const rmrStatus: 'idle' | 'ready' | 'loading' | 'error' = isRmrError
+    ? 'error'
+    : !rmrDataset && isRmrAwaitingData
+      ? 'loading'
+      : rmrDataset
+        ? 'ready'
+        : 'idle';
 
-    let declaredCount = 0;
-    if (!onlyUnicoDeclared) {
-      for (let i = 0; i < baseFilteredAntenas.length; i++) {
-        if (declaredRealAntennasById.has(baseFilteredAntenas[i].id)) {
-          declaredCount += 1;
+  const isRmrDeclaredPending =
+    !rmrDataset &&
+    isRmrAwaitingData &&
+    !isRmrError &&
+    rmrDeclaredRealAntennasById.size === 0;
+
+  const canCountUnico = Boolean(unicoDataset) || !isUnicoAwaitingData;
+  const canCountRmr = Boolean(rmrDataset) || !isRmrAwaitingData;
+  const applyUnicoFilter = onlyUnicoDeclared && canCountUnico;
+  const applyRmrFilter = onlyRedesMuyRuralesDeclared && canCountRmr;
+  const applySubsidyFilter = applyUnicoFilter || applyRmrFilter;
+
+  const {
+    filteredAntenas,
+    unicoDeclaredInBaseCount,
+    rmrDeclaredInBaseCount,
+  } = useMemo(() => {
+    const checkUnico = canCountUnico && declaredRealAntennasById.size > 0;
+    const checkRmr = canCountRmr && rmrDeclaredRealAntennasById.size > 0;
+
+    let unicoCount = 0;
+    let rmrCount = 0;
+
+    if (!applySubsidyFilter) {
+      if (checkUnico || checkRmr) {
+        for (let i = 0; i < baseFilteredAntenas.length; i++) {
+          const antId = baseFilteredAntenas[i].id;
+          if (checkUnico && declaredRealAntennasById.has(antId)) {
+            unicoCount += 1;
+          }
+          if (checkRmr && rmrDeclaredRealAntennasById.has(antId)) {
+            rmrCount += 1;
+          }
         }
       }
       return {
         filteredAntenas: baseFilteredAntenas,
-        unicoDeclaredInBaseCount: declaredCount,
+        unicoDeclaredInBaseCount: unicoCount,
+        rmrDeclaredInBaseCount: rmrCount,
       };
     }
 
-    const onlyDeclared = baseFilteredAntenas.filter((ant) =>
-      declaredRealAntennasById.has(ant.id),
-    );
+    const matched: AntennaRecord[] = [];
+    for (let i = 0; i < baseFilteredAntenas.length; i++) {
+      const ant = baseFilteredAntenas[i];
+      const isUnico = checkUnico && declaredRealAntennasById.has(ant.id);
+      const isRmr = checkRmr && rmrDeclaredRealAntennasById.has(ant.id);
+      if (isUnico) unicoCount += 1;
+      if (isRmr) rmrCount += 1;
+      if ((applyUnicoFilter && isUnico) || (applyRmrFilter && isRmr)) {
+        matched.push(ant);
+      }
+    }
+
     return {
-      filteredAntenas: onlyDeclared,
-      unicoDeclaredInBaseCount: onlyDeclared.length,
+      filteredAntenas: matched,
+      unicoDeclaredInBaseCount: unicoCount,
+      rmrDeclaredInBaseCount: rmrCount,
     };
   }, [
+    applyRmrFilter,
+    applySubsidyFilter,
+    applyUnicoFilter,
     baseFilteredAntenas,
+    canCountRmr,
+    canCountUnico,
     declaredRealAntennasById,
-    isUnicoAwaitingData,
-    onlyUnicoDeclared,
-    unicoDataset,
+    rmrDeclaredRealAntennasById,
   ]);
 
-  const activeUnicoDeclaredIds =
-    onlyUnicoDeclared && (unicoDataset || !isUnicoAwaitingData)
-      ? declaredRealAntennasById
-      : undefined;
+  const activeUnicoDeclaredIds = applyUnicoFilter
+    ? declaredRealAntennasById
+    : undefined;
+
+  const activeRmrDeclaredIds = applyRmrFilter
+    ? rmrDeclaredRealAntennasById
+    : undefined;
 
   const facetCounts = useMapFilterFacetCounts({
     derived,
@@ -426,6 +514,8 @@ export function MapaView() {
     carteles5gMode,
     onlyUnicoDeclared,
     unicoDeclaredIds: activeUnicoDeclaredIds,
+    onlyRedesMuyRuralesDeclared,
+    redesMuyRuralesDeclaredIds: activeRmrDeclaredIds,
   });
 
   const handleLocateAntennaByCode = useCallback(
@@ -470,13 +560,7 @@ export function MapaView() {
           setExclusiveBands(false);
           setExcludeBands(false);
         }
-        if (
-          onlyUnicoDeclared &&
-          unicoDataset &&
-          !declaredRealAntennasById.has(antenna.id)
-        ) {
-          setOnlyUnicoDeclared(false);
-        }
+        relaxSubsidyFiltersForAntenna(antenna.id);
         if (searchQuery.trim().length > 0) {
           setSearchQuery('');
         }
@@ -504,10 +588,7 @@ export function MapaView() {
       clearBands,
       setExclusiveBands,
       setExcludeBands,
-      onlyUnicoDeclared,
-      unicoDataset,
-      declaredRealAntennasById,
-      setOnlyUnicoDeclared,
+      relaxSubsidyFiltersForAntenna,
       searchQuery,
       setSearchQuery,
       highlightAntennaTimed,
@@ -637,6 +718,12 @@ export function MapaView() {
         unicoDeclaredCount={unicoDeclaredInBaseCount}
         unicoStatus={unicoStatus}
         highlightUnicoDeclared={highlightUnicoDeclared}
+        onlyRedesMuyRuralesDeclared={onlyRedesMuyRuralesDeclared}
+        onOnlyRedesMuyRuralesDeclaredChange={setOnlyRedesMuyRuralesDeclared}
+        rmrDeclaredCount={rmrDeclaredInBaseCount}
+        rmrStatus={rmrStatus}
+        highlightRmrDeclared={highlightRedesMuyRuralesDeclared}
+        redesMuyRuralesDeclaredIds={activeRmrDeclaredIds}
         activeOperators={activeOperators}
         onToggleOperator={toggleOperator}
         onSelectAllOperators={selectAllOperators}
@@ -744,6 +831,7 @@ export function MapaView() {
             novedadBandMasksById={activeNovedadBandMaskById}
             colocatedSiteIndex={derived?.colocatedSiteIndex}
             isUnicoDeclaredPending={isUnicoDeclaredPending}
+            isRmrDeclaredPending={isRmrDeclaredPending}
             measurePoints={measurePoints}
             onMeasurePointsChange={(pts) => {
               setMeasurePoints(pts);
@@ -766,9 +854,25 @@ export function MapaView() {
             onFocusUnicoMatchedAntenna={(antennaId) => {
               const found = derived?.byId.get(antennaId);
               if (!found) return;
-              if (onlyUnicoDeclared && !declaredRealAntennasById.has(found.id)) {
-                setOnlyUnicoDeclared(false);
+              relaxSubsidyFiltersForAntenna(found.id);
+              if (onlyNovedades && !antennaMatchesActiveNovedades(found)) {
+                setOnlyNovedades(false);
               }
+              focusAntennaOnMap(found);
+            }}
+            rmrDeclaredById={rmrDeclaredRealAntennasById}
+            highlightRmrDeclared={highlightRedesMuyRuralesDeclared}
+            onToggleHighlightRmrDeclared={
+              toggleHighlightRedesMuyRuralesDeclared
+            }
+            rmrProjects={rmrDataset?.antenas}
+            rmrDeclaredMasks={rmrDeclaredMasks}
+            showRmrProjects={showRedesMuyRuralesProjects}
+            onToggleShowRmrProjects={toggleShowRedesMuyRuralesProjects}
+            onFocusRmrMatchedAntenna={(antennaId) => {
+              const found = derived?.byId.get(antennaId);
+              if (!found) return;
+              relaxSubsidyFiltersForAntenna(found.id);
               if (onlyNovedades && !antennaMatchesActiveNovedades(found)) {
                 setOnlyNovedades(false);
               }
@@ -782,11 +886,10 @@ export function MapaView() {
         antenna={liveSelectedAntenna}
         allAntenas={derived?.dataset.antenas ?? []}
         unicoDeclaredById={declaredRealAntennasById}
+        rmrDeclaredById={rmrDeclaredRealAntennasById}
         onClose={() => setSelectedAntenna(null)}
         onSelectAntenna={(ant) => {
-          if (onlyUnicoDeclared && !declaredRealAntennasById.has(ant.id)) {
-            setOnlyUnicoDeclared(false);
-          }
+          relaxSubsidyFiltersForAntenna(ant.id);
           if (onlyNovedades && !antennaMatchesActiveNovedades(ant)) {
             setOnlyNovedades(false);
           }

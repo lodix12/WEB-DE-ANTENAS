@@ -750,12 +750,13 @@ def resolve_real_station_unico_op(ant: dict[str, Any]) -> str | None:
     return None
 
 
-def match_unico_declared_antennas_masks(
+def match_unico_declared_antennas_detailed(
     unico_antenas: list[dict[str, Any]],
     real_antenas: list[dict[str, Any]],
-) -> list[int]:
+) -> tuple[list[int], dict[str, set[int]], dict[str, set[str]]]:
     """
-    Emparejamiento 1-a-1 por operadora entre coordenadas oficiales UNICO 5G y antenas reales:
+    Emparejamiento 1-a-1 por operadora entre coordenadas oficiales UNICO 5G y antenas reales,
+    devolviendo `(declared_masks, claimed_station_indices_by_op, claimed_antenna_ids_by_op)`:
     - Cada ubicación UNICO 5G solo puede coincidir con 1 antena real válida (con bandas requeridas
       `N28`, `N28+` o `N78`) de su misma operadora en <= 1.200 m.
     - Un "Cartel 5G" de Telefónica/Movistar (small cell exclusiva `N78 + B3` o `N78 + B7`) nunca
@@ -773,8 +774,10 @@ def match_unico_declared_antennas_masks(
     """
     n_unico = len(unico_antenas)
     result = [0] * n_unico
+    claimed_by_op: dict[str, set[int]] = {op_key: set() for op_key in OPERATOR_ORDER}
+    claimed_ids_by_op: dict[str, set[str]] = {op_key: set() for op_key in OPERATOR_ORDER}
     if n_unico == 0 or not real_antenas:
-        return result
+        return result, claimed_by_op, claimed_ids_by_op
 
     spatial_buckets: dict[str, dict[int, list[tuple[int, str, float, float, int, int]]]] = {
         op_key: {} for op_key in OPERATOR_ORDER
@@ -875,8 +878,6 @@ def match_unico_declared_antennas_masks(
             candidates_by_unico[i] = cands
             heapq.heappush(heap, (cands[0][0], cands[0][1], i, 0))
 
-    claimed_by_op: dict[str, set[int]] = {op_key: set() for op_key in OPERATOR_ORDER}
-    claimed_ids_by_op: dict[str, set[str]] = {op_key: set() for op_key in OPERATOR_ORDER}
     resolved = [False] * n_unico
 
     while heap:
@@ -911,7 +912,22 @@ def match_unico_declared_antennas_masks(
             claimed_ids_for_op.add(ant_id)
         result[u_idx] = declared_bits
 
-    return result
+    return result, claimed_by_op, claimed_ids_by_op
+
+
+def match_unico_declared_antennas_masks(
+    unico_antenas: list[dict[str, Any]],
+    real_antenas: list[dict[str, Any]],
+) -> list[int]:
+    """
+    Emparejamiento 1-a-1 por operadora entre coordenadas oficiales UNICO 5G y antenas reales.
+    Espejo bit a bit de `matchUnicoDeclaredAntennasMasks` en `src/hooks/useUnico5gData.ts`.
+    """
+    declared_masks, _, _ = match_unico_declared_antennas_detailed(
+        unico_antenas,
+        real_antenas,
+    )
+    return declared_masks
 
 
 def compute_declared_summary(
@@ -1193,6 +1209,22 @@ def update_dataset_meta_unico(
         "total": unico_total,
         "declaredUpdatedAt": declared_updated_at,
     }
+    has_existing_rmr = "redesMuyRurales5g" in existing
+    rmr_block: dict[str, Any] | None = None
+    if isinstance(existing.get("redesMuyRurales5g"), dict):
+        raw_rmr_decl = existing["redesMuyRurales5g"].get("declaredUpdatedAt")
+        rmr_block = {
+            "total": _safe_nonneg_int(existing["redesMuyRurales5g"].get("total"), 0),
+            "declaredUpdatedAt": (
+                raw_rmr_decl.strip()
+                if isinstance(raw_rmr_decl, str) and raw_rmr_decl.strip()
+                else None
+            ),
+        }
+    rmr_equal = (rmr_block is None and not has_existing_rmr) or (
+        rmr_block is not None
+        and _meta_blocks_strict_equal(existing.get("redesMuyRurales5g"), rmr_block)
+    )
 
     if isinstance(generated_at, str) and generated_at.strip():
         ts = generated_at.strip()
@@ -1205,6 +1237,7 @@ def update_dataset_meta_unico(
         and _meta_blocks_strict_equal(existing.get("novedades"), novedades_block)
         and _meta_blocks_strict_equal(existing.get("eliminaciones"), eliminaciones_block)
         and _meta_blocks_strict_equal(existing.get("unico5g"), unico_block)
+        and rmr_equal
     ):
         ts = existing["generatedAt"].strip()
     else:
@@ -1218,6 +1251,8 @@ def update_dataset_meta_unico(
         "eliminaciones": eliminaciones_block,
         "unico5g": unico_block,
     }
+    if rmr_block is not None:
+        payload["redesMuyRurales5g"] = rmr_block
     _write_compact_json_atomic(target, payload)
     return payload
 

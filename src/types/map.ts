@@ -3,6 +3,10 @@ import type {
   OpenFreeMapStyleOption,
 } from './antena';
 import type {
+  RedesMuyRuralesAntennaRecord,
+  RedesMuyRuralesDeclaredRealAntennaMatch,
+} from './redesMuyRurales5g';
+import type {
   UnicoAntennaRecord,
   UnicoDeclaredRealAntennaMatch,
 } from './unico5g';
@@ -210,6 +214,22 @@ export interface AntenasMapProps {
   onToggleShowUnicoProjects?: () => void;
   /** Enfocar y abrir ficha de una antena real emparejada desde una coordenada UNICO 5G (incluso si está filtrada o a <= 1.200 m) */
   onFocusUnicoMatchedAntenna?: (antennaId: string) => void;
+  /** Mapa O(1) de antenas reales seleccionadas como declaración del programa 5G Redes Muy Rurales */
+  rmrDeclaredById?: ReadonlyMap<string, RedesMuyRuralesDeclaredRealAntennaMatch>;
+  /** Si el resaltado visual en mapa de antenas seleccionadas como declaración 5G Redes Muy Rurales está activo (por defecto true) */
+  highlightRmrDeclared?: boolean;
+  /** Alternar el resaltado visual en mapa de antenas seleccionadas como declaración 5G Redes Muy Rurales */
+  onToggleHighlightRmrDeclared?: () => void;
+  /** Catálogo completo de coordenadas oficiales exactas de los proyectos 5G Redes Muy Rurales */
+  rmrProjects?: readonly RedesMuyRuralesAntennaRecord[];
+  /** Máscaras de bits 5G alineadas con `rmrProjects` para mostrar estado declarado/pendiente */
+  rmrDeclaredMasks?: Uint16Array | null;
+  /** Si está activa la capa de puntos con las coordenadas oficiales exactas de los proyectos 5G Redes Muy Rurales (por defecto false) */
+  showRmrProjects?: boolean;
+  /** Alternar la visibilidad de los puntos de coordenadas oficiales exactas de los proyectos 5G Redes Muy Rurales */
+  onToggleShowRmrProjects?: () => void;
+  /** Enfocar y abrir ficha de una antena real emparejada desde una coordenada 5G Redes Muy Rurales */
+  onFocusRmrMatchedAntenna?: (antennaId: string) => void;
   /** Antena resaltada en el mapa (temporal de 10 s tras búsqueda por código o permanente por pulsación prolongada) */
   highlightedAntenna?: HighlightedAntennaTarget | null;
   /** Activar o alternar el resaltado permanente de una antena al mantenerla pulsada */
@@ -227,4 +247,6 @@ export interface AntenasMapProps {
   colocatedSiteIndex?: ColocatedSiteIndex;
   /** Si `unico-5g.json` sigue cargando sin emparejamientos resueltos (coalescencia del primer `setData`) */
   isUnicoDeclaredPending?: boolean;
+  /** Si `redes-muy-rurales-5g.json` sigue cargando sin emparejamientos resueltos (coalescencia del primer `setData`) */
+  isRmrDeclaredPending?: boolean;
 }

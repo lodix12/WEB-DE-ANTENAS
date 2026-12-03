@@ -8,7 +8,7 @@ Comprueba los 6 grupos obligatorios de invariantes en < 2 s sobre 61.000+ estaci
 3. Cobertura geográfica (52/52 provincias INE canónicas, límites WGS84 de España).
 4. Coherencia `concesiones` <-> bandas/frecuencias + guardia anti-truncado (`<= max_empty_ratio`).
 5. Agregados internos exactos (`operators` y `provinces`).
-6. Coherencia cruzada multi-archivo (`meta.json`, `novedades.json`, `eliminaciones.json`, `unico-5g.json`).
+6. Coherencia cruzada multi-archivo (`meta.json`, `novedades.json`, `eliminaciones.json`, `unico-5g.json`, `redes-muy-rurales-5g.json`).
 """
 
 from __future__ import annotations
@@ -832,6 +832,41 @@ def validate_dataset_dir(
                     f"{len(u_masks) if isinstance(u_masks, list) else None!r} != total={u_total!r}"
                 )
 
+    rmr_path = root / "redes-muy-rurales-5g.json"
+    rmr_doc: dict[str, Any] | None = None
+    if rmr_path.exists():
+        metrics["filesChecked"].append("redes-muy-rurales-5g.json")
+        rmr_doc = _load_json_strict(rmr_path, errors, "redes-muy-rurales-5g.json")
+        if rmr_doc is not None:
+            r_antenas = rmr_doc.get("antenas")
+            r_total = rmr_doc.get("total")
+            if not isinstance(r_antenas, list):
+                errors.append(
+                    "Grupo 6: redes-muy-rurales-5g.json['antenas'] debe ser una lista"
+                )
+            elif not _is_strict_int(r_total) or r_total != len(r_antenas):
+                errors.append(
+                    f"Grupo 6: redes-muy-rurales-5g.json['total']={r_total!r} "
+                    f"!= len(antenas)={len(r_antenas)}"
+                )
+            r_decl_at = rmr_doc.get("declaredUpdatedAt")
+            if r_decl_at != antenas_updated_at:
+                errors.append(
+                    f"Grupo 6: redes-muy-rurales-5g.json['declaredUpdatedAt']={r_decl_at!r} "
+                    f"!= antenas.json['updatedAt']={antenas_updated_at!r}"
+                )
+            r_masks = rmr_doc.get("declaredMasks")
+            if (
+                not isinstance(r_masks, list)
+                or (isinstance(r_antenas, list) and len(r_masks) != len(r_antenas))
+                or (_is_strict_int(r_total) and len(r_masks) != r_total)
+            ):
+                errors.append(
+                    f"Grupo 6: len(redes-muy-rurales-5g.json['declaredMasks'])="
+                    f"{len(r_masks) if isinstance(r_masks, list) else None!r} "
+                    f"!= total={r_total!r}"
+                )
+
     meta_path = root / "meta.json"
     if meta_path.exists():
         metrics["filesChecked"].append("meta.json")
@@ -900,6 +935,20 @@ def validate_dataset_dir(
                     errors.append(
                         f"Grupo 6: meta.json['unico5g']={m_uni!r} no coincide con unico-5g.json "
                         f"(total={exp_u_total!r}, declaredUpdatedAt={exp_u_at!r})"
+                    )
+            if rmr_doc is not None:
+                m_rmr = meta_doc.get("redesMuyRurales5g")
+                exp_r_total = rmr_doc.get("total")
+                exp_r_at = rmr_doc.get("declaredUpdatedAt")
+                if (
+                    not isinstance(m_rmr, dict)
+                    or not _is_strict_int(m_rmr.get("total"))
+                    or m_rmr.get("total") != exp_r_total
+                    or m_rmr.get("declaredUpdatedAt") != exp_r_at
+                ):
+                    errors.append(
+                        f"Grupo 6: meta.json['redesMuyRurales5g']={m_rmr!r} no coincide con "
+                        f"redes-muy-rurales-5g.json (total={exp_r_total!r}, declaredUpdatedAt={exp_r_at!r})"
                     )
 
     if sample_errors and errors:

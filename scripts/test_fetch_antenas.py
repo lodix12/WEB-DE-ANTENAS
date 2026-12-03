@@ -8002,6 +8002,14 @@ class FetchAntenasUnitTests(unittest.TestCase):
                     block,
                     r"scripts/build_unico_5g\.py(?:[^\n]|\\\n)*--sync-antenas",
                 )
+                self.assertIn(
+                    "--redes-muy-rurales-output public/data/redes-muy-rurales-5g.json",
+                    block,
+                )
+                self.assertRegex(
+                    block,
+                    r"scripts/build_redes_muy_rurales_5g\.py(?:[^\n]|\\\n)*--sync-antenas",
+                )
                 self.assertRegex(
                     block,
                     r"scripts/fetch_antenas\.py(?:[^\n]|\\\n)*--build-meta(?:[^\n]|\\\n)*--meta-output public/data/meta\.json",
@@ -8009,11 +8017,19 @@ class FetchAntenasUnitTests(unittest.TestCase):
                 self.assertIn("--refresh-eliminaciones-census", block)
                 self.assertRegex(
                     block,
+                    r"git\s+checkout\s+--(?:[^\n]|\\\n)*public/data/redes-muy-rurales-5g\.json",
+                )
+                self.assertRegex(
+                    block,
                     r"git\s+checkout\s+--(?:[^\n]|\\\n)*public/data/meta\.json",
                 )
                 self.assertRegex(
                     block,
                     r"git\s+add\b(?:[^\n]|\\\n)*public/data/unico-5g\.json",
+                )
+                self.assertRegex(
+                    block,
+                    r"git\s+add\b(?:[^\n]|\\\n)*public/data/redes-muy-rurales-5g\.json",
                 )
                 self.assertRegex(
                     block,
@@ -8027,6 +8043,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
         novedades_path = data_dir / "novedades.json"
         eliminaciones_path = data_dir / "eliminaciones.json"
         unico_path = data_dir / "unico-5g.json"
+        rmr_path = data_dir / "redes-muy-rurales-5g.json"
         if not all(
             p.exists()
             for p in (meta_path, antenas_path, novedades_path, eliminaciones_path, unico_path)
@@ -8070,6 +8087,15 @@ class FetchAntenasUnitTests(unittest.TestCase):
                 "declaredUpdatedAt": unico.get("declaredUpdatedAt"),
             },
         )
+        if rmr_path.exists():
+            rmr = json.loads(rmr_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                meta.get("redesMuyRurales5g"),
+                {
+                    "total": rmr["total"],
+                    "declaredUpdatedAt": rmr.get("declaredUpdatedAt"),
+                },
+            )
 
         # Verificar que cada fila de eliminaciones.json tiene stillExistsInCensus exacto
         by_id, by_gid = fa._build_census_id_and_gid_sets(antenas)
@@ -8825,6 +8851,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
         for py_suite in (
             "scripts/test_fetch_antenas.py",
             "scripts/test_build_unico_5g.py",
+            "scripts/test_build_redes_muy_rurales_5g.py",
             "scripts/test_fetch_cnmc_anual.py",
             "scripts/test_validate_dataset.py",
         ):
