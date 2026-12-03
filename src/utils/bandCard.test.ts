@@ -1924,7 +1924,67 @@ describe('Resaltado verde menta (#BBF7D0) de bandas nuevas en carteles con filtr
       computeAntennaRfBandMask(dupA) | computeAntennaRfBandMask(dupB),
     );
   });
+
+  it('centra verticalmente la pastilla verde menta de forma simétrica por arriba y por debajo de la banda según actualBoundingBoxAscent/Descent', () => {
+    // 1) Métricas reales asimétricas típicas de Plus Jakarta Sans 21px en mayúsculas (ascent > descent)
+    const env = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    const realAscent = 10.2;
+    const realDescent = 4.8;
+    env.mockCtx.measureText = vi.fn((text: string) => ({
+      width: text.length * 12,
+      actualBoundingBoxAscent: realAscent,
+      actualBoundingBoxDescent: realDescent,
+    }));
+
+    const b7Mask = computeAntennaRfBandMask({ frecuencias: ['2620.00 - 2640.00'] });
+    renderBandCardSprite([
+      {
+        op: 'orange',
+        color: OPERATOR_META.orange.color,
+        text: 'N78 B7 B3',
+        novedadMask: b7Mask,
+      },
+    ]);
+
+    const greenFill = env.drawOrder.find(
+      (e): e is Extract<(typeof env.drawOrder)[number], { kind: 'fill' }> =>
+        e.kind === 'fill' && e.fillStyle === BAND_NOVEDAD_BG_COLOR,
+    );
+    expect(greenFill).toBeDefined();
+    expect(greenFill?.bounds).toBeDefined();
+    const row0Y = 4 + 8 + 13; // 25
+    const glyphTop = row0Y - realAscent; // 14.8
+    const glyphBottom = row0Y + realDescent; // 29.8
+    const topMargin = glyphTop - greenFill!.bounds!.minY;
+    const bottomMargin = greenFill!.bounds!.maxY - glyphBottom;
+
+    // Sobresale exactamente igual por arriba que por debajo (simetría óptica 4.5 px)
+    expect(topMargin).toBeCloseTo(bottomMargin, 5);
+    expect(topMargin).toBeCloseTo(4.5, 5);
+    // Sigue dentro de los límites de la tarjeta blanca (boxY = 4)
+    expect(greenFill!.bounds!.minY).toBeGreaterThan(4 + 1.5);
+
+    // 2) Fallback sin actualBoundingBoxAscent/Descent: también desplaza hacia arriba (minY=11, maxY=35 -> altura 24)
+    const envFallback = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    renderBandCardSprite([
+      {
+        op: 'orange',
+        color: OPERATOR_META.orange.color,
+        text: 'B7',
+        novedadMask: b7Mask,
+      },
+    ]);
+    const fallbackFill = envFallback.drawOrder.find(
+      (
+        e,
+      ): e is Extract<(typeof envFallback.drawOrder)[number], { kind: 'fill' }> =>
+        e.kind === 'fill' && e.fillStyle === BAND_NOVEDAD_BG_COLOR,
+    );
+    expect(fallbackFill?.bounds?.minY).toBe(11);
+    expect(fallbackFill?.bounds?.maxY).toBe(35);
+  });
 });
+
 
 
 

@@ -85,6 +85,10 @@ const FALLBACK_CHAR_WIDTH = 12.2;
 const HIGHLIGHT_PILL_PAD_X = 5;
 const HIGHLIGHT_PILL_HEIGHT = 22;
 const HIGHLIGHT_PILL_RADIUS = 5;
+const NOVEDAD_PILL_PAD_Y = 4.5;
+const NOVEDAD_PILL_MAX_HEIGHT = LINE_HEIGHT - 2;
+const NOVEDAD_FALLBACK_ASCENT = 9.5;
+const NOVEDAD_FALLBACK_DESCENT = 5.5;
 
 const DIRECT_BAND_CODE_RE =
   /^(N258|N78|B7\+|B7|B38|B1|B3|G9|B20|N28\+|N28)$/i;
@@ -840,6 +844,40 @@ function resolveTokenHighlightBgColor(
   return null;
 }
 
+function computeNovedadPillVerticalBounds(
+  ctx: CanvasRenderingContext2D,
+  token: string,
+  rowY: number,
+): { y: number; height: number } {
+  const metrics =
+    typeof ctx.measureText === 'function' ? ctx.measureText(token) : undefined;
+  const rawAscent = metrics?.actualBoundingBoxAscent;
+  const rawDescent = metrics?.actualBoundingBoxDescent;
+  const hasRealMetrics =
+    typeof rawAscent === 'number' &&
+    Number.isFinite(rawAscent) &&
+    typeof rawDescent === 'number' &&
+    Number.isFinite(rawDescent) &&
+    rawAscent + rawDescent > 0;
+
+  const ascent = hasRealMetrics ? rawAscent : NOVEDAD_FALLBACK_ASCENT;
+  const descent = hasRealMetrics ? rawDescent : NOVEDAD_FALLBACK_DESCENT;
+
+  const glyphHeight = ascent + descent;
+  const glyphCenterY = rowY - (ascent - descent) / 2;
+  const height = Math.min(
+    NOVEDAD_PILL_MAX_HEIGHT,
+    Math.max(
+      HIGHLIGHT_PILL_HEIGHT,
+      Math.ceil(glyphHeight + NOVEDAD_PILL_PAD_Y * 2),
+    ),
+  );
+  return {
+    y: glyphCenterY - height / 2,
+    height,
+  };
+}
+
 function measureTokenWidth(
   ctx: CanvasRenderingContext2D | null,
   token: string,
@@ -956,12 +994,19 @@ export function renderBandCardSprite(rows: readonly BandCardRow[]): ImageData {
     for (let t = 0; t < tokens.length; t++) {
       const pillBgColor = tokenPillBgColors[t];
       if (pillBgColor !== null) {
+        const pillVert =
+          pillBgColor === BAND_NOVEDAD_BG_COLOR
+            ? computeNovedadPillVerticalBounds(ctx, tokens[t], rowY)
+            : {
+                y: rowY - HIGHLIGHT_PILL_HEIGHT / 2,
+                height: HIGHLIGHT_PILL_HEIGHT,
+              };
         traceRoundedRectPath(
           ctx,
           cursorX,
-          rowY - HIGHLIGHT_PILL_HEIGHT / 2,
+          pillVert.y,
           tokenWidths[t],
-          HIGHLIGHT_PILL_HEIGHT,
+          pillVert.height,
           HIGHLIGHT_PILL_RADIUS,
         );
         ctx.fillStyle = pillBgColor;
