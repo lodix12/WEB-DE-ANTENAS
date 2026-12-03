@@ -7,8 +7,11 @@ from unittest import mock
 from scripts import build_unico_5g as bu
 from scripts import fetch_antenas as fa
 from scripts.build_unico_5g import (
+    BIT_B3,
+    BIT_B7,
     BIT_B7_PLUS,
     BIT_B20,
+    BIT_HAS_UNKNOWN_BAND,
     BIT_N28,
     BIT_N28_PLUS,
     BIT_N78,
@@ -18,10 +21,13 @@ from scripts.build_unico_5g import (
     apply_unico_declarations,
     build_unico_5g_dataset,
     compute_antenna_rf_band_mask,
+    compute_antenna_rf_band_mask_raw,
     compute_antenna_unico_5g_mask,
     compute_declared_summary,
     compute_unico_declarations_changed,
     haversine_distance_km,
+    is_cartel_5g_antenna,
+    is_cartel_5g_band_mask,
     match_unico_declared_antennas_masks,
     normalize_province_and_ccaa,
     normalize_unico_operator,
@@ -1132,6 +1138,153 @@ class TestBuildUnico5g(unittest.TestCase):
             self.assertTrue(
                 unico_declarations_need_update(missing_decl_at, v2_antenas_doc)
             )
+
+    def test_cartel_5g_excluded_from_unico_declarations(self) -> None:
+        # 1) Clasificación directa de máscara cruda e is_cartel_5g_antenna
+        cartel_b3_v2 = {
+            "id": "MV-CARTEL-B3",
+            "op": "movistar",
+            "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+            "lat": 40.5000,
+            "lon": -3.6000,
+            "concesiones": [
+                {"ref": "C-B3", "freq": "1825.00 - 1845.00"},
+                {"ref": "C-N78", "freq": "3600.00 - 3700.00"},
+            ],
+        }
+        cartel_b7_v1 = {
+            "id": "MV-CARTEL-B7",
+            "op": "movistar",
+            "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+            "lat": 40.6000,
+            "lon": -3.6000,
+            "bandas": ["2600 MHz", "3500 MHz"],
+            "frecuencias": ["2620.00 - 2640.00", "3600.00 - 3700.00"],
+        }
+        mv_extra_unknown_1500 = {
+            "id": "MV-N78-B3-1500",
+            "op": "movistar",
+            "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+            "lat": 40.7000,
+            "lon": -3.6000,
+            "concesiones": [
+                {"ref": "C-1500", "freq": "1452.00 - 1492.00"},
+                {"ref": "C-B3", "freq": "1825.00 - 1845.00"},
+                {"ref": "C-N78", "freq": "3600.00 - 3700.00"},
+            ],
+        }
+        mv_b7_plus = {
+            "id": "MV-N78-B7PLUS",
+            "op": "movistar",
+            "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+            "lat": 40.8000,
+            "lon": -3.6000,
+            "concesiones": [
+                {"ref": "C-B7P", "freq": "2680.00 - 2690.00"},
+                {"ref": "C-N78", "freq": "3600.00 - 3700.00"},
+            ],
+        }
+        mv_b38 = {
+            "id": "MV-N78-B38",
+            "op": "movistar",
+            "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+            "lat": 40.9000,
+            "lon": -3.6000,
+            "concesiones": [
+                {"ref": "C-B38", "freq": "2575.00 - 2615.00"},
+                {"ref": "C-N78", "freq": "3600.00 - 3700.00"},
+            ],
+        }
+        mv_b3_and_b7 = {
+            "id": "MV-N78-B3-B7",
+            "op": "movistar",
+            "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+            "lat": 41.0000,
+            "lon": -3.6000,
+            "concesiones": [
+                {"ref": "C-B3", "freq": "1825.00 - 1845.00"},
+                {"ref": "C-B7", "freq": "2620.00 - 2640.00"},
+                {"ref": "C-N78", "freq": "3600.00 - 3700.00"},
+            ],
+        }
+        or_n78_b7 = {
+            "id": "OR-N78-B7",
+            "op": "orange",
+            "opRaw": "ORANGE ESPAGNE, S.A.U.",
+            "lat": 41.1000,
+            "lon": -3.6000,
+            "concesiones": [
+                {"ref": "O-B7", "freq": "2620.00 - 2640.00"},
+                {"ref": "O-N78", "freq": "3500.00 - 3600.00"},
+            ],
+        }
+        vf_n78_b3 = {
+            "id": "VF-N78-B3",
+            "op": "vodafone",
+            "opRaw": "VODAFONE ESPAÑA, S.A.U.",
+            "lat": 41.2000,
+            "lon": -3.6000,
+            "concesiones": [
+                {"ref": "V-B3", "freq": "1805.00 - 1825.00"},
+                {"ref": "V-N78", "freq": "3700.00 - 3790.00"},
+            ],
+        }
+
+        self.assertTrue(is_cartel_5g_band_mask(BIT_N78 | BIT_B3))
+        self.assertTrue(is_cartel_5g_band_mask(BIT_N78 | BIT_B7))
+        self.assertFalse(is_cartel_5g_band_mask(BIT_N78 | BIT_B3 | BIT_HAS_UNKNOWN_BAND))
+        self.assertTrue(is_cartel_5g_antenna(cartel_b3_v2))
+        self.assertTrue(is_cartel_5g_antenna(cartel_b7_v1))
+        self.assertEqual(
+            compute_antenna_rf_band_mask_raw(mv_extra_unknown_1500),
+            BIT_N78 | BIT_B3 | BIT_HAS_UNKNOWN_BAND,
+        )
+        self.assertFalse(is_cartel_5g_antenna(mv_extra_unknown_1500))
+        self.assertFalse(is_cartel_5g_antenna(mv_b7_plus))
+        self.assertFalse(is_cartel_5g_antenna(mv_b38))
+        self.assertFalse(is_cartel_5g_antenna(mv_b3_and_b7))
+        self.assertFalse(is_cartel_5g_antenna(or_n78_b7))
+        self.assertFalse(is_cartel_5g_antenna(vf_n78_b3))
+
+        # 2) Emparejamiento UNICO 5G:
+        # - u-cartel-fallback: Cartel 5G (N78+B3) a 0 m se ignora y cae en respaldo a macro N28 a ~556 m
+        # - u-cartel-alone: solo hay Cartel 5G (N78+B7) a 0 m -> queda sin declarar (0)
+        # - u-mv-unknown1500 / u-mv-b7p / u-mv-b38 / u-mv-b3-b7: no son Cartel 5G -> sí declaran N78
+        # - u-or-n78-b7 / u-vf-n78-b3: otros operadores con N78+B7 / N78+B3 NO son Cartel 5G -> sí declaran N78
+        unico_antenas = [
+            {"id": "u-cartel-fallback", "op": "movistar", "lat": 40.5000, "lon": -3.6000},
+            {"id": "u-cartel-alone", "op": "movistar", "lat": 40.6000, "lon": -3.6000},
+            {"id": "u-mv-unknown1500", "op": "movistar", "lat": 40.7000, "lon": -3.6000},
+            {"id": "u-mv-b7p", "op": "movistar", "lat": 40.8000, "lon": -3.6000},
+            {"id": "u-mv-b38", "op": "movistar", "lat": 40.9000, "lon": -3.6000},
+            {"id": "u-mv-b3-b7", "op": "movistar", "lat": 41.0000, "lon": -3.6000},
+            {"id": "u-or-n78-b7", "op": "orange", "lat": 41.1000, "lon": -3.6000},
+            {"id": "u-vf-n78-b3", "op": "vodafone", "lat": 41.2000, "lon": -3.6000},
+        ]
+        real_antenas = [
+            cartel_b3_v2,
+            {
+                "id": "MV-MACRO-N28-FALLBACK",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.5050,
+                "lon": -3.6000,
+                "concesiones": [{"ref": "C-N28", "freq": "758.00 - 768.00"}],
+            },
+            cartel_b7_v1,
+            mv_extra_unknown_1500,
+            mv_b7_plus,
+            mv_b38,
+            mv_b3_and_b7,
+            or_n78_b7,
+            vf_n78_b3,
+        ]
+
+        masks = match_unico_declared_antennas_masks(unico_antenas, real_antenas)
+        self.assertEqual(
+            masks,
+            [BIT_N28, 0, BIT_N78, BIT_N78, BIT_N78, BIT_N78, BIT_N78, BIT_N78],
+        )
 
 
 if __name__ == "__main__":

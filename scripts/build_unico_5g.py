@@ -57,10 +57,14 @@ BIT_B7 = 1 << 7
 BIT_B7_PLUS = 1 << 8
 BIT_N78 = 1 << 9
 BIT_N258 = 1 << 10
+CARTEL_5G_MASK_N78_B3 = BIT_N78 | BIT_B3
+CARTEL_5G_MASK_N78_B7 = BIT_N78 | BIT_B7
 BIT_SAW_2600_RANGE = 1 << 11
 BIT_SAW_700_RANGE = 1 << 12
 BIT_EXPLICIT_N28_CODE = 1 << 13
+BIT_HAS_UNKNOWN_BAND = 1 << 14
 RF_BAND_BITS_MASK = 0x7FF
+RF_BAND_RAW_BITS_MASK = RF_BAND_BITS_MASK | BIT_HAS_UNKNOWN_BAND
 UNICO_PREFERRED_BAND_MASK = BIT_N28_PLUS | BIT_N78
 UNICO_DECLARED_ANY_MASK = BIT_N28 | BIT_N28_PLUS | BIT_N78
 
@@ -523,7 +527,7 @@ def parse_decimal_token(token: str) -> float:
 
 
 def classify_frequency_range_bits(raw: str) -> int:
-    """Espejo exacto de `classifyFrequencyRangeBits` en `src/hooks/useAntenasData.ts`."""
+    """Espejo exacto de `classifyFrequencyRangeBits` en `src/utils/rfBands.ts`."""
     if not isinstance(raw, str):
         return 0
     trimmed = raw.strip()
@@ -535,12 +539,12 @@ def classify_frequency_range_bits(raw: str) -> int:
 
     m1 = FREQ_NUM_TOKEN_RE.search(trimmed)
     if m1 is None:
-        return 0
+        return BIT_HAS_UNKNOWN_BAND
     m2 = FREQ_NUM_TOKEN_RE.search(trimmed, m1.end())
     a = parse_decimal_token(m1.group(0))
     b = parse_decimal_token(m2.group(0)) if m2 is not None else a
     if not (math.isfinite(a) and math.isfinite(b)):
-        return 0
+        return BIT_HAS_UNKNOWN_BAND
 
     lo, hi = (a, b) if a <= b else (b, a)
     if GHZ_UNIT_RE.search(trimmed) and hi < 1000:
@@ -572,7 +576,7 @@ def classify_frequency_range_bits(raw: str) -> int:
         return BIT_G9
     if 791 <= lo and hi <= 862:
         return BIT_B20
-    if 698 <= lo and hi <= 788:
+    if 698 <= lo and hi <= 788.5:
         if (
             m2 is not None
             and 757.5 <= lo <= 758.5
@@ -580,7 +584,7 @@ def classify_frequency_range_bits(raw: str) -> int:
         ):
             return BIT_N28_PLUS | BIT_SAW_700_RANGE
         return BIT_N28 | BIT_SAW_700_RANGE
-    return 0
+    return BIT_HAS_UNKNOWN_BAND
 
 
 def classify_commercial_band_label_bits(
@@ -588,7 +592,7 @@ def classify_commercial_band_label_bits(
     saw_2600_range: bool,
     saw_700_range: bool,
 ) -> int:
-    """Espejo exacto de `classifyCommercialBandLabelBits` en `src/hooks/useAntenasData.ts`."""
+    """Espejo exacto de `classifyCommercialBandLabelBits` en `src/utils/rfBands.ts`."""
     if not isinstance(raw_label, str):
         return 0
     trimmed = raw_label.strip()
@@ -600,14 +604,15 @@ def classify_commercial_band_label_bits(
 
     m1 = FREQ_NUM_TOKEN_RE.search(trimmed)
     if m1 is None:
-        return 0
+        return BIT_HAS_UNKNOWN_BAND
     m2 = FREQ_NUM_TOKEN_RE.search(trimmed, m1.end())
     if m2 is not None:
-        return classify_frequency_range_bits(trimmed)
+        range_bits = classify_frequency_range_bits(trimmed)
+        return range_bits if range_bits != 0 else BIT_HAS_UNKNOWN_BAND
 
     val = parse_decimal_token(m1.group(0))
     if not math.isfinite(val):
-        return 0
+        return BIT_HAS_UNKNOWN_BAND
     if GHZ_UNIT_RE.search(trimmed) and val < 1000:
         val *= 1000.0
 
@@ -627,29 +632,28 @@ def classify_commercial_band_label_bits(
         return BIT_G9
     if 791 <= val <= 862:
         return BIT_B20
-    if 698 <= val <= 788:
+    if 698 <= val <= 788.5:
         return 0 if saw_700_range else BIT_N28
-    return 0
+    return BIT_HAS_UNKNOWN_BAND
 
 
-def compute_antenna_rf_band_mask(ant: dict[str, Any]) -> int:
-    """Espejo exacto bit a bit de `computeAntennaRfBandMask` en `src/hooks/useAntenasData.ts`."""
+def compute_antenna_rf_band_mask_raw(ant: dict[str, Any]) -> int:
+    """Espejo exacto bit a bit de `computeAntennaRfBandMaskRaw` en `src/utils/rfBands.ts`."""
     frecuencias = ant.get("frecuencias")
     concesiones = ant.get("concesiones")
     bandas = ant.get("bandas")
-    if (
-        (not isinstance(frecuencias, list) or len(frecuencias) == 0)
-        and (not isinstance(concesiones, list) or len(concesiones) == 0)
-        and (not isinstance(bandas, list) or len(bandas) == 0)
-    ):
+    has_freqs = isinstance(frecuencias, list) and len(frecuencias) > 0
+    has_concs = isinstance(concesiones, list) and len(concesiones) > 0
+    has_bandas = isinstance(bandas, list) and len(bandas) > 0
+    if not has_freqs and not has_concs and not has_bandas:
         return 0
 
     mask = 0
-    if isinstance(frecuencias, list):
+    if has_freqs:
         for freq in frecuencias:
             if isinstance(freq, str):
                 mask |= classify_frequency_range_bits(freq)
-    if isinstance(concesiones, list):
+    elif has_concs:
         for item in concesiones:
             if isinstance(item, dict):
                 freq = item.get("freq")
@@ -657,7 +661,7 @@ def compute_antenna_rf_band_mask(ant: dict[str, Any]) -> int:
                     mask |= classify_frequency_range_bits(freq)
     if (mask & BIT_N28_PLUS) != 0 and (mask & BIT_EXPLICIT_N28_CODE) == 0:
         mask &= ~BIT_N28
-    if isinstance(bandas, list):
+    if has_bandas:
         saw_2600_range = (mask & BIT_SAW_2600_RANGE) != 0
         saw_700_range = (mask & BIT_SAW_700_RANGE) != 0
         for label in bandas:
@@ -670,7 +674,34 @@ def compute_antenna_rf_band_mask(ant: dict[str, Any]) -> int:
         if (mask & BIT_N28_PLUS) != 0 and (mask & BIT_EXPLICIT_N28_CODE) == 0:
             mask &= ~BIT_N28
 
-    return mask & RF_BAND_BITS_MASK
+    return mask & RF_BAND_RAW_BITS_MASK
+
+
+def compute_antenna_rf_band_mask(ant: dict[str, Any]) -> int:
+    """Espejo exacto bit a bit de `computeAntennaRfBandMask` en `src/utils/rfBands.ts`."""
+    return compute_antenna_rf_band_mask_raw(ant) & RF_BAND_BITS_MASK
+
+
+def is_cartel_5g_band_mask(raw_mask: int) -> bool:
+    """
+    Indica si una máscara RF cruda (`compute_antenna_rf_band_mask_raw`) corresponde
+    exclusivamente a `N78 + B3` o `N78 + B7`, sin ninguna otra banda conocida ni desconocida.
+    """
+    normalized = raw_mask & RF_BAND_RAW_BITS_MASK
+    return normalized in (CARTEL_5G_MASK_N78_B3, CARTEL_5G_MASK_N78_B7)
+
+
+def is_cartel_5g_antenna(ant: dict[str, Any], raw_mask: int | None = None) -> bool:
+    """
+    Determina si una estación es un "Cartel 5G" (small cell callejera de Telefónica/Movistar
+    que contiene exclusivamente las bandas `N78 + B3` o exclusivamente `N78 + B7`).
+    """
+    if resolve_real_station_unico_op(ant) != "movistar":
+        return False
+    effective_raw_mask = (
+        compute_antenna_rf_band_mask_raw(ant) if raw_mask is None else raw_mask
+    )
+    return is_cartel_5g_band_mask(effective_raw_mask)
 
 
 def compute_antenna_unico_5g_mask(ant: dict[str, Any]) -> int:
@@ -727,13 +758,15 @@ def match_unico_declared_antennas_masks(
     Emparejamiento 1-a-1 por operadora entre coordenadas oficiales UNICO 5G y antenas reales:
     - Cada ubicación UNICO 5G solo puede coincidir con 1 antena real válida (con bandas requeridas
       `N28`, `N28+` o `N78`) de su misma operadora en <= 1.200 m.
+    - Un "Cartel 5G" de Telefónica/Movistar (small cell exclusiva `N78 + B3` o `N78 + B7`) nunca
+      puede ser seleccionado como declaración de una antena UNICO 5G.
     - Prioridad de banda: toda antena con `N78` o `N28+` (nivel 0) tiene preferencia frente a una
       antena que tenga solo `N28` (nivel 1), aunque la de `N78`/`N28+` esté más lejos dentro de <= 1.200 m.
     - Dentro de cada nivel de prioridad, las asignaciones se resuelven de más cercano a lejano
       (distancia mínima global creciente).
-    - Si la antena real más próxima no es válida (carece de N28/N28+/N78) o ya ha sido elegida como
-      declarada por otro proyecto del mismo operador, se permiten los saltos necesarios para buscar
-      la siguiente antena real válida disponible dentro de <= 1.200 m.
+    - Si la antena real más próxima no es válida (carece de N28/N28+/N78 o es un Cartel 5G) o ya ha sido
+      elegida como declarada por otro proyecto del mismo operador, se permiten los saltos necesarios para
+      buscar la siguiente antena real válida disponible dentro de <= 1.200 m.
     - Dos proyectos UNICO de operadoras distintas que coinciden en un emplazamiento real compartido
       se resuelven de forma independiente por operadora y ambos pueden quedar declarados.
     Espejo bit a bit de `matchUnicoDeclaredAntennasMasks` en `src/hooks/useUnico5gData.ts`.
@@ -771,8 +804,11 @@ def match_unico_declared_antennas_masks(
         if not (math.isfinite(lat) and math.isfinite(lon)):
             continue
 
-        declared_bits = compute_antenna_unico_5g_mask(ant)
+        raw_mask = compute_antenna_rf_band_mask_raw(ant)
+        declared_bits = raw_mask & UNICO_DECLARED_ANY_MASK
         if declared_bits == 0:
+            continue
+        if target_op == "movistar" and is_cartel_5g_band_mask(raw_mask):
             continue
 
         priority_tier = 0 if (declared_bits & UNICO_PREFERRED_BAND_MASK) != 0 else 1

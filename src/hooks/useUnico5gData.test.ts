@@ -41,6 +41,7 @@ import {
 } from './useWorkspace';
 import {
   buildDerivedAntenasStructures,
+  isCartel5gAntenna,
   mergeLiveDeltaIntoAntenasDataset,
   parseCustomAntenasJson,
 } from './useAntenasData';
@@ -1617,6 +1618,15 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
       unicoDataset.antenas,
       derived.dataset.antenas,
       derived.bandCodeMasks,
+      derived.cartel5gMask,
+    );
+    const realMatchWithoutCartelMask = matchUnicoDeclaredAntennas(
+      unicoDataset.antenas,
+      derived.dataset.antenas,
+      derived.bandCodeMasks,
+    );
+    expect(Array.from(realMatch.declaredMasks)).toEqual(
+      Array.from(realMatchWithoutCartelMask.declaredMasks),
     );
 
     let nonZeroMasks = 0;
@@ -1625,7 +1635,9 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     }
 
     for (const [antId, info] of realMatch.declaredRealAntennasById.entries()) {
-      expect(derived.byId.has(antId)).toBe(true);
+      const realAnt = derived.byId.get(antId);
+      expect(realAnt).toBeDefined();
+      expect(isCartel5gAntenna(realAnt!)).toBe(false);
       expect(info.declaredBits & UNICO_DECLARED_ANY_MASK).not.toBe(0);
       expect(info.entries).toHaveLength(1);
       expect(info.minDistanceKm).toBeLessThanOrEqual(
@@ -3285,5 +3297,245 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       'const [highlightUnicoDeclared, setHighlightUnicoDeclared] =\n    useState<boolean>(true);',
     );
   });
+
+  it('excluye los "Carteles 5G" de Telefónica (exclusivamente N78+B3 o N78+B7) de ser seleccionados como declaración UNICO 5G', async () => {
+    const unicoFixture: UnicoAntennaRecord[] = [
+      // 0: Cartel 5G (N78+B3) a 0 m -> descartado; debe caer en respaldo a macro N28 a ~556 m
+      makeUnicoAntenna({
+        id: 'u-c5g-fallback',
+        op: 'movistar',
+        lat: 40.5,
+        lon: -3.6,
+      }),
+      // 1: Solo Cartel 5G (N78+B7) a 0 m sin otra estación válida <= 1,2 km -> 0
+      makeUnicoAntenna({
+        id: 'u-c5g-only',
+        op: 'movistar',
+        lat: 40.6,
+        lon: -3.6,
+      }),
+      // 2: Movistar N78+B3+1500 MHz (banda desconocida extra -> NO es Cartel 5G) -> sí declara N78
+      makeUnicoAntenna({
+        id: 'u-mv-unknown1500',
+        op: 'movistar',
+        lat: 40.7,
+        lon: -3.6,
+      }),
+      // 3: Movistar N78+B7+ (2680-2690 MHz -> NO es Cartel 5G) -> sí declara N78
+      makeUnicoAntenna({
+        id: 'u-mv-b7plus',
+        op: 'movistar',
+        lat: 40.8,
+        lon: -3.6,
+      }),
+      // 4: Movistar N78+B38 (2575-2615 MHz -> NO es Cartel 5G) -> sí declara N78
+      makeUnicoAntenna({
+        id: 'u-mv-b38',
+        op: 'movistar',
+        lat: 40.9,
+        lon: -3.6,
+      }),
+      // 5: Movistar N78+B3+B7 (3 bandas -> NO es Cartel 5G) -> sí declara N78
+      makeUnicoAntenna({
+        id: 'u-mv-b3-b7',
+        op: 'movistar',
+        lat: 41.0,
+        lon: -3.6,
+      }),
+      // 6: Orange exclusivamente N78+B7 (no es Telefónica -> NO es Cartel 5G) -> sí declara N78
+      makeUnicoAntenna({
+        id: 'u-or-n78-b7',
+        op: 'orange',
+        empresa: 'ORANGE ESPAGNE, S.A.U.',
+        lat: 41.1,
+        lon: -3.6,
+      }),
+      // 7: Vodafone exclusivamente N78+B3 (no es Telefónica -> NO es Cartel 5G) -> sí declara N78
+      makeUnicoAntenna({
+        id: 'u-vf-n78-b3',
+        op: 'vodafone',
+        empresa: 'VODAFONE ESPAÑA, S.A.U.',
+        lat: 41.2,
+        lon: -3.6,
+      }),
+    ];
+
+    const realAntenas: AntennaRecord[] = [
+      makeRealAntenna({
+        id: 'MV-CARTEL-N78-B3',
+        gid: '9910001',
+        op: 'movistar',
+        lat: 40.5,
+        lon: -3.6,
+        concesiones: [
+          { ref: 'C-B3', freq: '1825.00 - 1845.00' },
+          { ref: 'C-N78', freq: '3600.00 - 3700.00' },
+        ],
+      }),
+      makeRealAntenna({
+        id: 'MV-MACRO-N28-FALLBACK',
+        gid: '9910002',
+        op: 'movistar',
+        lat: 40.505,
+        lon: -3.6,
+        concesiones: [{ ref: 'C-N28', freq: '758.00 - 768.00' }],
+      }),
+      makeRealAntenna({
+        id: 'MV-CARTEL-N78-B7',
+        gid: '9910003',
+        op: 'movistar',
+        lat: 40.6,
+        lon: -3.6,
+        bandas: ['2600 MHz', '3500 MHz'],
+        frecuencias: ['2620.00 - 2640.00', '3600.00 - 3700.00'],
+      }),
+      makeRealAntenna({
+        id: 'MV-NON-CARTEL-1500',
+        gid: '9910004',
+        op: 'movistar',
+        lat: 40.7,
+        lon: -3.6,
+        concesiones: [
+          { ref: 'C-1500', freq: '1452.00 - 1492.00' },
+          { ref: 'C-B3', freq: '1825.00 - 1845.00' },
+          { ref: 'C-N78', freq: '3600.00 - 3700.00' },
+        ],
+      }),
+      makeRealAntenna({
+        id: 'MV-NON-CARTEL-B7PLUS',
+        gid: '9910005',
+        op: 'movistar',
+        lat: 40.8,
+        lon: -3.6,
+        concesiones: [
+          { ref: 'C-B7P', freq: '2680.00 - 2690.00' },
+          { ref: 'C-N78', freq: '3600.00 - 3700.00' },
+        ],
+      }),
+      makeRealAntenna({
+        id: 'MV-NON-CARTEL-B38',
+        gid: '9910006',
+        op: 'movistar',
+        lat: 40.9,
+        lon: -3.6,
+        concesiones: [
+          { ref: 'C-B38', freq: '2575.00 - 2615.00' },
+          { ref: 'C-N78', freq: '3600.00 - 3700.00' },
+        ],
+      }),
+      makeRealAntenna({
+        id: 'MV-NON-CARTEL-B3-B7',
+        gid: '9910007',
+        op: 'movistar',
+        lat: 41.0,
+        lon: -3.6,
+        concesiones: [
+          { ref: 'C-B3', freq: '1825.00 - 1845.00' },
+          { ref: 'C-B7', freq: '2620.00 - 2640.00' },
+          { ref: 'C-N78', freq: '3600.00 - 3700.00' },
+        ],
+      }),
+      makeRealAntenna({
+        id: 'OR-N78-B7',
+        gid: '9910008',
+        op: 'orange',
+        opRaw: 'ORANGE ESPAGNE, S.A.U.',
+        lat: 41.1,
+        lon: -3.6,
+        concesiones: [
+          { ref: 'O-B7', freq: '2620.00 - 2640.00' },
+          { ref: 'O-N78', freq: '3500.00 - 3600.00' },
+        ],
+      }),
+      makeRealAntenna({
+        id: 'VF-N78-B3',
+        gid: '9910009',
+        op: 'vodafone',
+        opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+        lat: 41.2,
+        lon: -3.6,
+        concesiones: [
+          { ref: 'V-B3', freq: '1805.00 - 1825.00' },
+          { ref: 'V-N78', freq: '3700.00 - 3790.00' },
+        ],
+      }),
+    ];
+
+    const derived = buildDerivedAntenasStructures(
+      makeSyntheticAntenasDataset(realAntenas),
+    );
+    const expectedMasks = [
+      UNICO_BIT_N28,
+      0,
+      UNICO_BIT_N78,
+      UNICO_BIT_N78,
+      UNICO_BIT_N78,
+      UNICO_BIT_N78,
+      UNICO_BIT_N78,
+      UNICO_BIT_N78,
+    ];
+
+    // Paridad exacta en las 3 rutas: sin máscaras, solo bandCodeMasks (11 bits), y bandCodeMasks + cartel5gMask
+    const resRaw = matchUnicoDeclaredAntennas(
+      unicoFixture,
+      derived.dataset.antenas,
+    );
+    const resBandMasksOnly = matchUnicoDeclaredAntennas(
+      unicoFixture,
+      derived.dataset.antenas,
+      derived.bandCodeMasks,
+    );
+    const resFastPath = matchUnicoDeclaredAntennas(
+      unicoFixture,
+      derived.dataset.antenas,
+      derived.bandCodeMasks,
+      derived.cartel5gMask,
+    );
+
+    for (const res of [resRaw, resBandMasksOnly, resFastPath]) {
+      expect(Array.from(res.declaredMasks)).toEqual(expectedMasks);
+      expect(res.declaredRealAntennasById.has('MV-CARTEL-N78-B3')).toBe(false);
+      expect(res.declaredRealAntennasById.has('MV-CARTEL-N78-B7')).toBe(false);
+      expect(res.declaredRealAntennasById.has('MV-MACRO-N28-FALLBACK')).toBe(
+        true,
+      );
+      expect(res.declaredRealAntennasById.has('MV-NON-CARTEL-1500')).toBe(true);
+      expect(res.declaredRealAntennasById.has('MV-NON-CARTEL-B7PLUS')).toBe(
+        true,
+      );
+      expect(res.declaredRealAntennasById.has('MV-NON-CARTEL-B38')).toBe(true);
+      expect(res.declaredRealAntennasById.has('MV-NON-CARTEL-B3-B7')).toBe(
+        true,
+      );
+      expect(res.declaredRealAntennasById.has('OR-N78-B7')).toBe(true);
+      expect(res.declaredRealAntennasById.has('VF-N78-B3')).toBe(true);
+    }
+
+    // Verificación sobre los 2 expedientes reales afectados en public/data/unico-5g.json
+    const [realUnico, realAntenasDoc] = await Promise.all([
+      loadRealUnicoDatasetFromDisk(),
+      loadRealAntenasDatasetFromDisk(),
+    ]);
+    const realDerived = buildDerivedAntenasStructures(realAntenasDoc);
+    const realMatch = matchUnicoDeclaredAntennas(
+      realUnico.antenas,
+      realDerived.dataset.antenas,
+      realDerived.bandCodeMasks,
+      realDerived.cartel5gMask,
+    );
+    const idx5268 = realUnico.antenas.findIndex((a) => a.id === 'u5g-5268');
+    const idx6822 = realUnico.antenas.findIndex((a) => a.id === 'u5g-6822');
+    expect(idx5268).toBeGreaterThanOrEqual(0);
+    expect(idx6822).toBeGreaterThanOrEqual(0);
+    expect(realMatch.declaredMasks[idx5268]).toBe(UNICO_BIT_N28);
+    expect(realMatch.declaredMasks[idx6822]).toBe(
+      UNICO_BIT_N78 | UNICO_BIT_N28,
+    );
+    for (const antId of realMatch.declaredRealAntennasById.keys()) {
+      const ant = realDerived.byId.get(antId);
+      expect(ant).toBeDefined();
+      expect(isCartel5gAntenna(ant!)).toBe(false);
+    }
+  }, 15_000);
 });
 
