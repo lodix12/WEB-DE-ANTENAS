@@ -921,6 +921,7 @@ export function AntenasMap(props: AntenasMapProps) {
     onTogglePermanentHighlight,
     onClearHighlightedAntenna,
     bandCodeMasksById,
+    novedadBandMasksById,
     colocatedSiteIndex,
     isUnicoDeclaredPending = false,
   } = props;
@@ -1195,10 +1196,19 @@ export function AntenasMap(props: AntenasMapProps) {
     }
     const keys = new Array<string>(groupedSites.length);
     for (let i = 0; i < groupedSites.length; i++) {
-      keys[i] = buildSiteBandCardKey(groupedSites[i], bandCodeMasksById);
+      keys[i] = buildSiteBandCardKey(
+        groupedSites[i],
+        bandCodeMasksById,
+        novedadBandMasksById,
+      );
     }
     return keys;
-  }, [groupedSites, effectiveShowBandsOnMap, bandCodeMasksById]);
+  }, [
+    groupedSites,
+    effectiveShowBandsOnMap,
+    bandCodeMasksById,
+    novedadBandMasksById,
+  ]);
 
   // Construcción ligera de geometrías puntuales para el motor WebGL de MapLibre GL JS
   const antenasGeoJson = useMemo<

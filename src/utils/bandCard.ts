@@ -41,6 +41,12 @@ export interface BandCardRow {
   op: OperatorKey;
   color: string;
   text: string;
+  /**
+   * Máscara opcional de 11 bits (`ALL_BAND_CODES_ASC`) correspondiente a las bandas
+   * registradas como novedad en el rango activo del filtro NOVEDADES para resaltarlas
+   * con pastilla verde menta (`BAND_NOVEDAD_BG_COLOR`). Se omite cuando vale `0`.
+   */
+  novedadMask?: number;
 }
 
 export const BAND_CARD_OPERATOR_ORDER: readonly OperatorKey[] = [
@@ -56,6 +62,7 @@ export const BAND_SEPARATOR_DOT_COLOR = '#1E293B';
 export const BAND_SEPARATOR_DOT_RADIUS = 2.2;
 export const BAND_SEPARATOR_GAP_PX = 14;
 export const BAND_N78_PLUS_BG_COLOR = '#FFFF00';
+export const BAND_NOVEDAD_BG_COLOR = '#BBF7D0';
 
 const BAND_CARD_OPERATOR_RANK: Record<OperatorKey, number> = {
   movistar: 0,
@@ -108,6 +115,15 @@ const BAND_CODE_SORT_MHZ: Record<BandCode, number> = {
 const RF_BAND_MASK_TABLE_SIZE = 1 << ALL_BAND_CODES_ASC.length;
 const RF_BAND_BITS_MASK = RF_BAND_MASK_TABLE_SIZE - 1;
 const BIT_N78_MASK = 1 << 9;
+
+const BAND_TOKEN_BIT_MAP: ReadonlyMap<string, number> = (() => {
+  const map = new Map<string, number>();
+  for (let i = 0; i < ALL_BAND_CODES_ASC.length; i++) {
+    map.set(ALL_BAND_CODES_ASC[i], 1 << i);
+  }
+  map.set('N78+', BIT_N78_MASK);
+  return map;
+})();
 
 const BAND_MASK_TEXT_TABLE: readonly string[] = (() => {
   const table = new Array<string>(RF_BAND_MASK_TABLE_SIZE);
@@ -544,9 +560,21 @@ export function formatAntennaBandsCompact(
   return codes.join(' ');
 }
 
+function computeDisplayedTokensMask(tokens: readonly string[]): number {
+  let mask = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const bit = BAND_TOKEN_BIT_MAP.get(tokens[i]);
+    if (bit !== undefined) {
+      mask |= bit;
+    }
+  }
+  return mask;
+}
+
 export function buildSiteBandCardRows(
   site: Pick<MapSiteEntry, 'members'> & Partial<Pick<MapSiteEntry, 'memberIds'>>,
   bandCodeMasksById?: ReadonlyMap<string, number>,
+  novedadBandMasksById?: ReadonlyMap<string, number>,
 ): BandCardRow[] {
   const members = site.members;
   let hasMovistar = false;
@@ -572,12 +600,15 @@ export function buildSiteBandCardRows(
   const canUseMaskLookup =
     bandCodeMasksById !== undefined &&
     (site.memberIds === undefined || site.memberIds.length === members.length);
+  const hasNovedadLookup =
+    novedadBandMasksById !== undefined && novedadBandMasksById.size > 0;
 
   const rows: BandCardRow[] = [];
   if (!hasDuplicateOp) {
     for (let i = 0; i < members.length; i++) {
       const member = members[i];
       let text = '';
+      let displayedMask = 0;
       const cachedMask = canUseMaskLookup
         ? bandCodeMasksById.get(member.id)
         : undefined;
@@ -587,6 +618,7 @@ export function buildSiteBandCardRows(
         if (masked === 0) {
           continue;
         }
+        displayedMask = masked;
         text =
           hasMovistarAndDigi && member.op === 'movistar'
             ? BAND_MASK_N78_PLUS_TEXT_TABLE[masked]
@@ -604,13 +636,37 @@ export function buildSiteBandCardRows(
           hasMovistarAndDigi && member.op === 'movistar'
             ? codes.map((code) => (code === 'N78' ? 'N78+' : code))
             : codes;
+        if (hasNovedadLookup) {
+          displayedMask = computeDisplayedTokensMask(displayCodes);
+        }
         text = displayCodes.join(' ');
       }
+
+      let rawNovedadMask = 0;
+      if (hasNovedadLookup && novedadBandMasksById) {
+        rawNovedadMask =
+          (novedadBandMasksById.get(member.id) ?? 0) & RF_BAND_BITS_MASK;
+        if (
+          members.length === 1 &&
+          site.memberIds &&
+          site.memberIds.length > 1
+        ) {
+          for (let m = 0; m < site.memberIds.length; m++) {
+            rawNovedadMask |=
+              (novedadBandMasksById.get(site.memberIds[m]) ?? 0) &
+              RF_BAND_BITS_MASK;
+          }
+        }
+      }
+      const effectiveNovedadMask = rawNovedadMask & displayedMask;
 
       rows.push({
         op: member.op,
         color: OPERATOR_META[member.op]?.color ?? OPERATOR_META.otros.color,
         text,
+        ...(effectiveNovedadMask !== 0
+          ? { novedadMask: effectiveNovedadMask }
+          : {}),
       });
     }
   } else {
@@ -620,14 +676,19 @@ export function buildSiteBandCardRows(
         bandas: string[];
         frecuencias: string[];
         concesiones: Partial<ConcesionBanda>[];
+        novedadMask: number;
       }
     >();
     for (let i = 0; i < members.length; i++) {
       const member = members[i];
       let acc = groupedByOp.get(member.op);
       if (!acc) {
-        acc = { bandas: [], frecuencias: [], concesiones: [] };
+        acc = { bandas: [], frecuencias: [], concesiones: [], novedadMask: 0 };
         groupedByOp.set(member.op, acc);
+      }
+      if (hasNovedadLookup && novedadBandMasksById) {
+        acc.novedadMask |=
+          (novedadBandMasksById.get(member.id) ?? 0) & RF_BAND_BITS_MASK;
       }
       if (member.bandas) {
         for (let b = 0; b < member.bandas.length; b++) {
@@ -659,10 +720,17 @@ export function buildSiteBandCardRows(
         hasMovistarAndDigi && op === 'movistar'
           ? codes.map((code) => (code === 'N78' ? 'N78+' : code))
           : codes;
+      const effectiveNovedadMask =
+        combined.novedadMask !== 0
+          ? combined.novedadMask & computeDisplayedTokensMask(displayCodes)
+          : 0;
       rows.push({
         op,
         color: OPERATOR_META[op]?.color ?? OPERATOR_META.otros.color,
         text: displayCodes.join(' '),
+        ...(effectiveNovedadMask !== 0
+          ? { novedadMask: effectiveNovedadMask }
+          : {}),
       });
     }
   }
@@ -681,14 +749,24 @@ export function buildSiteBandCardRows(
 export function buildSiteBandCardKey(
   site: Pick<MapSiteEntry, 'members'> & Partial<Pick<MapSiteEntry, 'memberIds'>>,
   bandCodeMasksById?: ReadonlyMap<string, number>,
+  novedadBandMasksById?: ReadonlyMap<string, number>,
 ): string {
-  const rows = buildSiteBandCardRows(site, bandCodeMasksById);
+  const rows = buildSiteBandCardRows(
+    site,
+    bandCodeMasksById,
+    novedadBandMasksById,
+  );
   if (rows.length === 0) {
     return '';
   }
-  let result = `${BAND_CARD_KEY_PREFIX}${rows[0].op}:${rows[0].text}`;
+  const formatRowSegment = (row: BandCardRow): string =>
+    row.novedadMask
+      ? `${row.op}:${row.text}~${(row.novedadMask & RF_BAND_BITS_MASK).toString(16)}`
+      : `${row.op}:${row.text}`;
+
+  let result = `${BAND_CARD_KEY_PREFIX}${formatRowSegment(rows[0])}`;
   for (let i = 1; i < rows.length; i++) {
-    result += `|${rows[i].op}:${rows[i].text}`;
+    result += `|${formatRowSegment(rows[i])}`;
   }
   return result;
 }
@@ -711,14 +789,26 @@ export function parseSiteBandCardKey(key: string): BandCardRow[] {
       continue;
     }
     const opRaw = segment.slice(0, colonIdx);
-    const text = segment.slice(colonIdx + 1).trim();
+    const rawValue = segment.slice(colonIdx + 1);
+    const tildeIdx = rawValue.indexOf('~');
+    const text = (
+      tildeIdx >= 0 ? rawValue.slice(0, tildeIdx) : rawValue
+    ).trim();
     if (!isValidOperatorKey(opRaw) || text.length === 0) {
       continue;
+    }
+    let novedadMask = 0;
+    if (tildeIdx >= 0) {
+      const parsed = Number.parseInt(rawValue.slice(tildeIdx + 1).trim(), 16);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        novedadMask = parsed & RF_BAND_BITS_MASK;
+      }
     }
     rows.push({
       op: opRaw,
       color: OPERATOR_META[opRaw].color,
       text,
+      ...(novedadMask !== 0 ? { novedadMask } : {}),
     });
   }
 
@@ -729,12 +819,25 @@ interface MeasuredBandCardRow {
   row: BandCardRow;
   tokens: string[];
   tokenWidths: number[];
-  tokenHighlighted: boolean[];
+  tokenPillBgColors: (string | null)[];
   rowTotalWidth: number;
 }
 
-function isHighlightedBandCardToken(op: OperatorKey, token: string): boolean {
-  return op === 'movistar' && token === 'N78+';
+function resolveTokenHighlightBgColor(
+  row: BandCardRow,
+  token: string,
+): string | null {
+  const novMask = row.novedadMask ?? 0;
+  if (novMask !== 0) {
+    const tokenBit = BAND_TOKEN_BIT_MAP.get(token);
+    if (tokenBit !== undefined && (novMask & tokenBit) !== 0) {
+      return BAND_NOVEDAD_BG_COLOR;
+    }
+  }
+  if (row.op === 'movistar' && token === 'N78+') {
+    return BAND_N78_PLUS_BG_COLOR;
+  }
+  return null;
 }
 
 function measureTokenWidth(
@@ -782,15 +885,15 @@ export function renderBandCardSprite(rows: readonly BandCardRow[]): ImageData {
     const row = rows[i];
     const tokens = row.text.trim().split(/\s+/).filter(Boolean);
     const tokenWidths: number[] = [];
-    const tokenHighlighted: boolean[] = [];
+    const tokenPillBgColors: (string | null)[] = [];
     let tokensWidthSum = 0;
     for (let t = 0; t < tokens.length; t++) {
-      const highlighted = isHighlightedBandCardToken(row.op, tokens[t]);
+      const pillBgColor = resolveTokenHighlightBgColor(row, tokens[t]);
       const w =
         measureTokenWidth(ctx, tokens[t]) +
-        (highlighted ? HIGHLIGHT_PILL_PAD_X * 2 : 0);
+        (pillBgColor !== null ? HIGHLIGHT_PILL_PAD_X * 2 : 0);
       tokenWidths.push(w);
-      tokenHighlighted.push(highlighted);
+      tokenPillBgColors.push(pillBgColor);
       tokensWidthSum += w;
     }
     const rowTotalWidth =
@@ -803,7 +906,7 @@ export function renderBandCardSprite(rows: readonly BandCardRow[]): ImageData {
       row,
       tokens,
       tokenWidths,
-      tokenHighlighted,
+      tokenPillBgColors,
       rowTotalWidth,
     });
   }
@@ -845,13 +948,14 @@ export function renderBandCardSprite(rows: readonly BandCardRow[]): ImageData {
 
   const centerX = boxX + boxW / 2;
   for (let i = 0; i < measuredRows.length; i++) {
-    const { row, tokens, tokenWidths, tokenHighlighted, rowTotalWidth } =
+    const { row, tokens, tokenWidths, tokenPillBgColors, rowTotalWidth } =
       measuredRows[i];
     let cursorX = centerX - rowTotalWidth / 2;
     const rowY = boxY + PAD_Y + i * LINE_HEIGHT + LINE_HEIGHT / 2;
 
     for (let t = 0; t < tokens.length; t++) {
-      if (tokenHighlighted[t]) {
+      const pillBgColor = tokenPillBgColors[t];
+      if (pillBgColor !== null) {
         traceRoundedRectPath(
           ctx,
           cursorX,
@@ -860,14 +964,14 @@ export function renderBandCardSprite(rows: readonly BandCardRow[]): ImageData {
           HIGHLIGHT_PILL_HEIGHT,
           HIGHLIGHT_PILL_RADIUS,
         );
-        ctx.fillStyle = BAND_N78_PLUS_BG_COLOR;
+        ctx.fillStyle = pillBgColor;
         ctx.fill();
       }
 
       ctx.fillStyle = row.color;
       ctx.fillText(
         tokens[t],
-        cursorX + (tokenHighlighted[t] ? HIGHLIGHT_PILL_PAD_X : 0),
+        cursorX + (pillBgColor !== null ? HIGHLIGHT_PILL_PAD_X : 0),
         rowY,
       );
       cursorX += tokenWidths[t];

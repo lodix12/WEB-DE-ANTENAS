@@ -175,6 +175,8 @@ export interface AntenasMapProps {
   onClearHighlightedAntenna?: () => void;
   /** Mapa O(1) de máscaras de 11 bits de bandas RF por ID de antena */
   bandCodeMasksById?: ReadonlyMap<string, number>;
+  /** Mapa O(1) de máscaras de 11 bits de bandas nuevas por ID de antena (solo activo con el filtro NOVEDADES) */
+  novedadBandMasksById?: ReadonlyMap<string, number>;
   /** Índice precomputado de componentes conectados `< 18 m` del dataset base */
   colocatedSiteIndex?: ColocatedSiteIndex;
   /** Si `unico-5g.json` sigue cargando sin emparejamientos resueltos (coalescencia del primer `setData`) */

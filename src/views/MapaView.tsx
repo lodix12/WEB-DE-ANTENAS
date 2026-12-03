@@ -714,6 +714,7 @@ export function MapaView() {
             onTogglePermanentHighlight={togglePermanentHighlight}
             onClearHighlightedAntenna={clearHighlightedAntenna}
             bandCodeMasksById={derived?.bandCodeMasksById}
+            novedadBandMasksById={activeNovedadBandMaskById}
             colocatedSiteIndex={derived?.colocatedSiteIndex}
             isUnicoDeclaredPending={isUnicoDeclaredPending}
             measurePoints={measurePoints}

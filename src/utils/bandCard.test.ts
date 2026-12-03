@@ -8,6 +8,7 @@ import {
   BAND_CARD_PIXEL_RATIO,
   BAND_CARD_SPRITE_CACHE_MAX_ENTRIES,
   BAND_N78_PLUS_BG_COLOR,
+  BAND_NOVEDAD_BG_COLOR,
   BAND_SEPARATOR_DOT_COLOR,
   BAND_SEPARATOR_DOT_RADIUS,
   BAND_SEPARATOR_GAP_PX,
@@ -1715,5 +1716,215 @@ describe('bandCard O(1) bitmask lookup, reusable willReadFrequently canvas, LRU 
     expect(key1Rerendered).not.toBe(firstSprites[1]);
   });
 });
+
+describe('Resaltado verde menta (#BBF7D0) de bandas nuevas en carteles con filtro NOVEDADES activo', () => {
+  it('codifica novedadMask solo para las bandas nuevas mostradas y pinta pastilla #BBF7D0 manteniendo el color de la operadora', () => {
+    expect(BAND_NOVEDAD_BG_COLOR).toBe('#BBF7D0');
+
+    const movistarAnt = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 5001',
+      gid: '5001',
+      op: 'movistar',
+      bandas: ['3500 MHz', '1800 MHz', '800 MHz'],
+      frecuencias: ['3460.00 - 3600.00', '1805.10 - 1825.10', '811.00 - 821.00'],
+    });
+    const bandMasks = new Map<string, number>([
+      [movistarAnt.id, computeAntennaRfBandMask(movistarAnt)],
+    ]);
+    // Solo B20 (bit 2 -> 0x4) es nueva; N78 y B3 ya existían
+    const b20Mask = computeAntennaRfBandMask({ frecuencias: ['811.00 - 821.00'] });
+    const novedadMasks = new Map<string, number>([[movistarAnt.id, b20Mask]]);
+
+    const site = { members: [movistarAnt], memberIds: [movistarAnt.id] };
+
+    // Sin novedadMasks: clave estándar sin sufijo ~
+    expect(buildSiteBandCardKey(site, bandMasks)).toBe(
+      'bandcard:movistar:N78 B3 B20',
+    );
+
+    // Con novedadMasks: sufijo hex ~4 únicamente con la banda nueva
+    const novKey = buildSiteBandCardKey(site, bandMasks, novedadMasks);
+    expect(novKey).toBe('bandcard:movistar:N78 B3 B20~4');
+
+    const parsed = parseSiteBandCardKey(novKey);
+    expect(parsed).toEqual([
+      {
+        op: 'movistar',
+        color: OPERATOR_META.movistar.color,
+        text: 'N78 B3 B20',
+        novedadMask: b20Mask,
+      },
+    ]);
+
+    const env = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    const sprite = renderBandCardSprite(parsed);
+    expect(sprite.width).toBeGreaterThan(0);
+
+    // Solo 1 pastilla verde menta (#BBF7D0) pintada justo antes de 'B20' en azul Movistar (#0066CC)
+    const greenFills = env.drawOrder.filter(
+      (entry) =>
+        entry.kind === 'fill' && entry.fillStyle === BAND_NOVEDAD_BG_COLOR,
+    );
+    expect(greenFills).toHaveLength(1);
+    const pillIdx = env.drawOrder.findIndex(
+      (entry) =>
+        entry.kind === 'fill' && entry.fillStyle === BAND_NOVEDAD_BG_COLOR,
+    );
+    const b20TextIdx = env.drawOrder.findIndex(
+      (entry) => entry.kind === 'fillText' && entry.text === 'B20',
+    );
+    expect(b20TextIdx).toBe(pillIdx + 1);
+    expect(env.fillTexts.map((t) => [t.text, t.fillStyle])).toEqual([
+      ['N78', '#0066CC'],
+      ['B3', '#0066CC'],
+      ['B20', '#0066CC'],
+    ]);
+    // Sin pastilla amarilla ni sombras
+    expect(
+      env.fills.filter((f) => f.fillStyle === BAND_N78_PLUS_BG_COLOR),
+    ).toHaveLength(0);
+    expect(env.mockCtx.save).not.toHaveBeenCalled();
+  });
+
+  it('prioriza la pastilla verde menta (#BBF7D0) sobre la amarilla (#FFFF00) en Movistar N78+ cuando N78 es nueva, y conserva amarilla si solo otra banda es nueva', () => {
+    const movistarAnt = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 6001',
+      gid: '6001',
+      op: 'movistar',
+      bandas: ['3500 MHz', '800 MHz'],
+      frecuencias: ['3460.00 - 3600.00', '811.00 - 821.00'],
+    });
+    const digiAnt = makeAntenna({
+      id: 'DIGI SPAIN TELECOM, S.L. - 6001',
+      gid: '6001',
+      op: 'digi',
+      bandas: ['3500 MHz', '1800 MHz'],
+      frecuencias: ['3500.00 - 3550.00', '1825.10 - 1835.10'],
+    });
+    const site = {
+      members: [movistarAnt, digiAnt],
+      memberIds: [movistarAnt.id, digiAnt.id],
+    };
+    const bandMasks = new Map<string, number>([
+      [movistarAnt.id, computeAntennaRfBandMask(movistarAnt)],
+      [digiAnt.id, computeAntennaRfBandMask(digiAnt)],
+    ]);
+    const n78Mask = computeAntennaRfBandMask({ frecuencias: ['3500.00 - 3600.00'] });
+    const b20Mask = computeAntennaRfBandMask({ frecuencias: ['811.00 - 821.00'] });
+
+    // Caso A: Movistar N78 es nueva (bit 9 -> 0x200), DIGI sin bandas nuevas
+    const keyA = buildSiteBandCardKey(
+      site,
+      bandMasks,
+      new Map([[movistarAnt.id, n78Mask]]),
+    );
+    expect(keyA).toBe('bandcard:movistar:N78+ B20~200|digi:N78 B3');
+
+    const envA = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    renderBandCardSprite(parseSiteBandCardKey(keyA));
+    const greenA = envA.drawOrder.filter(
+      (e) => e.kind === 'fill' && e.fillStyle === BAND_NOVEDAD_BG_COLOR,
+    );
+    const yellowA = envA.drawOrder.filter(
+      (e) => e.kind === 'fill' && e.fillStyle === BAND_N78_PLUS_BG_COLOR,
+    );
+    expect(greenA).toHaveLength(1);
+    expect(yellowA).toHaveLength(0);
+    const greenIdxA = envA.drawOrder.findIndex(
+      (e) => e.kind === 'fill' && e.fillStyle === BAND_NOVEDAD_BG_COLOR,
+    );
+    expect(envA.drawOrder[greenIdxA + 1]).toMatchObject({
+      kind: 'fillText',
+      text: 'N78+',
+      fillStyle: '#0066CC',
+    });
+
+    // Caso B: Movistar B20 es nueva (N78 ya existía) y DIGI N78 es nueva -> N78+ sigue amarillo, B20 Movistar y N78 DIGI en verde menta
+    const keyB = buildSiteBandCardKey(
+      site,
+      bandMasks,
+      new Map([
+        [movistarAnt.id, b20Mask],
+        [digiAnt.id, n78Mask],
+      ]),
+    );
+    expect(keyB).toBe('bandcard:movistar:N78+ B20~4|digi:N78 B3~200');
+
+    const envB = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    renderBandCardSprite(parseSiteBandCardKey(keyB));
+    expect(
+      envB.fills.filter((f) => f.fillStyle === BAND_N78_PLUS_BG_COLOR),
+    ).toHaveLength(1);
+    expect(
+      envB.fills.filter((f) => f.fillStyle === BAND_NOVEDAD_BG_COLOR),
+    ).toHaveLength(2);
+  });
+
+  it('resalta todas las bandas en una antena completamente nueva, combina máscaras en fusiones defensivas y mantiene caché aislada', () => {
+    const newVodafone = makeAntenna({
+      id: 'VODAFONE ESPAÑA, S.A.U. - 7001',
+      gid: '7001',
+      op: 'vodafone',
+      bandas: ['3500 MHz', '1800 MHz', '700 MHz'],
+      frecuencias: ['3700.00 - 3800.00', '1835.10 - 1855.10', '758.00 - 788.00'],
+    });
+    const allNewMask = computeAntennaRfBandMask(newVodafone);
+    const keyAllNew = buildSiteBandCardKey(
+      { members: [newVodafone], memberIds: [newVodafone.id] },
+      undefined,
+      new Map([[newVodafone.id, allNewMask]]),
+    );
+    const keyNormal = buildSiteBandCardKey({
+      members: [newVodafone],
+      memberIds: [newVodafone.id],
+    });
+    expect(keyAllNew).not.toBe(keyNormal);
+
+    const env = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    const spriteNormal = getOrCreateBandCardSprite(keyNormal);
+    const spriteNew = getOrCreateBandCardSprite(keyAllNew);
+    expect(spriteNormal).not.toBeNull();
+    expect(spriteNew).not.toBeNull();
+    expect(spriteNew).not.toBe(spriteNormal);
+    // Las 3 bandas (N78, B3, N28+) llevan pastilla verde menta manteniendo texto rojo Vodafone
+    expect(
+      env.fills.filter((f) => f.fillStyle === BAND_NOVEDAD_BG_COLOR),
+    ).toHaveLength(3);
+    expect(
+      env.fillTexts.slice(-3).map((t) => [t.text, t.fillStyle]),
+    ).toEqual([
+      ['N78', '#DC2626'],
+      ['B3', '#DC2626'],
+      ['N28+', '#DC2626'],
+    ]);
+
+    // Fusión defensiva de dos miembros del mismo operador combina sus novedadMasks por OR
+    const dupA = makeAntenna({
+      id: 'ORANGE ESPAGNE, S.A.U. - 8001A',
+      gid: '8001A',
+      op: 'orange',
+      frecuencias: ['3600.00 - 3700.00'],
+    });
+    const dupB = makeAntenna({
+      id: 'ORANGE ESPAGNE, S.A.U. - 8001B',
+      gid: '8001B',
+      op: 'orange',
+      frecuencias: ['832.00 - 842.00'],
+    });
+    const dupRows = buildSiteBandCardRows(
+      { members: [dupA, dupB] },
+      undefined,
+      new Map([
+        [dupA.id, computeAntennaRfBandMask(dupA)],
+        [dupB.id, computeAntennaRfBandMask(dupB)],
+      ]),
+    );
+    expect(dupRows).toHaveLength(1);
+    expect(dupRows[0].novedadMask).toBe(
+      computeAntennaRfBandMask(dupA) | computeAntennaRfBandMask(dupB),
+    );
+  });
+});
+
 
 
