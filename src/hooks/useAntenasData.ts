@@ -15,6 +15,7 @@ import {
   type OperatorSummary,
   type ProvinceSummary,
 } from '../types/antena';
+import type { Carteles5gMode } from '../types/map';
 import {
   createDatasetAbortError,
   fetchJsonWithMetaCache,
@@ -2986,8 +2987,24 @@ export interface AntenasFilterInput {
    * en el rango de fechas activo (para evaluar los filtros de bandas a nivel de novedad).
    */
   novedadBandMaskById?: ReadonlyMap<string, number> | null;
-  /** Si es `false`, oculta los "Carteles 5G" de Telefónica (exclusivamente N78+B3 o N78+B7). Por defecto `true`. */
+  /** Modo de filtrado de "Carteles 5G" de Telefónica ('hide' | 'show' | 'exclusive'). Por defecto `'show'`. */
+  carteles5gMode?: Carteles5gMode;
+  /** Compatibilidad heredada: si es `false` equivale a `carteles5gMode: 'hide'`. */
   showCarteles5g?: boolean;
+}
+
+function resolveCarteles5gFilterMode(
+  carteles5gMode: Carteles5gMode | undefined,
+  showCarteles5g: boolean | undefined,
+): Carteles5gMode {
+  if (
+    carteles5gMode === 'hide' ||
+    carteles5gMode === 'show' ||
+    carteles5gMode === 'exclusive'
+  ) {
+    return carteles5gMode;
+  }
+  return showCarteles5g === false ? 'hide' : 'show';
 }
 
 interface SearchMatcher {
@@ -3050,6 +3067,7 @@ export function filterAntenas({
   onlyNovedades = false,
   novedadesMatchedIds,
   novedadBandMaskById,
+  carteles5gMode,
   showCarteles5g = true,
 }: AntenasFilterInput): AntennaRecord[] {
   if (!derived) return [];
@@ -3073,7 +3091,13 @@ export function filterAntenas({
     onlyNovedades &&
     novedadesMatchedIds !== undefined &&
     novedadesMatchedIds !== null;
-  const hideCarteles5g = !showCarteles5g;
+  const effectiveCarteles5gMode = resolveCarteles5gFilterMode(
+    carteles5gMode,
+    showCarteles5g,
+  );
+  const hideCarteles5g = effectiveCarteles5gMode === 'hide';
+  const onlyCarteles5g = effectiveCarteles5gMode === 'exclusive';
+  const applyCarteles5gFilter = hideCarteles5g || onlyCarteles5g;
 
   // Si el usuario escribe coordenadas válidas ("40.4168, -3.7038"), no filtramos el texto literal
   // para que pueda ver las antenas alrededor de ese punto en el mapa.
@@ -3089,7 +3113,7 @@ export function filterAntenas({
     selectedBandsMask === 0 &&
     matchers.length === 0 &&
     !applyNovedadesFilter &&
-    !hideCarteles5g
+    !applyCarteles5gFilter
   ) {
     return antenas;
   }
@@ -3111,11 +3135,12 @@ export function filterAntenas({
   const result: AntennaRecord[] = [];
   for (let i = 0; i < antenas.length; i++) {
     const ant = antenas[i];
-    if (
-      hideCarteles5g &&
-      (cartel5gMask !== null ? cartel5gMask[i] === 1 : isCartel5gAntenna(ant))
-    ) {
-      continue;
+    if (applyCarteles5gFilter) {
+      const isCartel =
+        cartel5gMask !== null ? cartel5gMask[i] === 1 : isCartel5gAntenna(ant);
+      if (hideCarteles5g ? isCartel : !isCartel) {
+        continue;
+      }
     }
     if (applyNovedadesFilter && !novedadesMatchedIds.has(ant.id)) continue;
     if (opSet && !opSet.has(ant.op)) continue;
@@ -3186,6 +3211,7 @@ export function useFilteredAntenas({
   onlyNovedades = false,
   novedadesMatchedIds,
   novedadBandMaskById,
+  carteles5gMode,
   showCarteles5g = true,
 }: AntenasFilterInput): AntennaRecord[] {
   return useMemo(
@@ -3204,6 +3230,7 @@ export function useFilteredAntenas({
         onlyNovedades,
         novedadesMatchedIds,
         novedadBandMaskById,
+        carteles5gMode,
         showCarteles5g,
       }),
     [
@@ -3220,6 +3247,7 @@ export function useFilteredAntenas({
       onlyNovedades,
       novedadesMatchedIds,
       novedadBandMaskById,
+      carteles5gMode,
       showCarteles5g,
     ],
   );
@@ -3268,6 +3296,7 @@ export function computeMapFilterFacetCounts({
   onlyNovedades = false,
   novedadesMatchedIds,
   novedadBandMaskById,
+  carteles5gMode,
   showCarteles5g = true,
   onlyUnicoDeclared = false,
   unicoDeclaredIds,
@@ -3320,7 +3349,13 @@ export function computeMapFilterFacetCounts({
     onlyNovedades &&
     novedadesMatchedIds !== undefined &&
     novedadesMatchedIds !== null;
-  const hideCarteles5g = !showCarteles5g;
+  const effectiveCarteles5gMode = resolveCarteles5gFilterMode(
+    carteles5gMode,
+    showCarteles5g,
+  );
+  const hideCarteles5g = effectiveCarteles5gMode === 'hide';
+  const onlyCarteles5g = effectiveCarteles5gMode === 'exclusive';
+  const applyCarteles5gFilter = hideCarteles5g || onlyCarteles5g;
 
   const hasNonOperatorFilters = Boolean(
     targetComunidad ||
@@ -3330,7 +3365,7 @@ export function computeMapFilterFacetCounts({
       matchers.length > 0 ||
       applyUnicoFilter ||
       applyNovedadesFilter ||
-      hideCarteles5g,
+      applyCarteles5gFilter,
   );
   const hasNonBandFilters = Boolean(
     !allOpsSelected ||
@@ -3340,7 +3375,7 @@ export function computeMapFilterFacetCounts({
       matchers.length > 0 ||
       applyUnicoFilter ||
       applyNovedadesFilter ||
-      hideCarteles5g,
+      applyCarteles5gFilter,
   );
   const hasNonTerritorialFilters = Boolean(
     !allOpsSelected ||
@@ -3349,7 +3384,7 @@ export function computeMapFilterFacetCounts({
       matchers.length > 0 ||
       applyUnicoFilter ||
       applyNovedadesFilter ||
-      hideCarteles5g,
+      applyCarteles5gFilter,
   );
 
   const buildStaticComunidadCounts = (): Map<string, number> => {
@@ -3423,11 +3458,12 @@ export function computeMapFilterFacetCounts({
   for (let i = 0; i < antenas.length; i++) {
     const ant = antenas[i];
 
-    if (
-      hideCarteles5g &&
-      (cartel5gMask !== null ? cartel5gMask[i] === 1 : isCartel5gAntenna(ant))
-    ) {
-      continue;
+    if (applyCarteles5gFilter) {
+      const isCartel =
+        cartel5gMask !== null ? cartel5gMask[i] === 1 : isCartel5gAntenna(ant);
+      if (hideCarteles5g ? isCartel : !isCartel) {
+        continue;
+      }
     }
     if (applyNovedadesFilter && !novedadesMatchedIds.has(ant.id)) continue;
     if (applyUnicoFilter && !unicoDeclaredIds.has(ant.id)) continue;
@@ -3551,6 +3587,7 @@ export function useMapFilterFacetCounts({
   onlyNovedades = false,
   novedadesMatchedIds,
   novedadBandMaskById,
+  carteles5gMode,
   showCarteles5g = true,
   onlyUnicoDeclared = false,
   unicoDeclaredIds,
@@ -3571,6 +3608,7 @@ export function useMapFilterFacetCounts({
         onlyNovedades,
         novedadesMatchedIds,
         novedadBandMaskById,
+        carteles5gMode,
         showCarteles5g,
         onlyUnicoDeclared,
         unicoDeclaredIds,
@@ -3589,6 +3627,7 @@ export function useMapFilterFacetCounts({
       onlyNovedades,
       novedadesMatchedIds,
       novedadBandMaskById,
+      carteles5gMode,
       showCarteles5g,
       onlyUnicoDeclared,
       unicoDeclaredIds,

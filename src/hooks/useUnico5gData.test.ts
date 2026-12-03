@@ -1680,9 +1680,11 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     expect(antenasMapSource).not.toContain('function buildPopupHtml');
     expect(antenasMapSource).not.toContain('Clic para inspeccionar ficha técnica');
 
-    // 2. MapOverlays expone el interruptor #map-highlight-unico-option en el desplegable de capas
+    // 2. MapOverlays expone el bloque unificado UNICO 5G con #map-highlight-unico-option ("RESALTAR") en el desplegable de capas
+    expect(mapOverlaysSource).toContain('id="map-unico-5g-section"');
     expect(mapOverlaysSource).toContain('id="map-highlight-unico-option"');
-    expect(mapOverlaysSource).toContain('Resaltar declaradas UNICO 5G');
+    expect(mapOverlaysSource).toContain('UNICO 5G');
+    expect(mapOverlaysSource).toContain('RESALTAR');
     const overlaysHtml = renderToStaticMarkup(
       createElement(MapOverlays, {
         styleId: 'osm',
@@ -2714,17 +2716,20 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
       readDiskTextFile('../styles/map.css'),
     ]);
 
-    // 1. MapOverlays: interruptor #map-unico-projects-option dentro del menú de Capas cartográficas
+    // 1. MapOverlays: bloque unificado UNICO 5G con #map-unico-projects-option ("COORDENADAS") dentro del menú de Capas cartográficas
+    expect(mapOverlaysSource).toContain('id="map-unico-5g-section"');
     expect(mapOverlaysSource).toContain('id="map-unico-projects-option"');
-    expect(mapOverlaysSource).toContain('Coordenadas UNICO 5G');
+    expect(mapOverlaysSource).toContain('COORDENADAS');
     expect(mapOverlaysSource).toContain('ubicaciones');
     expect(mapOverlaysSource).toContain('is-unico-coords-active');
-    expect(mapOverlaysSource).toContain('is-unico-coords-on');
     expect(
       mapOverlaysSource.indexOf('id="map-highlight-unico-option"'),
     ).toBeLessThan(mapOverlaysSource.indexOf('id="map-unico-projects-option"'));
     expect(
       mapOverlaysSource.indexOf('id="map-unico-projects-option"'),
+    ).toBeLessThan(mapOverlaysSource.indexOf('id="map-carteles-5g-control"'));
+    expect(
+      mapOverlaysSource.indexOf('id="map-carteles-5g-control"'),
     ).toBeLessThan(mapOverlaysSource.indexOf('id="map-lock-3d-option"'));
 
     const overlaysHtml = renderToStaticMarkup(
@@ -2779,9 +2784,8 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     expect(UNICO_PROJECT_ICON_ANCHOR).toBe('bottom');
     expect(UNICO_PROJECT_ICON_OFFSET).toEqual([0, 4]);
 
-    // 4. CSS: estilos del conmutador ámbar y del popup interactivo de coordenadas oficiales
-    expect(mapCssSource).toContain('.map-lock-3d-option.is-unico-coords-active');
-    expect(mapCssSource).toContain('.map-switch-pill.is-unico-coords-on');
+    // 4. CSS: estilos del botón ámbar de COORDENADAS y del popup interactivo de coordenadas oficiales
+    expect(mapCssSource).toContain('.map-unico-action-btn.is-unico-coords-active');
     expect(mapCssSource).toContain('.antenas-map-popup-interactive.maplibregl-popup');
     expect(mapCssSource).toContain('.map-popup-unico-coord-badge');
     expect(mapCssSource).toContain('.map-popup-unico-coord-pin');
@@ -3144,8 +3148,8 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       setOnlyNovedades: () => {},
       novedadesDateRange: null,
       setNovedadesDateRange: () => {},
-      showCarteles5g: true,
-      setShowCarteles5g: () => {},
+      carteles5gMode: 'show',
+      setCarteles5gMode: () => {},
       onlyUnicoDeclared: false,
       setOnlyUnicoDeclared: () => {},
       activeOperators: [...OPERATOR_ORDER],

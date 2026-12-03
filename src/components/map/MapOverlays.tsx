@@ -20,12 +20,17 @@ import {
   type OpenFreeMapStyleOption,
 } from '../../types/antena';
 import {
+  CARTELES_5G_MODE_OPTIONS,
   CLUSTERING_LEVEL_OPTIONS,
+  DEFAULT_CARTELES_5G_MODE,
   DEFAULT_CLUSTERING_LEVEL,
+  getCarteles5gModeConfig,
   getClusteringLevelConfig,
+  type Carteles5gMode,
   type ClusteringLevel,
   type MeasurePoint,
 } from '../../types/map';
+import { Cartel5gIcon, EuFlagIcon } from './MapLayerIcons';
 
 const EMPTY_MEASURE_POINTS: MeasurePoint[] = [];
 
@@ -42,6 +47,8 @@ export interface MapOverlaysProps {
   onToggleShowBandsOnMap?: () => void;
   clusteringLevel?: ClusteringLevel;
   onClusteringLevelChange?: (level: ClusteringLevel) => void;
+  carteles5gMode?: Carteles5gMode;
+  onCarteles5gModeChange?: (mode: Carteles5gMode) => void;
   highlightUnicoDeclared?: boolean;
   onToggleHighlightUnicoDeclared?: () => void;
   showUnicoProjects?: boolean;
@@ -63,6 +70,8 @@ export function MapOverlays({
   onToggleShowBandsOnMap,
   clusteringLevel = DEFAULT_CLUSTERING_LEVEL,
   onClusteringLevelChange,
+  carteles5gMode = DEFAULT_CARTELES_5G_MODE,
+  onCarteles5gModeChange,
   highlightUnicoDeclared = true,
   onToggleHighlightUnicoDeclared,
   showUnicoProjects = false,
@@ -78,6 +87,9 @@ export function MapOverlays({
   const clusteringBtnRefs = useRef<
     Partial<Record<ClusteringLevel, HTMLButtonElement | null>>
   >({});
+  const cartelesBtnRefs = useRef<
+    Partial<Record<Carteles5gMode, HTMLButtonElement | null>>
+  >({});
 
   const toggleMeasureAction = onToggleMeasureMode;
   const isMeasureActive = Boolean(measureModeActive);
@@ -89,6 +101,11 @@ export function MapOverlays({
   const currentClusteringOption = useMemo(
     () => getClusteringLevelConfig(clusteringLevel),
     [clusteringLevel],
+  );
+
+  const currentCarteles5gOption = useMemo(
+    () => getCarteles5gModeConfig(carteles5gMode),
+    [carteles5gMode],
   );
 
   useEffect(() => {
@@ -194,6 +211,31 @@ export function MapOverlays({
       const nextOption = CLUSTERING_LEVEL_OPTIONS[nextIndex];
       onClusteringLevelChange?.(nextOption.id);
       clusteringBtnRefs.current[nextOption.id]?.focus();
+    }
+  };
+
+  const handleCarteles5gKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    currentIndex: number,
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (currentIndex + 1) % CARTELES_5G_MODE_OPTIONS.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex =
+        (currentIndex - 1 + CARTELES_5G_MODE_OPTIONS.length) %
+        CARTELES_5G_MODE_OPTIONS.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = CARTELES_5G_MODE_OPTIONS.length - 1;
+    }
+
+    if (nextIndex !== null) {
+      event.preventDefault();
+      const nextOption = CARTELES_5G_MODE_OPTIONS[nextIndex];
+      onCarteles5gModeChange?.(nextOption.id);
+      cartelesBtnRefs.current[nextOption.id]?.focus();
     }
   };
 
@@ -387,77 +429,140 @@ export function MapOverlays({
                   </div>
                 </div>
 
-                {onToggleHighlightUnicoDeclared && (
+                {(onToggleHighlightUnicoDeclared || onToggleShowUnicoProjects) && (
                   <>
                     <div
                       className="map-style-popover-divider"
                       role="separator"
                     />
-                    <button
-                      id="map-highlight-unico-option"
-                      type="button"
-                      role="switch"
-                      aria-checked={highlightUnicoDeclared}
-                      className={`map-lock-3d-option${highlightUnicoDeclared ? ' is-unico-active' : ''}`}
-                      onClick={() => onToggleHighlightUnicoDeclared()}
+                    <div
+                      id="map-unico-5g-section"
+                      className="map-layer-group-card map-unico-5g-card"
+                      role="group"
+                      aria-labelledby="map-unico-5g-heading"
                     >
-                      <span className="map-lock-3d-icon" aria-hidden="true">
-                        <RadioTower size={15} aria-hidden="true" />
-                      </span>
-                      <span className="map-style-option-body">
-                        <span className="map-style-option-title map-style-option-name">
-                          Resaltar declaradas UNICO 5G
-                        </span>
-                        <span className="map-style-option-desc">
-                          Destacar con aro verde las antenas declaradas en UNICO
-                        </span>
-                      </span>
-                      <span
-                        className={`map-lock-3d-switch map-switch-pill${highlightUnicoDeclared ? ' is-on is-unico-on' : ''}`}
-                        aria-hidden="true"
+                      <div
+                        id="map-unico-5g-heading"
+                        className="map-layer-group-header"
                       >
-                        <span className="map-lock-3d-switch-thumb" />
-                      </span>
-                    </button>
+                        <EuFlagIcon className="map-unico-eu-flag" />
+                        <span className="map-layer-group-title">UNICO 5G</span>
+                        <EuFlagIcon className="map-unico-eu-flag" />
+                      </div>
+
+                      <div className="map-unico-actions-grid">
+                        {onToggleHighlightUnicoDeclared && (
+                          <button
+                            id="map-highlight-unico-option"
+                            type="button"
+                            role="switch"
+                            aria-checked={highlightUnicoDeclared}
+                            className={`map-unico-action-btn is-highlight${highlightUnicoDeclared ? ' is-unico-active' : ''}`}
+                            title={
+                              highlightUnicoDeclared
+                                ? 'Desactivar resaltado con aro verde en antenas declaradas UNICO 5G'
+                                : 'Destacar con aro verde las antenas declaradas en UNICO 5G'
+                            }
+                            onClick={() => onToggleHighlightUnicoDeclared()}
+                          >
+                            <span
+                              className="map-unico-action-icon"
+                              aria-hidden="true"
+                            >
+                              <RadioTower size={15} aria-hidden="true" />
+                            </span>
+                            <span className="map-unico-action-label">
+                              RESALTAR
+                            </span>
+                          </button>
+                        )}
+
+                        {onToggleShowUnicoProjects && (
+                          <button
+                            id="map-unico-projects-option"
+                            type="button"
+                            role="switch"
+                            aria-checked={showUnicoProjects}
+                            className={`map-unico-action-btn is-coords${showUnicoProjects ? ' is-unico-coords-active' : ''}`}
+                            title={
+                              unicoProjectsCount > 0
+                                ? `Coordenadas oficiales exactas UNICO 5G (${formatUnicoInt(unicoProjectsCount)} ubicaciones)`
+                                : 'Mostrar coordenadas oficiales exactas de proyectos UNICO 5G'
+                            }
+                            onClick={() => onToggleShowUnicoProjects()}
+                          >
+                            <span
+                              className="map-unico-action-icon"
+                              aria-hidden="true"
+                            >
+                              <MapPin size={15} aria-hidden="true" />
+                            </span>
+                            <span className="map-unico-action-label">
+                              COORDENADAS
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </>
                 )}
 
-                {onToggleShowUnicoProjects && (
-                  <>
-                    <div
-                      className="map-style-popover-divider"
-                      role="separator"
+                <div
+                  className="map-style-popover-divider"
+                  role="separator"
+                />
+                <div
+                  id="map-carteles-5g-control"
+                  className="map-layer-group-card map-carteles-5g-card"
+                  data-carteles-5g-mode={currentCarteles5gOption.id}
+                >
+                  <div
+                    id="map-carteles-5g-heading"
+                    className="map-layer-group-header"
+                  >
+                    <Cartel5gIcon
+                      side="left"
+                      className="map-carteles-5g-icon"
                     />
-                    <button
-                      id="map-unico-projects-option"
-                      type="button"
-                      role="switch"
-                      aria-checked={showUnicoProjects}
-                      className={`map-lock-3d-option${showUnicoProjects ? ' is-unico-coords-active' : ''}`}
-                      onClick={() => onToggleShowUnicoProjects()}
-                    >
-                      <span className="map-lock-3d-icon" aria-hidden="true">
-                        <MapPin size={15} aria-hidden="true" />
-                      </span>
-                      <span className="map-style-option-body">
-                        <span className="map-style-option-title map-style-option-name">
-                          Coordenadas UNICO 5G
-                        </span>
-                        <span className="map-style-option-desc">
-                          {unicoProjectsCount > 0
-                            ? `Puntos oficiales exactos (${formatUnicoInt(unicoProjectsCount)} ubicaciones)`
-                            : 'Puntos oficiales exactos de proyectos UNICO'}
-                        </span>
-                      </span>
-                      <span
-                        className={`map-lock-3d-switch map-switch-pill${showUnicoProjects ? ' is-on is-unico-coords-on' : ''}`}
-                        aria-hidden="true"
-                      >
-                        <span className="map-lock-3d-switch-thumb" />
-                      </span>
-                    </button>
-                  </>
-                )}
+                    <span className="map-layer-group-title">CARTELES 5G</span>
+                    <Cartel5gIcon
+                      side="right"
+                      className="map-carteles-5g-icon"
+                    />
+                  </div>
+
+                  <div
+                    className="map-carteles-5g-segmented"
+                    role="radiogroup"
+                    aria-labelledby="map-carteles-5g-heading"
+                  >
+                    {CARTELES_5G_MODE_OPTIONS.map((option, index) => {
+                      const selected = option.id === currentCarteles5gOption.id;
+                      return (
+                        <button
+                          key={option.id}
+                          ref={(node) => {
+                            cartelesBtnRefs.current[option.id] = node;
+                          }}
+                          id={`map-carteles-5g-${option.id}`}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          tabIndex={selected ? 0 : -1}
+                          data-mode={option.id}
+                          className={`map-carteles-5g-segment${selected ? ' is-selected' : ''}`}
+                          title={option.description}
+                          onClick={() => onCarteles5gModeChange?.(option.id)}
+                          onKeyDown={(event) =>
+                            handleCarteles5gKeyDown(event, index)
+                          }
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
                 {onToggleLock3dPitch && (
                   <>

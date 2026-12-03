@@ -16,7 +16,9 @@ import {
 } from '../types/antena';
 import {
   CODE_HIGHLIGHT_DURATION_MS,
+  DEFAULT_CARTELES_5G_MODE,
   DEFAULT_CLUSTERING_LEVEL,
+  type Carteles5gMode,
   type ClusteringLevel,
   type FlyToTarget,
   type HighlightedAntennaTarget,
@@ -98,7 +100,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [onlyNovedades, setOnlyNovedades] = useState<boolean>(false);
   const [novedadesDateRange, setNovedadesDateRange] =
     useState<NovedadesDateRange | null>(null);
-  const [showCarteles5g, setShowCarteles5g] = useState<boolean>(true);
+  const [carteles5gMode, setCarteles5gMode] = useState<Carteles5gMode>(
+    DEFAULT_CARTELES_5G_MODE,
+  );
   const [onlyUnicoDeclared, setOnlyUnicoDeclared] = useState<boolean>(false);
   const [activeOperators, setActiveOperators] = useState<OperatorKey[]>(() => [
     ...OPERATOR_ORDER,
@@ -278,7 +282,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setExcludeBands(false);
     setOnlyNovedades(false);
     setNovedadesDateRange(null);
-    setShowCarteles5g(true);
+    setCarteles5gMode(DEFAULT_CARTELES_5G_MODE);
     setOnlyUnicoDeclared(false);
     setActiveOperators([...OPERATOR_ORDER]);
   }, []);
@@ -292,7 +296,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     excludeBands ||
     onlyNovedades ||
     novedadesDateRange !== null ||
-    !showCarteles5g ||
+    carteles5gMode !== DEFAULT_CARTELES_5G_MODE ||
     onlyUnicoDeclared ||
     activeOperators.length !== OPERATOR_ORDER.length;
 
@@ -517,13 +521,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setExclusiveBands(false);
         setExcludeBands(false);
       }
-      if (!showCarteles5g && isCartel5gAntenna(ant)) {
-        setShowCarteles5g(true);
+      const targetIsCartel5g = isCartel5gAntenna(ant);
+      if (
+        (carteles5gMode === 'hide' && targetIsCartel5g) ||
+        (carteles5gMode === 'exclusive' && !targetIsCartel5g)
+      ) {
+        setCarteles5gMode('show');
       }
       setSelectedAntenna(ant);
       triggerFlyTo(ant.lat, ant.lon, 16);
     },
-    [excludeBands, exclusiveBands, selectedBands, showCarteles5g, triggerFlyTo],
+    [excludeBands, exclusiveBands, selectedBands, carteles5gMode, triggerFlyTo],
   );
 
   const value = useMemo<WorkspaceContextValue>(
@@ -552,8 +560,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setOnlyNovedades,
       novedadesDateRange,
       setNovedadesDateRange,
-      showCarteles5g,
-      setShowCarteles5g,
+      carteles5gMode,
+      setCarteles5gMode,
       onlyUnicoDeclared,
       setOnlyUnicoDeclared,
       activeOperators,
@@ -606,7 +614,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       excludeBands,
       onlyNovedades,
       novedadesDateRange,
-      showCarteles5g,
+      carteles5gMode,
       onlyUnicoDeclared,
       activeOperators,
       toggleOperator,

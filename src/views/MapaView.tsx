@@ -57,8 +57,8 @@ export function MapaView() {
     setOnlyNovedades,
     novedadesDateRange,
     setNovedadesDateRange,
-    showCarteles5g,
-    setShowCarteles5g,
+    carteles5gMode,
+    setCarteles5gMode,
     onlyUnicoDeclared,
     setOnlyUnicoDeclared,
     activeOperators,
@@ -265,8 +265,12 @@ export function MapaView() {
       if (onlyNovedades && !antennaMatchesActiveNovedades(found)) {
         setOnlyNovedades(false);
       }
-      if (!showCarteles5g && isCartel5gAntenna(found)) {
-        setShowCarteles5g(true);
+      const foundIsCartel5g = isCartel5gAntenna(found);
+      if (
+        (carteles5gMode === 'hide' && foundIsCartel5g) ||
+        (carteles5gMode === 'exclusive' && !foundIsCartel5g)
+      ) {
+        setCarteles5gMode('show');
       }
       if (
         selectedBands.length > 0 &&
@@ -310,8 +314,8 @@ export function MapaView() {
     onlyNovedades,
     antennaMatchesActiveNovedades,
     setOnlyNovedades,
-    showCarteles5g,
-    setShowCarteles5g,
+    carteles5gMode,
+    setCarteles5gMode,
     onlyUnicoDeclared,
     unicoDataset,
     declaredRealAntennasById,
@@ -339,7 +343,7 @@ export function MapaView() {
     onlyNovedades,
     novedadesMatchedIds: activeNovedadesMatchedIds,
     novedadBandMaskById: activeNovedadBandMaskById,
-    showCarteles5g,
+    carteles5gMode,
   });
 
   const isUnicoPendingLoad = unicoEnabled && !unicoDataset && !isUnicoError;
@@ -419,7 +423,7 @@ export function MapaView() {
     onlyNovedades,
     novedadesMatchedIds: activeNovedadesMatchedIds,
     novedadBandMaskById: activeNovedadBandMaskById,
-    showCarteles5g,
+    carteles5gMode,
     onlyUnicoDeclared,
     unicoDeclaredIds: activeUnicoDeclaredIds,
   });
@@ -446,8 +450,12 @@ export function MapaView() {
         if (onlyNovedades && !antennaMatchesActiveNovedades(antenna)) {
           setOnlyNovedades(false);
         }
-        if (!showCarteles5g && isCartel5gAntenna(antenna)) {
-          setShowCarteles5g(true);
+        const antennaIsCartel5g = isCartel5gAntenna(antenna);
+        if (
+          (carteles5gMode === 'hide' && antennaIsCartel5g) ||
+          (carteles5gMode === 'exclusive' && !antennaIsCartel5g)
+        ) {
+          setCarteles5gMode('show');
         }
         if (
           selectedBands.length > 0 &&
@@ -488,8 +496,8 @@ export function MapaView() {
       onlyNovedades,
       antennaMatchesActiveNovedades,
       setOnlyNovedades,
-      showCarteles5g,
-      setShowCarteles5g,
+      carteles5gMode,
+      setCarteles5gMode,
       selectedBands,
       exclusiveBands,
       excludeBands,
@@ -623,8 +631,7 @@ export function MapaView() {
         novedadesStatus={novedadesStatus}
         novedadesMatchedIds={activeNovedadesMatchedIds}
         novedadBandMaskById={activeNovedadBandMaskById}
-        showCarteles5g={showCarteles5g}
-        onShowCarteles5gChange={setShowCarteles5g}
+        carteles5gMode={carteles5gMode}
         onlyUnicoDeclared={onlyUnicoDeclared}
         onOnlyUnicoDeclaredChange={setOnlyUnicoDeclared}
         unicoDeclaredCount={unicoDeclaredInBaseCount}
@@ -747,6 +754,8 @@ export function MapaView() {
             onToggleShowBandsOnMap={toggleShowBandsOnMap}
             clusteringLevel={clusteringLevel}
             onClusteringLevelChange={setClusteringLevel}
+            carteles5gMode={carteles5gMode}
+            onCarteles5gModeChange={setCarteles5gMode}
             unicoDeclaredById={declaredRealAntennasById}
             highlightUnicoDeclared={highlightUnicoDeclared}
             onToggleHighlightUnicoDeclared={toggleHighlightUnicoDeclared}

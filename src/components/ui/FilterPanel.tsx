@@ -33,6 +33,8 @@ import {
 } from '../../types/antena';
 import {
   CODE_HIGHLIGHT_DURATION_MS,
+  DEFAULT_CARTELES_5G_MODE,
+  type Carteles5gMode,
   type HighlightedAntennaTarget,
 } from '../../types/map';
 import { isPermanentHighlightedAntenna } from '../../utils/codeHighlight';
@@ -95,8 +97,7 @@ export interface FilterPanelProps {
   novedadesStatus?: 'idle' | 'ready' | 'loading' | 'error';
   novedadesMatchedIds?: ReadonlySet<string> | null;
   novedadBandMaskById?: ReadonlyMap<string, number> | null;
-  showCarteles5g?: boolean;
-  onShowCarteles5gChange?: (show: boolean) => void;
+  carteles5gMode?: Carteles5gMode;
   onlyUnicoDeclared?: boolean;
   onOnlyUnicoDeclaredChange?: (only: boolean) => void;
   unicoDeclaredCount?: number;
@@ -147,8 +148,7 @@ export function FilterPanel({
   novedadesStatus = 'idle',
   novedadesMatchedIds,
   novedadBandMaskById,
-  showCarteles5g = true,
-  onShowCarteles5gChange,
+  carteles5gMode = DEFAULT_CARTELES_5G_MODE,
   onlyUnicoDeclared = false,
   onOnlyUnicoDeclaredChange,
   unicoDeclaredCount = 0,
@@ -479,7 +479,7 @@ export function FilterPanel({
             onlyNovedades,
             novedadesMatchedIds,
             novedadBandMaskById,
-            showCarteles5g,
+            carteles5gMode,
           }),
     [
       facetCounts,
@@ -494,7 +494,7 @@ export function FilterPanel({
       onlyNovedades,
       novedadesMatchedIds,
       novedadBandMaskById,
-      showCarteles5g,
+      carteles5gMode,
     ],
   );
   const resolvedFacetCounts = facetCounts ?? fallbackFacetCounts;
@@ -1382,27 +1382,6 @@ export function FilterPanel({
                   )}
                 </button>
               </div>
-
-              <label
-                htmlFor="filter-carteles-5g-checkbox"
-                className={`bands-exclusive-row bands-exclusive-compact carteles-5g-filter-row${showCarteles5g ? ' is-active' : ''}`}
-                title={
-                  showCarteles5g
-                    ? 'Ocultar Carteles 5G de Telefónica (small cells exclusivas N78+B3 o N78+B7) en el mapa'
-                    : 'Mostrar Carteles 5G de Telefónica (small cells exclusivas N78+B3 o N78+B7) en el mapa'
-                }
-              >
-                <input
-                  id="filter-carteles-5g-checkbox"
-                  type="checkbox"
-                  className="bands-exclusive-checkbox carteles-5g-filter-checkbox"
-                  checked={showCarteles5g}
-                  onChange={(e) => onShowCarteles5gChange?.(e.target.checked)}
-                />
-                <span className="bands-exclusive-title carteles-5g-filter-title">
-                  Carteles 5G
-                </span>
-              </label>
             </div>
           </section>
         )}

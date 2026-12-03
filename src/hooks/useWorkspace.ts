@@ -5,6 +5,7 @@ import type {
   OperatorKey,
 } from '../types/antena';
 import type {
+  Carteles5gMode,
   ClusteringLevel,
   FlyToTarget,
   HighlightedAntennaTarget,
@@ -95,8 +96,8 @@ export interface WorkspaceContextValue {
   setOnlyNovedades: (only: boolean) => void;
   novedadesDateRange: NovedadesDateRange | null;
   setNovedadesDateRange: (range: NovedadesDateRange | null) => void;
-  showCarteles5g: boolean;
-  setShowCarteles5g: (show: boolean) => void;
+  carteles5gMode: Carteles5gMode;
+  setCarteles5gMode: (mode: Carteles5gMode) => void;
   onlyUnicoDeclared: boolean;
   setOnlyUnicoDeclared: (only: boolean) => void;
   activeOperators: OperatorKey[];

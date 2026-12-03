@@ -103,6 +103,48 @@ export function getClusteringLevelConfig(
   );
 }
 
+export type Carteles5gMode = 'hide' | 'show' | 'exclusive';
+
+export interface Carteles5gModeOption {
+  id: Carteles5gMode;
+  label: string;
+  description: string;
+}
+
+export const DEFAULT_CARTELES_5G_MODE: Carteles5gMode = 'show';
+
+export const CARTELES_5G_MODE_OPTIONS: readonly Carteles5gModeOption[] = [
+  {
+    id: 'hide',
+    label: 'Ocultar',
+    description:
+      'Ocultar Carteles 5G de Telefónica en el mapa y descontarlos de los contadores',
+  },
+  {
+    id: 'show',
+    label: 'Mostrar',
+    description: 'Mostrar Carteles 5G junto al resto de antenas en el mapa',
+  },
+  {
+    id: 'exclusive',
+    label: 'Exclusivo',
+    description:
+      'Mostrar únicamente los Carteles 5G en el mapa y en los contadores',
+  },
+];
+
+export function getCarteles5gModeConfig(
+  mode: Carteles5gMode,
+): Carteles5gModeOption {
+  return (
+    CARTELES_5G_MODE_OPTIONS.find((option) => option.id === mode) ??
+    CARTELES_5G_MODE_OPTIONS.find(
+      (option) => option.id === DEFAULT_CARTELES_5G_MODE,
+    ) ??
+    CARTELES_5G_MODE_OPTIONS[1]
+  );
+}
+
 export interface MeasurePoint {
   lat: number;
   lon: number;
@@ -148,6 +190,10 @@ export interface AntenasMapProps {
   clusteringLevel?: ClusteringLevel;
   /** Cambiar el nivel de agrupación en clústeres del mapa */
   onClusteringLevelChange?: (level: ClusteringLevel) => void;
+  /** Modo de visualización/filtrado de Carteles 5G ('hide' | 'show' | 'exclusive', por defecto 'show') */
+  carteles5gMode?: Carteles5gMode;
+  /** Cambiar el modo de Carteles 5G en el mapa */
+  onCarteles5gModeChange?: (mode: Carteles5gMode) => void;
   /** Mapa O(1) de antenas reales seleccionadas como declaración del programa UNICO 5G */
   unicoDeclaredById?: ReadonlyMap<string, UnicoDeclaredRealAntennaMatch>;
   /** Si el resaltado visual en mapa de antenas seleccionadas como declaración UNICO 5G está activo (por defecto true) */

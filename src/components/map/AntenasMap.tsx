@@ -977,6 +977,8 @@ export function AntenasMap(props: AntenasMapProps) {
     onToggleShowBandsOnMap,
     clusteringLevel,
     onClusteringLevelChange,
+    carteles5gMode,
+    onCarteles5gModeChange,
     unicoDeclaredById,
     highlightUnicoDeclared,
     onToggleHighlightUnicoDeclared,
@@ -3736,6 +3738,8 @@ export function AntenasMap(props: AntenasMapProps) {
         onToggleShowBandsOnMap={handleToggleShowBandsOnMap}
         clusteringLevel={effectiveClusteringLevel}
         onClusteringLevelChange={handleClusteringLevelChange}
+        carteles5gMode={carteles5gMode}
+        onCarteles5gModeChange={onCarteles5gModeChange}
         highlightUnicoDeclared={effectiveHighlightUnicoDeclared}
         onToggleHighlightUnicoDeclared={handleToggleHighlightUnicoDeclared}
         showUnicoProjects={effectiveShowUnicoProjects}

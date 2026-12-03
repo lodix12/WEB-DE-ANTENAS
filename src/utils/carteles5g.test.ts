@@ -350,7 +350,7 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
     expect(sharedWithLegacy?.memberIds).not.toContain(cartel.id);
   });
 
-  it('trata Carteles 5G como antenas normales en estadísticas y filtros, y permite ocultarlos con showCarteles5g=false actualizando facetas', () => {
+  it('trata Carteles 5G como antenas normales en estadísticas y soporta modos show/hide/exclusive actualizando facetas', () => {
     const cartelB7 = makeAntenna('C-B7', 'movistar', 40.42, -3.7, {
       prov: 'MADRID',
       concesiones: [
@@ -392,28 +392,67 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
     expect(derived.operatorCounts.orange).toBe(1);
     expect(Array.from(derived.cartel5gMask)).toEqual([1, 1, 0, 0]);
 
-    // Con showCarteles5g=true (por defecto) salen todas
+    // Con carteles5gMode='show' (por defecto) salen todas
     const visibleAll = filterAntenas({
       derived,
       searchQuery: '',
       selectedProvince: '',
       activeOperators: [...OPERATOR_ORDER],
-      showCarteles5g: true,
+      carteles5gMode: 'show',
     });
     expect(visibleAll).toHaveLength(4);
 
-    // Con showCarteles5g=false se ocultan únicamente los 2 Carteles 5G de Telefónica
+    // Con carteles5gMode='hide' se ocultan únicamente los 2 Carteles 5G de Telefónica
     const visibleWithoutCarteles = filterAntenas({
       derived,
       searchQuery: '',
       selectedProvince: '',
       activeOperators: [...OPERATOR_ORDER],
-      showCarteles5g: false,
+      carteles5gMode: 'hide',
     });
     expect(visibleWithoutCarteles.map((a) => a.gid)).toEqual([
       'M-MACRO',
       'O-N78B7',
     ]);
+
+    // Con carteles5gMode='exclusive' se muestran únicamente los 2 Carteles 5G y se quita todo lo demás
+    const visibleOnlyCarteles = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      carteles5gMode: 'exclusive',
+    });
+    expect(visibleOnlyCarteles.map((a) => a.gid)).toEqual(['C-B7', 'C-B3']);
+
+    // En modo exclusivo sigue respetando los demás filtros activos (provincia, bandas, operadores)
+    const exclusiveMadrid = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: 'MADRID',
+      activeOperators: [...OPERATOR_ORDER],
+      carteles5gMode: 'exclusive',
+    });
+    expect(exclusiveMadrid.map((a) => a.gid)).toEqual(['C-B7']);
+
+    const exclusiveB3 = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      selectedBands: ['B3'],
+      carteles5gMode: 'exclusive',
+    });
+    expect(exclusiveB3.map((a) => a.gid)).toEqual(['C-B3']);
+
+    const exclusiveOrange = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: ['orange'],
+      carteles5gMode: 'exclusive',
+    });
+    expect(exclusiveOrange).toHaveLength(0);
 
     // Facetas dinámicas coinciden exactamente al ocultar Carteles 5G
     const facetsHidden = computeMapFilterFacetCounts({
@@ -421,7 +460,7 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
       searchQuery: '',
       selectedProvince: '',
       activeOperators: [...OPERATOR_ORDER],
-      showCarteles5g: false,
+      carteles5gMode: 'hide',
     });
     expect(facetsHidden.operatorCounts.movistar).toBe(1);
     expect(facetsHidden.operatorCounts.orange).toBe(1);
@@ -436,52 +475,35 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
     expect(bandCounts.B7).toBe(2);
     expect(bandCounts.B3).toBe(1);
 
-    // Render SSR de FilterPanel incluye el checkbox #filter-carteles-5g-checkbox al lado de NOVEDADES
-    const htmlChecked = renderToStaticMarkup(
-      createElement(FilterPanel, {
-        derived,
-        filteredAntenas: visibleAll,
-        collapsed: false,
-        mobileOpen: false,
-        onCollapseDesktop: () => {},
-        onCloseMobile: () => {},
-        searchQuery: '',
-        onSearchChange: () => {},
-        selectedComunidad: '',
-        onComunidadChange: () => {},
-        selectedProvince: '',
-        onProvinceChange: () => {},
-        selectedBands: [],
-        onToggleBand: () => {},
-        onClearBands: () => {},
-        exclusiveBands: false,
-        onExclusiveBandsChange: () => {},
-        excludeBands: false,
-        onExcludeBandsChange: () => {},
-        onlyNovedades: false,
-        onOnlyNovedadesChange: () => {},
-        showCarteles5g: true,
-        onShowCarteles5gChange: () => {},
-        activeOperators: [...OPERATOR_ORDER],
-        onToggleOperator: () => {},
-        onSelectAllOperators: () => {},
-        onClearAllOperators: () => {},
-        hasActiveFilters: false,
-        onResetFilters: () => {},
-        onFlyTo: () => {},
-      }),
+    // Facetas dinámicas coinciden exactamente en modo exclusivo de Carteles 5G
+    const facetsExclusive = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      carteles5gMode: 'exclusive',
+    });
+    expect(facetsExclusive.operatorCounts.movistar).toBe(2);
+    expect(facetsExclusive.operatorCounts.orange).toBe(0);
+    expect(facetsExclusive.operatorCounts.vodafone).toBe(0);
+    expect(facetsExclusive.operatorCounts.digi).toBe(0);
+    expect(facetsExclusive.provinceCounts.get('MADRID')).toBe(1);
+    expect(facetsExclusive.provinceCounts.get('BARCELONA')).toBe(1);
+    expect(facetsExclusive.comunidadCounts.get('Comunidad de Madrid')).toBe(1);
+    expect(facetsExclusive.comunidadCounts.get('Cataluña')).toBe(1);
+    const exclusiveBandCounts = Object.fromEntries(
+      facetsExclusive.availableBands.map((b) => [b.band, b.count]),
     );
-    const novIdx = htmlChecked.indexOf('id="filter-novedades-checkbox"');
-    const cartelIdx = htmlChecked.indexOf('id="filter-carteles-5g-checkbox"');
-    expect(novIdx).toBeGreaterThan(-1);
-    expect(cartelIdx).toBeGreaterThan(novIdx);
-    expect(htmlChecked).toContain('carteles-5g-filter-row is-active');
-    expect(htmlChecked).toContain('>Carteles 5G<');
+    expect(exclusiveBandCounts.N78).toBe(2);
+    expect(exclusiveBandCounts.B7).toBe(1);
+    expect(exclusiveBandCounts.B3).toBe(1);
+    expect(exclusiveBandCounts.B20).toBe(0);
 
-    const htmlUnchecked = renderToStaticMarkup(
+    // Render SSR de FilterPanel ya NO contiene el antiguo checkbox de Carteles 5G (se movió a Capas cartográficas)
+    const htmlPanel = renderToStaticMarkup(
       createElement(FilterPanel, {
         derived,
-        filteredAntenas: visibleWithoutCarteles,
+        filteredAntenas: visibleOnlyCarteles,
         collapsed: false,
         mobileOpen: false,
         onCollapseDesktop: () => {},
@@ -501,8 +523,7 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
         onExcludeBandsChange: () => {},
         onlyNovedades: false,
         onOnlyNovedadesChange: () => {},
-        showCarteles5g: false,
-        onShowCarteles5gChange: () => {},
+        carteles5gMode: 'exclusive',
         activeOperators: [...OPERATOR_ORDER],
         onToggleOperator: () => {},
         onSelectAllOperators: () => {},
@@ -512,8 +533,10 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
         onFlyTo: () => {},
       }),
     );
-    expect(htmlUnchecked).toContain('id="filter-carteles-5g-checkbox"');
-    expect(htmlUnchecked).not.toContain('carteles-5g-filter-row is-active');
+    expect(htmlPanel).toContain('id="filter-novedades-checkbox"');
+    expect(htmlPanel).not.toContain('id="filter-carteles-5g-checkbox"');
+    expect(htmlPanel).not.toContain('carteles-5g-filter-row');
+    expect(htmlPanel).not.toContain('>Carteles 5G<');
 
     // Delta en vivo: si un Cartel 5G en misma coordenada que otra Movistar sin N78 recibe parche de bandas,
     // sigue protegido mientras sea Cartel 5G; si pierde N78/Cartel 5G, la protección se reevalúa
@@ -559,7 +582,7 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
     expect(refusionAfterLoss.total).toBe(1);
   });
 
-  it('verifica sobre public/data/antenas.json real que ningún Cartel 5G se fusiona en el mapa y el filtro los descuenta exactamente', async () => {
+  it('verifica sobre public/data/antenas.json real que ningún Cartel 5G se fusiona en el mapa y los modos ocultar/exclusivo actualizan los contadores exactamente', async () => {
     const fsSpecifier = 'node:fs';
     const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
       readFileSync: (path: URL, encoding: string) => string;
@@ -600,7 +623,7 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
       searchQuery: '',
       selectedProvince: '',
       activeOperators: [...OPERATOR_ORDER],
-      showCarteles5g: false,
+      carteles5gMode: 'hide',
     });
     expect(withoutCarteles.length).toBe(derived.dataset.total - cartelCount);
 
@@ -609,7 +632,7 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
       searchQuery: '',
       selectedProvince: '',
       activeOperators: [...OPERATOR_ORDER],
-      showCarteles5g: false,
+      carteles5gMode: 'hide',
     });
     expect(facetsHidden.operatorCounts.movistar).toBe(
       derived.operatorCounts.movistar - cartelCount,
@@ -620,6 +643,123 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
     );
     expect(facetsHidden.operatorCounts.digi).toBe(derived.operatorCounts.digi);
     expect(facetsHidden.operatorCounts.otros).toBe(derived.operatorCounts.otros);
+
+    // Modo exclusivo deja únicamente cartelCount antenas de Movistar y 0 del resto de operadoras
+    const onlyCarteles = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      carteles5gMode: 'exclusive',
+    });
+    expect(onlyCarteles.length).toBe(cartelCount);
+    expect(onlyCarteles.every((ant) => isCartel5gAntenna(ant))).toBe(true);
+
+    const facetsExclusive = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      carteles5gMode: 'exclusive',
+    });
+    expect(facetsExclusive.operatorCounts.movistar).toBe(cartelCount);
+    expect(facetsExclusive.operatorCounts.orange).toBe(0);
+    expect(facetsExclusive.operatorCounts.vodafone).toBe(0);
+    expect(facetsExclusive.operatorCounts.digi).toBe(0);
+    expect(facetsExclusive.operatorCounts.otros).toBe(0);
+  });
+
+  it('reforma el menú de Capas cartográficas con UNICO 5G unificado (bandera UE delante y detrás, RESALTAR y COORDENADAS sin descripciones) y CARTELES 5G con iconos simétricos hacia fuera y selector Ocultar/Mostrar/Exclusivo', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const [
+      mapOverlaysSource,
+      mapLayerIconsSource,
+      mapCssSource,
+      workspaceProviderSource,
+      mapaViewSource,
+    ] = [
+      readFileSync(
+        new URL('../components/map/MapOverlays.tsx', import.meta.url),
+        'utf-8',
+      ),
+      readFileSync(
+        new URL('../components/map/MapLayerIcons.tsx', import.meta.url),
+        'utf-8',
+      ),
+      readFileSync(new URL('../styles/map.css', import.meta.url), 'utf-8'),
+      readFileSync(
+        new URL('../hooks/WorkspaceProvider.tsx', import.meta.url),
+        'utf-8',
+      ),
+      readFileSync(new URL('../views/MapaView.tsx', import.meta.url), 'utf-8'),
+    ];
+
+    // 1. Orden vertical en el desplegable: estilos -> clustering -> UNICO 5G -> CARTELES 5G -> Bloqueo 3D
+    const idxStyles = mapOverlaysSource.indexOf('className="map-style-options-list"');
+    const idxClustering = mapOverlaysSource.indexOf('id="map-clustering-level-control"');
+    const idxUnico = mapOverlaysSource.indexOf('id="map-unico-5g-section"');
+    const idxCarteles = mapOverlaysSource.indexOf('id="map-carteles-5g-control"');
+    const idxLock3d = mapOverlaysSource.indexOf('id="map-lock-3d-option"');
+    expect(idxStyles).toBeGreaterThan(-1);
+    expect(idxClustering).toBeGreaterThan(idxStyles);
+    expect(idxUnico).toBeGreaterThan(idxClustering);
+    expect(idxCarteles).toBeGreaterThan(idxUnico);
+    expect(idxLock3d).toBeGreaterThan(idxCarteles);
+
+    // 2. Bloque UNICO 5G unificado: bandera UE delante y detrás del título, botones RESALTAR y COORDENADAS sin descripciones
+    const unicoBlock = mapOverlaysSource.slice(idxUnico, idxCarteles);
+    expect(unicoBlock.match(/<EuFlagIcon\b/g)).toHaveLength(2);
+    expect(unicoBlock).toContain('>UNICO 5G<');
+    expect(unicoBlock).toContain('RESALTAR');
+    expect(unicoBlock).toContain('COORDENADAS');
+    expect(unicoBlock).toContain('<RadioTower');
+    expect(unicoBlock).toContain('<MapPin');
+    expect(unicoBlock).not.toContain('map-style-option-desc');
+    expect(unicoBlock).not.toContain('map-switch-pill');
+
+    // 3. Bloque CARTELES 5G: iconos simétricos hacia fuera delante y detrás + switch de 3 opciones
+    const cartelesBlock = mapOverlaysSource.slice(idxCarteles, idxLock3d);
+    expect(cartelesBlock).toContain('side="left"');
+    expect(cartelesBlock).toContain('side="right"');
+    expect(cartelesBlock).toContain('>CARTELES 5G<');
+    expect(cartelesBlock).toContain('CARTELES_5G_MODE_OPTIONS');
+    expect(cartelesBlock).toContain('id={`map-carteles-5g-${option.id}`}');
+    expect(cartelesBlock).toContain('role="radiogroup"');
+    expect(cartelesBlock).toContain('role="radio"');
+
+    // Iconos SVG: "5G" siempre al derecho (sin scaleX(-1) sobre el rótulo), ondas hacia fuera en ambos lados
+    expect(mapLayerIconsSource).toContain('data-cartel-icon-side={side}');
+    expect(mapLayerIconsSource).not.toContain('scale(-1');
+    expect(mapLayerIconsSource).toContain('transform={isLeft ? \'translate(5 0)\' : undefined}');
+
+    // CSS: colores específicos para cada estado de Carteles 5G y para UNICO 5G
+    expect(mapCssSource).toContain('.map-unico-action-btn.is-unico-active');
+    expect(mapCssSource).toContain('.map-unico-action-btn.is-unico-coords-active');
+    expect(mapCssSource).toContain(".map-carteles-5g-segment[data-mode='hide'].is-selected");
+    expect(mapCssSource).toContain(".map-carteles-5g-segment[data-mode='show'].is-selected");
+    expect(mapCssSource).toContain(".map-carteles-5g-segment[data-mode='exclusive'].is-selected");
+
+    // 4. WorkspaceProvider y MapaView: resetAllFilters vuelve a 'show', hasActiveFilters detecta hide/exclusive y localizar antena relaja ambos modos
+    expect(workspaceProviderSource).toContain(
+      'setCarteles5gMode(DEFAULT_CARTELES_5G_MODE);',
+    );
+    expect(workspaceProviderSource).toContain(
+      'carteles5gMode !== DEFAULT_CARTELES_5G_MODE',
+    );
+    expect(workspaceProviderSource).toContain(
+      "(carteles5gMode === 'exclusive' && !targetIsCartel5g)",
+    );
+    expect(mapaViewSource).toContain('carteles5gMode={carteles5gMode}');
+    expect(mapaViewSource).toContain('onCarteles5gModeChange={setCarteles5gMode}');
+    expect(mapaViewSource).toContain(
+      "(carteles5gMode === 'exclusive' && !foundIsCartel5g)",
+    );
+    expect(mapaViewSource).toContain(
+      "(carteles5gMode === 'exclusive' && !antennaIsCartel5g)",
+    );
   });
 
   it('renderiza el sprite cuadrado de Carteles 5G a escala 0.5x respecto a una antena normal con bordeado marrón de 4.8 px (+50 %)', async () => {
