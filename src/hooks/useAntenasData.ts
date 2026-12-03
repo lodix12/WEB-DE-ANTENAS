@@ -8,7 +8,6 @@ import {
   inferOperatorKeyFromAntennaId,
   isXferaLegalEntity,
   normalizeOperatorKeyInput,
-  shouldSkipExactCoordSameOperatorFusion,
   type AntenasDataset,
   type AntennaRecord,
   type ConcesionBanda,
@@ -46,7 +45,10 @@ import {
   computeAntennaRfBandMaskRaw,
   computeNextActiveOperators,
   formatRfBandMaskText,
+  hasSubsetExactCoordFusionRisk,
   hydrateAntennaRecordBands,
+  isCartel5gAntenna,
+  isCartel5gBandMask,
   isNormalizedBandsArray,
   matchesAntennaBandsFilter,
   matchesRfBandMask,
@@ -54,6 +56,7 @@ import {
   normalizeCommercialBandLabel,
   parseBandMhzSortValue,
   parseFrequencyRangeSortBounds,
+  partitionExactCoordSameOperatorGroup,
   resolveAntennaRfBandCodes,
   type AntennaBandsFilterTarget,
   type RfBandCode,
@@ -90,6 +93,8 @@ export {
   getCanonicalSpanishProvince,
   getComunidadAutonomaByProvince,
   inferOperatorKeyFromAntennaId,
+  isCartel5gAntenna,
+  isCartel5gBandMask,
   isXferaLegalEntity,
   matchesAntennaBandsFilter,
   matchesRfBandMask,
@@ -143,6 +148,8 @@ export interface DerivedAntenasStructures {
   bandsPopulatedCount: number;
   /** Máscara de 11 bits de bandas RF activas alineada con dataset.antenas */
   bandCodeMasks: Uint16Array;
+  /** Bandera O(1) alineada con dataset.antenas indicando "Carteles 5G" de Telefónica (1 = sí, 0 = no) */
+  cartel5gMask: Uint8Array;
   /** Máscara de 11 bits de bandas RF por ID de antena (solo antenas con bandas 100 % canónicas) para consumo O(1) en bandCard.ts */
   bandCodeMasksById: ReadonlyMap<string, number>;
   /** Índice espacial perezoso de componentes `< 15 m` para agrupación O(N) en AntenasMap */
@@ -1462,23 +1469,14 @@ function fuseSameOperatorExactCoordsWithMeta(dataset: AntenasDataset): {
 
   const firstIdxByKey = new Map<string, number>();
   let duplicateGroups: Map<string, number[]> | null = null;
-  let keyByIdx: (string | null)[] | null = null;
 
   for (let i = 0; i < antenas.length; i++) {
     const key = buildSameOperatorExactCoordKey(antenas[i]);
-    if (keyByIdx !== null) {
-      keyByIdx[i] = key;
-    }
     if (key === null) continue;
     const firstIdx = firstIdxByKey.get(key);
     if (firstIdx !== undefined) {
       if (duplicateGroups === null) {
         duplicateGroups = new Map<string, number[]>();
-        keyByIdx = new Array<string | null>(antenas.length);
-        for (let p = 0; p < i; p++) {
-          keyByIdx[p] = buildSameOperatorExactCoordKey(antenas[p]);
-        }
-        keyByIdx[i] = key;
       }
       let bucket = duplicateGroups.get(key);
       if (!bucket) {
@@ -1492,59 +1490,50 @@ function fuseSameOperatorExactCoordsWithMeta(dataset: AntenasDataset): {
     }
   }
 
-  if (duplicateGroups === null || keyByIdx === null) {
+  if (duplicateGroups === null) {
     return { dataset, subsetSafe: true };
   }
 
-  const mergedByKey = new Map<string, AntennaRecord>();
+  const replacementByIdx = new Map<number, AntennaRecord>();
+  const skipIdx = new Set<number>();
   let fusionsCount = 0;
   let subsetSafe = true;
 
-  for (const [key, indices] of duplicateGroups.entries()) {
+  for (const indices of duplicateGroups.values()) {
     const members = indices.map((idx) => antenas[idx]);
-    if (shouldSkipExactCoordSameOperatorFusion(members)) {
-      if (subsetSafe) {
-        for (let m = 0; m < members.length; m++) {
-          if (!antennaHasN78Band(members[m])) {
-            subsetSafe = false;
-            break;
-          }
-        }
+    const { fusibleIndices } = partitionExactCoordSameOperatorGroup(members);
+    if (fusibleIndices.length < 2) {
+      if (subsetSafe && hasSubsetExactCoordFusionRisk(members)) {
+        subsetSafe = false;
       }
       continue;
     }
-    fusionsCount += indices.length - 1;
-    const sortedMembers = [...members].sort(compareExactCoordCanonical);
+    fusionsCount += fusibleIndices.length - 1;
+    const fusibleOriginalIndices = fusibleIndices.map(
+      (localIdx) => indices[localIdx],
+    );
+    const fusibleMembers = fusibleOriginalIndices.map((idx) => antenas[idx]);
+    const sortedMembers = [...fusibleMembers].sort(compareExactCoordCanonical);
     const normalizedOp =
       normalizeOperatorKeyInput(sortedMembers[0].op, sortedMembers[0].opRaw) ??
       sortedMembers[0].op;
-    mergedByKey.set(
-      key,
+    replacementByIdx.set(
+      fusibleOriginalIndices[0],
       mergeAntennaComponentMembers(sortedMembers, false, normalizedOp),
     );
+    for (let k = 1; k < fusibleOriginalIndices.length; k++) {
+      skipIdx.add(fusibleOriginalIndices[k]);
+    }
   }
 
   if (fusionsCount === 0) {
     return { dataset, subsetSafe };
   }
 
-  const emittedKeys = new Set<string>();
   const fusedAntenas: AntennaRecord[] = [];
   for (let i = 0; i < antenas.length; i++) {
-    const key = keyByIdx[i];
-    if (key === null) {
-      fusedAntenas.push(antenas[i]);
-      continue;
-    }
-    const mergedRec = mergedByKey.get(key);
-    if (!mergedRec) {
-      fusedAntenas.push(antenas[i]);
-      continue;
-    }
-    if (!emittedKeys.has(key)) {
-      emittedKeys.add(key);
-      fusedAntenas.push(mergedRec);
-    }
+    if (skipIdx.has(i)) continue;
+    fusedAntenas.push(replacementByIdx.get(i) ?? antenas[i]);
   }
 
   const opCounts: Record<OperatorKey, number> = {
@@ -2029,6 +2018,7 @@ export function buildDerivedAntenasStructures(
     { sumLat: number; sumLon: number; count: number; byOp: Partial<Record<OperatorKey, number>> }
   >();
   const bandCodeMasks = new Uint16Array(antenas.length);
+  const cartel5gMask = new Uint8Array(antenas.length);
   const bandCodeMasksById = new Map<string, number>();
   const bandBitCounts = new Uint32Array(ALL_RF_BAND_CODES.length);
   let n28FilterCount = 0;
@@ -2065,6 +2055,9 @@ export function buildDerivedAntenasStructures(
     const antMaskRaw = computeAntennaRfBandMaskRaw(ant);
     const antMask = antMaskRaw & RF_BAND_BITS_MASK;
     bandCodeMasks[i] = antMask;
+    if (ant.op === 'movistar' && isCartel5gBandMask(antMaskRaw)) {
+      cartel5gMask[i] = 1;
+    }
     if ((antMaskRaw & BIT_HAS_UNKNOWN_BAND) === 0) {
       bandCodeMasksById.set(ant.id, antMask);
     } else {
@@ -2243,6 +2236,7 @@ export function buildDerivedAntenasStructures(
     availableBands,
     bandsPopulatedCount,
     bandCodeMasks,
+    cartel5gMask,
     bandCodeMasksById,
     get colocatedSiteIndex(): ColocatedSiteIndex {
       if (cachedColocatedSiteIndex === null) {
@@ -2447,9 +2441,11 @@ export function mergeLiveDeltaIntoAntenasDataset(
     if (prev.op === 'movistar') {
       const prevN78 = antennaHasN78Band(prev);
       const nextN78 = antennaHasN78Band(next);
-      if (prevN78 !== nextN78) {
+      const prevCartel = isCartel5gAntenna(prev);
+      const nextCartel = isCartel5gAntenna(next);
+      if (prevN78 !== nextN78 || prevCartel !== nextCartel) {
         movistarN78Changed = true;
-        if (prevN78 && !nextN78) {
+        if ((prevN78 && !nextN78) || (prevCartel && !nextCartel)) {
           movistarN78Removed = true;
         }
       }
@@ -2990,6 +2986,8 @@ export interface AntenasFilterInput {
    * en el rango de fechas activo (para evaluar los filtros de bandas a nivel de novedad).
    */
   novedadBandMaskById?: ReadonlyMap<string, number> | null;
+  /** Si es `false`, oculta los "Carteles 5G" de Telefónica (exclusivamente N78+B3 o N78+B7). Por defecto `true`. */
+  showCarteles5g?: boolean;
 }
 
 interface SearchMatcher {
@@ -3052,6 +3050,7 @@ export function filterAntenas({
   onlyNovedades = false,
   novedadesMatchedIds,
   novedadBandMaskById,
+  showCarteles5g = true,
 }: AntenasFilterInput): AntennaRecord[] {
   if (!derived) return [];
   const { antenas } = derived.dataset;
@@ -3074,6 +3073,7 @@ export function filterAntenas({
     onlyNovedades &&
     novedadesMatchedIds !== undefined &&
     novedadesMatchedIds !== null;
+  const hideCarteles5g = !showCarteles5g;
 
   // Si el usuario escribe coordenadas válidas ("40.4168, -3.7038"), no filtramos el texto literal
   // para que pueda ver las antenas alrededor de ese punto en el mapa.
@@ -3088,7 +3088,8 @@ export function filterAntenas({
     !selectedMunicipality &&
     selectedBandsMask === 0 &&
     matchers.length === 0 &&
-    !applyNovedadesFilter
+    !applyNovedadesFilter &&
+    !hideCarteles5g
   ) {
     return antenas;
   }
@@ -3101,11 +3102,21 @@ export function filterAntenas({
     derived.bandCodeMasks && derived.bandCodeMasks.length === antenas.length
       ? derived.bandCodeMasks
       : null;
+  const cartel5gMask =
+    derived.cartel5gMask && derived.cartel5gMask.length === antenas.length
+      ? derived.cartel5gMask
+      : null;
   const searchIndex = matchers.length > 0 ? derived.searchIndex : null;
 
   const result: AntennaRecord[] = [];
   for (let i = 0; i < antenas.length; i++) {
     const ant = antenas[i];
+    if (
+      hideCarteles5g &&
+      (cartel5gMask !== null ? cartel5gMask[i] === 1 : isCartel5gAntenna(ant))
+    ) {
+      continue;
+    }
     if (applyNovedadesFilter && !novedadesMatchedIds.has(ant.id)) continue;
     if (opSet && !opSet.has(ant.op)) continue;
     if (selectedProvince && ant.prov !== selectedProvince) continue;
@@ -3175,6 +3186,7 @@ export function useFilteredAntenas({
   onlyNovedades = false,
   novedadesMatchedIds,
   novedadBandMaskById,
+  showCarteles5g = true,
 }: AntenasFilterInput): AntennaRecord[] {
   return useMemo(
     () =>
@@ -3192,6 +3204,7 @@ export function useFilteredAntenas({
         onlyNovedades,
         novedadesMatchedIds,
         novedadBandMaskById,
+        showCarteles5g,
       }),
     [
       derived,
@@ -3207,6 +3220,7 @@ export function useFilteredAntenas({
       onlyNovedades,
       novedadesMatchedIds,
       novedadBandMaskById,
+      showCarteles5g,
     ],
   );
 }
@@ -3254,6 +3268,7 @@ export function computeMapFilterFacetCounts({
   onlyNovedades = false,
   novedadesMatchedIds,
   novedadBandMaskById,
+  showCarteles5g = true,
   onlyUnicoDeclared = false,
   unicoDeclaredIds,
 }: MapFilterFacetCountsInput): MapFilterFacetCounts {
@@ -3305,6 +3320,7 @@ export function computeMapFilterFacetCounts({
     onlyNovedades &&
     novedadesMatchedIds !== undefined &&
     novedadesMatchedIds !== null;
+  const hideCarteles5g = !showCarteles5g;
 
   const hasNonOperatorFilters = Boolean(
     targetComunidad ||
@@ -3313,7 +3329,8 @@ export function computeMapFilterFacetCounts({
       selectedBandsMask !== 0 ||
       matchers.length > 0 ||
       applyUnicoFilter ||
-      applyNovedadesFilter,
+      applyNovedadesFilter ||
+      hideCarteles5g,
   );
   const hasNonBandFilters = Boolean(
     !allOpsSelected ||
@@ -3322,7 +3339,8 @@ export function computeMapFilterFacetCounts({
       selectedMunicipality ||
       matchers.length > 0 ||
       applyUnicoFilter ||
-      applyNovedadesFilter,
+      applyNovedadesFilter ||
+      hideCarteles5g,
   );
   const hasNonTerritorialFilters = Boolean(
     !allOpsSelected ||
@@ -3330,7 +3348,8 @@ export function computeMapFilterFacetCounts({
       selectedBandsMask !== 0 ||
       matchers.length > 0 ||
       applyUnicoFilter ||
-      applyNovedadesFilter,
+      applyNovedadesFilter ||
+      hideCarteles5g,
   );
 
   const buildStaticComunidadCounts = (): Map<string, number> => {
@@ -3393,6 +3412,10 @@ export function computeMapFilterFacetCounts({
     derived.bandCodeMasks && derived.bandCodeMasks.length === antenas.length
       ? derived.bandCodeMasks
       : null;
+  const cartel5gMask =
+    derived.cartel5gMask && derived.cartel5gMask.length === antenas.length
+      ? derived.cartel5gMask
+      : null;
 
   const needAntMask = selectedBandsMask !== 0 || bandBitCounts !== null;
   const searchIndex = matchers.length > 0 ? derived.searchIndex : null;
@@ -3400,6 +3423,12 @@ export function computeMapFilterFacetCounts({
   for (let i = 0; i < antenas.length; i++) {
     const ant = antenas[i];
 
+    if (
+      hideCarteles5g &&
+      (cartel5gMask !== null ? cartel5gMask[i] === 1 : isCartel5gAntenna(ant))
+    ) {
+      continue;
+    }
     if (applyNovedadesFilter && !novedadesMatchedIds.has(ant.id)) continue;
     if (applyUnicoFilter && !unicoDeclaredIds.has(ant.id)) continue;
     if (selectedMunicipality && ant.mun !== selectedMunicipality) continue;
@@ -3522,6 +3551,7 @@ export function useMapFilterFacetCounts({
   onlyNovedades = false,
   novedadesMatchedIds,
   novedadBandMaskById,
+  showCarteles5g = true,
   onlyUnicoDeclared = false,
   unicoDeclaredIds,
 }: MapFilterFacetCountsInput): MapFilterFacetCounts {
@@ -3541,6 +3571,7 @@ export function useMapFilterFacetCounts({
         onlyNovedades,
         novedadesMatchedIds,
         novedadBandMaskById,
+        showCarteles5g,
         onlyUnicoDeclared,
         unicoDeclaredIds,
       }),
@@ -3558,6 +3589,7 @@ export function useMapFilterFacetCounts({
       onlyNovedades,
       novedadesMatchedIds,
       novedadBandMaskById,
+      showCarteles5g,
       onlyUnicoDeclared,
       unicoDeclaredIds,
     ],

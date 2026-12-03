@@ -100,6 +100,7 @@ const LAYER_UNICO_DECLARED_HALO = 'antenas-unico-declared-halo';
 const LAYER_UNICO_DECLARED_RING = 'antenas-unico-declared-ring';
 const LAYER_UNCLUSTERED = 'antenas-unclustered';
 const LAYER_UNCLUSTERED_MULTI = 'antenas-unclustered-multi';
+const LAYER_UNCLUSTERED_CARTEL_5G = 'antenas-unclustered-cartel-5g';
 const LAYER_UNICO_PROJECTS = 'unico-projects-points';
 const LAYER_SELECTED_HALO = 'antenas-selected-halo';
 const LAYER_SELECTED_RING = 'antenas-selected-ring';
@@ -134,6 +135,7 @@ interface AntennaFeatureProperties {
   id: string;
   op: OperatorKey;
   isMultiOp: boolean;
+  isCartel5g: boolean;
   isUnicoDeclared: boolean;
   iconKey: string;
   bandCardKey: string;
@@ -320,6 +322,67 @@ function registerMultiOperatorSprite(
   }
   if (!map.hasImage(iconKey)) {
     map.addImage(iconKey, imageData, { pixelRatio: MULTI_SPRITE_PIXEL_RATIO });
+  }
+}
+
+const CARTEL_5G_ICON_KEY = 'cartel5g:movistar';
+const CARTEL_5G_BORDER_COLOR = '#8B4513';
+const CARTEL_5G_SIZE_SCALE = 0.6;
+const CARTEL_5G_SPRITE_CANVAS_PX = 48;
+/**
+ * Lado total exterior en píxeles 2× del cuadrado Cartel 5G: exactamente un 40 % más pequeño
+ * (`0.6×`) que el diámetro total de un marcador circular normal (`2 * (27 + 2.4) = 58.8 px` -> `35.28 px`).
+ */
+const CARTEL_5G_OUTER_SIDE_PX =
+  2 *
+  (MULTI_SPRITE_RADIUS_PX + MULTI_SPRITE_BORDER_WIDTH_PX) *
+  CARTEL_5G_SIZE_SCALE;
+const CARTEL_5G_BORDER_WIDTH_PX = 3.2;
+
+let cachedCartel5gSprite: ImageData | null = null;
+
+/**
+ * Genera en Canvas 2D (`48×48` px, `pixelRatio: 2`) el marcador cuadrado de los "Carteles 5G"
+ * de Telefónica: relleno azul Movistar (`#0066CC`), tamaño un 40 % más pequeño que una antena
+ * circular normal y bordeado marrón (`#8B4513`) en vez de amarillo.
+ */
+function createCartel5gSquareSprite(): ImageData {
+  const size = CARTEL_5G_SPRITE_CANVAS_PX;
+  const strokeSide = Math.round(
+    CARTEL_5G_OUTER_SIDE_PX - CARTEL_5G_BORDER_WIDTH_PX,
+  );
+  const origin = (size - strokeSide) / 2;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return new ImageData(size, size);
+  }
+
+  ctx.fillStyle = OPERATOR_META.movistar.color;
+  ctx.fillRect(origin, origin, strokeSide, strokeSide);
+
+  ctx.strokeStyle = CARTEL_5G_BORDER_COLOR;
+  ctx.lineWidth = CARTEL_5G_BORDER_WIDTH_PX;
+  ctx.lineJoin = 'miter';
+  ctx.strokeRect(origin, origin, strokeSide, strokeSide);
+
+  return ctx.getImageData(0, 0, size, size);
+}
+
+function registerCartel5gSprite(map: maplibregl.Map): void {
+  if (map.hasImage(CARTEL_5G_ICON_KEY)) {
+    return;
+  }
+  if (!cachedCartel5gSprite) {
+    cachedCartel5gSprite = createCartel5gSquareSprite();
+  }
+  if (!map.hasImage(CARTEL_5G_ICON_KEY)) {
+    map.addImage(CARTEL_5G_ICON_KEY, cachedCartel5gSprite, {
+      pixelRatio: MULTI_SPRITE_PIXEL_RATIO,
+    });
   }
 }
 
@@ -870,6 +933,13 @@ function syncClusteringVisualLayers(
       buildUnclusteredMultiIconSizeExpr(disableClustering),
     );
   }
+  if (map.getLayer(LAYER_UNCLUSTERED_CARTEL_5G)) {
+    map.setLayoutProperty(
+      LAYER_UNCLUSTERED_CARTEL_5G,
+      'icon-size',
+      buildUnclusteredMultiIconSizeExpr(disableClustering),
+    );
+  }
 }
 
 const EMPTY_MEASURE_POINTS: MeasurePoint[] = [];
@@ -1243,6 +1313,7 @@ export function AntenasMap(props: AntenasMapProps) {
           id: site.siteId,
           op: primary.op,
           isMultiOp: site.isMultiOperator,
+          isCartel5g: site.isCartel5g,
           isUnicoDeclared,
           iconKey: site.iconKey,
           bandCardKey: siteBandCardKeys ? siteBandCardKeys[i] : '',
@@ -1334,6 +1405,7 @@ export function AntenasMap(props: AntenasMapProps) {
     if (!map || !styleLoadedRef.current) {
       return;
     }
+    registerCartel5gSprite(map);
     const activeIconKeys = multiIconKeysRef.current;
     for (let i = 0; i < activeIconKeys.length; i++) {
       registerMultiOperatorSprite(map, activeIconKeys[i]);
@@ -1582,7 +1654,8 @@ export function AntenasMap(props: AntenasMapProps) {
     const highlightUnicoActive = highlightUnicoDeclaredRef.current;
     const showUnicoProjectsActive = showUnicoProjectsRef.current;
 
-    // Registrar todos los sprites multicolor activos en el atlas WebGL del estilo actual
+    // Registrar el sprite cuadrado marrón de Carteles 5G y los sprites multicolor activos en el atlas WebGL
+    registerCartel5gSprite(map);
     const activeIconKeys = multiIconKeysRef.current;
     for (let i = 0; i < activeIconKeys.length; i++) {
       registerMultiOperatorSprite(map, activeIconKeys[i]);
@@ -1673,6 +1746,7 @@ export function AntenasMap(props: AntenasMapProps) {
           'all',
           ['!', ['has', 'point_count']],
           ['==', ['get', 'isMultiOp'], false],
+          ['!=', ['get', 'isCartel5g'], true],
         ],
         paint: {
           'circle-color': [
@@ -1712,6 +1786,30 @@ export function AntenasMap(props: AntenasMapProps) {
         ],
         layout: {
           'icon-image': ['get', 'iconKey'],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'icon-size': buildUnclusteredMultiIconSizeExpr(
+            disableClusteringActive,
+          ),
+        },
+      });
+    }
+
+    // "Carteles 5G" de Telefónica (small cells exclusivas N78+B3 o N78+B7): cuadrado 40 % más pequeño
+    // con bordeado marrón, dibujado por encima de las antenas circulares para seguir visible y clicable
+    // incluso cuando coincide en la misma coordenada exacta.
+    if (!map.getLayer(LAYER_UNCLUSTERED_CARTEL_5G)) {
+      map.addLayer({
+        id: LAYER_UNCLUSTERED_CARTEL_5G,
+        type: 'symbol',
+        source: ANTENAS_SOURCE_ID,
+        filter: [
+          'all',
+          ['!', ['has', 'point_count']],
+          ['==', ['get', 'isCartel5g'], true],
+        ],
+        layout: {
+          'icon-image': CARTEL_5G_ICON_KEY,
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
           'icon-size': buildUnclusteredMultiIconSizeExpr(
@@ -2193,7 +2291,9 @@ export function AntenasMap(props: AntenasMapProps) {
     mapRef.current = map;
 
     const resolveMissingStyleImage = (id: string) => {
-      if (id.startsWith('multi:')) {
+      if (id === CARTEL_5G_ICON_KEY) {
+        registerCartel5gSprite(map);
+      } else if (id.startsWith('multi:')) {
         registerMultiOperatorSprite(map, id);
       } else if (id.startsWith(BAND_CARD_KEY_PREFIX)) {
         registerBandCardSprite(map, id);
@@ -2314,6 +2414,9 @@ export function AntenasMap(props: AntenasMapProps) {
         map.getLayer(LAYER_UNCLUSTERED_BANDS)
       ) {
         layers.push(LAYER_UNCLUSTERED_BANDS);
+      }
+      if (map.getLayer(LAYER_UNCLUSTERED_CARTEL_5G)) {
+        layers.push(LAYER_UNCLUSTERED_CARTEL_5G);
       }
       if (map.getLayer(LAYER_UNCLUSTERED_MULTI)) {
         layers.push(LAYER_UNCLUSTERED_MULTI);
@@ -3277,6 +3380,7 @@ export function AntenasMap(props: AntenasMapProps) {
     }
     cancelUnicoCoalesceTimer();
     if (styleLoadedRef.current) {
+      registerCartel5gSprite(map);
       for (let i = 0; i < multiIconKeys.length; i++) {
         registerMultiOperatorSprite(map, multiIconKeys[i]);
       }

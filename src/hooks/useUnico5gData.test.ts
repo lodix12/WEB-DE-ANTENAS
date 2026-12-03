@@ -3132,6 +3132,8 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       setOnlyNovedades: () => {},
       novedadesDateRange: null,
       setNovedadesDateRange: () => {},
+      showCarteles5g: true,
+      setShowCarteles5g: () => {},
       onlyUnicoDeclared: false,
       setOnlyUnicoDeclared: () => {},
       activeOperators: [...OPERATOR_ORDER],

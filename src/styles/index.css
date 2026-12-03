@@ -1464,6 +1464,7 @@ code {
 .bands-exclude-actions-row {
   margin-top: 6px;
   display: flex;
+  flex-wrap: wrap;
   align-items: stretch;
   justify-content: flex-start;
   gap: 6px;
@@ -1618,6 +1619,74 @@ code {
 
 [data-theme='dark'] .novedades-filter-checkbox {
   accent-color: #facc15;
+}
+
+/* Filtro compacto Carteles 5G con bordeado marrón a juego con el marcador cuadrado del mapa */
+
+.bands-exclusive-row.carteles-5g-filter-row {
+  padding: 0 8px;
+  gap: 5px;
+  border-color: #8b4513;
+}
+
+.bands-exclusive-row.carteles-5g-filter-row:hover {
+  background: rgba(139, 69, 19, 0.08);
+  border-color: #7c3a0f;
+}
+
+.bands-exclusive-row.carteles-5g-filter-row.is-active {
+  background: rgba(139, 69, 19, 0.13);
+  border-color: #8b4513;
+}
+
+.bands-exclusive-row.carteles-5g-filter-row.is-active:hover {
+  background: rgba(139, 69, 19, 0.19);
+  border-color: #6b310c;
+}
+
+.bands-exclusive-row.carteles-5g-filter-row.is-active .carteles-5g-filter-title {
+  color: #7c3a0f;
+}
+
+.bands-exclusive-row.carteles-5g-filter-row:focus-within {
+  border-color: #8b4513;
+  box-shadow: 0 0 0 3px rgba(139, 69, 19, 0.22);
+}
+
+.carteles-5g-filter-checkbox {
+  accent-color: #8b4513;
+}
+
+[data-theme='dark'] .bands-exclusive-row.carteles-5g-filter-row {
+  border-color: #b86b35;
+}
+
+[data-theme='dark'] .bands-exclusive-row.carteles-5g-filter-row:hover {
+  background: rgba(184, 107, 53, 0.12);
+  border-color: #cf824b;
+}
+
+[data-theme='dark'] .bands-exclusive-row.carteles-5g-filter-row.is-active {
+  background: rgba(184, 107, 53, 0.18);
+  border-color: #b86b35;
+}
+
+[data-theme='dark'] .bands-exclusive-row.carteles-5g-filter-row.is-active:hover {
+  background: rgba(184, 107, 53, 0.25);
+  border-color: #cf824b;
+}
+
+[data-theme='dark'] .bands-exclusive-row.carteles-5g-filter-row.is-active .carteles-5g-filter-title {
+  color: #e09a68;
+}
+
+[data-theme='dark'] .bands-exclusive-row.carteles-5g-filter-row:focus-within {
+  border-color: #cf824b;
+  box-shadow: 0 0 0 3px rgba(184, 107, 53, 0.25);
+}
+
+[data-theme='dark'] .carteles-5g-filter-checkbox {
+  accent-color: #c27842;
 }
 
 .novedades-filter-title {
@@ -5236,6 +5305,11 @@ code {
       gap: 4px;
     }
 
+    .bands-exclusive-row.carteles-5g-filter-row {
+      padding: 0 6px;
+      gap: 4px;
+    }
+
     .novedades-filter-toggle-label {
       min-height: 30px;
       gap: 4px;
@@ -5981,6 +6055,11 @@ html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclude-row {
 html[data-view-mode='desktop'] .bands-exclusive-row.novedades-filter-row {
   padding: 0 4px 0 8px;
   gap: 6px;
+}
+
+html[data-view-mode='desktop'] .bands-exclusive-row.carteles-5g-filter-row {
+  padding: 0 8px;
+  gap: 5px;
 }
 
 html[data-view-mode='desktop'] .novedades-filter-toggle-label {

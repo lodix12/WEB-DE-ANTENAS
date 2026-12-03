@@ -1970,7 +1970,7 @@ class InfoantenasCrawler:
         self._provisional_exact_op_coords: set[tuple[str, str, float, float]] = set()
         for r in prior_records:
             exact_key = _same_operator_exact_coord_key(r)
-            if exact_key is not None:
+            if exact_key is not None and not _record_own_rf_is_cartel_5g(r):
                 self._provisional_exact_op_coords.add(exact_key)
 
     def load_checkpoint(self) -> bool:
@@ -1986,7 +1986,9 @@ class InfoantenasCrawler:
                     )
                     self.records_by_id[norm_rec["id"]] = norm_rec
                     exact_key = _same_operator_exact_coord_key(norm_rec)
-                    if exact_key is not None:
+                    if exact_key is not None and not _record_own_rf_is_cartel_5g(
+                        norm_rec
+                    ):
                         self._provisional_exact_op_coords.add(exact_key)
                     if norm_rec["op"] == "orange":
                         for g in get_record_gids(norm_rec):
@@ -3531,6 +3533,336 @@ def _record_has_n78_band(
     return False
 
 
+_RF_BIT_N28 = 1 << 0
+_RF_BIT_N28_PLUS = 1 << 1
+_RF_BIT_B20 = 1 << 2
+_RF_BIT_G9 = 1 << 3
+_RF_BIT_B3 = 1 << 4
+_RF_BIT_B1 = 1 << 5
+_RF_BIT_B38 = 1 << 6
+_RF_BIT_B7 = 1 << 7
+_RF_BIT_B7_PLUS = 1 << 8
+_RF_BIT_N78 = 1 << 9
+_RF_BIT_N258 = 1 << 10
+_RF_BIT_SAW_2600_RANGE = 1 << 11
+_RF_BIT_SAW_700_RANGE = 1 << 12
+_RF_BIT_EXPLICIT_N28_CODE = 1 << 13
+_RF_BIT_HAS_UNKNOWN_BAND = 1 << 14
+_RF_BAND_BITS_MASK = 0x7FF
+_RF_BAND_RAW_BITS_MASK = _RF_BAND_BITS_MASK | _RF_BIT_HAS_UNKNOWN_BAND
+_CARTEL_5G_MASK_N78_B3 = _RF_BIT_N78 | _RF_BIT_B3
+_CARTEL_5G_MASK_N78_B7 = _RF_BIT_N78 | _RF_BIT_B7
+
+_RF_PLUS_WS_RE = re.compile(r"\s*\+\s*")
+_DIRECT_RF_BAND_CODE_BITS: dict[str, int] = {
+    "n258": _RF_BIT_N258,
+    "n78": _RF_BIT_N78,
+    "n78+": _RF_BIT_N78,
+    "b7+": _RF_BIT_B7_PLUS,
+    "b7": _RF_BIT_B7,
+    "b38": _RF_BIT_B38,
+    "b1": _RF_BIT_B1,
+    "b3": _RF_BIT_B3,
+    "g9": _RF_BIT_G9,
+    "b20": _RF_BIT_B20,
+    "n28+": _RF_BIT_N28_PLUS,
+    "n28": _RF_BIT_N28 | _RF_BIT_EXPLICIT_N28_CODE,
+}
+
+
+def _lookup_direct_rf_band_code_bits(trimmed: str) -> int | None:
+    lower = trimmed.lower()
+    direct = _DIRECT_RF_BAND_CODE_BITS.get(lower)
+    if direct is not None:
+        return direct
+    if "+" in lower:
+        return _DIRECT_RF_BAND_CODE_BITS.get(_RF_PLUS_WS_RE.sub("+", lower))
+    return None
+
+
+def _classify_rf_numeric_range_bits(
+    lo: float,
+    hi: float,
+    *,
+    has_range_end: bool,
+) -> int:
+    if not (math.isfinite(lo) and math.isfinite(hi)):
+        return _RF_BIT_HAS_UNKNOWN_BAND
+    if lo > hi:
+        lo, hi = hi, lo
+    if (24.0 <= lo and hi <= 29.5) or (24000.0 <= lo and hi <= 29500.0):
+        return _RF_BIT_N258
+    if 3300.0 <= lo and hi <= 3900.0:
+        return _RF_BIT_N78
+    if 2490.0 <= lo and hi <= 2700.0:
+        if (
+            has_range_end
+            and 2679.5 <= lo <= 2680.5
+            and 2689.5 <= hi <= 2690.5
+        ):
+            return _RF_BIT_B7_PLUS | _RF_BIT_SAW_2600_RANGE
+        if (has_range_end and 2570.0 <= lo and hi <= 2620.0) or (
+            not has_range_end and 2570.0 < lo < 2620.0 and lo != 2600.0
+        ):
+            return _RF_BIT_B38 | _RF_BIT_SAW_2600_RANGE
+        return _RF_BIT_B7 | _RF_BIT_SAW_2600_RANGE
+    if 1900.0 <= lo and hi <= 2170.0:
+        return _RF_BIT_B1
+    if 1710.0 <= lo and hi <= 1880.0:
+        return _RF_BIT_B3
+    if 880.0 <= lo and hi <= 960.0:
+        return _RF_BIT_G9
+    if 791.0 <= lo and hi <= 862.0:
+        return _RF_BIT_B20
+    if 698.0 <= lo and hi <= 788.5:
+        if (
+            has_range_end
+            and 757.5 <= lo <= 758.5
+            and 787.5 <= hi <= 788.5
+        ):
+            return _RF_BIT_N28_PLUS | _RF_BIT_SAW_700_RANGE
+        return _RF_BIT_N28 | _RF_BIT_SAW_700_RANGE
+    return _RF_BIT_HAS_UNKNOWN_BAND
+
+
+def _classify_rf_frequency_range_bits(raw: Any) -> int:
+    """Clasifica un rango de frecuencia o código RF directo en máscara de bits (paridad con `src/utils/rfBands.ts`)."""
+    if not isinstance(raw, str):
+        return 0
+    trimmed = raw.strip()
+    if not trimmed:
+        return 0
+    direct = _lookup_direct_rf_band_code_bits(trimmed)
+    if direct is not None:
+        return direct
+
+    m1 = _N78_FREQ_NUM_TOKEN_RE.search(trimmed)
+    if m1 is None:
+        return _RF_BIT_HAS_UNKNOWN_BAND
+    m2 = _N78_FREQ_NUM_TOKEN_RE.search(trimmed, m1.end())
+    try:
+        a = float(m1.group(0).replace(",", "."))
+        b = float(m2.group(0).replace(",", ".")) if m2 is not None else a
+    except ValueError:
+        return _RF_BIT_HAS_UNKNOWN_BAND
+    if not (math.isfinite(a) and math.isfinite(b)):
+        return _RF_BIT_HAS_UNKNOWN_BAND
+
+    lo, hi = (a, b) if a <= b else (b, a)
+    if _N78_GHZ_UNIT_RE.search(trimmed) and hi < 1000.0:
+        lo *= 1000.0
+        hi *= 1000.0
+    return _classify_rf_numeric_range_bits(lo, hi, has_range_end=m2 is not None)
+
+
+def _classify_rf_commercial_band_label_bits(
+    raw: Any,
+    saw_2600_range: bool,
+    saw_700_range: bool,
+) -> int:
+    """Clasifica una etiqueta comercial de `bandas` respetando rangos 2600/700 ya resueltos."""
+    if not isinstance(raw, str):
+        return 0
+    trimmed = raw.strip()
+    if not trimmed:
+        return 0
+    direct = _lookup_direct_rf_band_code_bits(trimmed)
+    if direct is not None:
+        return direct
+
+    m1 = _N78_FREQ_NUM_TOKEN_RE.search(trimmed)
+    if m1 is None:
+        return _RF_BIT_HAS_UNKNOWN_BAND
+    m2 = _N78_FREQ_NUM_TOKEN_RE.search(trimmed, m1.end())
+    if m2 is not None:
+        range_bits = _classify_rf_frequency_range_bits(trimmed)
+        return range_bits if range_bits != 0 else _RF_BIT_HAS_UNKNOWN_BAND
+
+    try:
+        val = float(m1.group(0).replace(",", "."))
+    except ValueError:
+        return _RF_BIT_HAS_UNKNOWN_BAND
+    if not math.isfinite(val):
+        return _RF_BIT_HAS_UNKNOWN_BAND
+    if _N78_GHZ_UNIT_RE.search(trimmed) and val < 1000.0:
+        val *= 1000.0
+
+    if (24.0 <= val <= 29.5) or (24000.0 <= val <= 29500.0):
+        return _RF_BIT_N258
+    if 3300.0 <= val <= 3900.0:
+        return _RF_BIT_N78
+    if 2490.0 <= val <= 2700.0:
+        if 2570.0 < val < 2620.0 and val != 2600.0:
+            return _RF_BIT_B38
+        return 0 if saw_2600_range else _RF_BIT_B7
+    if 1900.0 <= val <= 2170.0:
+        return _RF_BIT_B1
+    if 1710.0 <= val <= 1880.0:
+        return _RF_BIT_B3
+    if 880.0 <= val <= 960.0:
+        return _RF_BIT_G9
+    if 791.0 <= val <= 862.0:
+        return _RF_BIT_B20
+    if 698.0 <= val <= 788.5:
+        return 0 if saw_700_range else _RF_BIT_N28
+    return _RF_BIT_HAS_UNKNOWN_BAND
+
+
+def _compute_record_rf_band_mask_raw(rec: dict[str, Any]) -> int:
+    """
+    Calcula la máscara RF cruda de un registro (incluyendo `_RF_BIT_HAS_UNKNOWN_BAND`)
+    con paridad exacta respecto a `computeAntennaRfBandMaskRaw` de `src/utils/rfBands.ts`.
+    """
+    frecuencias = rec.get("frecuencias")
+    concesiones = rec.get("concesiones")
+    bandas = rec.get("bandas")
+    has_freqs = isinstance(frecuencias, list) and len(frecuencias) > 0
+    has_concs = isinstance(concesiones, list) and len(concesiones) > 0
+    has_bandas = isinstance(bandas, list) and len(bandas) > 0
+    if not has_freqs and not has_concs and not has_bandas:
+        return 0
+
+    mask = 0
+    if has_freqs:
+        for item in frecuencias:
+            mask |= _classify_rf_frequency_range_bits(item)
+    elif has_concs:
+        for item in concesiones:
+            if isinstance(item, dict):
+                mask |= _classify_rf_frequency_range_bits(item.get("freq"))
+
+    if (mask & _RF_BIT_N28_PLUS) != 0 and (mask & _RF_BIT_EXPLICIT_N28_CODE) == 0:
+        mask &= ~_RF_BIT_N28
+
+    if has_bandas:
+        saw_2600_range = (mask & _RF_BIT_SAW_2600_RANGE) != 0
+        saw_700_range = (mask & _RF_BIT_SAW_700_RANGE) != 0
+        for item in bandas:
+            mask |= _classify_rf_commercial_band_label_bits(
+                item, saw_2600_range, saw_700_range
+            )
+        if (mask & _RF_BIT_N28_PLUS) != 0 and (mask & _RF_BIT_EXPLICIT_N28_CODE) == 0:
+            mask &= ~_RF_BIT_N28
+
+    return mask & _RF_BAND_RAW_BITS_MASK
+
+
+def _is_cartel_5g_band_mask(raw_mask: int) -> bool:
+    normalized = raw_mask & _RF_BAND_RAW_BITS_MASK
+    return normalized in (_CARTEL_5G_MASK_N78_B3, _CARTEL_5G_MASK_N78_B7)
+
+
+def _entries_are_cartel_5g(entries: list[dict[str, Any]]) -> bool:
+    """
+    Indica si las concesiones extraídas de `detalleEstacion.do` para un único GID de
+    Telefónica/Movistar corresponden exclusivamente a un "Cartel 5G" (`N78 + B3` o `N78 + B7`),
+    sin ninguna otra banda conocida ni desconocida.
+    """
+    if not entries:
+        return False
+    mask = 0
+    band_labels: list[str] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        min_mhz = _parse_float(entry.get("minMhz"))
+        max_mhz = _parse_float(entry.get("maxMhz"))
+        if min_mhz is not None and max_mhz is not None:
+            lo, hi = (min_mhz, max_mhz) if min_mhz <= max_mhz else (max_mhz, min_mhz)
+            raw_decl = entry.get("frecuenciaDeclarada") or entry.get("frecuencia")
+            if (
+                isinstance(raw_decl, str)
+                and _N78_GHZ_UNIT_RE.search(raw_decl)
+                and hi < 1000.0
+            ):
+                lo *= 1000.0
+                hi *= 1000.0
+            mask |= _classify_rf_numeric_range_bits(lo, hi, has_range_end=True)
+        else:
+            freq_str = entry.get("frecuencia") or entry.get("frecuenciaDeclarada")
+            if isinstance(freq_str, str) and freq_str.strip():
+                mask |= _classify_rf_frequency_range_bits(freq_str)
+        banda = entry.get("banda")
+        if isinstance(banda, str) and banda.strip():
+            band_labels.append(banda)
+
+    if (mask & _RF_BIT_N28_PLUS) != 0 and (mask & _RF_BIT_EXPLICIT_N28_CODE) == 0:
+        mask &= ~_RF_BIT_N28
+
+    if band_labels:
+        saw_2600_range = (mask & _RF_BIT_SAW_2600_RANGE) != 0
+        saw_700_range = (mask & _RF_BIT_SAW_700_RANGE) != 0
+        for label in band_labels:
+            mask |= _classify_rf_commercial_band_label_bits(
+                label, saw_2600_range, saw_700_range
+            )
+        if (mask & _RF_BIT_N28_PLUS) != 0 and (mask & _RF_BIT_EXPLICIT_N28_CODE) == 0:
+            mask &= ~_RF_BIT_N28
+
+    return _is_cartel_5g_band_mask(mask)
+
+
+def _record_own_rf_is_cartel_5g(rec: dict[str, Any]) -> bool:
+    """
+    Comprueba únicamente los campos propios de un registro: operadora Telefónica/Movistar
+    y bandas RF exclusivas `{N78, B3}` o `{N78, B7}` (sin otras bandas conocidas ni desconocidas).
+    """
+    if _normalize_operator_key(rec.get("op"), rec.get("opRaw")) != "movistar":
+        return False
+    return _is_cartel_5g_band_mask(_compute_record_rf_band_mask_raw(rec))
+
+
+def _record_is_cartel_5g(
+    rec: dict[str, Any],
+    prior_index: dict[str, Any] | None = None,
+) -> bool:
+    """
+    Indica si una estación es un "Cartel 5G" (small cell callejera de Telefónica/Movistar
+    que contiene exclusivamente `N78 + B3` o exclusivamente `N78 + B7`).
+    Si el registro aún no tiene campos RF poblados (ej. fase de censo) y se proporciona
+    `prior_index`, consulta únicamente una coincidencia exacta 1-a-1 (no fusionada con
+    otros GIDs) en `prior_index` para preservar la separación de Carteles 5G.
+    """
+    if _normalize_operator_key(rec.get("op"), rec.get("opRaw")) != "movistar":
+        return False
+    has_own_rf = (
+        isinstance(rec.get("bandas"), list)
+        or isinstance(rec.get("frecuencias"), list)
+        or isinstance(rec.get("concesiones"), list)
+    )
+    if has_own_rf:
+        return _record_own_rf_is_cartel_5g(rec)
+    if prior_index is None:
+        return False
+
+    rec_gids = set(get_record_gids(rec))
+    if not rec_gids:
+        return False
+    by_id: dict[str, dict[str, Any]] = prior_index.get("by_id") or {}
+    rec_id = str(rec.get("id") or "").strip()
+    cand = by_id.get(rec_id) if rec_id else None
+    if cand is not None:
+        if set(get_record_gids(cand)) == rec_gids:
+            return _record_own_rf_is_cartel_5g(cand)
+        return False
+
+    all_by_op_gid: dict[tuple[str, str], list[dict[str, Any]]] = (
+        prior_index.get("all_by_op_gid") or {}
+    )
+    by_op_gid: dict[tuple[str, str], dict[str, Any]] = (
+        prior_index.get("by_op_gid") or {}
+    )
+    for g in rec_gids:
+        cands = all_by_op_gid.get(("movistar", g))
+        if not cands:
+            single = by_op_gid.get(("movistar", g))
+            cands = [single] if single is not None else []
+        for old_rec in cands:
+            if set(get_record_gids(old_rec)) == rec_gids:
+                return _record_own_rf_is_cartel_5g(old_rec)
+    return False
+
+
 def _should_skip_exact_coord_fusion_group(
     op_key: str,
     group: list[dict[str, Any]],
@@ -3549,6 +3881,45 @@ def _should_skip_exact_coord_fusion_group(
             if n78_count >= 2:
                 return True
     return False
+
+
+def _partition_exact_coord_fusion_group(
+    op_key: str,
+    group: list[dict[str, Any]],
+    prior_index: dict[str, Any] | None = None,
+) -> tuple[list[int], list[int]]:
+    """
+    Particiona un grupo de declaraciones de la misma operadora en la misma coordenada
+    exacta en `(fusible_indices, standalone_indices)` locales `0..len(group)-1`:
+    - Operadoras distintas de Telefónica (`movistar`): todas se fusionan en 1 estación.
+    - Telefónica (`movistar`):
+      1. Todo "Cartel 5G" (`N78+B3` o `N78+B7` en exclusiva) JAMÁS se fusiona con ninguna
+         otra antena (ni con otro Cartel 5G, ni con una macro N78, ni con una estación sin N78).
+      2. Las restantes estaciones no-Cartel 5G siguen la regla existente: se fusionan entre sí
+         solo si hay `>= 2` y NO aplica la excepción `2×N78`.
+    """
+    n = len(group)
+    if n < 2:
+        return [], list(range(n))
+    if op_key != "movistar":
+        return list(range(n)), []
+
+    cartel_local_indices: list[int] = []
+    non_cartel_local_indices: list[int] = []
+    non_cartel_members: list[dict[str, Any]] = []
+    for i, rec in enumerate(group):
+        if _record_is_cartel_5g(rec, prior_index=prior_index):
+            cartel_local_indices.append(i)
+        else:
+            non_cartel_local_indices.append(i)
+            non_cartel_members.append(rec)
+
+    if len(non_cartel_local_indices) < 2 or _should_skip_exact_coord_fusion_group(
+        op_key, non_cartel_members, prior_index=prior_index
+    ):
+        return [], list(range(n))
+
+    return non_cartel_local_indices, cartel_local_indices
 
 
 def _needs_exact_coord_fusion(
@@ -3571,10 +3942,12 @@ def _needs_exact_coord_fusion(
         else:
             bucket.append(rec)
     for key, bucket in groups.items():
-        if len(bucket) >= 2 and not _should_skip_exact_coord_fusion_group(
-            key[0], bucket, prior_index=prior_index
-        ):
-            return True
+        if len(bucket) >= 2:
+            fusible_indices, _ = _partition_exact_coord_fusion_group(
+                key[0], bucket, prior_index=prior_index
+            )
+            if len(fusible_indices) >= 2:
+                return True
     return False
 
 
@@ -3587,9 +3960,12 @@ def fuse_same_operator_exact_coords(
     Telefónica/Movistar, Vodafone, DIGI y operadores regionales con idéntica razón social)
     declaradas en la MISMA coordenada exacta `(lat, lon)`.
 
-    Excepción Telefónica: si 2 o más antenas de Telefónica en la misma coordenada exacta
-    tienen banda N78 (3500 MHz) cada una, NO se fusionan y se mantienen como estaciones
-    separadas.
+    Excepciones Telefónica:
+    - Todo "Cartel 5G" (exclusivamente `N78+B3` o `N78+B7`) JAMÁS se fusiona con ninguna otra
+      antena de Telefónica, permaneciendo estrictamente separado; si en la misma coordenada
+      coexisten `>= 2` estaciones Telefónica no-Cartel 5G, estas siguen la regla habitual.
+    - Si 2 o más antenas de Telefónica no-Cartel 5G en la misma coordenada exacta tienen banda
+      N78 (3500 MHz) cada una, NO se fusionan y se mantienen como estaciones separadas.
 
     Las antenas de Telefónica, Orange nativo, DIGI u otros con coordenadas distintas
     (aunque disten pocos metros) jamás se fusionan en este pase.
@@ -3614,14 +3990,12 @@ def fuse_same_operator_exact_coords(
         return [_copy_normalized(r) for r in records], 0
 
     groups_by_key: dict[tuple[str, str, float, float], list[int]] = {}
-    key_by_idx: dict[int, tuple[str, str, float, float]] = {}
     has_duplicates = False
 
     for idx, rec in enumerate(records):
         key = _same_operator_exact_coord_key(rec)
         if key is None:
             continue
-        key_by_idx[idx] = key
         bucket = groups_by_key.get(key)
         if bucket is not None:
             bucket.append(idx)
@@ -3632,24 +4006,25 @@ def fuse_same_operator_exact_coords(
     if not has_duplicates:
         return [_copy_normalized(r) for r in records], 0
 
-    merged_by_key: dict[tuple[str, str, float, float], dict[str, Any]] = {}
-    skipped_keys: set[tuple[str, str, float, float]] = set()
+    fused_first_idx_to_rec: dict[int, dict[str, Any]] = {}
+    absorbed_indices: set[int] = set()
     fused_duplicates = 0
 
     for key, member_indices in groups_by_key.items():
-        if len(member_indices) == 1:
-            merged_by_key[key] = _copy_normalized(records[member_indices[0]])
+        if len(member_indices) < 2:
             continue
 
         comp_members = [records[i] for i in member_indices]
-        if _should_skip_exact_coord_fusion_group(
+        fusible_local_indices, _ = _partition_exact_coord_fusion_group(
             key[0], comp_members, prior_index=prior_index
-        ):
-            skipped_keys.add(key)
+        )
+        if len(fusible_local_indices) < 2:
             continue
 
-        fused_duplicates += len(member_indices) - 1
-        sorted_members = sorted(comp_members, key=_exact_coord_canonical_sort_key)
+        fusible_global_indices = [member_indices[i] for i in fusible_local_indices]
+        fusible_members = [comp_members[i] for i in fusible_local_indices]
+        fused_duplicates += len(fusible_global_indices) - 1
+        sorted_members = sorted(fusible_members, key=_exact_coord_canonical_sort_key)
         merged_rec = _copy_normalized(sorted_members[0])
         merged_rec["op"] = key[0]
 
@@ -3752,18 +4127,18 @@ def fuse_same_operator_exact_coords(
         else:
             merged_rec.pop("bandsScannedAt", None)
 
-        merged_by_key[key] = merged_rec
+        fused_first_idx_to_rec[fusible_global_indices[0]] = merged_rec
+        absorbed_indices.update(fusible_global_indices[1:])
 
-    emitted_keys: set[tuple[str, str, float, float]] = set()
     output_records: list[dict[str, Any]] = []
     for idx, rec in enumerate(records):
-        key = key_by_idx.get(idx)
-        if key is None or key in skipped_keys:
-            output_records.append(_copy_normalized(rec))
+        if idx in absorbed_indices:
             continue
-        if key not in emitted_keys:
-            emitted_keys.add(key)
-            output_records.append(merged_by_key[key])
+        merged_rec = fused_first_idx_to_rec.get(idx)
+        if merged_rec is not None:
+            output_records.append(merged_rec)
+        else:
+            output_records.append(_copy_normalized(rec))
 
     return output_records, fused_duplicates
 
@@ -3839,7 +4214,7 @@ def fuse_same_operator_nearby(
 
     Telefónica (`movistar`) queda estrictamente excluida de este pase: sus estaciones
     solo se fusionan en `fuse_same_operator_exact_coords` cuando comparten exactamente
-    la misma coordenada `(lat, lon)` (salvo parejas donde ambas tienen banda N78).
+    la misma coordenada `(lat, lon)` (salvo Carteles 5G y parejas donde ambas tienen banda N78).
     Devuelve `(registros_fusionados, duplicados_eliminados)` preservando el orden original.
     """
     def _copy_normalized(item: dict[str, Any]) -> dict[str, Any]:
@@ -8318,14 +8693,20 @@ class BandEnricher:
                         remaining_by_gid[rg] = rem
 
             should_split_movistar_n78 = (
-                str(rec.get("op") or "").strip() == "movistar"
+                _normalize_operator_key(rec.get("op"), rec.get("opRaw")) == "movistar"
                 and len(rec_gids) >= 2
-                and sum(
-                    1
-                    for rg in rec_gids
-                    if _entries_have_n78(entries_by_gid.get(rg, []))
+                and (
+                    sum(
+                        1
+                        for rg in rec_gids
+                        if _entries_have_n78(entries_by_gid.get(rg, []))
+                    )
+                    >= 2
+                    or any(
+                        _entries_are_cartel_5g(entries_by_gid.get(rg, []))
+                        for rg in rec_gids
+                    )
                 )
-                >= 2
             )
 
             if should_split_movistar_n78:
@@ -9683,7 +10064,7 @@ def build_dataset(
     fusionando previamente declaraciones duplicadas de Vodafone a `< max_distance_m`
     (por defecto `< 35 m`), integrando Xfera en Orange y fusionando declaraciones
     duplicadas de cualquier misma operadora en la misma coordenada exacta (incluyendo
-    Orange y Telefónica, salvo cuando dos antenas de Telefónica tienen banda N78 cada una),
+    Orange y Telefónica, salvo Carteles 5G y parejas de Telefónica donde ambas tienen banda N78),
     preservando opcionalmente `bandas`/`frecuencias`/`concesiones` previas y ordenando
     las antenas determinísticamente por `(prov, mun, id)`.
     """
@@ -10558,7 +10939,7 @@ def _build_raw_movistar_merged_meta(
     """
     Extrae un mapa compacto `{gid: metadatos_crudos}` únicamente para estaciones
     Movistar actualmente fusionadas con >= 2 GIDs, para que Parte 2/2 preserve los
-    metadatos exactos si ocurre un split Movistar 2xN78.
+    metadatos exactos si ocurre un split Movistar (2xN78 o Cartel 5G).
     """
     if not raw_records_by_op_gid:
         return {}

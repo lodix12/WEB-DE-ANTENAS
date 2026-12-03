@@ -1112,16 +1112,58 @@ describe('groupColocatedAntennasForMap', () => {
       frecuencias: ['3600.00 - 3700.00'],
     };
 
-    const withOrange = groupColocatedAntennasForMap([
+    const withOrangeCarteles = groupColocatedAntennasForMap([
       movN78A,
       movN78B,
       orangeAtSame,
       orangeDupN78,
     ]);
-    // Las 2 Orange con N78 SÍ se fusionan entre sí en 1 Orange, que se agrupa con 1 Movistar; la 2.ª Movistar queda aparte
-    expect(withOrange).toHaveLength(2);
-    const multiSite = withOrange.find((s) => s.isMultiOperator);
-    const singleMovSite = withOrange.find((s) => !s.isMultiOperator);
+    // 2811896 y 2811897 tienen exclusivamente N78+B7 ("Carteles 5G"): jamás se fusionan ni entre sí ni con Orange.
+    // Las 2 Orange con N78 SÍ se fusionan entre sí en 1 Orange independiente -> 3 marcadores en total.
+    expect(withOrangeCarteles).toHaveLength(3);
+    expect(withOrangeCarteles.every((s) => !s.isMultiOperator)).toBe(true);
+    expect(withOrangeCarteles.filter((s) => s.isCartel5g)).toHaveLength(2);
+    const fusedOrangeOnly = withOrangeCarteles.find(
+      (s) => s.operators[0] === 'orange',
+    );
+    expect(fusedOrangeOnly?.primary.mergedGids).toEqual(['MAD9999A', 'MAD9999B']);
+
+    // 3) Dos macros de Telefónica con N78 que NO son Carteles 5G (tienen B20 además de B7+N78):
+    //    tampoco se fusionan entre sí, pero 1 de ellas sí puede agruparse con la Orange fusionada en icono multi-operador.
+    const movMacroN78A: AntennaRecord = {
+      ...movN78A,
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2806035',
+      gid: '2806035',
+      bandas: ['800 MHz', '2600 MHz', '3500 MHz'],
+      frecuencias: ['852.00 - 862.00', '2620.00 - 2640.00', '3460.00 - 3600.00'],
+      concesiones: [
+        { ref: 'M M -800A', freq: '852.00 - 862.00' },
+        { ref: 'M M -2600A', freq: '2620.00 - 2640.00' },
+        { ref: 'M M -3500A', freq: '3460.00 - 3600.00' },
+      ],
+    };
+    const movMacroN78B: AntennaRecord = {
+      ...movN78B,
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2806036',
+      gid: '2806036',
+      bandas: ['800 MHz', '2600 MHz', '3500 MHz'],
+      frecuencias: ['852.00 - 862.00', '2620.00 - 2640.00', '3460.00 - 3600.00'],
+      concesiones: [
+        { ref: 'M M -800B', freq: '852.00 - 862.00' },
+        { ref: 'M M -2600B', freq: '2620.00 - 2640.00' },
+        { ref: 'M M -3500B', freq: '3460.00 - 3600.00' },
+      ],
+    };
+    const withOrangeMacros = groupColocatedAntennasForMap([
+      movMacroN78A,
+      movMacroN78B,
+      orangeAtSame,
+      orangeDupN78,
+    ]);
+    // Las 2 Orange con N78 SÍ se fusionan entre sí en 1 Orange, que se agrupa con 1 Movistar macro; la 2.ª Movistar queda aparte
+    expect(withOrangeMacros).toHaveLength(2);
+    const multiSite = withOrangeMacros.find((s) => s.isMultiOperator);
+    const singleMovSite = withOrangeMacros.find((s) => !s.isMultiOperator);
     expect(multiSite?.operators).toEqual(['movistar', 'orange']);
     expect(multiSite?.members.filter((m) => m.op === 'movistar')).toHaveLength(1);
     const orangeMember = multiSite?.members.find((m) => m.op === 'orange');

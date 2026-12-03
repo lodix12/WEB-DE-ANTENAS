@@ -1,5 +1,8 @@
 import {
   OPERATOR_ORDER,
+  antennaHasN78Band,
+  normalizeOperatorKeyInput,
+  shouldSkipExactCoordSameOperatorFusion,
   type AntennaRecord,
   type ConcesionBanda,
   type OperatorKey,
@@ -227,13 +230,15 @@ export const BIT_N28 = 1 << 0;
 export const BIT_N28_PLUS = 1 << 1;
 const BIT_B20 = 1 << 2;
 const BIT_G9 = 1 << 3;
-const BIT_B3 = 1 << 4;
+export const BIT_B3 = 1 << 4;
 const BIT_B1 = 1 << 5;
 const BIT_B38 = 1 << 6;
-const BIT_B7 = 1 << 7;
+export const BIT_B7 = 1 << 7;
 const BIT_B7_PLUS = 1 << 8;
-const BIT_N78 = 1 << 9;
+export const BIT_N78 = 1 << 9;
 export const BIT_N258 = 1 << 10;
+export const CARTEL_5G_MASK_N78_B3 = BIT_N78 | BIT_B3;
+export const CARTEL_5G_MASK_N78_B7 = BIT_N78 | BIT_B7;
 const BIT_SAW_2600_RANGE = 1 << 11;
 const BIT_SAW_700_RANGE = 1 << 12;
 const BIT_EXPLICIT_N28_CODE = 1 << 13;
@@ -305,11 +310,11 @@ function classifyFrequencyRangeBits(raw: string): number {
 
   FREQ_NUM_TOKEN_RE.lastIndex = 0;
   const m1 = FREQ_NUM_TOKEN_RE.exec(trimmed);
-  if (!m1) return 0;
+  if (!m1) return BIT_HAS_UNKNOWN_BAND;
   const m2 = FREQ_NUM_TOKEN_RE.exec(trimmed);
   const a = parseDecimalToken(m1[0]);
   const b = m2 ? parseDecimalToken(m2[0]) : a;
-  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return BIT_HAS_UNKNOWN_BAND;
 
   let lo = a <= b ? a : b;
   let hi = a <= b ? b : a;
@@ -366,7 +371,7 @@ function classifyFrequencyRangeBits(raw: string): number {
     }
     return BIT_N28 | BIT_SAW_700_RANGE;
   }
-  return 0;
+  return BIT_HAS_UNKNOWN_BAND;
 }
 
 function classifyCommercialBandLabelBits(
@@ -479,6 +484,140 @@ export function computeAntennaRfBandMask(
   ant: Pick<AntennaRecord, 'bandas' | 'frecuencias' | 'concesiones'>,
 ): number {
   return computeAntennaRfBandMaskRaw(ant) & RF_BAND_BITS_MASK;
+}
+
+/**
+ * Indica si una máscara RF cruda (`computeAntennaRfBandMaskRaw`) corresponde exclusivamente
+ * a `"N78 y B3"` o `"N78 y B7"`, sin ninguna otra banda conocida ni desconocida.
+ */
+export function isCartel5gBandMask(rawMask: number): boolean {
+  const normalized = rawMask & RF_BAND_RAW_BITS_MASK;
+  return (
+    normalized === CARTEL_5G_MASK_N78_B3 ||
+    normalized === CARTEL_5G_MASK_N78_B7
+  );
+}
+
+/**
+ * Determina si una estación es un "Cartel 5G" (small cell callejera de Telefónica/Movistar
+ * que contiene exclusivamente las bandas `N78 + B3` o exclusivamente `N78 + B7`).
+ */
+export function isCartel5gAntenna(
+  ant: Pick<
+    AntennaRecord,
+    'op' | 'opRaw' | 'bandas' | 'frecuencias' | 'concesiones'
+  >,
+  precomputedRawMask?: number,
+): boolean {
+  const effectiveOp = normalizeOperatorKeyInput(ant.op, ant.opRaw) ?? ant.op;
+  if (effectiveOp !== 'movistar') {
+    return false;
+  }
+  const rawMask =
+    precomputedRawMask !== undefined
+      ? precomputedRawMask
+      : computeAntennaRfBandMaskRaw(ant);
+  return isCartel5gBandMask(rawMask);
+}
+
+export interface ExactCoordFusionPartition {
+  /** Índices dentro del grupo que SÍ deben fusionarse en 1 sola estación (0 o >= 2) */
+  fusibleIndices: number[];
+  /** Índices dentro del grupo que permanecen estrictamente separados sin fusionar */
+  standaloneIndices: number[];
+}
+
+/**
+ * Particiona un grupo de `>= 2` declaraciones de la misma operadora en la misma coordenada exacta:
+ * - Para operadoras distintas de Telefónica (`movistar`): todas se fusionan en 1 estación.
+ * - Para Telefónica (`movistar`):
+ *   1. Todo "Cartel 5G" (`N78+B3` o `N78+B7` en exclusiva) NUNCA se fusiona con ninguna otra antena.
+ *   2. El resto de antenas no-Cartel 5G solo se fusionan si hay `>= 2` y NO aplica la excepción `2×N78`.
+ */
+export function partitionExactCoordSameOperatorGroup<
+  T extends Pick<
+    AntennaRecord,
+    'op' | 'opRaw' | 'bandas' | 'frecuencias' | 'concesiones'
+  >,
+>(group: readonly T[]): ExactCoordFusionPartition {
+  if (group.length < 2) {
+    return {
+      fusibleIndices: [],
+      standaloneIndices: group.length === 1 ? [0] : [],
+    };
+  }
+  const firstOp =
+    normalizeOperatorKeyInput(group[0].op, group[0].opRaw) ?? group[0].op;
+  if (firstOp !== 'movistar') {
+    const fusibleIndices = new Array<number>(group.length);
+    for (let i = 0; i < group.length; i++) {
+      fusibleIndices[i] = i;
+    }
+    return { fusibleIndices, standaloneIndices: [] };
+  }
+
+  const cartelIndices: number[] = [];
+  const nonCartelIndices: number[] = [];
+  const nonCartelMembers: T[] = [];
+  for (let i = 0; i < group.length; i++) {
+    const item = group[i];
+    if (isCartel5gAntenna(item)) {
+      cartelIndices.push(i);
+    } else {
+      nonCartelIndices.push(i);
+      nonCartelMembers.push(item);
+    }
+  }
+
+  if (
+    nonCartelIndices.length < 2 ||
+    shouldSkipExactCoordSameOperatorFusion(nonCartelMembers)
+  ) {
+    const allStandalone = new Array<number>(group.length);
+    for (let i = 0; i < group.length; i++) {
+      allStandalone[i] = i;
+    }
+    return { fusibleIndices: [], standaloneIndices: allStandalone };
+  }
+
+  return {
+    fusibleIndices: nonCartelIndices,
+    standaloneIndices: cartelIndices,
+  };
+}
+
+/**
+ * Indica si algún subconjunto de un grupo de `>= 2` antenas de la misma operadora en la misma
+ * coordenada exacta podría resultar fusionable (p. ej. 2 Movistar no-Cartel con N78 + 1 sin N78).
+ * Los Carteles 5G jamás se fusionan en ningún subconjunto y se excluyen del riesgo.
+ */
+export function hasSubsetExactCoordFusionRisk(
+  group: ReadonlyArray<
+    Pick<
+      AntennaRecord,
+      'op' | 'opRaw' | 'bandas' | 'frecuencias' | 'concesiones'
+    >
+  >,
+): boolean {
+  if (group.length < 2) return false;
+  const firstOp =
+    normalizeOperatorKeyInput(group[0].op, group[0].opRaw) ?? group[0].op;
+  if (firstOp !== 'movistar') {
+    return true;
+  }
+  let nonCartelCount = 0;
+  let nonCartelWithoutN78 = false;
+  for (let i = 0; i < group.length; i++) {
+    const item = group[i];
+    if (isCartel5gAntenna(item)) {
+      continue;
+    }
+    nonCartelCount++;
+    if (!antennaHasN78Band(item)) {
+      nonCartelWithoutN78 = true;
+    }
+  }
+  return nonCartelCount >= 2 && nonCartelWithoutN78;
 }
 
 export function resolveAntennaRfBandCodes(

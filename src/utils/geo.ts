@@ -1,17 +1,20 @@
 import type { Feature, Polygon } from 'geojson';
 import {
   OPERATOR_ORDER,
-  antennaHasN78Band,
   buildSameOperatorExactCoordKey,
   buildSameOperatorIdentityKey,
   isXferaLegalEntity,
   normalizeOperatorKeyInput,
-  shouldSkipExactCoordSameOperatorFusion,
   type AntennaRecord,
   type ConcesionBanda,
   type OperatorKey,
 } from '../types/antena';
 import type { NearestAntennaResult } from '../types/map';
+import {
+  hasSubsetExactCoordFusionRisk,
+  isCartel5gAntenna,
+  partitionExactCoordSameOperatorGroup,
+} from './rfBands';
 
 const EARTH_RADIUS_KM = 6371.0088;
 const DEG_TO_RAD = Math.PI / 180;
@@ -186,6 +189,8 @@ export interface MapSiteEntry {
   lon: number;
   /** `true` cuando agrupa antenas de >= 2 operadores distintos a < 18 m */
   isMultiOperator: boolean;
+  /** `true` cuando el marcador corresponde a un "Cartel 5G" de Telefónica (small cell exclusiva N78+B3 o N78+B7) */
+  isCartel5g: boolean;
   /** Operadores integrados ordenados canónicamente según `OPERATOR_ORDER` */
   operators: OperatorKey[];
   /** Estaciones representadas por este marcador ordenadas según `OPERATOR_ORDER` */
@@ -194,7 +199,7 @@ export interface MapSiteEntry {
   memberIds: string[];
   /** Estación principal representativa (`members[0]`) */
   primary: AntennaRecord;
-  /** Clave de icono para MapLibre (`"multi:movistar|orange"` o `"single:movistar"`) */
+  /** Clave de icono para MapLibre (`"multi:movistar|orange"`, `"cartel5g:movistar"` o `"single:movistar"`) */
   iconKey: string;
 }
 
@@ -350,12 +355,23 @@ function clusterMultiOperatorSitesByCompleteLinkage(
   const maxDistanceKm = maxDistanceMeters / 1000;
   const maxLatDiffDeg = (maxDistanceMeters / 110_500) * 1.05;
 
+  // Los "Carteles 5G" de Telefónica (small cells exclusivas N78+B3 o N78+B7) jamás se fusionan
+  // con ninguna otra antena, ni de la propia Telefónica ni de otro operador.
+  const isCartel5g = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (records[i].op === 'movistar' && isCartel5gAntenna(records[i])) {
+      isCartel5g[i] = 1;
+    }
+  }
+
   const edges: CandidateMultiOpEdge[] = [];
 
   if (n <= 16) {
     for (let i = 1; i < n; i++) {
+      if (isCartel5g[i] === 1) continue;
       const rec = records[i];
       for (let j = 0; j < i; j++) {
+        if (isCartel5g[j] === 1) continue;
         const candidate = records[j];
         // Solo generamos aristas entre operadores distintos; dos antenas del mismo operador
         // jamás se agrupan como miembros separados en esta fase.
@@ -381,6 +397,7 @@ function clusterMultiOperatorSitesByCompleteLinkage(
     const grid = new Map<number, number[]>();
 
     for (let i = 0; i < n; i++) {
+      if (isCartel5g[i] === 1) continue;
       const rec = records[i];
       const row = Math.floor((rec.lat + 90) / cellDeg);
       const col = Math.floor((rec.lon + 180) / cellDeg);
@@ -1066,16 +1083,18 @@ function buildSingleMapSite(
   ant: AntennaRecord,
   memberIds?: string[],
 ): MapSiteEntry {
+  const cartel5g = ant.op === 'movistar' && isCartel5gAntenna(ant);
   return {
     siteId: ant.id,
     lat: ant.lat,
     lon: ant.lon,
     isMultiOperator: false,
+    isCartel5g: cartel5g,
     operators: [ant.op],
     members: [ant],
     memberIds: memberIds ?? [ant.id],
     primary: ant,
-    iconKey: `single:${ant.op}`,
+    iconKey: cartel5g ? 'cartel5g:movistar' : `single:${ant.op}`,
   };
 }
 
@@ -1124,6 +1143,7 @@ function buildMultiMapSite(
     lat: sumLat / members.length,
     lon: sumLon / members.length,
     isMultiOperator: true,
+    isCartel5g: false,
     operators,
     members,
     memberIds,
@@ -1237,28 +1257,35 @@ function groupColocatedAntennasForMapUnindexed(
 
       for (const indices of duplicateGroups.values()) {
         const group = indices.map((idx) => normalizedRecords[idx]);
-        if (shouldSkipExactCoordSameOperatorFusion(group)) {
+        const { fusibleIndices } = partitionExactCoordSameOperatorGroup(group);
+        if (fusibleIndices.length < 2) {
           continue;
         }
         if (!extraMergedIdsByPrimaryId) {
           extraMergedIdsByPrimaryId = new Map<string, string[]>();
         }
-        const fused = fuseExactCoordSameOperatorGroup(group);
-        replacementAtNormIdx.set(indices[0], fused);
+        const fusibleNormIndices = fusibleIndices.map(
+          (localIdx) => indices[localIdx],
+        );
+        const fusibleGroup = fusibleNormIndices.map(
+          (idx) => normalizedRecords[idx],
+        );
+        const fused = fuseExactCoordSameOperatorGroup(fusibleGroup);
+        replacementAtNormIdx.set(fusibleNormIndices[0], fused);
 
         const coveredIds: string[] = [];
-        for (let g = 0; g < group.length; g++) {
-          const prevExpanded = extraMergedIdsByPrimaryId.get(group[g].id);
+        for (let g = 0; g < fusibleGroup.length; g++) {
+          const prevExpanded = extraMergedIdsByPrimaryId.get(fusibleGroup[g].id);
           if (prevExpanded) {
             coveredIds.push(...prevExpanded);
           } else {
-            coveredIds.push(group[g].id);
+            coveredIds.push(fusibleGroup[g].id);
           }
         }
         extraMergedIdsByPrimaryId.set(fused.id, coveredIds);
 
-        for (let k = 1; k < indices.length; k++) {
-          skipNormIdx.add(indices[k]);
+        for (let k = 1; k < fusibleNormIndices.length; k++) {
+          skipNormIdx.add(fusibleNormIndices[k]);
         }
       }
 
@@ -1375,6 +1402,7 @@ function groupColocatedAntennasForMapUnindexed(
         lat: sumLat / members.length,
         lon: sumLon / members.length,
         isMultiOperator: true,
+        isCartel5g: false,
         operators,
         members,
         memberIds,
@@ -1397,6 +1425,7 @@ function groupColocatedAntennasForMapUnindexed(
         lat: fused.lat,
         lon: fused.lon,
         isMultiOperator: false,
+        isCartel5g: false,
         operators: ['vodafone'],
         members: [fused],
         memberIds,
@@ -1502,21 +1531,8 @@ export function buildColocatedSiteIndex(
 
     if (duplicateGroups !== null) {
       for (const indices of duplicateGroups.values()) {
-        const first = baseValid[indices[0]];
-        const firstOp =
-          normalizeOperatorKeyInput(first.op, first.opRaw) ?? first.op;
-        if (firstOp !== 'movistar') {
-          hasAnyFusibleExactCoordGroup = true;
-          break;
-        }
-        let allHaveN78 = true;
-        for (let k = 0; k < indices.length; k++) {
-          if (!antennaHasN78Band(baseValid[indices[k]])) {
-            allHaveN78 = false;
-            break;
-          }
-        }
-        if (!allHaveN78) {
+        const group = indices.map((idx) => baseValid[idx]);
+        if (hasSubsetExactCoordFusionRisk(group)) {
           hasAnyFusibleExactCoordGroup = true;
           break;
         }
@@ -1594,6 +1610,7 @@ export function buildColocatedSiteIndex(
   }
 
   // Construimos componentes conectados exclusivamente por aristas inter-operador < maxDistanceMeters.
+  // Los "Carteles 5G" de Telefónica nunca se fusionan con ningún otro operador ni con Telefónica.
   const cellDeg = computeSafeSpatialCellDeg(maxDistanceMeters);
   const maxDistanceKm = maxDistanceMeters / 1000;
   const maxLatDiffDeg = (maxDistanceMeters / 110_500) * 1.05;
@@ -1630,6 +1647,9 @@ export function buildColocatedSiteIndex(
   const grid = new Map<number, number[]>();
   for (let i = 0; i < baseValidCount; i++) {
     const rec = baseValid[i];
+    if (rec.op === 'movistar' && isCartel5gAntenna(rec)) {
+      continue;
+    }
     const row = Math.floor((rec.lat + 90) / cellDeg);
     const col = Math.floor((rec.lon + 180) / cellDeg);
 

@@ -34,6 +34,7 @@ import {
 } from '../utils/codeHighlight';
 import {
   computeNextActiveOperators,
+  isCartel5gAntenna,
   matchesAntennaBandsFilter,
 } from '../utils/rfBands';
 import type { NovedadesDateRange } from '../utils/novedadesMapFilter';
@@ -97,6 +98,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [onlyNovedades, setOnlyNovedades] = useState<boolean>(false);
   const [novedadesDateRange, setNovedadesDateRange] =
     useState<NovedadesDateRange | null>(null);
+  const [showCarteles5g, setShowCarteles5g] = useState<boolean>(true);
   const [onlyUnicoDeclared, setOnlyUnicoDeclared] = useState<boolean>(false);
   const [activeOperators, setActiveOperators] = useState<OperatorKey[]>(() => [
     ...OPERATOR_ORDER,
@@ -276,6 +278,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setExcludeBands(false);
     setOnlyNovedades(false);
     setNovedadesDateRange(null);
+    setShowCarteles5g(true);
     setOnlyUnicoDeclared(false);
     setActiveOperators([...OPERATOR_ORDER]);
   }, []);
@@ -289,6 +292,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     excludeBands ||
     onlyNovedades ||
     novedadesDateRange !== null ||
+    !showCarteles5g ||
     onlyUnicoDeclared ||
     activeOperators.length !== OPERATOR_ORDER.length;
 
@@ -513,10 +517,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setExclusiveBands(false);
         setExcludeBands(false);
       }
+      if (!showCarteles5g && isCartel5gAntenna(ant)) {
+        setShowCarteles5g(true);
+      }
       setSelectedAntenna(ant);
       triggerFlyTo(ant.lat, ant.lon, 16);
     },
-    [excludeBands, exclusiveBands, selectedBands, triggerFlyTo],
+    [excludeBands, exclusiveBands, selectedBands, showCarteles5g, triggerFlyTo],
   );
 
   const value = useMemo<WorkspaceContextValue>(
@@ -545,6 +552,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setOnlyNovedades,
       novedadesDateRange,
       setNovedadesDateRange,
+      showCarteles5g,
+      setShowCarteles5g,
       onlyUnicoDeclared,
       setOnlyUnicoDeclared,
       activeOperators,
@@ -597,6 +606,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       excludeBands,
       onlyNovedades,
       novedadesDateRange,
+      showCarteles5g,
       onlyUnicoDeclared,
       activeOperators,
       toggleOperator,

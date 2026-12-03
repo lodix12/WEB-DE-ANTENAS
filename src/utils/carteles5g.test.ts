@@ -1,0 +1,624 @@
+import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { FilterPanel } from '../components/ui/FilterPanel';
+import {
+  buildDerivedAntenasStructures,
+  computeMapFilterFacetCounts,
+  filterAntenas,
+  fuseSameOperatorExactCoordsInDataset,
+  mergeLiveDeltaIntoAntenasDataset,
+} from '../hooks/useAntenasData';
+import {
+  OPERATOR_META,
+  OPERATOR_ORDER,
+  type AntenasDataset,
+  type AntennaRecord,
+} from '../types/antena';
+import {
+  MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+  buildColocatedSiteIndex,
+  groupColocatedAntennasForMap,
+} from './geo';
+import {
+  CARTEL_5G_MASK_N78_B3,
+  CARTEL_5G_MASK_N78_B7,
+  computeAntennaRfBandMaskRaw,
+  hasSubsetExactCoordFusionRisk,
+  isCartel5gAntenna,
+  isCartel5gBandMask,
+  partitionExactCoordSameOperatorGroup,
+} from './rfBands';
+
+function makeAntenna(
+  gid: string,
+  op: AntennaRecord['op'],
+  lat: number,
+  lon: number,
+  overrides: Partial<AntennaRecord> = {},
+): AntennaRecord {
+  const opRaw =
+    overrides.opRaw ??
+    (op === 'movistar'
+      ? 'TELEFONICA MOVILES ESPAÑA, S.A.U.'
+      : op === 'orange'
+        ? 'ORANGE ESPAGNE, S.A.U.'
+        : op === 'vodafone'
+          ? 'VODAFONE ESPAÑA, S.A.U.'
+          : op === 'digi'
+            ? 'DS MOBILE NETWORKS, S.L.'
+            : 'OTRO OPERADOR, S.A.');
+  return {
+    id: `${opRaw} - ${gid}`,
+    gid,
+    op,
+    opRaw,
+    lat,
+    lon,
+    dir: 'CL PRUEBA, 1',
+    mun: 'MADRID',
+    prov: 'MADRID',
+    ...overrides,
+  };
+}
+
+function makeDataset(antenas: AntennaRecord[]): AntenasDataset {
+  const counts: Record<AntennaRecord['op'], number> = {
+    movistar: 0,
+    orange: 0,
+    vodafone: 0,
+    digi: 0,
+    otros: 0,
+  };
+  for (const a of antenas) {
+    counts[a.op] += 1;
+  }
+  return {
+    schemaVersion: 2,
+    updatedAt: '2026-12-03T10:00:00Z',
+    sourceUrl: 'https://geoportal.minetur.gob.es/VCTEL/vcne.do',
+    total: antenas.length,
+    crawlStats: {
+      requestsCount: 1,
+      durationSeconds: 0.1,
+      gridBoxesVisited: 1,
+      subdividedBoxes: 0,
+      zoomParam: 7,
+      delaySeconds: 0,
+    },
+    operators: {
+      movistar: {
+        key: 'movistar',
+        name: OPERATOR_META.movistar.name,
+        count: counts.movistar,
+        legalEntities: counts.movistar
+          ? ['TELEFONICA MOVILES ESPAÑA, S.A.U.']
+          : [],
+      },
+      orange: {
+        key: 'orange',
+        name: OPERATOR_META.orange.name,
+        count: counts.orange,
+        legalEntities: counts.orange ? ['ORANGE ESPAGNE, S.A.U.'] : [],
+      },
+      vodafone: {
+        key: 'vodafone',
+        name: OPERATOR_META.vodafone.name,
+        count: counts.vodafone,
+        legalEntities: counts.vodafone ? ['VODAFONE ESPAÑA, S.A.U.'] : [],
+      },
+      digi: {
+        key: 'digi',
+        name: OPERATOR_META.digi.name,
+        count: counts.digi,
+        legalEntities: counts.digi ? ['DS MOBILE NETWORKS, S.L.'] : [],
+      },
+      otros: {
+        key: 'otros',
+        name: OPERATOR_META.otros.name,
+        count: counts.otros,
+        legalEntities: counts.otros ? ['OTRO OPERADOR, S.A.'] : [],
+      },
+    },
+    provinces: [],
+    antenas,
+  };
+}
+
+describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa', () => {
+  it('identifica exclusivamente antenas de Telefónica con {N78, B3} o {N78, B7}', () => {
+    expect(isCartel5gBandMask(CARTEL_5G_MASK_N78_B3)).toBe(true);
+    expect(isCartel5gBandMask(CARTEL_5G_MASK_N78_B7)).toBe(true);
+    expect(isCartel5gBandMask(CARTEL_5G_MASK_N78_B3 | CARTEL_5G_MASK_N78_B7)).toBe(false);
+
+    // Positivos: Telefónica con concesiones v2 sin hidratar, frecuencias hidratadas o códigos directos
+    const cartelN78B7 = makeAntenna('C1', 'movistar', 40.42, -3.7, {
+      concesiones: [
+        { ref: 'R1', freq: '2620.00 - 2640.00' },
+        { ref: 'R2', freq: '3500.00 - 3600.00' },
+      ],
+    });
+    const cartelN78B3 = makeAntenna('C2', 'movistar', 40.42, -3.7, {
+      concesiones: [
+        { ref: 'R3', freq: '1805.10 - 1825.10' },
+        { ref: 'R4', freq: '3460.00 - 3600.00' },
+      ],
+      bandas: ['1800 MHz', '3500 MHz'],
+      frecuencias: ['1805.10 - 1825.10', '3460.00 - 3600.00'],
+    });
+    const cartelDirectCodes = makeAntenna('C3', 'movistar', 40.42, -3.7, {
+      bandas: ['N78', 'B7'],
+    });
+    expect(isCartel5gAntenna(cartelN78B7)).toBe(true);
+    expect(isCartel5gAntenna(cartelN78B3)).toBe(true);
+    expect(isCartel5gAntenna(cartelDirectCodes)).toBe(true);
+
+    // Negativos: otros operadores con N78+B7 o N78+B3
+    expect(
+      isCartel5gAntenna(
+        makeAntenna('O1', 'orange', 40.42, -3.7, {
+          concesiones: [
+            { ref: 'OR1', freq: '2620.00 - 2640.00' },
+            { ref: 'OR2', freq: '3600.00 - 3700.00' },
+          ],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isCartel5gAntenna(
+        makeAntenna('D1', 'digi', 40.42, -3.7, { bandas: ['N78', 'B3'] }),
+      ),
+    ).toBe(false);
+    expect(
+      isCartel5gAntenna(
+        makeAntenna('V1', 'vodafone', 40.42, -3.7, { bandas: ['N78', 'B7'] }),
+      ),
+    ).toBe(false);
+
+    // Negativos: Telefónica con combinaciones distintas o bandas adicionales (conocidas o desconocidas)
+    expect(
+      isCartel5gAntenna(
+        makeAntenna('M-BOTH', 'movistar', 40.42, -3.7, {
+          bandas: ['1800 MHz', '2600 MHz', '3500 MHz'],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isCartel5gAntenna(
+        makeAntenna('M-ONLY-N78', 'movistar', 40.42, -3.7, {
+          bandas: ['3500 MHz'],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isCartel5gAntenna(
+        makeAntenna('M-EXTRA-G9', 'movistar', 40.42, -3.7, {
+          bandas: ['900 MHz', '2600 MHz', '3500 MHz'],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isCartel5gAntenna(
+        makeAntenna('M-B7PLUS', 'movistar', 40.42, -3.7, {
+          concesiones: [
+            { ref: 'R1', freq: '2680.00 - 2690.00' }, // B7+
+            { ref: 'R2', freq: '3500.00 - 3600.00' }, // N78
+          ],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isCartel5gAntenna(
+        makeAntenna('M-B38', 'movistar', 40.42, -3.7, {
+          concesiones: [
+            { ref: 'R1', freq: '2570.00 - 2620.00' }, // B38
+            { ref: 'R2', freq: '3500.00 - 3600.00' }, // N78
+          ],
+        }),
+      ),
+    ).toBe(false);
+    // Banda no canónica (1500 MHz) presente solo en concesiones (sin bandas hidratadas) tampoco es Cartel 5G
+    const withUnknown1500 = makeAntenna('M-1500', 'movistar', 40.42, -3.7, {
+      concesiones: [
+        { ref: 'R1', freq: '1452.00 - 1492.00' },
+        { ref: 'R2', freq: '1805.10 - 1825.10' },
+        { ref: 'R3', freq: '3500.00 - 3600.00' },
+      ],
+    });
+    expect(isCartel5gBandMask(computeAntennaRfBandMaskRaw(withUnknown1500))).toBe(false);
+    expect(isCartel5gAntenna(withUnknown1500)).toBe(false);
+    // Sin bandas escaneadas
+    expect(isCartel5gAntenna(makeAntenna('M-EMPTY', 'movistar', 40.42, -3.7))).toBe(false);
+  });
+
+  it('nunca fusiona Carteles 5G ni con Telefónica en la misma coordenada exacta ni con otros operadores a < 18 m', () => {
+    const lat = 40.419803;
+    const lon = -3.706108;
+
+    // 1. Exact-coord: Cartel 5G (N78+B7) + Telefónica SIN N78 (B20+G9) -> JAMÁS se fusionan
+    const cartel = makeAntenna('2811896', 'movistar', lat, lon, {
+      concesiones: [
+        { ref: 'M1', freq: '2620.00 - 2640.00' },
+        { ref: 'M2', freq: '3460.00 - 3600.00' },
+      ],
+    });
+    const movLegacyA = makeAntenna('2800010', 'movistar', lat, lon, {
+      concesiones: [{ ref: 'L1', freq: '852.00 - 862.00' }],
+    });
+    const movLegacyB = makeAntenna('2800011', 'movistar', lat, lon, {
+      concesiones: [{ ref: 'L2', freq: '935.10 - 949.90' }],
+    });
+
+    // Par Cartel 5G + Legacy sin N78 -> ambos independientes, sin riesgo de fusión en subconjuntos
+    expect(partitionExactCoordSameOperatorGroup([cartel, movLegacyA]).fusibleIndices).toEqual([]);
+    expect(hasSubsetExactCoordFusionRisk([cartel, movLegacyA])).toBe(false);
+    const pairDataset = makeDataset([cartel, movLegacyA]);
+    expect(fuseSameOperatorExactCoordsInDataset(pairDataset)).toBe(pairDataset);
+
+    // Trío Cartel 5G + 2 Legacy sin N78 -> Cartel 5G queda intacto, los 2 Legacy SÍ se fusionan entre sí
+    const trioPartition = partitionExactCoordSameOperatorGroup([
+      cartel,
+      movLegacyA,
+      movLegacyB,
+    ]);
+    expect(trioPartition.standaloneIndices).toEqual([0]);
+    expect(trioPartition.fusibleIndices).toEqual([1, 2]);
+    const fusedTrio = fuseSameOperatorExactCoordsInDataset(
+      makeDataset([cartel, movLegacyA, movLegacyB]),
+    );
+    expect(fusedTrio.total).toBe(2);
+    expect(fusedTrio.crawlStats.exactCoordFusedDuplicates).toBe(1);
+    const survivingCartel = fusedTrio.antenas.find((a) => a.gid === '2811896');
+    const fusedLegacy = fusedTrio.antenas.find((a) => a.gid === '2800010');
+    expect(survivingCartel?.mergedGids).toBeUndefined();
+    expect(fusedLegacy?.mergedGids).toEqual(['2800010', '2800011']);
+
+    // 2. Multi-operador < 18 m: Cartel 5G a 0–5 m de Orange y Vodafone ->
+    //    Orange + Vodafone SÍ forman icono compartido, el Cartel 5G permanece separado con isCartel5g=true
+    const orangeNear = makeAntenna('OR1', 'orange', lat + 0.00003, lon, {
+      concesiones: [{ ref: 'O1', freq: '3600.00 - 3700.00' }],
+    });
+    const vodafoneNear = makeAntenna('VF1', 'vodafone', lat + 0.00005, lon, {
+      concesiones: [{ ref: 'V1', freq: '3700.00 - 3800.00' }],
+    });
+    const cartelB3 = makeAntenna('2811899', 'movistar', lat + 0.00002, lon, {
+      concesiones: [
+        { ref: 'MB3', freq: '1805.10 - 1825.10' },
+        { ref: 'MN78', freq: '3500.00 - 3600.00' },
+      ],
+    });
+    const allNearby = [cartel, cartelB3, orangeNear, vodafoneNear];
+
+    const unindexedSites = groupColocatedAntennasForMap(
+      allNearby,
+      MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+    );
+    const colocatedIndex = buildColocatedSiteIndex(
+      allNearby,
+      MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+    );
+    const indexedSites = groupColocatedAntennasForMap(
+      allNearby,
+      MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+      colocatedIndex,
+    );
+
+    expect(indexedSites).toEqual(unindexedSites);
+    expect(unindexedSites).toHaveLength(3);
+
+    const multiSites = unindexedSites.filter((s) => s.isMultiOperator);
+    const cartelSites = unindexedSites.filter((s) => s.isCartel5g);
+    expect(multiSites).toHaveLength(1);
+    expect(multiSites[0].operators).toEqual(['orange', 'vodafone']);
+    expect(multiSites[0].iconKey).toBe('multi:orange|vodafone');
+    expect(cartelSites).toHaveLength(2);
+    expect(cartelSites.every((s) => !s.isMultiOperator)).toBe(true);
+    expect(cartelSites.every((s) => s.iconKey === 'cartel5g:movistar')).toBe(true);
+
+    // Paridad exacta entre índice y sin índice sobre subconjuntos
+    for (const subset of [
+      [cartel, orangeNear],
+      [cartelB3, vodafoneNear, orangeNear],
+      [vodafoneNear, cartel, orangeNear, cartelB3],
+    ]) {
+      expect(
+        groupColocatedAntennasForMap(
+          subset,
+          MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+          colocatedIndex,
+        ),
+      ).toEqual(
+        groupColocatedAntennasForMap(
+          subset,
+          MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+        ),
+      );
+    }
+
+    // 3. Defensa en groupColocatedAntennasForMap sobre entrada cruda con Cartel 5G + Movistar sin N78 en misma coordenada
+    const rawExactSites = groupColocatedAntennasForMap(
+      [cartel, movLegacyA, movLegacyB, orangeNear],
+      MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+    );
+    // Cartel 5G solo + icono compartido (Movistar fusionado LegacyA+B con Orange) = 2 marcadores
+    expect(rawExactSites).toHaveLength(2);
+    expect(rawExactSites.filter((s) => s.isCartel5g)).toHaveLength(1);
+    const sharedWithLegacy = rawExactSites.find((s) => s.isMultiOperator);
+    expect(sharedWithLegacy?.operators).toEqual(['movistar', 'orange']);
+    expect(sharedWithLegacy?.memberIds).toContain(movLegacyA.id);
+    expect(sharedWithLegacy?.memberIds).toContain(movLegacyB.id);
+    expect(sharedWithLegacy?.memberIds).not.toContain(cartel.id);
+  });
+
+  it('trata Carteles 5G como antenas normales en estadísticas y filtros, y permite ocultarlos con showCarteles5g=false actualizando facetas', () => {
+    const cartelB7 = makeAntenna('C-B7', 'movistar', 40.42, -3.7, {
+      prov: 'MADRID',
+      concesiones: [
+        { ref: 'C1', freq: '2620.00 - 2640.00' },
+        { ref: 'C2', freq: '3460.00 - 3600.00' },
+      ],
+    });
+    const cartelB3 = makeAntenna('C-B3', 'movistar', 41.38, 2.17, {
+      mun: 'BARCELONA',
+      prov: 'BARCELONA',
+      concesiones: [
+        { ref: 'C3', freq: '1805.10 - 1825.10' },
+        { ref: 'C4', freq: '3460.00 - 3600.00' },
+      ],
+    });
+    const macroMov = makeAntenna('M-MACRO', 'movistar', 40.45, -3.69, {
+      prov: 'MADRID',
+      concesiones: [
+        { ref: 'M1', freq: '1805.10 - 1825.10' },
+        { ref: 'M2', freq: '2620.00 - 2640.00' },
+        { ref: 'M3', freq: '3460.00 - 3600.00' },
+      ],
+    });
+    const orangeN78B7 = makeAntenna('O-N78B7', 'orange', 40.46, -3.68, {
+      prov: 'MADRID',
+      concesiones: [
+        { ref: 'O1', freq: '2640.00 - 2660.00' },
+        { ref: 'O2', freq: '3600.00 - 3700.00' },
+      ],
+    });
+
+    const derived = buildDerivedAntenasStructures(
+      makeDataset([cartelB7, cartelB3, macroMov, orangeN78B7]),
+    );
+
+    // En el dataset base y estadísticas generales cuentan como antenas normales
+    expect(derived.dataset.total).toBe(4);
+    expect(derived.operatorCounts.movistar).toBe(3);
+    expect(derived.operatorCounts.orange).toBe(1);
+    expect(Array.from(derived.cartel5gMask)).toEqual([1, 1, 0, 0]);
+
+    // Con showCarteles5g=true (por defecto) salen todas
+    const visibleAll = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      showCarteles5g: true,
+    });
+    expect(visibleAll).toHaveLength(4);
+
+    // Con showCarteles5g=false se ocultan únicamente los 2 Carteles 5G de Telefónica
+    const visibleWithoutCarteles = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      showCarteles5g: false,
+    });
+    expect(visibleWithoutCarteles.map((a) => a.gid)).toEqual([
+      'M-MACRO',
+      'O-N78B7',
+    ]);
+
+    // Facetas dinámicas coinciden exactamente al ocultar Carteles 5G
+    const facetsHidden = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      showCarteles5g: false,
+    });
+    expect(facetsHidden.operatorCounts.movistar).toBe(1);
+    expect(facetsHidden.operatorCounts.orange).toBe(1);
+    expect(facetsHidden.provinceCounts.get('MADRID')).toBe(2);
+    expect(facetsHidden.provinceCounts.get('BARCELONA')).toBeUndefined();
+    expect(facetsHidden.comunidadCounts.get('Comunidad de Madrid')).toBe(2);
+    expect(facetsHidden.comunidadCounts.get('Cataluña')).toBeUndefined();
+    const bandCounts = Object.fromEntries(
+      facetsHidden.availableBands.map((b) => [b.band, b.count]),
+    );
+    expect(bandCounts.N78).toBe(2);
+    expect(bandCounts.B7).toBe(2);
+    expect(bandCounts.B3).toBe(1);
+
+    // Render SSR de FilterPanel incluye el checkbox #filter-carteles-5g-checkbox al lado de NOVEDADES
+    const htmlChecked = renderToStaticMarkup(
+      createElement(FilterPanel, {
+        derived,
+        filteredAntenas: visibleAll,
+        collapsed: false,
+        mobileOpen: false,
+        onCollapseDesktop: () => {},
+        onCloseMobile: () => {},
+        searchQuery: '',
+        onSearchChange: () => {},
+        selectedComunidad: '',
+        onComunidadChange: () => {},
+        selectedProvince: '',
+        onProvinceChange: () => {},
+        selectedBands: [],
+        onToggleBand: () => {},
+        onClearBands: () => {},
+        exclusiveBands: false,
+        onExclusiveBandsChange: () => {},
+        excludeBands: false,
+        onExcludeBandsChange: () => {},
+        onlyNovedades: false,
+        onOnlyNovedadesChange: () => {},
+        showCarteles5g: true,
+        onShowCarteles5gChange: () => {},
+        activeOperators: [...OPERATOR_ORDER],
+        onToggleOperator: () => {},
+        onSelectAllOperators: () => {},
+        onClearAllOperators: () => {},
+        hasActiveFilters: false,
+        onResetFilters: () => {},
+        onFlyTo: () => {},
+      }),
+    );
+    const novIdx = htmlChecked.indexOf('id="filter-novedades-checkbox"');
+    const cartelIdx = htmlChecked.indexOf('id="filter-carteles-5g-checkbox"');
+    expect(novIdx).toBeGreaterThan(-1);
+    expect(cartelIdx).toBeGreaterThan(novIdx);
+    expect(htmlChecked).toContain('carteles-5g-filter-row is-active');
+    expect(htmlChecked).toContain('>Carteles 5G<');
+
+    const htmlUnchecked = renderToStaticMarkup(
+      createElement(FilterPanel, {
+        derived,
+        filteredAntenas: visibleWithoutCarteles,
+        collapsed: false,
+        mobileOpen: false,
+        onCollapseDesktop: () => {},
+        onCloseMobile: () => {},
+        searchQuery: '',
+        onSearchChange: () => {},
+        selectedComunidad: '',
+        onComunidadChange: () => {},
+        selectedProvince: '',
+        onProvinceChange: () => {},
+        selectedBands: [],
+        onToggleBand: () => {},
+        onClearBands: () => {},
+        exclusiveBands: false,
+        onExclusiveBandsChange: () => {},
+        excludeBands: false,
+        onExcludeBandsChange: () => {},
+        onlyNovedades: false,
+        onOnlyNovedadesChange: () => {},
+        showCarteles5g: false,
+        onShowCarteles5gChange: () => {},
+        activeOperators: [...OPERATOR_ORDER],
+        onToggleOperator: () => {},
+        onSelectAllOperators: () => {},
+        onClearAllOperators: () => {},
+        hasActiveFilters: true,
+        onResetFilters: () => {},
+        onFlyTo: () => {},
+      }),
+    );
+    expect(htmlUnchecked).toContain('id="filter-carteles-5g-checkbox"');
+    expect(htmlUnchecked).not.toContain('carteles-5g-filter-row is-active');
+
+    // Delta en vivo: si un Cartel 5G en misma coordenada que otra Movistar sin N78 recibe parche de bandas,
+    // sigue protegido mientras sea Cartel 5G; si pierde N78/Cartel 5G, la protección se reevalúa
+    const baseLive = buildDerivedAntenasStructures(
+      makeDataset([
+        cartelB7,
+        makeAntenna('M-LEGACY', 'movistar', cartelB7.lat, cartelB7.lon, {
+          prov: 'MADRID',
+          concesiones: [{ ref: 'L1', freq: '935.10 - 949.90' }],
+        }),
+      ]),
+    ).dataset;
+    expect(baseLive.total).toBe(2);
+    const afterDelta = mergeLiveDeltaIntoAntenasDataset(baseLive, {
+      scanId: 'scan-cartel-test',
+      deltaSeq: 1,
+      recordNovedades: false,
+      previousScanAt: '2026-12-03T10:00:00Z',
+      updatedAt: '2026-12-03T11:00:00Z',
+      completedDatasetUpdatedAt: '',
+      newAntennas: [],
+      bandPatchesById: new Map([
+        [
+          cartelB7.id,
+          {
+            id: cartelB7.id,
+            gid: cartelB7.gid,
+            bandas: ['1800 MHz'],
+            frecuencias: ['1805.10 - 1825.10'],
+            concesiones: [{ ref: 'NEW-B3', freq: '1805.10 - 1825.10' }],
+            bandsScannedAt: '2026-12-03T11:00:00Z',
+          },
+        ],
+      ]),
+      bandPatchesByGid: new Map(),
+      novedades: [],
+      removedAntennaIds: new Set(),
+      eliminaciones: [],
+    });
+    // Al perder condición de Cartel 5G (ahora solo B3) y quedar junto a otra Movistar sin N78 en misma coordenada exacta,
+    // fuseSameOperatorExactCoordsInDataset ya puede fusionarlas
+    const refusionAfterLoss = fuseSameOperatorExactCoordsInDataset(afterDelta);
+    expect(refusionAfterLoss.total).toBe(1);
+  });
+
+  it('verifica sobre public/data/antenas.json real que ningún Cartel 5G se fusiona en el mapa y el filtro los descuenta exactamente', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const raw = JSON.parse(
+      readFileSync(
+        new URL('../../public/data/antenas.json', import.meta.url),
+        'utf-8',
+      ),
+    ) as AntenasDataset;
+
+    const derived = buildDerivedAntenasStructures(raw);
+    let cartelCount = 0;
+    for (let i = 0; i < derived.cartel5gMask.length; i++) {
+      if (derived.cartel5gMask[i] === 1) {
+        cartelCount += 1;
+      }
+    }
+    expect(cartelCount).toBeGreaterThan(500);
+
+    // Ningún Cartel 5G puede aparecer dentro de un emplazamiento multi-operador
+    const sites = groupColocatedAntennasForMap(
+      derived.dataset.antenas,
+      MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+      derived.colocatedSiteIndex,
+    );
+    const cartelSites = sites.filter((s) => s.isCartel5g);
+    expect(cartelSites).toHaveLength(cartelCount);
+    for (const site of sites) {
+      if (site.isMultiOperator) {
+        expect(site.members.every((m) => !isCartel5gAntenna(m))).toBe(true);
+      }
+    }
+
+    // Ocultar Carteles 5G reduce exactamente cartelCount antenas de Movistar
+    const withoutCarteles = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      showCarteles5g: false,
+    });
+    expect(withoutCarteles.length).toBe(derived.dataset.total - cartelCount);
+
+    const facetsHidden = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      showCarteles5g: false,
+    });
+    expect(facetsHidden.operatorCounts.movistar).toBe(
+      derived.operatorCounts.movistar - cartelCount,
+    );
+    expect(facetsHidden.operatorCounts.orange).toBe(derived.operatorCounts.orange);
+    expect(facetsHidden.operatorCounts.vodafone).toBe(
+      derived.operatorCounts.vodafone,
+    );
+    expect(facetsHidden.operatorCounts.digi).toBe(derived.operatorCounts.digi);
+    expect(facetsHidden.operatorCounts.otros).toBe(derived.operatorCounts.otros);
+  });
+});

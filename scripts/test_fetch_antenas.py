@@ -12141,6 +12141,852 @@ class FetchAntenasUnitTests(unittest.TestCase):
             self.assertNotIn("completedDatasetUpdatedAt", doc)
             self.assertNotIn("noChanges", doc)
 
+    def test_cartel_5g_classification_record_entries_and_prior_index(self) -> None:
+        def _mov(
+            gid: str,
+            *,
+            bandas: list[str] | None = None,
+            frecuencias: list[str] | None = None,
+            concesiones: list[dict[str, str]] | None = None,
+            op: str | None = "movistar",
+            op_raw: str = "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+            merged_gids: list[str] | None = None,
+        ) -> dict[str, Any]:
+            rec: dict[str, Any] = {
+                "id": f"{op_raw} - {gid}",
+                "gid": gid,
+                "op": op,
+                "opRaw": op_raw,
+                "lat": 40.42,
+                "lon": -3.70,
+                "dir": "CL TEST 1",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            }
+            if bandas is not None:
+                rec["bandas"] = bandas
+            if frecuencias is not None:
+                rec["frecuencias"] = frecuencias
+            if concesiones is not None:
+                rec["concesiones"] = concesiones
+            if merged_gids is not None:
+                rec["mergedGids"] = merged_gids
+            return rec
+
+        # 1) Casos positivos Cartel 5G: Telefónica exclusivamente N78+B3 o N78+B7
+        self.assertTrue(
+            fa._record_is_cartel_5g(
+                _mov(
+                    "C1",
+                    bandas=["1800 MHz", "3500 MHz"],
+                    frecuencias=["1805.10 - 1825.10", "3460.00 - 3600.00"],
+                    concesiones=[
+                        {"ref": "M1", "freq": "1805.10 - 1825.10"},
+                        {"ref": "M2", "freq": "3460.00 - 3600.00"},
+                    ],
+                )
+            )
+        )
+        self.assertTrue(
+            fa._record_is_cartel_5g(
+                _mov(
+                    "C2",
+                    bandas=["2600 MHz", "3500 MHz"],
+                    frecuencias=["2620.00 - 2640.00", "3460.00 - 3600.00"],
+                    concesiones=[
+                        {"ref": "M1", "freq": "2620.00 - 2640.00"},
+                        {"ref": "M2", "freq": "3460.00 - 3600.00"},
+                    ],
+                )
+            )
+        )
+        # Compacto v2 (solo concesiones, sin bandas/frecuencias)
+        self.assertTrue(
+            fa._record_is_cartel_5g(
+                _mov(
+                    "C3",
+                    concesiones=[
+                        {"ref": "M1", "freq": "1805.10 - 1825.10"},
+                        {"ref": "M2", "freq": "3460.00 - 3600.00"},
+                    ],
+                )
+            )
+        )
+        self.assertTrue(
+            fa._record_is_cartel_5g(
+                _mov(
+                    "C4",
+                    concesiones=[
+                        {"ref": "M1", "freq": "2620.00 - 2640.00"},
+                        {"ref": "M2", "freq": "2620.00 - 2640.00"},
+                        {"ref": "M3", "freq": "3460.00 - 3600.00"},
+                    ],
+                )
+            )
+        )
+        # Códigos directos (incluyendo N78+ y case-insensitive), GHz y op inferido desde opRaw
+        self.assertTrue(fa._record_is_cartel_5g(_mov("C5", bandas=["N78", "B3"])))
+        self.assertTrue(fa._record_is_cartel_5g(_mov("C6", bandas=["n78+", "b7"])))
+        self.assertTrue(
+            fa._record_is_cartel_5g(
+                _mov(
+                    "C7",
+                    frecuencias=["3.46 - 3.60 GHz", "1.805 - 1.825 GHz"],
+                    op=None,
+                )
+            )
+        )
+        self.assertTrue(
+            fa._record_is_cartel_5g(_mov("C8", bandas=["2600 MHz", "3500 MHz"]))
+        )
+
+        # 2) Operadoras distintas de Telefónica/Movistar: jamás Cartel 5G
+        for other_op, other_raw in [
+            ("orange", "ORANGE ESPAGNE, S.A.U."),
+            ("vodafone", "VODAFONE ESPAÑA, S.A.U."),
+            ("digi", "DS MOBILE NETWORKS, S.L."),
+            ("otros", "OPERADOR LOCAL, S.L."),
+        ]:
+            self.assertFalse(
+                fa._record_is_cartel_5g(
+                    _mov(
+                        f"NONMOV_{other_op}",
+                        bandas=["2600 MHz", "3500 MHz"],
+                        frecuencias=["2620.00 - 2640.00", "3460.00 - 3600.00"],
+                        op=other_op,
+                        op_raw=other_raw,
+                    )
+                )
+            )
+
+        # 3) Bandas adicionales conocidas o desconocidas -> rechazadas
+        rejected_cases = [
+            # N78 + B3 + B7
+            _mov(
+                "R1",
+                bandas=["1800 MHz", "2600 MHz", "3500 MHz"],
+                frecuencias=[
+                    "1805.10 - 1825.10",
+                    "2620.00 - 2640.00",
+                    "3460.00 - 3600.00",
+                ],
+            ),
+            # N78 + B7 + G9
+            _mov(
+                "R2",
+                bandas=["900 MHz", "2600 MHz", "3500 MHz"],
+                frecuencias=[
+                    "935.10 - 949.90",
+                    "2620.00 - 2640.00",
+                    "3460.00 - 3600.00",
+                ],
+            ),
+            # N78 + B3 + N258 (26 GHz)
+            _mov(
+                "R3",
+                concesiones=[
+                    {"ref": "M1", "freq": "25.70 - 26.70"},
+                    {"ref": "M2", "freq": "1805.10 - 1825.10"},
+                    {"ref": "M3", "freq": "3460.00 - 3600.00"},
+                ],
+            ),
+            # N78 + B3 + banda desconocida 1500 MHz (etiqueta comercial)
+            _mov("R4", bandas=["1500 MHz", "1800 MHz", "3500 MHz"]),
+            # N78 + B3 + rango desconocido 1452-1492 MHz (v2 sin bandas)
+            _mov(
+                "R5",
+                concesiones=[
+                    {"ref": "M1", "freq": "1452.00 - 1492.00"},
+                    {"ref": "M2", "freq": "1805.10 - 1825.10"},
+                    {"ref": "M3", "freq": "3460.00 - 3600.00"},
+                ],
+            ),
+            # N78 + B7 + texto no reconocido
+            _mov("R6", bandas=["2600 MHz", "3500 MHz", "banda rara"]),
+            # B7+ + N78 (con etiqueta genérica "2600 MHz" que NO debe añadir B7)
+            _mov(
+                "R7",
+                bandas=["2600 MHz", "3500 MHz"],
+                frecuencias=["2680.00 - 2690.00", "3460.00 - 3600.00"],
+            ),
+            # B38 + N78 (con etiqueta genérica "2600 MHz" que NO debe añadir B7)
+            _mov(
+                "R8",
+                bandas=["2600 MHz", "3500 MHz"],
+                frecuencias=["2570.00 - 2620.00", "3460.00 - 3600.00"],
+            ),
+            # Códigos directos B7+ / B38 + N78
+            _mov("R9", bandas=["N78", "B7+"]),
+            _mov("R10", bandas=["N78", "B38"]),
+            # Solo N78, solo B3, solo B7, vacío
+            _mov("R11", bandas=["3500 MHz"], frecuencias=["3460.00 - 3600.00"]),
+            _mov("R12", bandas=["1800 MHz"], frecuencias=["1805.10 - 1825.10"]),
+            _mov("R13", bandas=["2600 MHz"], frecuencias=["2620.00 - 2640.00"]),
+            _mov("R14", concesiones=[]),
+            # N78 + N28+ (700 MHz)
+            _mov(
+                "R15",
+                bandas=["700 MHz", "3500 MHz"],
+                frecuencias=["758.00 - 788.00", "3460.00 - 3600.00"],
+            ),
+        ]
+        for rec_case in rejected_cases:
+            self.assertFalse(
+                fa._record_is_cartel_5g(rec_case),
+                msg=f"Esperado False para {rec_case['gid']}",
+            )
+
+        # 4) `_entries_are_cartel_5g` sobre entradas crudas de detalleEstacion.do
+        self.assertTrue(
+            fa._entries_are_cartel_5g(
+                [
+                    {
+                        "minMhz": 1805.1,
+                        "maxMhz": 1825.1,
+                        "frecuencia": "1805.10 - 1825.10",
+                        "banda": "1800 MHz",
+                    },
+                    {
+                        "minMhz": 3460.0,
+                        "maxMhz": 3600.0,
+                        "frecuencia": "3460.00 - 3600.00",
+                        "banda": "3500 MHz",
+                    },
+                ]
+            )
+        )
+        self.assertTrue(
+            fa._entries_are_cartel_5g(
+                [
+                    {
+                        "minMhz": 2620.0,
+                        "maxMhz": 2640.0,
+                        "frecuencia": "2620.00 - 2640.00",
+                        "banda": "2600 MHz",
+                    },
+                    {
+                        "minMhz": 3460.0,
+                        "maxMhz": 3600.0,
+                        "frecuencia": "3460.00 - 3600.00",
+                        "banda": "3500 MHz",
+                    },
+                ]
+            )
+        )
+        # B7+ / B38 con etiqueta comercial "2600 MHz" en entries -> NO es Cartel 5G
+        self.assertFalse(
+            fa._entries_are_cartel_5g(
+                [
+                    {
+                        "minMhz": 2680.0,
+                        "maxMhz": 2690.0,
+                        "frecuencia": "2680.00 - 2690.00",
+                        "banda": "2600 MHz",
+                    },
+                    {
+                        "minMhz": 3460.0,
+                        "maxMhz": 3600.0,
+                        "frecuencia": "3460.00 - 3600.00",
+                        "banda": "3500 MHz",
+                    },
+                ]
+            )
+        )
+        self.assertFalse(
+            fa._entries_are_cartel_5g(
+                [
+                    {
+                        "minMhz": 2570.0,
+                        "maxMhz": 2620.0,
+                        "frecuencia": "2570.00 - 2620.00",
+                        "banda": "2600 MHz",
+                    },
+                    {
+                        "minMhz": 3460.0,
+                        "maxMhz": 3600.0,
+                        "frecuencia": "3460.00 - 3600.00",
+                        "banda": "3500 MHz",
+                    },
+                ]
+            )
+        )
+        # Banda desconocida 1500 MHz o banda extra -> NO es Cartel 5G
+        self.assertFalse(
+            fa._entries_are_cartel_5g(
+                [
+                    {"minMhz": 1452.0, "maxMhz": 1492.0, "banda": "1500 MHz"},
+                    {"minMhz": 1805.1, "maxMhz": 1825.1, "banda": "1800 MHz"},
+                    {"minMhz": 3460.0, "maxMhz": 3600.0, "banda": "3500 MHz"},
+                ]
+            )
+        )
+        self.assertFalse(
+            fa._entries_are_cartel_5g(
+                [{"minMhz": 3460.0, "maxMhz": 3600.0, "banda": "3500 MHz"}]
+            )
+        )
+        self.assertFalse(fa._entries_are_cartel_5g([]))
+
+        # 5) Respaldo 1-a-1 en `prior_index` cuando el registro de censo no trae RF propio
+        prior_cartel = _mov(
+            "P_CARTEL",
+            concesiones=[
+                {"ref": "M1", "freq": "2620.00 - 2640.00"},
+                {"ref": "M2", "freq": "3460.00 - 3600.00"},
+            ],
+        )
+        prior_merged = _mov(
+            "P_MERGED_1",
+            merged_gids=["P_MERGED_1", "P_MERGED_2"],
+            concesiones=[
+                {"ref": "M1", "freq": "2620.00 - 2640.00"},
+                {"ref": "M2", "freq": "3460.00 - 3600.00"},
+            ],
+        )
+        prior_idx = fa.build_prior_antenna_index(
+            {"updatedAt": "2026-12-01T00:00:00Z", "antenas": [prior_cartel, prior_merged]}
+        )
+        # Coincidencia exacta 1-a-1 por id
+        self.assertTrue(
+            fa._record_is_cartel_5g(_mov("P_CARTEL"), prior_index=prior_idx)
+        )
+        # Coincidencia exacta 1-a-1 por (movistar, gid) aunque cambie el texto de id
+        alt_id_rec = _mov("P_CARTEL")
+        alt_id_rec["id"] = "ALT_ID_P_CARTEL"
+        self.assertTrue(fa._record_is_cartel_5g(alt_id_rec, prior_index=prior_idx))
+        # Si ya tiene RF propio vacío (`concesiones: []`), NO hace fallback a prior_index
+        self.assertFalse(
+            fa._record_is_cartel_5g(
+                _mov("P_CARTEL", concesiones=[]), prior_index=prior_idx
+            )
+        )
+        # Si el prior estaba fusionado con otro GID, NO es coincidencia 1-a-1 -> False
+        self.assertFalse(
+            fa._record_is_cartel_5g(_mov("P_MERGED_1"), prior_index=prior_idx)
+        )
+
+    def test_cartel_5g_exact_coords_non_fusion_partitioning_and_provisional(self) -> None:
+        def _rec(
+            gid: str,
+            lat: float,
+            lon: float,
+            freqs: list[str],
+            bandas: list[str],
+            *,
+            op: str = "movistar",
+            op_raw: str = "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+            dir_str: str = "CL MAYOR 1",
+        ) -> dict[str, Any]:
+            return {
+                "id": f"{op_raw} - {gid}",
+                "gid": gid,
+                "op": op,
+                "opRaw": op_raw,
+                "lat": lat,
+                "lon": lon,
+                "dir": dir_str,
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "bandas": bandas,
+                "frecuencias": freqs,
+                "concesiones": [
+                    {"ref": f"REF-{gid}-{i}", "freq": f} for i, f in enumerate(freqs)
+                ],
+                "bandsScannedAt": "2026-12-01T10:00:00Z",
+            }
+
+        # 1) Cartel 5G (N78+B7) + Movistar sin N78 (B20+G9) -> JAMÁS se fusionan
+        pair_cartel_legacy = [
+            _rec(
+                "C_LEG_1",
+                40.410000,
+                -3.700000,
+                ["2620.00 - 2640.00", "3460.00 - 3600.00"],
+                ["2600 MHz", "3500 MHz"],
+            ),
+            _rec(
+                "C_LEG_2",
+                40.410000,
+                -3.700000,
+                ["852.00 - 862.00", "935.10 - 949.90"],
+                ["800 MHz", "900 MHz"],
+            ),
+        ]
+        self.assertFalse(fa._needs_exact_coord_fusion(pair_cartel_legacy))
+        out1, cnt1 = fa.fuse_same_operator_exact_coords(pair_cartel_legacy)
+        self.assertEqual(cnt1, 0)
+        self.assertEqual([r["gid"] for r in out1], ["C_LEG_1", "C_LEG_2"])
+        self.assertNotIn("mergedGids", out1[0])
+        self.assertNotIn("mergedGids", out1[1])
+
+        # 2) Cartel 5G (N78+B3) + Cartel 5G (N78+B7) -> JAMÁS se fusionan
+        pair_two_cartels = [
+            _rec(
+                "C_C_1",
+                40.420000,
+                -3.700000,
+                ["1805.10 - 1825.10", "3460.00 - 3600.00"],
+                ["1800 MHz", "3500 MHz"],
+            ),
+            _rec(
+                "C_C_2",
+                40.420000,
+                -3.700000,
+                ["2620.00 - 2640.00", "3460.00 - 3600.00"],
+                ["2600 MHz", "3500 MHz"],
+            ),
+        ]
+        self.assertFalse(fa._needs_exact_coord_fusion(pair_two_cartels))
+        out2, cnt2 = fa.fuse_same_operator_exact_coords(pair_two_cartels)
+        self.assertEqual(cnt2, 0)
+        self.assertEqual([r["gid"] for r in out2], ["C_C_1", "C_C_2"])
+
+        # 3) Particionamiento 3+ registros: [Cartel 5G, Legacy1(B20), Legacy2(G9)]
+        #    Cartel 5G separado; Legacy1 + Legacy2 fusionados preservando orden original
+        trio_cartel_first = [
+            _rec(
+                "T_CARTEL",
+                40.430000,
+                -3.700000,
+                ["1805.10 - 1825.10", "3460.00 - 3600.00"],
+                ["1800 MHz", "3500 MHz"],
+                dir_str="FAROLA 5G",
+            ),
+            _rec(
+                "T_LEG1",
+                40.430000,
+                -3.700000,
+                ["852.00 - 862.00"],
+                ["800 MHz"],
+            ),
+            _rec(
+                "T_LEG2",
+                40.430000,
+                -3.700000,
+                ["935.10 - 949.90"],
+                ["900 MHz"],
+            ),
+        ]
+        self.assertTrue(fa._needs_exact_coord_fusion(trio_cartel_first))
+        out3, cnt3 = fa.fuse_same_operator_exact_coords(trio_cartel_first)
+        self.assertEqual(cnt3, 1)
+        self.assertEqual([r["gid"] for r in out3], ["T_CARTEL", "T_LEG1"])
+        self.assertNotIn("mergedGids", out3[0])
+        self.assertEqual(out3[0]["bandas"], ["1800 MHz", "3500 MHz"])
+        self.assertEqual(out3[1]["mergedGids"], ["T_LEG1", "T_LEG2"])
+        self.assertEqual(out3[1]["bandas"], ["800 MHz", "900 MHz"])
+        self.assertFalse(fa._needs_exact_coord_fusion(out3))
+
+        # Orden con Cartel 5G en medio: [Legacy1, Cartel 5G, Legacy2] -> [Fused(Legacy1+Legacy2), Cartel 5G]
+        trio_cartel_middle = [
+            trio_cartel_first[1],
+            trio_cartel_first[0],
+            trio_cartel_first[2],
+        ]
+        self.assertTrue(fa._needs_exact_coord_fusion(trio_cartel_middle))
+        out3_mid, cnt3_mid = fa.fuse_same_operator_exact_coords(trio_cartel_middle)
+        self.assertEqual(cnt3_mid, 1)
+        self.assertEqual([r["gid"] for r in out3_mid], ["T_LEG1", "T_CARTEL"])
+        self.assertEqual(out3_mid[0]["mergedGids"], ["T_LEG1", "T_LEG2"])
+        self.assertNotIn("mergedGids", out3_mid[1])
+
+        # 4) [Cartel 5G, MacroN78_A, MacroN78_B] -> 2 no-Cartel con N78 -> los 3 separados
+        trio_two_macro_n78 = [
+            _rec(
+                "M_CARTEL",
+                40.440000,
+                -3.700000,
+                ["2620.00 - 2640.00", "3460.00 - 3600.00"],
+                ["2600 MHz", "3500 MHz"],
+            ),
+            _rec(
+                "M_N78_A",
+                40.440000,
+                -3.700000,
+                ["852.00 - 862.00", "3460.00 - 3600.00"],
+                ["800 MHz", "3500 MHz"],
+            ),
+            _rec(
+                "M_N78_B",
+                40.440000,
+                -3.700000,
+                ["2155.00 - 2170.00", "3500.00 - 3600.00"],
+                ["2100 MHz", "3500 MHz"],
+            ),
+        ]
+        self.assertFalse(fa._needs_exact_coord_fusion(trio_two_macro_n78))
+        out4, cnt4 = fa.fuse_same_operator_exact_coords(trio_two_macro_n78)
+        self.assertEqual(cnt4, 0)
+        self.assertEqual(len(out4), 3)
+
+        # 5) [Cartel 5G, MacroN78(B20+B3+N78), Legacy(G9)] -> Cartel separado; MacroN78 + Legacy fusionan
+        trio_macro_plus_legacy = [
+            _rec(
+                "ML_CARTEL",
+                40.445000,
+                -3.700000,
+                ["2620.00 - 2640.00", "3460.00 - 3600.00"],
+                ["2600 MHz", "3500 MHz"],
+            ),
+            _rec(
+                "ML_MACRO",
+                40.445000,
+                -3.700000,
+                ["852.00 - 862.00", "1805.10 - 1825.10", "3460.00 - 3600.00"],
+                ["800 MHz", "1800 MHz", "3500 MHz"],
+            ),
+            _rec(
+                "ML_LEG",
+                40.445000,
+                -3.700000,
+                ["935.10 - 949.90"],
+                ["900 MHz"],
+            ),
+        ]
+        self.assertTrue(fa._needs_exact_coord_fusion(trio_macro_plus_legacy))
+        out5, cnt5 = fa.fuse_same_operator_exact_coords(trio_macro_plus_legacy)
+        self.assertEqual(cnt5, 1)
+        self.assertEqual([r["gid"] for r in out5], ["ML_CARTEL", "ML_LEG"])
+        self.assertNotIn("mergedGids", out5[0])
+        self.assertEqual(out5[1]["mergedGids"], ["ML_LEG", "ML_MACRO"])
+
+        # 6) Orange con N78+B7 + Orange sin N78 en misma coordenada exacta -> SÍ se fusionan
+        orange_pair = [
+            _rec(
+                "ORA_1",
+                40.450000,
+                -3.700000,
+                ["2640.00 - 2660.00", "3600.00 - 3700.00"],
+                ["2600 MHz", "3500 MHz"],
+                op="orange",
+                op_raw="ORANGE ESPAGNE, S.A.U.",
+            ),
+            _rec(
+                "ORA_2",
+                40.450000,
+                -3.700000,
+                ["832.00 - 842.00"],
+                ["800 MHz"],
+                op="orange",
+                op_raw="ORANGE ESPAGNE, S.A.U.",
+            ),
+        ]
+        self.assertTrue(fa._needs_exact_coord_fusion(orange_pair))
+        out_ora, cnt_ora = fa.fuse_same_operator_exact_coords(orange_pair)
+        self.assertEqual(cnt_ora, 1)
+        self.assertEqual(len(out_ora), 1)
+        self.assertEqual(out_ora[0]["mergedGids"], ["ORA_1", "ORA_2"])
+
+        # 7) Recrawl de censo (sin campos RF) contra prior_index preserva separación del Cartel 5G
+        prior_ds = fa.build_dataset(
+            pair_cartel_legacy + trio_cartel_first,
+            crawl_stats={"requestsCount": 1, "durationSeconds": 0.1},
+            updated_at="2026-12-01T12:00:00Z",
+        )
+        self.assertEqual(prior_ds["total"], 4)
+        self.assertEqual(prior_ds["crawlStats"]["exactCoordFusedDuplicates"], 1)
+        prior_idx = fa.build_prior_antenna_index(prior_ds)
+        census_blank = [
+            {
+                k: v
+                for k, v in r.items()
+                if k not in ("bandas", "frecuencias", "concesiones", "bandsScannedAt")
+            }
+            for r in (pair_cartel_legacy + trio_cartel_first)
+        ]
+        self.assertTrue(
+            fa._needs_exact_coord_fusion(census_blank, prior_index=prior_idx)
+        )
+        recrawl_ds = fa.build_dataset(
+            census_blank,
+            crawl_stats={"requestsCount": 1, "durationSeconds": 0.1},
+            updated_at="2026-12-02T00:00:00Z",
+            preserve_from=prior_idx,
+            prior_index=prior_idx,
+        )
+        self.assertEqual(recrawl_ds["total"], 4)
+        self.assertEqual(recrawl_ds["crawlStats"]["exactCoordFusedDuplicates"], 1)
+        recrawl_by_gid = {a["gid"]: a for a in recrawl_ds["antenas"]}
+        self.assertNotIn("mergedGids", recrawl_by_gid["C_LEG_1"])
+        self.assertNotIn("mergedGids", recrawl_by_gid["C_LEG_2"])
+        self.assertNotIn("mergedGids", recrawl_by_gid["T_CARTEL"])
+        self.assertEqual(recrawl_by_gid["T_LEG1"]["mergedGids"], ["T_LEG1", "T_LEG2"])
+
+        # 8) `_provisional_exact_op_coords` NO suprime altas nuevas sobre un Cartel 5G único en prior
+        only_cartel_prior = fa.build_prior_antenna_index(
+            {
+                "updatedAt": "2026-12-01T00:00:00Z",
+                "antenas": [pair_cartel_legacy[0]],
+            }
+        )
+        captured_prov: list[dict[str, Any]] = []
+
+        class _CaptureStream:
+            def record_provisional_new_antennas(
+                self, ants: list[dict[str, Any]], novs: list[dict[str, Any]]
+            ) -> bool:
+                captured_prov.extend(ants)
+                return True
+
+        crawler = fa.InfoantenasCrawler(
+            delay_seconds=0.0,
+            prior_index=only_cartel_prior,
+            record_novedades=True,
+            live_stream=_CaptureStream(),  # type: ignore[arg-type]
+        )
+        crawler._ingest_features(
+            [
+                {
+                    "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - NEW_COLOCATED",
+                    "geometry": {"type": "Point", "coordinates": [-3.700000, 40.410000]},
+                    "properties": {
+                        "Gis_ID": "NEW_COLOCATED",
+                        "Gis_Codigo": "TELEFONICA MOVILES ESPAÑA, S.A.U. - NEW_COLOCATED",
+                        "Gis_Latitud": "40.410000",
+                        "Gis_Longitud": "-3.700000",
+                        "Dirección": "CL MAYOR 1. MADRID, MADRID",
+                    },
+                }
+            ]
+        )
+        self.assertEqual([a["gid"] for a in captured_prov], ["NEW_COLOCATED"])
+
+    def test_cartel_5g_band_enricher_rescan_split_two_and_three_gids(self) -> None:
+        # 1) Caso 2 GIDs previamente fusionados: 1 Cartel 5G (N78+B7) + 1 legacy sin N78 (B20+G9)
+        fused_2gid_ds: dict[str, Any] = {
+            "updatedAt": "2026-12-01T10:00:00Z",
+            "total": 1,
+            "crawlStats": {"exactCoordFusedDuplicates": 1, "bandsPopulatedCount": 1},
+            "operators": {},
+            "provinces": [],
+            "antenas": [
+                {
+                    "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2850001",
+                    "gid": "2850001",
+                    "op": "movistar",
+                    "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                    "lat": 40.415000,
+                    "lon": -3.705000,
+                    "dir": "CL ALCALA 100",
+                    "mun": "MADRID",
+                    "prov": "MADRID",
+                    "mergedGids": ["2850001", "2850002"],
+                    "bandas": ["800 MHz", "900 MHz", "2600 MHz", "3500 MHz"],
+                    "frecuencias": [
+                        "852.00 - 862.00",
+                        "935.10 - 949.90",
+                        "2620.00 - 2640.00",
+                        "3460.00 - 3600.00",
+                    ],
+                    "concesiones": [
+                        {"ref": "M1", "freq": "852.00 - 862.00"},
+                        {"ref": "M2", "freq": "935.10 - 949.90"},
+                        {"ref": "M3", "freq": "2620.00 - 2640.00"},
+                        {"ref": "M4", "freq": "3460.00 - 3600.00"},
+                    ],
+                    "bandsScannedAt": "2026-12-01T08:00:00Z",
+                }
+            ],
+        }
+        raw_lookup_2 = {
+            ("movistar", "2850001"): {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2850001",
+                "gid": "2850001",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.415000,
+                "lon": -3.705000,
+                "dir": "CL ALCALA 100 (MACRO)",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            },
+            ("movistar", "2850002"): {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2850002",
+                "gid": "2850002",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.415000,
+                "lon": -3.705000,
+                "dir": "CL ALCALA 100 (CARTEL 5G)",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            },
+        }
+        html_2 = {
+            "2850001": """<html><body><h2>CARACTERISTICAS TECNICAS</h2><table>
+                <tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>M1</td><td>852.00 - 862.00</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>M2</td><td>935.10 - 949.90</td></tr>
+            </table></body></html>""",
+            "2850002": """<html><body><h2>CARACTERISTICAS TECNICAS</h2><table>
+                <tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>M3</td><td>2620.00 - 2640.00</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>M4</td><td>3460.00 - 3600.00</td></tr>
+            </table></body></html>""",
+        }
+        enricher_2 = fa.BandEnricher(
+            delay_seconds=0.0,
+            workers=1,
+            rescan_since="2026-12-01T09:00:00Z",
+            raw_records_by_op_gid=raw_lookup_2,
+            record_novedades=True,
+            fetch_fn=lambda g: html_2[g],
+            sleep_fn=lambda _: None,
+        )
+        enricher_2.enrich_dataset(fused_2gid_ds)
+        self.assertEqual(fused_2gid_ds["total"], 2)
+        self.assertEqual(fused_2gid_ds["crawlStats"]["exactCoordFusedDuplicates"], 0)
+        self.assertEqual(fused_2gid_ds["operators"]["movistar"]["count"], 2)
+        self.assertEqual(enricher_2.discovered_eliminaciones, [])
+        self.assertEqual(enricher_2.discovered_novedades, [])
+        self.assertFalse(fa._needs_exact_coord_fusion(fused_2gid_ds["antenas"]))
+        by_gid_2 = {a["gid"]: a for a in fused_2gid_ds["antenas"]}
+        self.assertEqual(by_gid_2["2850001"]["bandas"], ["800 MHz", "900 MHz"])
+        self.assertEqual(by_gid_2["2850001"]["dir"], "CL ALCALA 100 (MACRO)")
+        self.assertNotIn("mergedGids", by_gid_2["2850001"])
+        self.assertEqual(by_gid_2["2850002"]["bandas"], ["2600 MHz", "3500 MHz"])
+        self.assertEqual(by_gid_2["2850002"]["dir"], "CL ALCALA 100 (CARTEL 5G)")
+        self.assertNotIn("mergedGids", by_gid_2["2850002"])
+
+        # Si más adelante el Cartel 5G añade una 3.ª banda (deja de ser Cartel 5G) y la otra sigue sin N78,
+        # se re-fusionan automáticamente
+        html_2_refuse = {
+            "2850001": html_2["2850001"],
+            "2850002": """<html><body><h2>CARACTERISTICAS TECNICAS</h2><table>
+                <tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>M3</td><td>2620.00 - 2640.00</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>M4</td><td>3460.00 - 3600.00</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>M5</td><td>2155.00 - 2170.00</td></tr>
+            </table></body></html>""",
+        }
+        enricher_2_refuse = fa.BandEnricher(
+            delay_seconds=0.0,
+            workers=1,
+            rescan_since="2099-01-01T00:00:00Z",
+            record_novedades=False,
+            fetch_fn=lambda g: html_2_refuse[g],
+            sleep_fn=lambda _: None,
+        )
+        enricher_2_refuse.enrich_dataset(fused_2gid_ds)
+        self.assertEqual(fused_2gid_ds["total"], 1)
+        self.assertEqual(fused_2gid_ds["crawlStats"]["exactCoordFusedDuplicates"], 1)
+        self.assertEqual(
+            fused_2gid_ds["antenas"][0]["mergedGids"], ["2850001", "2850002"]
+        )
+
+        # 2) Caso 3 GIDs previamente fusionados: 1 Cartel 5G (N78+B3) + 2 legacy sin N78 (B20 y G9)
+        #    Debe separar el Cartel 5G y re-fusionar limpiamente los 2 GIDs legacy entre sí
+        fused_3gid_ds: dict[str, Any] = {
+            "updatedAt": "2026-12-01T10:00:00Z",
+            "total": 1,
+            "crawlStats": {"exactCoordFusedDuplicates": 2, "bandsPopulatedCount": 1},
+            "operators": {},
+            "provinces": [],
+            "antenas": [
+                {
+                    "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2860001",
+                    "gid": "2860001",
+                    "op": "movistar",
+                    "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                    "lat": 40.425000,
+                    "lon": -3.695000,
+                    "dir": "CL GOYA 50",
+                    "mun": "MADRID",
+                    "prov": "MADRID",
+                    "mergedGids": ["2860001", "2860002", "2860003"],
+                    "bandas": ["800 MHz", "900 MHz", "1800 MHz", "3500 MHz"],
+                    "frecuencias": [
+                        "852.00 - 862.00",
+                        "935.10 - 949.90",
+                        "1805.10 - 1825.10",
+                        "3460.00 - 3600.00",
+                    ],
+                    "concesiones": [
+                        {"ref": "T1", "freq": "852.00 - 862.00"},
+                        {"ref": "T2", "freq": "1805.10 - 1825.10"},
+                        {"ref": "T3", "freq": "3460.00 - 3600.00"},
+                        {"ref": "T4", "freq": "935.10 - 949.90"},
+                    ],
+                    "bandsScannedAt": "2026-12-01T08:00:00Z",
+                }
+            ],
+        }
+        raw_lookup_3 = {
+            ("movistar", "2860001"): {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2860001",
+                "gid": "2860001",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.425000,
+                "lon": -3.695000,
+                "dir": "CL GOYA 50 (LEG1)",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            },
+            ("movistar", "2860002"): {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2860002",
+                "gid": "2860002",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.425000,
+                "lon": -3.695000,
+                "dir": "CL GOYA 50 (CARTEL 5G)",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            },
+            ("movistar", "2860003"): {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2860003",
+                "gid": "2860003",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.425000,
+                "lon": -3.695000,
+                "dir": "CL GOYA 50 (LEG2)",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            },
+        }
+        html_3 = {
+            "2860001": """<html><body><h2>CARACTERISTICAS TECNICAS</h2><table>
+                <tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>T1</td><td>852.00 - 862.00</td></tr>
+            </table></body></html>""",
+            "2860002": """<html><body><h2>CARACTERISTICAS TECNICAS</h2><table>
+                <tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>T2</td><td>1805.10 - 1825.10</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>T3</td><td>3460.00 - 3600.00</td></tr>
+            </table></body></html>""",
+            "2860003": """<html><body><h2>CARACTERISTICAS TECNICAS</h2><table>
+                <tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>T4</td><td>935.10 - 949.90</td></tr>
+            </table></body></html>""",
+        }
+        enricher_3 = fa.BandEnricher(
+            delay_seconds=0.0,
+            workers=1,
+            rescan_since="2026-12-01T09:00:00Z",
+            raw_records_by_op_gid=raw_lookup_3,
+            record_novedades=True,
+            fetch_fn=lambda g: html_3[g],
+            sleep_fn=lambda _: None,
+        )
+        enricher_3.enrich_dataset(fused_3gid_ds)
+        self.assertEqual(fused_3gid_ds["total"], 2)
+        self.assertEqual(fused_3gid_ds["crawlStats"]["exactCoordFusedDuplicates"], 1)
+        self.assertEqual(fused_3gid_ds["crawlStats"]["bandsPopulatedCount"], 2)
+        self.assertEqual(fused_3gid_ds["operators"]["movistar"]["count"], 2)
+        self.assertEqual(enricher_3.discovered_eliminaciones, [])
+        self.assertEqual(enricher_3.discovered_novedades, [])
+        self.assertFalse(fa._needs_exact_coord_fusion(fused_3gid_ds["antenas"]))
+        by_gid_3 = {a["gid"]: a for a in fused_3gid_ds["antenas"]}
+        self.assertIn("2860002", by_gid_3)
+        self.assertNotIn("mergedGids", by_gid_3["2860002"])
+        self.assertEqual(by_gid_3["2860002"]["bandas"], ["1800 MHz", "3500 MHz"])
+        self.assertEqual(by_gid_3["2860002"]["dir"], "CL GOYA 50 (CARTEL 5G)")
+        self.assertIn("2860001", by_gid_3)
+        self.assertEqual(by_gid_3["2860001"]["mergedGids"], ["2860001", "2860003"])
+        self.assertEqual(by_gid_3["2860001"]["bandas"], ["800 MHz", "900 MHz"])
+
 
 if __name__ == "__main__":
     unittest.main()

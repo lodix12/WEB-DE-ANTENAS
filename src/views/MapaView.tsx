@@ -29,7 +29,11 @@ import {
   getDefaultNovedadesDateRange,
   type NovedadesDateRange,
 } from '../utils/novedadesMapFilter';
-import { buildSelectedRfBandsMask, matchesRfBandMask } from '../utils/rfBands';
+import {
+  buildSelectedRfBandsMask,
+  isCartel5gAntenna,
+  matchesRfBandMask,
+} from '../utils/rfBands';
 
 export function MapaView() {
   const { derived, isLoading, isError, error, refetch } = useAntenasData();
@@ -53,6 +57,8 @@ export function MapaView() {
     setOnlyNovedades,
     novedadesDateRange,
     setNovedadesDateRange,
+    showCarteles5g,
+    setShowCarteles5g,
     onlyUnicoDeclared,
     setOnlyUnicoDeclared,
     activeOperators,
@@ -259,6 +265,9 @@ export function MapaView() {
       if (onlyNovedades && !antennaMatchesActiveNovedades(found)) {
         setOnlyNovedades(false);
       }
+      if (!showCarteles5g && isCartel5gAntenna(found)) {
+        setShowCarteles5g(true);
+      }
       if (
         selectedBands.length > 0 &&
         !matchesAntennaBandsFilter(
@@ -301,6 +310,8 @@ export function MapaView() {
     onlyNovedades,
     antennaMatchesActiveNovedades,
     setOnlyNovedades,
+    showCarteles5g,
+    setShowCarteles5g,
     onlyUnicoDeclared,
     unicoDataset,
     declaredRealAntennasById,
@@ -328,6 +339,7 @@ export function MapaView() {
     onlyNovedades,
     novedadesMatchedIds: activeNovedadesMatchedIds,
     novedadBandMaskById: activeNovedadBandMaskById,
+    showCarteles5g,
   });
 
   const isUnicoPendingLoad = unicoEnabled && !unicoDataset && !isUnicoError;
@@ -407,6 +419,7 @@ export function MapaView() {
     onlyNovedades,
     novedadesMatchedIds: activeNovedadesMatchedIds,
     novedadBandMaskById: activeNovedadBandMaskById,
+    showCarteles5g,
     onlyUnicoDeclared,
     unicoDeclaredIds: activeUnicoDeclaredIds,
   });
@@ -432,6 +445,9 @@ export function MapaView() {
         }
         if (onlyNovedades && !antennaMatchesActiveNovedades(antenna)) {
           setOnlyNovedades(false);
+        }
+        if (!showCarteles5g && isCartel5gAntenna(antenna)) {
+          setShowCarteles5g(true);
         }
         if (
           selectedBands.length > 0 &&
@@ -472,6 +488,8 @@ export function MapaView() {
       onlyNovedades,
       antennaMatchesActiveNovedades,
       setOnlyNovedades,
+      showCarteles5g,
+      setShowCarteles5g,
       selectedBands,
       exclusiveBands,
       excludeBands,
@@ -605,6 +623,8 @@ export function MapaView() {
         novedadesStatus={novedadesStatus}
         novedadesMatchedIds={activeNovedadesMatchedIds}
         novedadBandMaskById={activeNovedadBandMaskById}
+        showCarteles5g={showCarteles5g}
+        onShowCarteles5gChange={setShowCarteles5g}
         onlyUnicoDeclared={onlyUnicoDeclared}
         onOnlyUnicoDeclaredChange={setOnlyUnicoDeclared}
         unicoDeclaredCount={unicoDeclaredInBaseCount}

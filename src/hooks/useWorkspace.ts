@@ -95,6 +95,8 @@ export interface WorkspaceContextValue {
   setOnlyNovedades: (only: boolean) => void;
   novedadesDateRange: NovedadesDateRange | null;
   setNovedadesDateRange: (range: NovedadesDateRange | null) => void;
+  showCarteles5g: boolean;
+  setShowCarteles5g: (show: boolean) => void;
   onlyUnicoDeclared: boolean;
   setOnlyUnicoDeclared: (only: boolean) => void;
   activeOperators: OperatorKey[];
