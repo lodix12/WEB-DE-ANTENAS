@@ -2400,7 +2400,7 @@ code {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
+  width: 48px;
   min-height: 34px;
   padding: 0;
   flex-shrink: 0;
@@ -2459,6 +2459,11 @@ code {
     border-color 0.14s ease,
     color 0.14s ease,
     box-shadow 0.14s ease;
+}
+
+.bands-actions-buttons .filter-reset-btn,
+.bands-actions-buttons .filter-close-btn {
+  width: 48px;
 }
 
 .filter-close-btn:hover {
@@ -2540,8 +2545,10 @@ code {
 
 .unico-filter-count-badge {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 6.5px;
+  row-gap: 1px;
   max-width: 100%;
   font-size: 8.8px;
   font-weight: 500;
@@ -2639,6 +2646,7 @@ code {
 
 .unico-filter-count-badge.rmr-filter-count-badge {
   gap: 4.5px;
+  row-gap: 1px;
   color: #8b4513;
 }
 
@@ -5347,6 +5355,7 @@ code {
 
     .unico-filter-count-badge {
       gap: 6px;
+      row-gap: 1px;
       font-size: 8.4px;
     }
 
@@ -5356,6 +5365,7 @@ code {
 
     .unico-filter-count-badge.rmr-filter-count-badge {
       gap: 4px;
+      row-gap: 1px;
       font-size: 8.2px;
     }
 
@@ -5456,6 +5466,7 @@ code {
 
     .unico-filter-count-badge {
       gap: 5px;
+      row-gap: 1px;
       font-size: 7.5px;
     }
 
@@ -5465,6 +5476,7 @@ code {
 
     .unico-filter-count-badge.rmr-filter-count-badge {
       gap: 3.5px;
+      row-gap: 1px;
       font-size: 7.4px;
     }
 
@@ -5472,9 +5484,15 @@ code {
       font-size: 7.8px;
     }
 
-    .filter-reset-btn,
     .filter-close-btn {
       width: 32px;
+      min-height: 32px;
+    }
+
+    .filter-reset-btn,
+    .bands-actions-buttons .filter-reset-btn,
+    .bands-actions-buttons .filter-close-btn {
+      width: 45px;
       min-height: 32px;
     }
   }
@@ -6228,6 +6246,7 @@ html[data-view-mode='desktop'] .unico-filter-eu-flag {
 
 html[data-view-mode='desktop'] .unico-filter-count-badge {
   gap: 6.5px;
+  row-gap: 1px;
   font-size: 8.8px;
 }
 
@@ -6237,6 +6256,7 @@ html[data-view-mode='desktop'] .unico-filter-count-number {
 
 html[data-view-mode='desktop'] .unico-filter-count-badge.rmr-filter-count-badge {
   gap: 4.5px;
+  row-gap: 1px;
   font-size: 8.8px;
 }
 
@@ -6244,9 +6264,15 @@ html[data-view-mode='desktop'] .rmr-filter-count-number {
   font-size: 9.2px;
 }
 
-html[data-view-mode='desktop'] .filter-reset-btn,
 html[data-view-mode='desktop'] .filter-close-btn {
   width: 34px;
+  min-height: 34px;
+}
+
+html[data-view-mode='desktop'] .filter-reset-btn,
+html[data-view-mode='desktop'] .bands-actions-buttons .filter-reset-btn,
+html[data-view-mode='desktop'] .bands-actions-buttons .filter-close-btn {
+  width: 48px;
   min-height: 34px;
 }
 

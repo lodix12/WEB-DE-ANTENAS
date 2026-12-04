@@ -11732,7 +11732,7 @@ describe('Mapa — FilterPanel: filtro UNICO 5G compacto a la derecha de "Exclus
     expect(fallbackHtml).toContain('id="map-reset-filters-btn"');
     expect(fallbackHtml).toContain('id="sidebar-collapse-btn"');
 
-    // 4. Reglas CSS: Reset y X exactamente del mismo tamaño (34px × 34px) y caja UNICO compacta con checkbox centrado, número en negrita y espacio triple
+    // 4. Reglas CSS: Reset y X del panel de filtros un 40% más anchos (48px × 34px base/sobremesa y 45px × 32px en <=355px), X de Secciones intacta (34px) y caja UNICO compacta flexible sin desbordamiento
     const fsSpecifier = 'node:fs';
     const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
       readFileSync: (path: URL, encoding: string) => string;
@@ -11742,16 +11742,25 @@ describe('Mapa — FilterPanel: filtro UNICO 5G compacto a la derecha de "Exclus
       'utf-8',
     );
     expect(indexCssSource).toMatch(
-      /\.filter-reset-btn\s*\{[^}]*width:\s*34px;[^}]*min-height:\s*34px;[^}]*padding:\s*0;/s,
+      /\.filter-reset-btn\s*\{[^}]*width:\s*48px;[^}]*min-height:\s*34px;[^}]*padding:\s*0;/s,
     );
     expect(indexCssSource).toMatch(
       /\.filter-close-btn\s*\{[^}]*width:\s*34px;[^}]*min-height:\s*34px;[^}]*padding:\s*0;/s,
     );
     expect(indexCssSource).toMatch(
+      /\.bands-actions-buttons\s+\.filter-reset-btn,\s*\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*48px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.bands-actions-buttons\s+\.filter-reset-btn,\s*\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*45px;[^}]*min-height:\s*32px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /html\[data-view-mode='desktop'\]\s+\.bands-actions-buttons\s+\.filter-reset-btn,\s*html\[data-view-mode='desktop'\]\s+\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*48px;[^}]*min-height:\s*34px;/s,
+    );
+    expect(indexCssSource).toMatch(
       /\.bands-exclusive-row\.unico-filter-compact\s*\{[^}]*flex:\s*1\s+1\s+auto;[^}]*flex-direction:\s*row;[^}]*align-items:\s*center;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.unico-filter-count-badge\s*\{[^}]*display:\s*inline-flex;[^}]*gap:\s*6\.5px;/s,
+      /\.unico-filter-count-badge\s*\{[^}]*display:\s*inline-flex;[^}]*flex-wrap:\s*wrap;[^}]*gap:\s*6\.5px;[^}]*row-gap:\s*1px;/s,
     );
     expect(indexCssSource).toMatch(
       /\.unico-filter-count-number\s*\{[^}]*font-weight:\s*800;/s,
