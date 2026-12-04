@@ -78,6 +78,7 @@ ADAPTIVE_LATENCY_RECOVER_S = 0.6
 ADAPTIVE_MAX_EXTRA_DELAY_S = 0.5
 SOFT_ANOMALY_WINDOW_S = 15.0
 SOFT_ANOMALY_BURST_THRESHOLD = 3
+TIMEOUT_BURST_MD_COALESCE_SECONDS = 5.0
 MAX_CONSECUTIVE_BAND_FAILURES = 32
 ISOLATED_FAILED_GIDS_MAX = 20
 FAILED_GID_RECOVERY_MAX = 500
@@ -1002,6 +1003,7 @@ class _ThreadLocalKeepAliveClient:
         self._high_latency_streak: int = 0
         self._hold_windows_remaining: int = 0
         self._timeout_ts: deque[float] = deque()
+        self._last_timeout_burst_md_ts: float | None = None
         self.aimd_peak_rps: float = start_rps_clean
         self.aimd_min_rps_seen: float = start_rps_clean
         self.aimd_throttle_events: int = 0
@@ -1466,13 +1468,33 @@ class _ThreadLocalKeepAliveClient:
                     self._timeout_ts.popleft()
                 self._timeout_ts.append(now)
                 timeout_burst = len(self._timeout_ts) >= 2
+                in_burst_coalesce = (
+                    timeout_burst
+                    and self._last_timeout_burst_md_ts is not None
+                    and 0.0
+                    <= (now - self._last_timeout_burst_md_ts)
+                    < TIMEOUT_BURST_MD_COALESCE_SECONDS
+                )
                 if self._aimd_enabled:
                     if timeout_burst:
-                        self._apply_aimd_md_locked(0.70, hold_windows=2)
-                        self._adaptive_delay_s = min(
-                            ADAPTIVE_MAX_EXTRA_DELAY_S,
-                            max(bump_delay_s, (self._adaptive_delay_s * 1.5) + bump_delay_s),
-                        )
+                        if in_burst_coalesce:
+                            # Coalescer ráfaga simultánea de timeouts (p. ej. hilos fríos
+                            # agotando CONNECT_TIMEOUT_CAP_S al unísono): mantener ventanas
+                            # de espera sin apilar recortes x0.70 ni disparar el retardo.
+                            self._clean_window_reqs = 0
+                            self._high_latency_streak = 0
+                            if self._hold_windows_remaining < 2:
+                                self._hold_windows_remaining = 2
+                        else:
+                            self._apply_aimd_md_locked(0.70, hold_windows=2)
+                            self._last_timeout_burst_md_ts = now
+                            self._adaptive_delay_s = min(
+                                ADAPTIVE_MAX_EXTRA_DELAY_S,
+                                max(
+                                    bump_delay_s,
+                                    (self._adaptive_delay_s * 1.5) + bump_delay_s,
+                                ),
+                            )
                     else:
                         # Timeout aislado: MD suave (x0.85) sin disparar _adaptive_delay_s a 0.5s
                         self._apply_aimd_md_locked(0.85, hold_windows=0)
@@ -1481,10 +1503,16 @@ class _ThreadLocalKeepAliveClient:
                             self._adaptive_delay_s + min(0.03, max(0.0, bump_delay_s)),
                         )
                 else:
-                    self._adaptive_delay_s = min(
-                        ADAPTIVE_MAX_EXTRA_DELAY_S,
-                        max(bump_delay_s, (self._adaptive_delay_s * 1.5) + bump_delay_s),
-                    )
+                    if not in_burst_coalesce:
+                        if timeout_burst:
+                            self._last_timeout_burst_md_ts = now
+                        self._adaptive_delay_s = min(
+                            ADAPTIVE_MAX_EXTRA_DELAY_S,
+                            max(
+                                bump_delay_s,
+                                (self._adaptive_delay_s * 1.5) + bump_delay_s,
+                            ),
+                        )
             else:
                 self._adaptive_delay_s = min(
                     ADAPTIVE_MAX_EXTRA_DELAY_S,

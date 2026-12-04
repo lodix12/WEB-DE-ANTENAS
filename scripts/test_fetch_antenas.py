@@ -10024,6 +10024,81 @@ class FetchAntenasUnitTests(unittest.TestCase):
         self.assertTrue(b5)
         self.assertGreater(client._cooldown_until, clock.time())
 
+    def test_timeout_burst_coalesces_simultaneous_md_cuts_and_preserves_sustained_backoff(
+        self,
+    ) -> None:
+        clock = FakeClock()
+        client = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True,
+            aimd_start_rps=65.0,
+            aimd_min_rps=20.0,
+            aimd_max_rps=90.0,
+        )
+
+        # 1) Timeout aislado (t=0.0): recorte suave x0.85 sin ventanas de hold
+        client.record_timeout_event(clock_fn=clock.time)
+        rps_after_t1 = 65.0 * 0.85
+        self.assertAlmostEqual(client.get_current_rps(), rps_after_t1, places=4)
+        self.assertEqual(client.get_aimd_stats()["aimdThrottleEvents"], 1)
+        self.assertEqual(client._hold_windows_remaining, 0)
+        self.assertAlmostEqual(client.get_adaptive_delay(), 0.03, places=4)
+
+        # 2) Segundo timeout (+0.5 s): escala a ráfaga con un único MD duro x0.70 + 2 ventanas hold
+        clock.sleep(0.5)
+        client.record_timeout_event(clock_fn=clock.time)
+        rps_after_burst1 = rps_after_t1 * 0.70
+        delay_after_burst1 = client.get_adaptive_delay()
+        self.assertAlmostEqual(client.get_current_rps(), rps_after_burst1, places=4)
+        self.assertEqual(client.get_aimd_stats()["aimdThrottleEvents"], 2)
+        self.assertEqual(client._hold_windows_remaining, 2)
+        self.assertAlmostEqual(delay_after_burst1, 0.075, places=4)
+
+        # 3) Timeouts #3..#5 del mismo ramp-up frío dentro de TIMEOUT_BURST_MD_COALESCE_SECONDS:
+        #    coalescen sin apilar nuevos x0.70 ni disparar _adaptive_delay_s, pero refrescan hold y cooldown.
+        client._clean_window_reqs = 120
+        client._hold_windows_remaining = 1
+        for step_s in (0.5, 0.5, 0.5, 2.5):
+            clock.sleep(step_s)
+            client.record_timeout_event(clock_fn=clock.time)
+            self.assertAlmostEqual(client.get_current_rps(), rps_after_burst1, places=4)
+            self.assertEqual(client.get_aimd_stats()["aimdThrottleEvents"], 2)
+            self.assertAlmostEqual(client.get_adaptive_delay(), delay_after_burst1, places=4)
+            self.assertEqual(client._clean_window_reqs, 0)
+            self.assertEqual(client._hold_windows_remaining, 2)
+            self.assertAlmostEqual(client._cooldown_until, clock.time() + 1.0, places=4)
+
+        # 4) Congestión sostenida: al cumplirse TIMEOUT_BURST_MD_COALESCE_SECONDS desde el último
+        #    MD duro (t=0.5 -> t=5.5; el ancla NO se deslizó con los coalescidos), aplica un nuevo x0.70.
+        clock.sleep(1.0)  # t = 5.5 s (5.0 s desde el MD duro de t = 0.5 s)
+        client.record_timeout_event(clock_fn=clock.time)
+        rps_after_burst2 = rps_after_burst1 * 0.70
+        self.assertAlmostEqual(client.get_current_rps(), rps_after_burst2, places=4)
+        self.assertEqual(client.get_aimd_stats()["aimdThrottleEvents"], 3)
+        self.assertGreater(client.get_adaptive_delay(), delay_after_burst1)
+
+        # 5) Señales independientes (HTTP 429/503) NO se ven suprimidas por la coalescencia de timeouts
+        clock.sleep(0.3)
+        client.record_throttle_signal(2.0, clock_fn=clock.time)
+        self.assertAlmostEqual(
+            client.get_current_rps(), max(20.0, rps_after_burst2 * 0.70), places=4
+        )
+        self.assertEqual(client.get_aimd_stats()["aimdThrottleEvents"], 4)
+
+        # 6) Modo rollback (--disable-aimd): tampoco satura _adaptive_delay_s a 0.5 s ante ráfaga simultánea
+        clock_no_aimd = FakeClock()
+        client_no_aimd = fa._ThreadLocalKeepAliveClient(aimd_enabled=False)
+        client_no_aimd.record_timeout_event(clock_fn=clock_no_aimd.time)
+        clock_no_aimd.sleep(0.5)
+        client_no_aimd.record_timeout_event(clock_fn=clock_no_aimd.time)
+        delay_burst = client_no_aimd.get_adaptive_delay()
+        for _ in range(4):
+            clock_no_aimd.sleep(0.5)
+            client_no_aimd.record_timeout_event(clock_fn=clock_no_aimd.time)
+        self.assertAlmostEqual(client_no_aimd.get_adaptive_delay(), delay_burst, places=4)
+        clock_no_aimd.sleep(fa.TIMEOUT_BURST_MD_COALESCE_SECONDS)
+        client_no_aimd.record_timeout_event(clock_fn=clock_no_aimd.time)
+        self.assertGreater(client_no_aimd.get_adaptive_delay(), delay_burst)
+
     def test_mid_scan_invalid_emplazamiento_confirmed_absent_from_geojson_records_eliminacion(
         self,
     ) -> None:
