@@ -5282,6 +5282,13 @@ code {
     padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   }
 
+  @media (min-width: 400px) {
+    .bands-actions-buttons .filter-reset-btn,
+    .bands-actions-buttons .filter-close-btn {
+      width: 53px;
+    }
+  }
+
   @media (max-width: 600px) {
     .mobile-controls-bar {
       bottom: calc(10px + env(safe-area-inset-bottom, 0px));
@@ -5881,6 +5888,13 @@ html[data-view-mode='mobile'] .filter-sidebar .sidebar-header.filter-sidebar-hea
 html[data-view-mode='mobile'] .filter-sidebar .sidebar-scroll,
 html[data-view-mode='mobile'] .sections-drawer .sidebar-scroll {
   padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 400px) {
+  html[data-view-mode='mobile'] .bands-actions-buttons .filter-reset-btn,
+  html[data-view-mode='mobile'] .bands-actions-buttons .filter-close-btn {
+    width: 53px;
+  }
 }
 
 html[data-view-mode='mobile'] .antenas-map-root .map-overlay-top-stack,

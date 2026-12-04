@@ -11751,6 +11751,12 @@ describe('Mapa — FilterPanel: filtro UNICO 5G compacto a la derecha de "Exclus
       /\.bands-actions-buttons\s+\.filter-reset-btn,\s*\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*48px;/s,
     );
     expect(indexCssSource).toMatch(
+      /@media\s*\(min-width:\s*400px\)\s*\{\s*\.bands-actions-buttons\s+\.filter-reset-btn,\s*\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*53px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /@media\s*\(min-width:\s*400px\)\s*\{\s*html\[data-view-mode='mobile'\]\s+\.bands-actions-buttons\s+\.filter-reset-btn,\s*html\[data-view-mode='mobile'\]\s+\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*53px;/s,
+    );
+    expect(indexCssSource).toMatch(
       /\.bands-actions-buttons\s+\.filter-reset-btn,\s*\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*45px;[^}]*min-height:\s*32px;/s,
     );
     expect(indexCssSource).toMatch(
