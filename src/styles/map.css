@@ -14,6 +14,8 @@
   --map-accent: #0284c7;
   --map-accent-strong: #0369a1;
   --map-accent-soft: rgba(2, 132, 199, 0.12);
+  --map-accent-surface: rgba(232, 244, 252, 0.94);
+  --map-accent-surface-hover: rgba(214, 236, 250, 0.96);
   --map-accent-border: rgba(2, 132, 199, 0.36);
   --map-danger: #dc2626;
   --map-cartel-icon-frame: #5c2d0c;
@@ -53,18 +55,20 @@
   box-sizing: border-box;
 }
 
-.antenas-map-root[data-map-dark='true'] {
-  --map-surface: rgba(15, 23, 42, 0.88);
-  --map-surface-hover: rgba(30, 41, 59, 0.95);
-  --map-surface-subtle: rgba(30, 41, 59, 0.72);
-  --map-border: rgba(148, 163, 184, 0.22);
-  --map-border-strong: rgba(148, 163, 184, 0.36);
+[data-theme='dark'] .antenas-map-root {
+  --map-surface: rgba(15, 23, 42, 0.94);
+  --map-surface-hover: rgba(30, 41, 59, 0.96);
+  --map-surface-subtle: rgba(30, 41, 59, 0.82);
+  --map-border: rgba(148, 163, 184, 0.24);
+  --map-border-strong: rgba(148, 163, 184, 0.38);
   --map-text: #f8fafc;
   --map-text-muted: #cbd5e1;
   --map-text-subtle: #94a3b8;
   --map-accent: #38bdf8;
   --map-accent-strong: #0ea5e9;
   --map-accent-soft: rgba(56, 189, 248, 0.16);
+  --map-accent-surface: rgba(15, 41, 66, 0.94);
+  --map-accent-surface-hover: rgba(20, 54, 84, 0.96);
   --map-accent-border: rgba(56, 189, 248, 0.44);
   --map-danger: #f87171;
   --map-cartel-icon-frame: #c97c44;
@@ -75,6 +79,10 @@
     0 12px 30px -6px rgba(2, 6, 23, 0.62),
     0 3px 8px -2px rgba(2, 6, 23, 0.42);
   --map-shadow-sm: 0 3px 10px rgba(2, 6, 23, 0.45);
+}
+
+.antenas-map-root[data-map-dark='true'],
+[data-theme='dark'] .antenas-map-root {
   background-color: #0b1120;
 }
 
@@ -190,9 +198,14 @@
 }
 
 .map-tool-btn.is-active {
-  background: var(--map-accent-soft);
+  background: var(--map-accent-surface);
   border-color: var(--map-accent-border);
   color: var(--map-accent);
+}
+
+.map-tool-btn.is-active:hover:not(:disabled) {
+  background: var(--map-accent-surface-hover);
+  border-color: var(--map-accent-border);
 }
 
 .map-spin {
@@ -315,7 +328,7 @@
   background: rgba(3, 105, 161, 0.86);
 }
 
-.antenas-map-root[data-map-dark='true']
+[data-theme='dark'] .antenas-map-root
   .map-style-option.is-selected
   .map-style-swatch::after {
   background: rgba(14, 165, 233, 0.78);
@@ -498,7 +511,7 @@
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
-.antenas-map-root[data-map-dark='true'] .map-clustering-segment.is-selected {
+[data-theme='dark'] .antenas-map-root .map-clustering-segment.is-selected {
   color: var(--map-accent);
   box-shadow: 0 1px 3px rgba(2, 6, 23, 0.35);
 }
@@ -555,7 +568,7 @@
   box-shadow: 0 0 0 0.5px rgba(15, 23, 42, 0.22);
 }
 
-.antenas-map-root[data-map-dark='true'] .map-unico-eu-flag {
+[data-theme='dark'] .antenas-map-root .map-unico-eu-flag {
   box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.28);
 }
 
@@ -642,19 +655,19 @@
   color: #16a34a;
 }
 
-.antenas-map-root[data-map-dark='true'] .map-unico-action-btn.is-unico-active {
+[data-theme='dark'] .antenas-map-root .map-unico-action-btn.is-unico-active {
   background: rgba(34, 197, 94, 0.18);
   border-color: rgba(74, 222, 128, 0.62);
   color: #4ade80;
   box-shadow: 0 1px 3px rgba(2, 6, 23, 0.32);
 }
 
-.antenas-map-root[data-map-dark='true']
+[data-theme='dark'] .antenas-map-root
   .map-unico-action-btn.is-unico-active:hover {
   background: rgba(34, 197, 94, 0.25);
 }
 
-.antenas-map-root[data-map-dark='true']
+[data-theme='dark'] .antenas-map-root
   .map-unico-action-btn.is-unico-active
   .map-unico-action-icon {
   background: rgba(34, 197, 94, 0.22);
@@ -679,7 +692,7 @@
   color: #d97706;
 }
 
-.antenas-map-root[data-map-dark='true']
+[data-theme='dark'] .antenas-map-root
   .map-unico-action-btn.is-unico-coords-active {
   background: rgba(245, 158, 11, 0.18);
   border-color: rgba(251, 191, 36, 0.62);
@@ -687,12 +700,12 @@
   box-shadow: 0 1px 3px rgba(2, 6, 23, 0.32);
 }
 
-.antenas-map-root[data-map-dark='true']
+[data-theme='dark'] .antenas-map-root
   .map-unico-action-btn.is-unico-coords-active:hover {
   background: rgba(245, 158, 11, 0.25);
 }
 
-.antenas-map-root[data-map-dark='true']
+[data-theme='dark'] .antenas-map-root
   .map-unico-action-btn.is-unico-coords-active
   .map-unico-action-icon {
   background: rgba(245, 158, 11, 0.22);
@@ -718,7 +731,7 @@
   flex-shrink: 0;
 }
 
-.antenas-map-root[data-map-dark='true'] .map-rmr-prtr-icon {
+[data-theme='dark'] .antenas-map-root .map-rmr-prtr-icon {
   filter: brightness(1.12);
 }
 
@@ -739,19 +752,19 @@
   color: #8b4513;
 }
 
-.antenas-map-root[data-map-dark='true'] .map-unico-action-btn.is-rmr-active {
+[data-theme='dark'] .antenas-map-root .map-unico-action-btn.is-rmr-active {
   background: rgba(161, 98, 43, 0.24);
   border-color: rgba(205, 138, 82, 0.66);
   color: #f0be8c;
   box-shadow: 0 1px 3px rgba(2, 6, 23, 0.34);
 }
 
-.antenas-map-root[data-map-dark='true']
+[data-theme='dark'] .antenas-map-root
   .map-unico-action-btn.is-rmr-active:hover {
   background: rgba(161, 98, 43, 0.32);
 }
 
-.antenas-map-root[data-map-dark='true']
+[data-theme='dark'] .antenas-map-root
   .map-unico-action-btn.is-rmr-active
   .map-unico-action-icon {
   background: rgba(161, 98, 43, 0.28);
@@ -776,7 +789,7 @@
   color: #9a4e16;
 }
 
-.antenas-map-root[data-map-dark='true']
+[data-theme='dark'] .antenas-map-root
   .map-unico-action-btn.is-rmr-coords-active {
   background: rgba(180, 100, 44, 0.24);
   border-color: rgba(224, 152, 90, 0.68);
@@ -784,12 +797,12 @@
   box-shadow: 0 1px 3px rgba(2, 6, 23, 0.34);
 }
 
-.antenas-map-root[data-map-dark='true']
+[data-theme='dark'] .antenas-map-root
   .map-unico-action-btn.is-rmr-coords-active:hover {
   background: rgba(180, 100, 44, 0.32);
 }
 
-.antenas-map-root[data-map-dark='true']
+[data-theme='dark'] .antenas-map-root
   .map-unico-action-btn.is-rmr-coords-active
   .map-unico-action-icon {
   background: rgba(180, 100, 44, 0.28);
@@ -860,7 +873,7 @@
   color: #b91c1c;
 }
 
-.antenas-map-root[data-map-dark='true']
+[data-theme='dark'] .antenas-map-root
   .map-carteles-5g-segment[data-mode='hide'].is-selected {
   background: rgba(248, 113, 113, 0.2);
   border-color: rgba(248, 113, 113, 0.62);
@@ -874,7 +887,7 @@
   color: var(--map-accent-strong);
 }
 
-.antenas-map-root[data-map-dark='true']
+[data-theme='dark'] .antenas-map-root
   .map-carteles-5g-segment[data-mode='show'].is-selected {
   background: rgba(56, 189, 248, 0.2);
   border-color: rgba(56, 189, 248, 0.65);
@@ -888,7 +901,7 @@
   color: #5c2d0c;
 }
 
-.antenas-map-root[data-map-dark='true']
+[data-theme='dark'] .antenas-map-root
   .map-carteles-5g-segment[data-mode='exclusive'].is-selected {
   background: rgba(180, 100, 44, 0.26);
   border-color: rgba(217, 137, 82, 0.65);
@@ -990,8 +1003,8 @@
   transform: translateX(15px);
 }
 
-.antenas-map-root[data-map-dark='true'] .map-lock-3d-switch.is-on .map-lock-3d-switch-thumb,
-.antenas-map-root[data-map-dark='true'] .map-switch-pill.is-on .map-lock-3d-switch-thumb {
+[data-theme='dark'] .antenas-map-root .map-lock-3d-switch.is-on .map-lock-3d-switch-thumb,
+[data-theme='dark'] .antenas-map-root .map-switch-pill.is-on .map-lock-3d-switch-thumb {
   background: #0f172a;
 }
 
@@ -1425,7 +1438,11 @@
   border-top: 1px solid var(--map-border);
 }
 
-.antenas-map-root[data-map-dark='true']
+.antenas-map-root .maplibregl-ctrl-group button:not(:disabled):hover {
+  background-color: var(--map-surface-hover);
+}
+
+[data-theme='dark'] .antenas-map-root
   .maplibregl-ctrl-group
   button
   .maplibregl-ctrl-icon {
@@ -1492,12 +1509,12 @@
   color: var(--map-text);
 }
 
-.antenas-map-root[data-map-dark='true'] .maplibregl-ctrl-attrib-button,
-.antenas-map-root[data-map-dark='true'] .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button {
+[data-theme='dark'] .antenas-map-root .maplibregl-ctrl-attrib-button,
+[data-theme='dark'] .antenas-map-root .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button {
   filter: invert(1) brightness(1.5);
 }
 
-.antenas-map-root[data-map-dark='true'] .maplibregl-ctrl-attrib a {
+[data-theme='dark'] .antenas-map-root .maplibregl-ctrl-attrib a {
   color: var(--map-text-muted);
 }
 

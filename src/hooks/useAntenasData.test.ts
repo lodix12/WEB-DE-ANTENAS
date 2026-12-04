@@ -14565,6 +14565,57 @@ describe('M6 R2 — Regresiones Opción B (Findings 1-3), relevo rápido optimis
   });
 });
 
+describe('Mapa — Modo oscuro sincronizado en opciones flotantes (GPS, medir, bandas, capas y controles MapLibre)', () => {
+  it('aplica los tokens y reglas oscuras de src/styles/map.css con [data-theme="dark"] independientemente de la capa base (p. ej. Google Estándar)', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const mapCssSource = readFileSync(
+      new URL('../styles/map.css', import.meta.url),
+      'utf-8',
+    );
+
+    // 1. Los tokens de superficie/texto/acento oscuro de las herramientas flotantes dependen de [data-theme='dark']
+    expect(mapCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.antenas-map-root\s*\{[\s\S]*?--map-surface:\s*rgba\(15,\s*23,\s*42,\s*0\.94\);[\s\S]*?--map-text:\s*#f8fafc;[\s\S]*?--map-accent-surface:\s*rgba\(15,\s*41,\s*66,\s*0\.94\);/,
+    );
+
+    // 2. El botón activo usa superficie opaca --map-accent-surface para mantenerse oscuro y legible sobre capas claras
+    expect(mapCssSource).toMatch(
+      /\.map-tool-btn\.is-active\s*\{[\s\S]*?background:\s*var\(--map-accent-surface\);/,
+    );
+
+    // 3. Ninguna regla de controles flotantes, desplegable de capas o controles MapLibre queda atada solo a data-map-dark
+    const dataMapDarkMatches =
+      mapCssSource.match(/\.antenas-map-root\[data-map-dark='true'\]/g) ?? [];
+    expect(dataMapDarkMatches).toHaveLength(1);
+    expect(mapCssSource).toMatch(
+      /\.antenas-map-root\[data-map-dark='true'\],\s*\[data-theme='dark'\]\s+\.antenas-map-root\s*\{\s*background-color:\s*#0b1120;\s*\}/,
+    );
+
+    // 4. Los subcontroles internos del desplegable y controles nativos MapLibre responden a [data-theme='dark']
+    expect(mapCssSource).toContain(
+      "[data-theme='dark'] .antenas-map-root .map-clustering-segment.is-selected",
+    );
+    expect(mapCssSource).toContain(
+      "[data-theme='dark'] .antenas-map-root .map-unico-action-btn.is-unico-active",
+    );
+    expect(mapCssSource).toContain(
+      "[data-theme='dark'] .antenas-map-root .map-unico-action-btn.is-rmr-active",
+    );
+    expect(mapCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.antenas-map-root\s+\.map-carteles-5g-segment\[data-mode='show'\]\.is-selected/,
+    );
+    expect(mapCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.antenas-map-root\s+\.maplibregl-ctrl-group\s+button\s+\.maplibregl-ctrl-icon/,
+    );
+    expect(mapCssSource).toContain(
+      "[data-theme='dark'] .antenas-map-root .maplibregl-ctrl-attrib-button",
+    );
+  });
+});
+
 
 
 
