@@ -240,6 +240,8 @@
   max-width: calc(100vw - 24px);
   max-height: calc(100dvh - 80px);
   overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   padding: 6px;
   background: var(--map-surface);
   backdrop-filter: blur(16px) saturate(150%);
@@ -251,6 +253,12 @@
   flex-direction: column;
   gap: 3px;
   z-index: 30;
+}
+
+.map-style-popover::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .map-style-popover-header {

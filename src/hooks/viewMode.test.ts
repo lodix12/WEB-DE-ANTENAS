@@ -269,3 +269,91 @@ describe('Modo Versión Móvil / Ordenador de Sobremesa (switch en menú de Secc
     expect(filterPanelRawSource).toContain('const effectiveMobile =');
   });
 });
+
+describe('Ocultación global de barras indicadoras de scroll vertical en toda la web', () => {
+  it('oculta la barra de scroll vertical en html/body, en el selector global ::-webkit-scrollbar y en todos los contenedores verticales de la web', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(
+      /* @vite-ignore */ fsSpecifier
+    )) as {
+      readFileSync: (path: URL, encoding: 'utf-8') => string;
+    };
+    const indexCss = readFileSync(
+      new URL('../styles/index.css', import.meta.url),
+      'utf-8',
+    );
+    const mapCss = readFileSync(
+      new URL('../styles/map.css', import.meta.url),
+      'utf-8',
+    );
+    const unico5gCss = readFileSync(
+      new URL('../styles/unico5g.css', import.meta.url),
+      'utf-8',
+    );
+    const cnmcCss = readFileSync(
+      new URL('../styles/cnmc.css', import.meta.url),
+      'utf-8',
+    );
+
+    // 1. Documento principal (html y body) en toda la web
+    expect(indexCss).toMatch(
+      /html,\s*body\s*\{[^}]*scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/s,
+    );
+    expect(indexCss).toMatch(
+      /html::-webkit-scrollbar,\s*body::-webkit-scrollbar\s*\{[^}]*display:\s*none;[^}]*width:\s*0;[^}]*height:\s*0;/s,
+    );
+
+    // 2. Reglas globales WebKit: barra vertical eliminada preservando la horizontal sutil
+    expect(indexCss).toMatch(
+      /(?:^|\n)::-webkit-scrollbar\s*\{[^}]*width:\s*0;[^}]*height:\s*7px;/s,
+    );
+    expect(indexCss).toMatch(
+      /::-webkit-scrollbar:vertical\s*\{[^}]*display:\s*none;[^}]*width:\s*0;/s,
+    );
+
+    // 3. Paneles laterales (Secciones, Filtros, Ficha de estación) y desplegable de capas del mapa
+    expect(indexCss).toMatch(
+      /\.sidebar-scroll\s*\{[^}]*overflow-y:\s*auto;[^}]*scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/s,
+    );
+    expect(indexCss).toMatch(
+      /\.sidebar-scroll::-webkit-scrollbar\s*\{[^}]*display:\s*none;[^}]*width:\s*0;[^}]*height:\s*0;/s,
+    );
+    expect(indexCss).toMatch(
+      /\.drawer-body\s*\{[^}]*overflow-y:\s*auto;[^}]*scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/s,
+    );
+    expect(indexCss).toMatch(
+      /\.drawer-body::-webkit-scrollbar\s*\{[^}]*display:\s*none;[^}]*width:\s*0;[^}]*height:\s*0;/s,
+    );
+    expect(mapCss).toMatch(
+      /\.map-style-popover\s*\{[^}]*overflow-y:\s*auto;[^}]*scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/s,
+    );
+    expect(mapCss).toMatch(
+      /\.map-style-popover::-webkit-scrollbar\s*\{[^}]*display:\s*none;[^}]*width:\s*0;[^}]*height:\s*0;/s,
+    );
+
+    // 4. Ningún bloque con scroll vertical (overflow-y: auto|scroll u overflow: auto|scroll) en los 4 CSS queda sin ocultar su scrollbar
+    const allCssFiles: Array<[string, string]> = [
+      ['index.css', indexCss],
+      ['map.css', mapCss],
+      ['unico5g.css', unico5gCss],
+      ['cnmc.css', cnmcCss],
+    ];
+    for (const [filename, css] of allCssFiles) {
+      const blocks = css.matchAll(/([^{}]+)\{([^{}]+)\}/g);
+      for (const match of blocks) {
+        const selector = match[1].trim();
+        const body = match[2];
+        if (/\b(?:overflow-y|overflow)\s*:\s*(?:auto|scroll)\b/.test(body)) {
+          expect(
+            body,
+            `${filename} (${selector}) debe ocultar scrollbar-width`,
+          ).toMatch(/scrollbar-width:\s*none;/);
+          expect(
+            body,
+            `${filename} (${selector}) debe ocultar -ms-overflow-style`,
+          ).toMatch(/-ms-overflow-style:\s*none;/);
+        }
+      }
+    }
+  });
+});

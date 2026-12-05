@@ -115,6 +115,8 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 #root {
@@ -153,10 +155,21 @@ code {
   font-variant-numeric: tabular-nums;
 }
 
-/* Scrollbar sutil */
+/* Ocultar barras indicadoras de scroll vertical en toda la web
+   (conservando barra sutil únicamente en desplazamientos horizontales) */
 ::-webkit-scrollbar {
-  width: 7px;
+  width: 0;
   height: 7px;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+::-webkit-scrollbar:vertical {
+  display: none;
+  width: 0;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -2969,6 +2982,14 @@ code {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.sidebar-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .filter-sidebar .sidebar-scroll {
@@ -3274,6 +3295,14 @@ code {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.drawer-body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .detail-kv-list {
