@@ -427,8 +427,11 @@ describe('Sección "Aplicación móvil" en AppHeader (#sections-drawer) y CSS St
     expect(indexCssRawSource).toContain('.desktop-floating-controls');
     expect(indexCssRawSource).toContain('.map-overlay-top-stack');
     expect(indexCssRawSource).toContain('.mobile-controls-bar');
-    expect(indexCssRawSource).toContain('.sections-drawer .sidebar-header');
+    expect(indexCssRawSource).not.toContain('.sections-drawer .sidebar-header');
     expect(indexCssRawSource).toContain('.sections-drawer .sidebar-scroll');
+    expect(indexCssRawSource).toMatch(
+      /\.sections-drawer\s+\.sidebar-scroll\s*\{[^}]*padding-top:\s*calc\(10px\s*\+\s*env\(safe-area-inset-top,\s*0px\)\);[^}]*padding-bottom:\s*calc\(14px\s*\+\s*env\(safe-area-inset-bottom,\s*0px\)\);/s,
+    );
     expect(indexCssRawSource).toContain('.station-drawer .drawer-body');
     expect(indexCssRawSource).toContain('.sections-pwa-install-btn');
     expect(indexCssRawSource).toContain('.sections-pwa-help-note');

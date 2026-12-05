@@ -243,11 +243,41 @@ body::-webkit-scrollbar {
     visibility 0s linear 0s;
 }
 
+.sections-drawer .sidebar-scroll {
+  padding: 10px 16px 14px;
+  gap: 10px;
+}
+
+.sections-drawer .panel-section {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.sections-drawer .field-label {
+  margin-bottom: 5px;
+}
+
 .sections-close-row {
   margin-top: 10px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
+}
+
+.sections-close-row .filter-close-btn {
+  width: 51px;
+  min-height: 51px;
+  border-radius: var(--radius-md);
+}
+
+.sections-version-footer {
+  margin-top: auto;
+  padding-top: 6px;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
 }
 
 .sections-nav-list {
@@ -5298,17 +5328,17 @@ body::-webkit-scrollbar {
     white-space: nowrap;
   }
 
-  .sections-drawer .sidebar-header {
-    padding-top: calc(12px + env(safe-area-inset-top, 0px));
-  }
-
   .filter-sidebar .sidebar-header.filter-sidebar-header {
     padding: calc(6px + env(safe-area-inset-top, 0px)) 6px 8px;
   }
 
-  .filter-sidebar .sidebar-scroll,
-  .sections-drawer .sidebar-scroll {
+  .filter-sidebar .sidebar-scroll {
     padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .sections-drawer .sidebar-scroll {
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   }
 
   @media (min-width: 400px) {
@@ -5523,6 +5553,11 @@ body::-webkit-scrollbar {
     .filter-close-btn {
       width: 32px;
       min-height: 32px;
+    }
+
+    .sections-close-row .filter-close-btn {
+      width: 48px;
+      min-height: 48px;
     }
 
     .filter-reset-btn,
@@ -5906,17 +5941,17 @@ html[data-view-mode='mobile'] .mobile-controls-bar > * {
   white-space: nowrap;
 }
 
-html[data-view-mode='mobile'] .sections-drawer .sidebar-header {
-  padding-top: calc(12px + env(safe-area-inset-top, 0px));
-}
-
 html[data-view-mode='mobile'] .filter-sidebar .sidebar-header.filter-sidebar-header {
   padding: calc(6px + env(safe-area-inset-top, 0px)) 6px 8px;
 }
 
-html[data-view-mode='mobile'] .filter-sidebar .sidebar-scroll,
-html[data-view-mode='mobile'] .sections-drawer .sidebar-scroll {
+html[data-view-mode='mobile'] .filter-sidebar .sidebar-scroll {
   padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+html[data-view-mode='mobile'] .sections-drawer .sidebar-scroll {
+  padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
 }
 
 @media (min-width: 400px) {
@@ -6319,6 +6354,11 @@ html[data-view-mode='desktop'] .bands-actions-buttons .filter-close-btn {
   min-height: 34px;
 }
 
+html[data-view-mode='desktop'] .sections-close-row .filter-close-btn {
+  width: 51px;
+  min-height: 51px;
+}
+
 html[data-view-mode='desktop'] .sections-drawer {
   position: fixed;
   top: 0;
@@ -6341,12 +6381,8 @@ html[data-view-mode='desktop'] .sections-drawer.is-open {
   pointer-events: auto;
 }
 
-html[data-view-mode='desktop'] .sections-drawer .sidebar-header {
-  padding: 12px 16px;
-}
-
 html[data-view-mode='desktop'] .sections-drawer .sidebar-scroll {
-  padding: 14px 16px 24px;
+  padding: 10px 16px 14px;
 }
 
 html[data-view-mode='desktop'] .page-floating-sections-btn {

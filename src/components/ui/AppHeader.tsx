@@ -174,15 +174,6 @@ export function AppHeader() {
         aria-label="Menú de secciones y apariencia"
         aria-hidden={!sectionsMenuOpen}
       >
-        <div className="sidebar-header">
-          <div className="sidebar-header-stats">
-            <span className="sidebar-header-title">Secciones</span>
-            <span className="sidebar-header-sub">
-              Navegación y apariencia · Redes Moviles España
-            </span>
-          </div>
-        </div>
-
         <div className="sidebar-scroll">
           <section className="panel-section">
             <div className="field-label">
@@ -529,10 +520,12 @@ export function AppHeader() {
                 title="Cerrar menú de secciones"
                 onClick={() => setSectionsMenuOpen(false)}
               >
-                <X size={16} strokeWidth={2.25} aria-hidden="true" />
+                <X size={24} strokeWidth={2.25} aria-hidden="true" />
               </button>
             </div>
           </section>
+
+          <div className="sections-version-footer">Versión Pro 0.9.5</div>
         </div>
       </aside>
     </>

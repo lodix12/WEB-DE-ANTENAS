@@ -10552,7 +10552,8 @@ describe('Mapa — FilterPanel: cabecera rediseñada (Opción A) sin Exportar ni
       /\.filter-count-meter-fill\s*\{[^}]*#16a34a[^}]*#22c55e/s,
     );
     expect(indexCssSource).not.toContain('.export-menu-wrap');
-    expect(indexCssSource).toContain('.sections-drawer .sidebar-header');
+    expect(indexCssSource).not.toContain('.sections-drawer .sidebar-header');
+    expect(indexCssSource).toContain('.sections-drawer .sidebar-scroll');
   });
 });
 
@@ -14615,6 +14616,110 @@ describe('Mapa — Modo oscuro sincronizado en opciones flotantes (GPS, medir, b
     );
   });
 });
+
+describe('Menú de secciones — Sin cabecera superior ni separadores, espaciado compacto, botón X +50% y "Versión Pro 0.9.5" centrado abajo', () => {
+  it('elimina la cabecera superior, quita barras separadoras y acorta distancias verticales, amplía la X un 50% y muestra "Versión Pro 0.9.5" centrado al fondo', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(['antenas-dataset'], createSampleCustomDataset());
+    queryClient.setQueryData(['scan-status'], null);
+
+    const root = createRootRoute({
+      component: RootLayout,
+      notFoundComponent: NotFoundView,
+    });
+    const mapRoute = createRoute({
+      getParentRoute: () => root,
+      path: '/',
+      component: MapaView,
+    });
+    const testRouter = createRouter({
+      routeTree: root.addChildren([mapRoute]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    });
+    await testRouter.load();
+
+    const fullHtml = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(
+          WorkspaceProvider,
+          null,
+          createElement(RouterProvider, { router: testRouter }),
+        ),
+      ),
+    );
+
+    const drawerStart = fullHtml.indexOf('id="sections-drawer"');
+    expect(drawerStart).toBeGreaterThan(-1);
+    const drawerEnd = fullHtml.indexOf('</aside>', drawerStart);
+    expect(drawerEnd).toBeGreaterThan(drawerStart);
+    const drawerHtml = fullHtml.slice(drawerStart, drawerEnd);
+
+    // 1. La cabecera superior ("Secciones · Navegación y apariencia · Redes Moviles España") se elimina y el contenido sube directamente al inicio del cajón
+    expect(drawerHtml).not.toContain('class="sidebar-header"');
+    expect(drawerHtml).not.toContain('sidebar-header-title');
+    expect(drawerHtml).not.toContain('sidebar-header-sub');
+    expect(drawerHtml).not.toContain('Navegación y apariencia');
+    expect(drawerHtml).toMatch(
+      /^id="sections-drawer"[^>]*><div class="sidebar-scroll"><section class="panel-section">/,
+    );
+
+    // 2. El botón X del menú de secciones mantiene id/clases y amplía el icono SVG un 50% (16 -> 24)
+    const closeRowIdx = drawerHtml.indexOf('class="sections-close-row"');
+    expect(closeRowIdx).toBeGreaterThan(-1);
+    const versionIdx = drawerHtml.indexOf('class="sections-version-footer"');
+    expect(versionIdx).toBeGreaterThan(closeRowIdx);
+
+    const closeRowMarkup = drawerHtml.slice(closeRowIdx, versionIdx);
+    expect(closeRowMarkup).toContain('id="sections-drawer-close-btn"');
+    expect(closeRowMarkup).toContain('class="filter-close-btn"');
+    expect(closeRowMarkup).toContain('width="24"');
+    expect(closeRowMarkup).toContain('height="24"');
+
+    // 3. Pie centrado abajo con la versión exacta solicitada
+    const versionMarkup = drawerHtml.slice(versionIdx);
+    expect(versionMarkup).toContain(
+      'class="sections-version-footer">Versión Pro 0.9.5</div>',
+    );
+
+    // 4. Reglas CSS en src/styles/index.css: sin separadores, distancias verticales reducidas, X +50% (51px base/sobremesa y 48px en <=355px) y pie centrado
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const indexCssSource = readFileSync(
+      new URL('../styles/index.css', import.meta.url),
+      'utf-8',
+    );
+
+    expect(indexCssSource).not.toContain('.sections-drawer .sidebar-header');
+    expect(indexCssSource).toMatch(
+      /\.sections-drawer\s+\.sidebar-scroll\s*\{[^}]*padding:\s*10px\s+16px\s+14px;[^}]*gap:\s*10px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.sections-drawer\s+\.panel-section\s*\{[^}]*padding-bottom:\s*0;[^}]*border-bottom:\s*none;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.sections-drawer\s+\.field-label\s*\{[^}]*margin-bottom:\s*5px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.sections-close-row\s+\.filter-close-btn\s*\{[^}]*width:\s*51px;[^}]*min-height:\s*51px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.sections-close-row\s+\.filter-close-btn\s*\{[^}]*width:\s*48px;[^}]*min-height:\s*48px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /html\[data-view-mode='desktop'\]\s+\.sections-close-row\s+\.filter-close-btn\s*\{[^}]*width:\s*51px;[^}]*min-height:\s*51px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.sections-version-footer\s*\{[^}]*margin-top:\s*auto;[^}]*text-align:\s*center;/s,
+    );
+  });
+});
+
 
 
 
