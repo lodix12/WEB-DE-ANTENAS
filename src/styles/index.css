@@ -1343,9 +1343,9 @@ body::-webkit-scrollbar {
   gap: 6px;
   padding: 6px 9px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
@@ -1357,13 +1357,19 @@ body::-webkit-scrollbar {
 }
 
 .band-filter-pill:hover {
-  border-color: var(--border-default);
-  background: var(--bg-surface-subtle);
+  border-color: var(--border-strong);
+  background: var(--bg-surface-hover);
   color: var(--text-primary);
 }
 
 .band-filter-pill.is-active {
   background: var(--accent-soft);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+
+.band-filter-pill.is-active:hover {
+  background: var(--accent-soft-strong);
   border-color: var(--accent-primary);
   color: var(--accent-primary);
 }

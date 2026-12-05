@@ -14720,7 +14720,28 @@ describe('Menú de secciones — Sin cabecera superior ni separadores, espaciado
   });
 });
 
+describe('Mapa — FilterPanel: resaltado visual de tarjetas de bandas igualado al de operadoras', () => {
+  it('aplica a .band-filter-pill el mismo fondo, borde y color que .operator-pill.is-active y mantiene los estados activo/hover/excluir', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const indexCssSource = readFileSync(
+      new URL('../styles/index.css', import.meta.url),
+      'utf-8',
+    );
 
-
-
-
+    expect(indexCssSource).toMatch(
+      /\.band-filter-pill\s*\{[^}]*border:\s*1px\s+solid\s+var\(--border-strong\);[^}]*background:\s*var\(--bg-surface-subtle\);[^}]*color:\s*var\(--text-primary\);/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.band-filter-pill:hover\s*\{[^}]*border-color:\s*var\(--border-strong\);[^}]*background:\s*var\(--bg-surface-hover\);[^}]*color:\s*var\(--text-primary\);/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.band-filter-pill\.is-active\s*\{[^}]*background:\s*var\(--accent-soft\);[^}]*border-color:\s*var\(--accent-primary\);[^}]*color:\s*var\(--accent-primary\);/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.band-filter-pill\.is-active:hover\s*\{[^}]*background:\s*var\(--accent-soft-strong\);[^}]*border-color:\s*var\(--accent-primary\);/s,
+    );
+  });
+});
