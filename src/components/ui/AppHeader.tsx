@@ -525,7 +525,7 @@ export function AppHeader() {
             </div>
           </section>
 
-          <div className="sections-version-footer">Versión Pro 0.9.5</div>
+          <div className="sections-version-footer">Versión 0.9.6 Pro</div>
         </div>
       </aside>
     </>
