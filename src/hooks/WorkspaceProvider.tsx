@@ -7,8 +7,10 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  DEFAULT_GOOGLE_TRANSIT_ENABLED,
   DEFAULT_MAP_STYLE_ID,
   OPERATOR_ORDER,
+  resolveInitialGoogleTransit,
   resolveInitialMapStyleId,
   type AntennaRecord,
   type OpenFreeMapStyleOption,
@@ -55,6 +57,7 @@ import {
 
 const THEME_STORAGE_KEY = 'radiomapa-theme';
 const MAP_STYLE_STORAGE_KEY = 'radiomapa-map-style';
+const GOOGLE_TRANSIT_STORAGE_KEY = 'radiomapa-google-transit';
 
 function getInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'dark';
@@ -80,6 +83,18 @@ function getInitialStyleId(): OpenFreeMapStyleOption['id'] {
   return DEFAULT_MAP_STYLE_ID;
 }
 
+function getInitialGoogleTransit(): boolean {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage.getItem(GOOGLE_TRANSIT_STORAGE_KEY);
+      return resolveInitialGoogleTransit(saved);
+    } catch {
+      return DEFAULT_GOOGLE_TRANSIT_ENABLED;
+    }
+  }
+  return DEFAULT_GOOGLE_TRANSIT_ENABLED;
+}
+
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [viewModeOverride, setViewModeOverride] = useState<ViewMode | null>(
@@ -90,6 +105,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
   const [styleId, setStyleIdState] =
     useState<OpenFreeMapStyleOption['id']>(getInitialStyleId);
+  const [showGoogleTransit, setShowGoogleTransitState] = useState<boolean>(
+    getInitialGoogleTransit,
+  );
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedComunidad, setSelectedComunidadState] = useState('');
@@ -230,6 +248,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const setStyleId = useCallback((id: OpenFreeMapStyleOption['id']) => {
     setStyleIdState(id);
     window.localStorage.setItem(MAP_STYLE_STORAGE_KEY, id);
+  }, []);
+
+  const toggleShowGoogleTransit = useCallback(() => {
+    setShowGoogleTransitState((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(GOOGLE_TRANSIT_STORAGE_KEY, String(next));
+      } catch {
+        // Ignorar errores de almacenamiento local
+      }
+      return next;
+    });
   }, []);
 
   const setSelectedComunidad = useCallback((ccaa: string) => {
@@ -561,6 +591,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       isMobileView,
       styleId,
       setStyleId,
+      showGoogleTransit,
+      toggleShowGoogleTransit,
       searchQuery,
       setSearchQuery,
       selectedComunidad,
@@ -626,6 +658,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       isMobileView,
       styleId,
       setStyleId,
+      showGoogleTransit,
+      toggleShowGoogleTransit,
       searchQuery,
       selectedComunidad,
       setSelectedComunidad,

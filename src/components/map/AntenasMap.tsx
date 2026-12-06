@@ -9,9 +9,13 @@ import type {
   Point,
 } from 'geojson';
 import {
+  DEFAULT_GOOGLE_TRANSIT_ENABLED,
   OPERATOR_META,
   computeHighQualityMapPixelRatio,
+  getGoogleMapsSourceId,
+  getGoogleMapsTileUrls,
   getMapStyleOption,
+  isGoogleMapsStyleId,
   resolveMapStyleInput,
   type AntennaRecord,
   type OperatorKey,
@@ -1144,6 +1148,8 @@ export function AntenasMap(props: AntenasMapProps) {
     onSelectAntenna,
     styleId,
     onStyleChange,
+    showGoogleTransit,
+    onToggleShowGoogleTransit,
     flyToTarget,
     measurePoints,
     onMeasurePointsChange,
@@ -1293,6 +1299,22 @@ export function AntenasMap(props: AntenasMapProps) {
       setInternalLock3dPitch((prev) => !prev);
     }
   }, [onToggleLock3dPitch]);
+
+  // Capa oficial de transporte público (Metro, Metro Ligero y Cercanías) en Google Maps (activa por defecto)
+  const [internalShowGoogleTransit, setInternalShowGoogleTransit] =
+    useState<boolean>(DEFAULT_GOOGLE_TRANSIT_ENABLED);
+  const effectiveShowGoogleTransit =
+    showGoogleTransit ?? internalShowGoogleTransit;
+  const showGoogleTransitRef = useRef<boolean>(effectiveShowGoogleTransit);
+  const appliedGoogleTransitRef = useRef<boolean>(effectiveShowGoogleTransit);
+
+  const handleToggleShowGoogleTransit = useCallback(() => {
+    if (onToggleShowGoogleTransit) {
+      onToggleShowGoogleTransit();
+    } else {
+      setInternalShowGoogleTransit((prev) => !prev);
+    }
+  }, [onToggleShowGoogleTransit]);
 
   // Soporte híbrido controlado o autónomo para etiquetas de bandas flotantes en el mapa ("Ver bandas")
   const [internalShowBandsOnMap, setInternalShowBandsOnMap] =
@@ -2637,9 +2659,13 @@ export function AntenasMap(props: AntenasMapProps) {
       lastFlyTokenRef.current = initialTarget.token;
     }
 
+    appliedGoogleTransitRef.current = showGoogleTransitRef.current;
+
     const map = new maplibregl.Map({
       container,
-      style: resolveMapStyleInput(initialStyle),
+      style: resolveMapStyleInput(initialStyle, {
+        googleTransit: showGoogleTransitRef.current,
+      }),
       center: initialCenter,
       zoom: initialZoom,
       pitch: 0,
@@ -3863,14 +3889,70 @@ export function AntenasMap(props: AntenasMapProps) {
     }
 
     appliedStyleIdRef.current = styleId;
+    appliedGoogleTransitRef.current = effectiveShowGoogleTransit;
+    showGoogleTransitRef.current = effectiveShowGoogleTransit;
     styleLoadedRef.current = false;
     lastAppliedGeoJsonRef.current = null;
     lastAppliedUnicoGeoJsonRef.current = null;
     lastAppliedRmrGeoJsonRef.current = null;
     clearPinnedUnicoPopup();
 
-    map.setStyle(resolveMapStyleInput(currentStyleOption), { diff: false });
-  }, [styleId, currentStyleOption, clearPinnedUnicoPopup]);
+    map.setStyle(
+      resolveMapStyleInput(currentStyleOption, {
+        googleTransit: effectiveShowGoogleTransit,
+      }),
+      { diff: false },
+    );
+  }, [
+    styleId,
+    currentStyleOption,
+    effectiveShowGoogleTransit,
+    clearPinnedUnicoPopup,
+  ]);
+
+  // Sincronización instantánea sin parpadeos de la capa oficial de transporte público en Google Maps (Metro / Cercanías)
+  useEffect(() => {
+    showGoogleTransitRef.current = effectiveShowGoogleTransit;
+    const map = mapRef.current;
+    if (!map || appliedGoogleTransitRef.current === effectiveShowGoogleTransit) {
+      return;
+    }
+
+    appliedGoogleTransitRef.current = effectiveShowGoogleTransit;
+    const activeStyleId = currentStyleOption.id;
+    if (!isGoogleMapsStyleId(activeStyleId)) {
+      return;
+    }
+
+    const sourceId = getGoogleMapsSourceId(activeStyleId);
+    const rasterSource = map.getSource(sourceId) as
+      | maplibregl.RasterTileSource
+      | undefined;
+
+    if (
+      styleLoadedRef.current &&
+      rasterSource &&
+      typeof rasterSource.setTiles === 'function'
+    ) {
+      rasterSource.setTiles([
+        ...getGoogleMapsTileUrls(activeStyleId, effectiveShowGoogleTransit),
+      ]);
+      return;
+    }
+
+    styleLoadedRef.current = false;
+    lastAppliedGeoJsonRef.current = null;
+    lastAppliedUnicoGeoJsonRef.current = null;
+    lastAppliedRmrGeoJsonRef.current = null;
+    clearPinnedUnicoPopup();
+
+    map.setStyle(
+      resolveMapStyleInput(currentStyleOption, {
+        googleTransit: effectiveShowGoogleTransit,
+      }),
+      { diff: false },
+    );
+  }, [effectiveShowGoogleTransit, currentStyleOption, clearPinnedUnicoPopup]);
 
   // Sincronización reactiva en memoria del dataset filtrado de antenas y sprites multicolor hacia WebGL
   useEffect(() => {
@@ -4255,6 +4337,8 @@ export function AntenasMap(props: AntenasMapProps) {
       <MapOverlays
         styleId={styleId}
         onStyleChange={onStyleChange}
+        showGoogleTransit={effectiveShowGoogleTransit}
+        onToggleShowGoogleTransit={handleToggleShowGoogleTransit}
         measurePoints={effectiveMeasurePoints}
         onMeasurePointsChange={handleMeasurePointsChange}
         measureModeActive={effectiveMeasureModeActive}

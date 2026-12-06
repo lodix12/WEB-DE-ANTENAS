@@ -41,6 +41,8 @@ export function MapaView() {
   const {
     styleId,
     setStyleId,
+    showGoogleTransit,
+    toggleShowGoogleTransit,
     searchQuery,
     setSearchQuery,
     selectedComunidad,
@@ -823,6 +825,8 @@ export function MapaView() {
             onSelectAntenna={setSelectedAntenna}
             styleId={styleId}
             onStyleChange={setStyleId}
+            showGoogleTransit={showGoogleTransit}
+            onToggleShowGoogleTransit={toggleShowGoogleTransit}
             flyToTarget={flyToTarget}
             highlightedAntenna={highlightedAntenna}
             onTogglePermanentHighlight={togglePermanentHighlight}

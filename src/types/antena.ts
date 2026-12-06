@@ -632,6 +632,15 @@ export const GOOGLE_MAPS_MAX_NATIVE_ZOOM = 21;
 
 export const GOOGLE_MAPS_HYBRID_MAX_NATIVE_ZOOM = 20;
 
+export const DEFAULT_GOOGLE_TRANSIT_ENABLED = true;
+
+export type GoogleMapsStyleId = 'google-standard' | 'google-hybrid';
+
+export interface ResolveMapStyleOptions {
+  /** Mostrar la capa oficial de transporte público de Google Maps (Metro, Metro Ligero y Renfe Cercanías) */
+  googleTransit?: boolean;
+}
+
 export const GOOGLE_MAPS_STANDARD_TILE_URL =
   'https://mt0.google.com/vt/lyrs=m&hl=es&x={x}&y={y}&z={z}&scale=4';
 
@@ -640,6 +649,16 @@ export const GOOGLE_MAPS_STANDARD_TILE_URLS: readonly string[] = [
   'https://mt1.google.com/vt/lyrs=m&hl=es&x={x}&y={y}&z={z}&scale=4',
   'https://mt2.google.com/vt/lyrs=m&hl=es&x={x}&y={y}&z={z}&scale=4',
   'https://mt3.google.com/vt/lyrs=m&hl=es&x={x}&y={y}&z={z}&scale=4',
+];
+
+export const GOOGLE_MAPS_STANDARD_TRANSIT_TILE_URL =
+  'https://mt0.google.com/vt/lyrs=m,transit&hl=es&x={x}&y={y}&z={z}&scale=4';
+
+export const GOOGLE_MAPS_STANDARD_TRANSIT_TILE_URLS: readonly string[] = [
+  'https://mt0.google.com/vt/lyrs=m,transit&hl=es&x={x}&y={y}&z={z}&scale=4',
+  'https://mt1.google.com/vt/lyrs=m,transit&hl=es&x={x}&y={y}&z={z}&scale=4',
+  'https://mt2.google.com/vt/lyrs=m,transit&hl=es&x={x}&y={y}&z={z}&scale=4',
+  'https://mt3.google.com/vt/lyrs=m,transit&hl=es&x={x}&y={y}&z={z}&scale=4',
 ];
 
 export const GOOGLE_MAPS_HYBRID_TILE_URL =
@@ -651,6 +670,44 @@ export const GOOGLE_MAPS_HYBRID_TILE_URLS: readonly string[] = [
   'https://mt2.google.com/vt/lyrs=y&hl=es&x={x}&y={y}&z={z}&scale=4',
   'https://mt3.google.com/vt/lyrs=y&hl=es&x={x}&y={y}&z={z}&scale=4',
 ];
+
+export const GOOGLE_MAPS_HYBRID_TRANSIT_TILE_URL =
+  'https://mt0.google.com/vt/lyrs=y,transit&hl=es&x={x}&y={y}&z={z}&scale=4';
+
+export const GOOGLE_MAPS_HYBRID_TRANSIT_TILE_URLS: readonly string[] = [
+  'https://mt0.google.com/vt/lyrs=y,transit&hl=es&x={x}&y={y}&z={z}&scale=4',
+  'https://mt1.google.com/vt/lyrs=y,transit&hl=es&x={x}&y={y}&z={z}&scale=4',
+  'https://mt2.google.com/vt/lyrs=y,transit&hl=es&x={x}&y={y}&z={z}&scale=4',
+  'https://mt3.google.com/vt/lyrs=y,transit&hl=es&x={x}&y={y}&z={z}&scale=4',
+];
+
+export function isGoogleMapsStyleId(
+  styleId?: OpenFreeMapStyleOption['id'] | string | null,
+): styleId is GoogleMapsStyleId {
+  return styleId === 'google-standard' || styleId === 'google-hybrid';
+}
+
+export function getGoogleMapsSourceId(
+  styleId: GoogleMapsStyleId,
+): 'google-standard-raster' | 'google-hybrid-raster' {
+  return styleId === 'google-hybrid'
+    ? 'google-hybrid-raster'
+    : 'google-standard-raster';
+}
+
+export function getGoogleMapsTileUrls(
+  styleId: GoogleMapsStyleId,
+  showTransit: boolean,
+): readonly string[] {
+  if (styleId === 'google-hybrid') {
+    return showTransit
+      ? GOOGLE_MAPS_HYBRID_TRANSIT_TILE_URLS
+      : GOOGLE_MAPS_HYBRID_TILE_URLS;
+  }
+  return showTransit
+    ? GOOGLE_MAPS_STANDARD_TRANSIT_TILE_URLS
+    : GOOGLE_MAPS_STANDARD_TILE_URLS;
+}
 
 export const GOOGLE_MAPS_ATTRIBUTION =
   '© <a href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer">Google Maps</a>';
@@ -723,8 +780,9 @@ export const buildOsmStandardStyleSpec = buildOsmRetinaStyleSpec;
 
 /**
  * Construye la especificación MapLibre GL v8 del callejero estándar de Google Maps
- * en densidad ultra Retina 8× (`lyrs=m&hl=es&scale=4`, teselas HiDPI máximas de
- * `1024×1024px` proyectadas en `tileSize: 128` CSS px).
+ * en densidad ultra Retina 8× (`lyrs=m&hl=es&scale=4`, o `lyrs=m,transit&hl=es&scale=4`
+ * con la capa oficial de transporte público: Metro, Metro Ligero y Renfe Cercanías;
+ * teselas HiDPI máximas de `1024×1024px` proyectadas en `tileSize: 128` CSS px).
  *
  * - Google limita el parámetro `scale` a un máximo de `4` (`scale=8` degrada a `256×256px`),
  *   por lo que combinar `scale=4` (`1024×1024px`) con `tileSize: 128` obtiene densidad física
@@ -734,15 +792,20 @@ export const buildOsmStandardStyleSpec = buildOsmRetinaStyleSpec;
  *   y sobreescalado suave en WebGL hasta zoom 24 para evitar teselas vacías en `z=22`.
  * - Incluye `glyphs: OPENFREEMAP_GLYPHS_URL` para las capas simbólicas de clústeres y medición.
  */
-export function buildGoogleStandardStyleSpec(): StyleSpecification {
+export function buildGoogleStandardStyleSpec(
+  options?: ResolveMapStyleOptions,
+): StyleSpecification {
+  const withTransit = options?.googleTransit === true;
   return {
     version: 8,
-    name: 'Google Maps Estándar (HD 8×)',
+    name: withTransit
+      ? 'Google Maps Estándar + Transporte (HD 8×)'
+      : 'Google Maps Estándar (HD 8×)',
     glyphs: OPENFREEMAP_GLYPHS_URL,
     sources: {
       'google-standard-raster': {
         type: 'raster',
-        tiles: [...GOOGLE_MAPS_STANDARD_TILE_URLS],
+        tiles: [...getGoogleMapsTileUrls('google-standard', withTransit)],
         tileSize: GOOGLE_MAPS_TILE_SIZE,
         minzoom: 0,
         maxzoom: GOOGLE_MAPS_MAX_NATIVE_ZOOM,
@@ -774,8 +837,9 @@ export function buildGoogleStandardStyleSpec(): StyleSpecification {
 
 /**
  * Construye la especificación MapLibre GL v8 de la vista satélite híbrida de Google Maps
- * en densidad ultra Retina 8× (`lyrs=y&hl=es&scale=4`: ortofoto aérea de máxima resolución
- * con calles, vías y topónimos en español).
+ * en densidad ultra Retina 8× (`lyrs=y&hl=es&scale=4`, o `lyrs=y,transit&hl=es&scale=4`
+ * con la capa oficial de transporte público: ortofoto aérea de máxima resolución
+ * con calles, vías, transporte y topónimos en español).
  *
  * - Usa los 4 nodos `mt0`–`mt3` con teselas máximas de `1024×1024px` (`scale=4`) proyectadas en
  *   `tileSize: 128` CSS px (densidad física exacta `1024 / 128 = 8×`, `z = round(zoom + 2)`).
@@ -786,15 +850,20 @@ export function buildGoogleStandardStyleSpec(): StyleSpecification {
  *   suavemente en WebGL hasta zoom 24.
  * - Incluye `glyphs: OPENFREEMAP_GLYPHS_URL` para las capas simbólicas de clústeres y medición.
  */
-export function buildGoogleHybridStyleSpec(): StyleSpecification {
+export function buildGoogleHybridStyleSpec(
+  options?: ResolveMapStyleOptions,
+): StyleSpecification {
+  const withTransit = options?.googleTransit === true;
   return {
     version: 8,
-    name: 'Google Maps Satélite / Híbrido (HD 8×)',
+    name: withTransit
+      ? 'Google Maps Satélite / Híbrido + Transporte (HD 8×)'
+      : 'Google Maps Satélite / Híbrido (HD 8×)',
     glyphs: OPENFREEMAP_GLYPHS_URL,
     sources: {
       'google-hybrid-raster': {
         type: 'raster',
-        tiles: [...GOOGLE_MAPS_HYBRID_TILE_URLS],
+        tiles: [...getGoogleMapsTileUrls('google-hybrid', withTransit)],
         tileSize: GOOGLE_MAPS_TILE_SIZE,
         minzoom: 0,
         maxzoom: GOOGLE_MAPS_HYBRID_MAX_NATIVE_ZOOM,
@@ -832,15 +901,16 @@ export function buildGoogleHybridStyleSpec(): StyleSpecification {
  */
 export function resolveMapStyleInput(
   option: Pick<OpenFreeMapStyleOption, 'id' | 'url'>,
+  options?: ResolveMapStyleOptions,
 ): StyleSpecification | string {
   if (option.id === 'osm') {
     return buildOsmRetinaStyleSpec();
   }
   if (option.id === 'google-standard') {
-    return buildGoogleStandardStyleSpec();
+    return buildGoogleStandardStyleSpec(options);
   }
   if (option.id === 'google-hybrid') {
-    return buildGoogleHybridStyleSpec();
+    return buildGoogleHybridStyleSpec(options);
   }
   return option.url;
 }
@@ -944,6 +1014,18 @@ export function resolveInitialMapStyleId(
     return savedStyleId as OpenFreeMapStyleOption['id'];
   }
   return DEFAULT_MAP_STYLE_ID;
+}
+
+export function resolveInitialGoogleTransit(
+  savedValue?: string | null,
+): boolean {
+  if (savedValue === 'false' || savedValue === '0') {
+    return false;
+  }
+  if (savedValue === 'true' || savedValue === '1') {
+    return true;
+  }
+  return DEFAULT_GOOGLE_TRANSIT_ENABLED;
 }
 
 export function getDetalleEstacionUrl(

@@ -172,6 +172,10 @@ export interface AntenasMapProps {
   styleId: OpenFreeMapStyleOption['id'];
   /** Cambiar el estilo de OpenFreeMap */
   onStyleChange: (styleId: OpenFreeMapStyleOption['id']) => void;
+  /** Mostrar líneas oficiales de transporte público (Metro, Metro Ligero y Cercanías) en Google Maps (por defecto true) */
+  showGoogleTransit?: boolean;
+  /** Alternar la capa oficial de transporte público en Google Maps */
+  onToggleShowGoogleTransit?: () => void;
   /** Coordenadas a las que desplazar la cámara cuando cambia `token` */
   flyToTarget?: FlyToTarget | null;
   /** Puntos seleccionados (0..10 puntos, hasta `MAX_MEASURE_POINTS`) para medir distancia en el mapa */

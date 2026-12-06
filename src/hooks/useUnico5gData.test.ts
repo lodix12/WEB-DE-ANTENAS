@@ -3131,6 +3131,8 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       isMobileView: false,
       styleId: 'osm',
       setStyleId: () => {},
+      showGoogleTransit: true,
+      toggleShowGoogleTransit: () => {},
       searchQuery: '',
       setSearchQuery: () => {},
       selectedComunidad: '',

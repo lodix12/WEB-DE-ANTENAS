@@ -19,15 +19,20 @@ import { FilterPanel } from '../components/ui/FilterPanel';
 import { NotFoundView, RootLayout } from '../components/ui/RootLayout';
 import { StationDetailDrawer } from '../components/ui/StationDetailDrawer';
 import {
+  DEFAULT_GOOGLE_TRANSIT_ENABLED,
   DEFAULT_MAP_STYLE_ID,
   GOOGLE_MAPS_ATTRIBUTION,
   GOOGLE_MAPS_HYBRID_MAX_NATIVE_ZOOM,
   GOOGLE_MAPS_HYBRID_TILE_URL,
   GOOGLE_MAPS_HYBRID_TILE_URLS,
+  GOOGLE_MAPS_HYBRID_TRANSIT_TILE_URL,
+  GOOGLE_MAPS_HYBRID_TRANSIT_TILE_URLS,
   GOOGLE_MAPS_MAX_NATIVE_ZOOM,
   GOOGLE_MAPS_NATIVE_TILE_PX,
   GOOGLE_MAPS_STANDARD_TILE_URL,
   GOOGLE_MAPS_STANDARD_TILE_URLS,
+  GOOGLE_MAPS_STANDARD_TRANSIT_TILE_URL,
+  GOOGLE_MAPS_STANDARD_TRANSIT_TILE_URLS,
   GOOGLE_MAPS_TILE_SCALE,
   GOOGLE_MAPS_TILE_SIZE,
   OPENFREEMAP_GLYPHS_URL,
@@ -46,7 +51,11 @@ import {
   buildOsmRetinaStyleSpec,
   buildOsmStandardStyleSpec,
   computeHighQualityMapPixelRatio,
+  getGoogleMapsSourceId,
+  getGoogleMapsTileUrls,
   getMapStyleOption,
+  isGoogleMapsStyleId,
+  resolveInitialGoogleTransit,
   resolveInitialMapStyleId,
   resolveMapStyleInput,
   shouldSkipExactCoordSameOperatorFusion,
@@ -10137,6 +10146,529 @@ describe('Mapa — Capas cartográficas de Google Maps Estándar y Satélite/Hí
     expect(workspaceProviderSource).not.toContain('userPickedCustomStyle');
     expect(antenasMapRawSource).toContain('getMapStyleOption(');
     expect(mapOverlaysRawSource).toContain('getMapStyleOption(');
+  });
+});
+
+describe('Mapa — Capa oficial de transporte público en Google Maps (Metro, Metro Ligero y Renfe Cercanías)', () => {
+  it('define constantes oficiales lyrs=m,transit y lyrs=y,transit (4 nodos mt0-mt3), DEFAULT_GOOGLE_TRANSIT_ENABLED=true y helpers de Google Maps transit', () => {
+    expect(DEFAULT_GOOGLE_TRANSIT_ENABLED).toBe(true);
+
+    expect(GOOGLE_MAPS_STANDARD_TRANSIT_TILE_URL).toBe(
+      'https://mt0.google.com/vt/lyrs=m,transit&hl=es&x={x}&y={y}&z={z}&scale=4',
+    );
+    expect(GOOGLE_MAPS_STANDARD_TRANSIT_TILE_URLS).toHaveLength(4);
+    expect(GOOGLE_MAPS_STANDARD_TRANSIT_TILE_URLS[0]).toBe(
+      GOOGLE_MAPS_STANDARD_TRANSIT_TILE_URL,
+    );
+
+    expect(GOOGLE_MAPS_HYBRID_TRANSIT_TILE_URL).toBe(
+      'https://mt0.google.com/vt/lyrs=y,transit&hl=es&x={x}&y={y}&z={z}&scale=4',
+    );
+    expect(GOOGLE_MAPS_HYBRID_TRANSIT_TILE_URLS).toHaveLength(4);
+    expect(GOOGLE_MAPS_HYBRID_TRANSIT_TILE_URLS[0]).toBe(
+      GOOGLE_MAPS_HYBRID_TRANSIT_TILE_URL,
+    );
+
+    for (let i = 0; i < 4; i += 1) {
+      expect(GOOGLE_MAPS_STANDARD_TRANSIT_TILE_URLS[i]).toBe(
+        `https://mt${i}.google.com/vt/lyrs=m,transit&hl=es&x={x}&y={y}&z={z}&scale=4`,
+      );
+      expect(GOOGLE_MAPS_HYBRID_TRANSIT_TILE_URLS[i]).toBe(
+        `https://mt${i}.google.com/vt/lyrs=y,transit&hl=es&x={x}&y={y}&z={z}&scale=4`,
+      );
+    }
+
+    // isGoogleMapsStyleId solo devuelve true para google-standard y google-hybrid
+    expect(isGoogleMapsStyleId('google-standard')).toBe(true);
+    expect(isGoogleMapsStyleId('google-hybrid')).toBe(true);
+    expect(
+      OPENFREEMAP_STYLES.filter((style) => isGoogleMapsStyleId(style.id)).map(
+        (style) => style.id,
+      ),
+    ).toEqual(['google-standard', 'google-hybrid']);
+
+    for (const nonGoogleId of [
+      'osm',
+      'liberty',
+      'positron',
+      'bright',
+      'dark',
+      'fiord',
+      '',
+      'google',
+      'google-transit',
+      null,
+      undefined,
+    ]) {
+      expect(isGoogleMapsStyleId(nonGoogleId)).toBe(false);
+    }
+
+    // getGoogleMapsSourceId devuelve la fuente raster exacta por capa de Google Maps
+    expect(getGoogleMapsSourceId('google-standard')).toBe(
+      'google-standard-raster',
+    );
+    expect(getGoogleMapsSourceId('google-hybrid')).toBe('google-hybrid-raster');
+
+    // getGoogleMapsTileUrls selecciona las 4 URLs con o sin transporte público
+    expect(getGoogleMapsTileUrls('google-standard', true)).toEqual(
+      GOOGLE_MAPS_STANDARD_TRANSIT_TILE_URLS,
+    );
+    expect(getGoogleMapsTileUrls('google-standard', false)).toEqual(
+      GOOGLE_MAPS_STANDARD_TILE_URLS,
+    );
+    expect(getGoogleMapsTileUrls('google-hybrid', true)).toEqual(
+      GOOGLE_MAPS_HYBRID_TRANSIT_TILE_URLS,
+    );
+    expect(getGoogleMapsTileUrls('google-hybrid', false)).toEqual(
+      GOOGLE_MAPS_HYBRID_TILE_URLS,
+    );
+
+    // resolveInitialGoogleTransit: activo por defecto (true), 'false'/'0' -> false, 'true'/'1' -> true, otros -> true
+    expect(resolveInitialGoogleTransit()).toBe(true);
+    expect(resolveInitialGoogleTransit(undefined)).toBe(true);
+    expect(resolveInitialGoogleTransit(null)).toBe(true);
+    expect(resolveInitialGoogleTransit('')).toBe(true);
+    expect(resolveInitialGoogleTransit('false')).toBe(false);
+    expect(resolveInitialGoogleTransit('0')).toBe(false);
+    expect(resolveInitialGoogleTransit('true')).toBe(true);
+    expect(resolveInitialGoogleTransit('1')).toBe(true);
+    expect(resolveInitialGoogleTransit('invalido')).toBe(true);
+    expect(resolveInitialGoogleTransit('no')).toBe(true);
+    expect(resolveInitialGoogleTransit('off')).toBe(true);
+    expect(resolveInitialGoogleTransit('FALSE')).toBe(true);
+    expect(resolveInitialGoogleTransit('2')).toBe(true);
+  });
+
+  it('construye especificaciones MapLibre GL v8 válidas con { googleTransit: true | false } en buildGoogleStandardStyleSpec, buildGoogleHybridStyleSpec y resolveMapStyleInput y supera validateStyleMin', async () => {
+    const stdTransitA = buildGoogleStandardStyleSpec({ googleTransit: true });
+    const stdTransitB = buildGoogleStandardStyleSpec({ googleTransit: true });
+    const stdPlain = buildGoogleStandardStyleSpec({ googleTransit: false });
+
+    expect(stdTransitA).toEqual(stdTransitB);
+    expect(stdTransitA).not.toBe(stdTransitB);
+    expect(stdPlain).toEqual(buildGoogleStandardStyleSpec());
+
+    expect(stdTransitA.version).toBe(8);
+    expect(stdTransitA.name).toBe('Google Maps Estándar + Transporte (HD 8×)');
+    expect(stdTransitA.glyphs).toBe(OPENFREEMAP_GLYPHS_URL);
+    expect(Object.keys(stdTransitA.sources)).toEqual([
+      'google-standard-raster',
+    ]);
+    expect(stdTransitA.sources['google-standard-raster']).toEqual({
+      type: 'raster',
+      tiles: [...GOOGLE_MAPS_STANDARD_TRANSIT_TILE_URLS],
+      tileSize: GOOGLE_MAPS_TILE_SIZE,
+      minzoom: 0,
+      maxzoom: GOOGLE_MAPS_MAX_NATIVE_ZOOM,
+      attribution: GOOGLE_MAPS_ATTRIBUTION,
+    });
+    expect(stdTransitA.layers).toEqual(stdPlain.layers);
+    expect(stdPlain.name).toBe('Google Maps Estándar (HD 8×)');
+    expect(stdPlain.sources['google-standard-raster']).toEqual({
+      type: 'raster',
+      tiles: [...GOOGLE_MAPS_STANDARD_TILE_URLS],
+      tileSize: GOOGLE_MAPS_TILE_SIZE,
+      minzoom: 0,
+      maxzoom: GOOGLE_MAPS_MAX_NATIVE_ZOOM,
+      attribution: GOOGLE_MAPS_ATTRIBUTION,
+    });
+
+    const hybTransitA = buildGoogleHybridStyleSpec({ googleTransit: true });
+    const hybTransitB = buildGoogleHybridStyleSpec({ googleTransit: true });
+    const hybPlain = buildGoogleHybridStyleSpec({ googleTransit: false });
+
+    expect(hybTransitA).toEqual(hybTransitB);
+    expect(hybTransitA).not.toBe(hybTransitB);
+    expect(hybPlain).toEqual(buildGoogleHybridStyleSpec());
+
+    expect(hybTransitA.version).toBe(8);
+    expect(hybTransitA.name).toBe(
+      'Google Maps Satélite / Híbrido + Transporte (HD 8×)',
+    );
+    expect(hybTransitA.glyphs).toBe(OPENFREEMAP_GLYPHS_URL);
+    expect(Object.keys(hybTransitA.sources)).toEqual(['google-hybrid-raster']);
+    expect(hybTransitA.sources['google-hybrid-raster']).toEqual({
+      type: 'raster',
+      tiles: [...GOOGLE_MAPS_HYBRID_TRANSIT_TILE_URLS],
+      tileSize: GOOGLE_MAPS_TILE_SIZE,
+      minzoom: 0,
+      maxzoom: GOOGLE_MAPS_HYBRID_MAX_NATIVE_ZOOM,
+      attribution: GOOGLE_MAPS_ATTRIBUTION,
+    });
+    expect(hybTransitA.layers).toEqual(hybPlain.layers);
+    expect(hybPlain.name).toBe('Google Maps Satélite / Híbrido (HD 8×)');
+    expect(hybPlain.sources['google-hybrid-raster']).toEqual({
+      type: 'raster',
+      tiles: [...GOOGLE_MAPS_HYBRID_TILE_URLS],
+      tileSize: GOOGLE_MAPS_TILE_SIZE,
+      minzoom: 0,
+      maxzoom: GOOGLE_MAPS_HYBRID_MAX_NATIVE_ZOOM,
+      attribution: GOOGLE_MAPS_ATTRIBUTION,
+    });
+
+    // resolveMapStyleInput propaga googleTransit solo a Google Estándar y Google Satélite y devuelve instancias nuevas
+    const stdOpt = OPENFREEMAP_STYLES.find(
+      (opt) => opt.id === 'google-standard',
+    );
+    const hybOpt = OPENFREEMAP_STYLES.find((opt) => opt.id === 'google-hybrid');
+    const osmOpt = OPENFREEMAP_STYLES.find((opt) => opt.id === 'osm');
+    const libertyOpt = OPENFREEMAP_STYLES.find((opt) => opt.id === 'liberty');
+    if (!stdOpt || !hybOpt || !osmOpt || !libertyOpt) {
+      throw new Error('Faltan estilos base esperados en OPENFREEMAP_STYLES');
+    }
+
+    const resolvedStdOnA = resolveMapStyleInput(stdOpt, {
+      googleTransit: true,
+    });
+    const resolvedStdOnB = resolveMapStyleInput(stdOpt, {
+      googleTransit: true,
+    });
+    const resolvedStdOff = resolveMapStyleInput(stdOpt, {
+      googleTransit: false,
+    });
+    expect(resolvedStdOnA).not.toBe(resolvedStdOnB);
+    expect(resolvedStdOnA).toEqual(stdTransitA);
+    expect(resolvedStdOff).toEqual(stdPlain);
+
+    const resolvedHybOnA = resolveMapStyleInput(hybOpt, {
+      googleTransit: true,
+    });
+    const resolvedHybOnB = resolveMapStyleInput(hybOpt, {
+      googleTransit: true,
+    });
+    const resolvedHybOff = resolveMapStyleInput(hybOpt, {
+      googleTransit: false,
+    });
+    expect(resolvedHybOnA).not.toBe(resolvedHybOnB);
+    expect(resolvedHybOnA).toEqual(hybTransitA);
+    expect(resolvedHybOff).toEqual(hybPlain);
+
+    // Estilos ajenos a Google Maps no se ven alterados por { googleTransit: true }
+    expect(resolveMapStyleInput(osmOpt, { googleTransit: true })).toEqual(
+      buildOsmRetinaStyleSpec(),
+    );
+    expect(resolveMapStyleInput(libertyOpt, { googleTransit: true })).toBe(
+      libertyOpt.url,
+    );
+
+    // Validación estricta oficial de MapLibre Style Spec (validateStyleMin)
+    const styleSpecModuleId = '@maplibre/maplibre-gl-style-spec';
+    const { validateStyleMin } = (await import(
+      /* @vite-ignore */ styleSpecModuleId
+    )) as {
+      validateStyleMin: (style: unknown) => Array<{ message: string }>;
+    };
+
+    expect(validateStyleMin(stdTransitA)).toEqual([]);
+    expect(validateStyleMin(stdPlain)).toEqual([]);
+    expect(validateStyleMin(hybTransitA)).toEqual([]);
+    expect(validateStyleMin(hybPlain)).toEqual([]);
+    expect(validateStyleMin(resolvedStdOnA)).toEqual([]);
+    expect(validateStyleMin(resolvedHybOnA)).toEqual([]);
+  });
+
+  it('inicializa showGoogleTransit=true por defecto en WorkspaceProvider (SSR y localStorage radiomapa-google-transit), respeta false/0 y recae a true si falta, es inválido o falla storage', async () => {
+    function TransitProbe() {
+      const { showGoogleTransit, toggleShowGoogleTransit } = useWorkspace();
+      return createElement('div', {
+        'data-probe-transit': String(showGoogleTransit),
+        'data-probe-has-toggle': String(
+          typeof toggleShowGoogleTransit === 'function',
+        ),
+      });
+    }
+
+    // 1. SSR sin window: activo por defecto (true) y función toggle expuesta
+    const ssrHtml = renderToStaticMarkup(
+      createElement(WorkspaceProvider, null, createElement(TransitProbe)),
+    );
+    expect(ssrHtml).toContain('data-probe-transit="true"');
+    expect(ssrHtml).toContain('data-probe-has-toggle="true"');
+
+    // 2. Mock de window.localStorage usando radiomapa-google-transit
+    const originalWindow = globalThis.window;
+    const createMockWindow = (
+      storageEntries: Record<string, string>,
+      throwOnTransitKey = false,
+    ) => {
+      const store = new Map<string, string>(Object.entries(storageEntries));
+      return {
+        localStorage: {
+          getItem: (key: string) => {
+            if (throwOnTransitKey && key === 'radiomapa-google-transit') {
+              throw new Error('localStorage unavailable');
+            }
+            return store.get(key) ?? null;
+          },
+          setItem: (key: string, value: string) => {
+            store.set(key, value);
+          },
+          removeItem: (key: string) => {
+            store.delete(key);
+          },
+        },
+        matchMedia: () => ({ matches: true }),
+      };
+    };
+
+    try {
+      // Sin clave guardada -> true
+      vi.stubGlobal('window', createMockWindow({}));
+      expect(
+        renderToStaticMarkup(
+          createElement(WorkspaceProvider, null, createElement(TransitProbe)),
+        ),
+      ).toContain('data-probe-transit="true"');
+
+      // Guardado 'false' -> false
+      vi.stubGlobal(
+        'window',
+        createMockWindow({ 'radiomapa-google-transit': 'false' }),
+      );
+      expect(
+        renderToStaticMarkup(
+          createElement(WorkspaceProvider, null, createElement(TransitProbe)),
+        ),
+      ).toContain('data-probe-transit="false"');
+
+      // Guardado '0' -> false
+      vi.stubGlobal(
+        'window',
+        createMockWindow({ 'radiomapa-google-transit': '0' }),
+      );
+      expect(
+        renderToStaticMarkup(
+          createElement(WorkspaceProvider, null, createElement(TransitProbe)),
+        ),
+      ).toContain('data-probe-transit="false"');
+
+      // Guardado 'true' y '1' -> true
+      for (const truthySaved of ['true', '1']) {
+        vi.stubGlobal(
+          'window',
+          createMockWindow({ 'radiomapa-google-transit': truthySaved }),
+        );
+        expect(
+          renderToStaticMarkup(
+            createElement(WorkspaceProvider, null, createElement(TransitProbe)),
+          ),
+        ).toContain('data-probe-transit="true"');
+      }
+
+      // Valores vacíos o inválidos -> recae en true
+      for (const invalidSaved of ['', 'invalido', 'FALSE', 'off']) {
+        vi.stubGlobal(
+          'window',
+          createMockWindow({ 'radiomapa-google-transit': invalidSaved }),
+        );
+        expect(
+          renderToStaticMarkup(
+            createElement(WorkspaceProvider, null, createElement(TransitProbe)),
+          ),
+        ).toContain('data-probe-transit="true"');
+      }
+
+      // Error de lectura en localStorage -> fallback seguro a true
+      vi.stubGlobal('window', createMockWindow({}, true));
+      expect(
+        renderToStaticMarkup(
+          createElement(WorkspaceProvider, null, createElement(TransitProbe)),
+        ),
+      ).toContain('data-probe-transit="true"');
+    } finally {
+      if (originalWindow === undefined) {
+        vi.unstubAllGlobals();
+      } else {
+        vi.stubGlobal('window', originalWindow);
+      }
+    }
+
+    // 3. Verificación de persistencia y contrato de contexto en código fuente
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const workspaceProviderSource = readFileSync(
+      new URL('./WorkspaceProvider.tsx', import.meta.url),
+      'utf-8',
+    );
+    const useWorkspaceSource = readFileSync(
+      new URL('./useWorkspace.ts', import.meta.url),
+      'utf-8',
+    );
+
+    expect(useWorkspaceSource).toContain('showGoogleTransit: boolean;');
+    expect(useWorkspaceSource).toContain('toggleShowGoogleTransit: () => void;');
+    expect(workspaceProviderSource).toContain(
+      "const GOOGLE_TRANSIT_STORAGE_KEY = 'radiomapa-google-transit';",
+    );
+    expect(workspaceProviderSource).toContain('DEFAULT_GOOGLE_TRANSIT_ENABLED');
+    expect(workspaceProviderSource).toContain('resolveInitialGoogleTransit(saved)');
+    expect(workspaceProviderSource).toContain(
+      'window.localStorage.setItem(GOOGLE_TRANSIT_STORAGE_KEY, String(next));',
+    );
+  });
+
+  it('integra showGoogleTransit en MapaView, AntenasMap (init, setStyle y setTiles sin parpadeos), MapOverlays (interruptor TrainFront solo en Google Estándar y Satélite) y map.css', async () => {
+    // 1. SSR de MapOverlays con showGoogleTransit true, false y omitido en ambas capas Google Maps
+    for (const styleId of ['google-standard', 'google-hybrid'] as const) {
+      for (const showGoogleTransit of [undefined, true, false]) {
+        const html = renderToStaticMarkup(
+          createElement(MapOverlays, {
+            styleId,
+            onStyleChange: () => {},
+            showGoogleTransit,
+            onToggleShowGoogleTransit: () => {},
+            onFlyToRegion: () => {},
+          }),
+        );
+        expect(html).toContain('id="map-style-switcher-btn"');
+        expect(html).toContain(
+          styleId === 'google-standard'
+            ? '>Google Estándar<'
+            : '>Google Satélite<',
+        );
+      }
+    }
+
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const [mapaViewSource, mapTypesSource, mapCssSource] = [
+      readFileSync(new URL('../views/MapaView.tsx', import.meta.url), 'utf-8'),
+      readFileSync(new URL('../types/map.ts', import.meta.url), 'utf-8'),
+      readFileSync(new URL('../styles/map.css', import.meta.url), 'utf-8'),
+    ];
+
+    // 2. Contrato de tipos en src/types/map.ts y cableado en src/views/MapaView.tsx
+    expect(mapTypesSource).toContain('showGoogleTransit?: boolean;');
+    expect(mapTypesSource).toContain('onToggleShowGoogleTransit?: () => void;');
+    expect(mapaViewSource).toContain('showGoogleTransit,');
+    expect(mapaViewSource).toContain('toggleShowGoogleTransit,');
+    expect(mapaViewSource).toContain('showGoogleTransit={showGoogleTransit}');
+    expect(mapaViewSource).toContain(
+      'onToggleShowGoogleTransit={toggleShowGoogleTransit}',
+    );
+
+    // 3. AntenasMap.tsx: inicialización en new maplibregl.Map, setStyle y cambio instantáneo vía setTiles
+    expect(antenasMapRawSource).toContain('DEFAULT_GOOGLE_TRANSIT_ENABLED');
+    expect(antenasMapRawSource).toContain(
+      'const effectiveShowGoogleTransit =\n    showGoogleTransit ?? internalShowGoogleTransit;',
+    );
+    expect(antenasMapRawSource).toMatch(
+      /new maplibregl\.Map\(\{[\s\S]*?style:\s*resolveMapStyleInput\(initialStyle,\s*\{\s*googleTransit:\s*showGoogleTransitRef\.current,\s*\}\)/,
+    );
+    expect(antenasMapRawSource).toMatch(
+      /map\.setStyle\(\s*resolveMapStyleInput\(currentStyleOption,\s*\{\s*googleTransit:\s*effectiveShowGoogleTransit,\s*\}\),\s*\{\s*diff:\s*false\s*\},?\s*\)/,
+    );
+    expect(antenasMapRawSource).toContain('const activeStyleId = currentStyleOption.id;');
+    expect(antenasMapRawSource).toContain('isGoogleMapsStyleId(activeStyleId)');
+    expect(antenasMapRawSource).toContain(
+      'const sourceId = getGoogleMapsSourceId(activeStyleId);',
+    );
+    expect(antenasMapRawSource).toContain(
+      "typeof rasterSource.setTiles === 'function'",
+    );
+    expect(antenasMapRawSource).toMatch(
+      /rasterSource\.setTiles\(\[\s*\.\.\.getGoogleMapsTileUrls\(activeStyleId,\s*effectiveShowGoogleTransit\),\s*\]\)/,
+    );
+    expect(antenasMapRawSource).toContain(
+      'showGoogleTransit={effectiveShowGoogleTransit}',
+    );
+    expect(antenasMapRawSource).toContain(
+      'onToggleShowGoogleTransit={handleToggleShowGoogleTransit}',
+    );
+
+    // 4. MapOverlays.tsx: botón switch con TrainFront exclusivamente en las dos tarjetas de Google Maps (sin botones anidados y con ARIA válido)
+    expect(mapOverlaysRawSource).toContain('TrainFront');
+    expect(mapOverlaysRawSource).toContain(
+      'showGoogleTransit = DEFAULT_GOOGLE_TRANSIT_ENABLED,',
+    );
+
+    const styleOptionsBlockMatch = mapOverlaysRawSource.match(
+      /className="map-style-options-list"[\s\S]*?<div\s+className="map-style-popover-divider"/,
+    );
+    expect(styleOptionsBlockMatch).not.toBeNull();
+    const styleOptionsBlock = styleOptionsBlockMatch?.[0] ?? '';
+    expect(styleOptionsBlock).toContain('role="group"');
+    expect(styleOptionsBlock).toContain('aria-pressed={selected}');
+    expect(styleOptionsBlock).not.toContain('role="listbox"');
+
+    // Exactamente 2 estilos generan los IDs map-google-transit-toggle-google-standard y map-google-transit-toggle-google-hybrid
+    const transitToggleIds = OPENFREEMAP_STYLES.filter((option) =>
+      isGoogleMapsStyleId(option.id),
+    ).map((option) => `map-google-transit-toggle-${option.id}`);
+    expect(transitToggleIds).toEqual([
+      'map-google-transit-toggle-google-standard',
+      'map-google-transit-toggle-google-hybrid',
+    ]);
+
+    expect(styleOptionsBlock).toContain(
+      'const supportsGoogleTransit = isGoogleMapsStyleId(option.id);',
+    );
+    expect(styleOptionsBlock).toContain(
+      "supportsGoogleTransit\n                            ? 'map-style-option-trigger'\n                            : `map-style-option${selected ? ' is-selected' : ''}`",
+    );
+    expect(styleOptionsBlock).toMatch(
+      /if\s*\(!supportsGoogleTransit\)\s*\{\s*return styleButton;\s*\}/,
+    );
+
+    // El bloque posterior a `if (!supportsGoogleTransit)` envuelve styleButton + el botón hermano switch dentro de .map-style-option-card
+    const googleCardBranch =
+      styleOptionsBlock.split('if (!supportsGoogleTransit)')[1] ?? '';
+    expect(googleCardBranch).toContain(
+      "className={`map-style-option-card${selected ? ' is-selected' : ''}`}",
+    );
+    expect(googleCardBranch).toContain('{styleButton}');
+    expect(googleCardBranch).toContain(
+      'id={`map-google-transit-toggle-${option.id}`}',
+    );
+    expect(googleCardBranch).toContain('role="switch"');
+    expect(googleCardBranch).toContain('aria-checked={showGoogleTransit}');
+    expect(googleCardBranch).toContain(
+      'aria-label={`Líneas de Metro y Renfe Cercanías en ${option.label}`}',
+    );
+    expect(googleCardBranch).toContain(
+      "className={`map-style-transit-btn${showGoogleTransit ? ' is-active' : ''}`}",
+    );
+    expect(googleCardBranch).toContain('event.stopPropagation();');
+    expect(googleCardBranch).toContain('onToggleShowGoogleTransit?.();');
+    expect(googleCardBranch).toContain('<TrainFront');
+    // Verifica que styleButton no contiene ningún botón de transporte anidado
+    const styleButtonDef =
+      styleOptionsBlock.split('if (!supportsGoogleTransit)')[0] ?? '';
+    expect(styleButtonDef).not.toContain('map-google-transit-toggle-');
+    expect(styleButtonDef).not.toContain('TrainFront');
+
+    // 5. Reglas CSS en src/styles/map.css (contraste WCAG AA y área táctil >= 24px / 26px en táctil)
+    expect(mapCssSource).toMatch(
+      /\.map-style-popover\s*\{[^}]*width:\s*368px;/s,
+    );
+    expect(mapCssSource).toMatch(
+      /\.map-style-option-card\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;/s,
+    );
+    expect(mapCssSource).toMatch(
+      /\.map-style-option-card\.is-selected\s*\{[^}]*background:\s*var\(--map-accent-soft\);[^}]*border-color:\s*var\(--map-accent-border\);/s,
+    );
+    expect(mapCssSource).toMatch(
+      /\.map-style-option-trigger\s*\{[^}]*flex:\s*1;[^}]*min-width:\s*0;[^}]*display:\s*flex;[^}]*align-items:\s*center;/s,
+    );
+    expect(mapCssSource).toMatch(
+      /\.map-style-transit-btn\s*\{[^}]*width:\s*24px;[^}]*height:\s*24px;[^}]*flex-shrink:\s*0;[^}]*display:\s*inline-flex;/s,
+    );
+    expect(mapCssSource).toMatch(
+      /\.map-style-transit-btn\.is-active\s*\{[^}]*background:\s*var\(--map-accent\);[^}]*color:\s*#ffffff;/s,
+    );
+    expect(mapCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.antenas-map-root\s+\.map-style-transit-btn\.is-active\s*\{[^}]*background:\s*var\(--map-accent\);[^}]*color:\s*#082f49;/s,
+    );
+    expect(mapCssSource).toContain(
+      '.map-style-option-card.is-selected .map-style-swatch',
+    );
+    expect(mapCssSource).toContain(
+      '.map-style-option-trigger .map-style-option-title',
+    );
   });
 });
 

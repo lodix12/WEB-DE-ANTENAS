@@ -11,12 +11,15 @@ import {
   Radio,
   RadioTower,
   Ruler,
+  TrainFront,
   Ungroup,
 } from 'lucide-react';
 import { formatUnicoInt } from '../../hooks/useUnico5gData';
 import {
+  DEFAULT_GOOGLE_TRANSIT_ENABLED,
   OPENFREEMAP_STYLES,
   getMapStyleOption,
+  isGoogleMapsStyleId,
   type OpenFreeMapStyleOption,
 } from '../../types/antena';
 import {
@@ -37,6 +40,8 @@ const EMPTY_MEASURE_POINTS: MeasurePoint[] = [];
 export interface MapOverlaysProps {
   styleId: OpenFreeMapStyleOption['id'];
   onStyleChange: (styleId: OpenFreeMapStyleOption['id']) => void;
+  showGoogleTransit?: boolean;
+  onToggleShowGoogleTransit?: () => void;
   measurePoints?: MeasurePoint[];
   onMeasurePointsChange?: (points: MeasurePoint[]) => void;
   measureModeActive?: boolean;
@@ -65,6 +70,8 @@ export interface MapOverlaysProps {
 export function MapOverlays({
   styleId,
   onStyleChange,
+  showGoogleTransit = DEFAULT_GOOGLE_TRANSIT_ENABLED,
+  onToggleShowGoogleTransit,
   measurePoints = EMPTY_MEASURE_POINTS,
   onMeasurePointsChange,
   measureModeActive,
@@ -332,19 +339,23 @@ export function MapOverlays({
 
                 <div
                   className="map-style-options-list"
-                  role="listbox"
+                  role="group"
                   aria-label="Capas cartográficas del mapa"
                 >
                   {OPENFREEMAP_STYLES.map((option) => {
                     const selected = option.id === styleId;
-                    return (
+                    const supportsGoogleTransit = isGoogleMapsStyleId(option.id);
+                    const styleButton = (
                       <button
-                        key={option.id}
+                        key={supportsGoogleTransit ? undefined : option.id}
                         id={`map-style-option-${option.id}`}
                         type="button"
-                        role="option"
-                        aria-selected={selected}
-                        className={`map-style-option${selected ? ' is-selected' : ''}`}
+                        aria-pressed={selected}
+                        className={
+                          supportsGoogleTransit
+                            ? 'map-style-option-trigger'
+                            : `map-style-option${selected ? ' is-selected' : ''}`
+                        }
                         title={option.label}
                         onClick={() => {
                           onStyleChange(option.id);
@@ -369,6 +380,42 @@ export function MapOverlays({
                           {option.label}
                         </span>
                       </button>
+                    );
+
+                    if (!supportsGoogleTransit) {
+                      return styleButton;
+                    }
+
+                    return (
+                      <div
+                        key={option.id}
+                        className={`map-style-option-card${selected ? ' is-selected' : ''}`}
+                      >
+                        {styleButton}
+                        <button
+                          id={`map-google-transit-toggle-${option.id}`}
+                          type="button"
+                          role="switch"
+                          aria-checked={showGoogleTransit}
+                          aria-label={`Líneas de Metro y Renfe Cercanías en ${option.label}`}
+                          title={
+                            showGoogleTransit
+                              ? 'Ocultar líneas de Metro y Renfe Cercanías (Google Maps)'
+                              : 'Mostrar líneas de Metro y Renfe Cercanías (Google Maps)'
+                          }
+                          className={`map-style-transit-btn${showGoogleTransit ? ' is-active' : ''}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onToggleShowGoogleTransit?.();
+                          }}
+                        >
+                          <TrainFront
+                            size={13}
+                            strokeWidth={2.2}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </div>
                     );
                   })}
                 </div>

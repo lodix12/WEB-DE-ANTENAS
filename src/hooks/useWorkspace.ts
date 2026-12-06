@@ -77,6 +77,8 @@ export interface WorkspaceContextValue {
   isMobileView: boolean;
   styleId: OpenFreeMapStyleOption['id'];
   setStyleId: (id: OpenFreeMapStyleOption['id']) => void;
+  showGoogleTransit: boolean;
+  toggleShowGoogleTransit: () => void;
 
   /* Filtros compartidos */
   searchQuery: string;
