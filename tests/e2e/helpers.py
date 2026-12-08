@@ -423,6 +423,182 @@ def assert_inline_svg_logo(section_locator: Locator) -> None:
     assert has_shapes, "Inline SVG logo must contain at least one rendered SVG graphic primitive"
 
 
+def assert_orange_square_logo(section_locator: Locator) -> None:
+    """Assert Orange logo is the new solid #FF7900 square + white bottom bar SVG (0 circles)."""
+    logo = section_locator.get_by_test_id("operator-logo")
+    expect(logo).to_be_visible()
+    expect(logo).to_have_attribute("data-operator", "orange")
+    shape_info = logo.evaluate(
+        """el => {
+            const rects = Array.from(el.querySelectorAll('rect')).map(r => ({
+                x: r.getAttribute('x'),
+                y: r.getAttribute('y'),
+                w: r.getAttribute('width'),
+                h: r.getAttribute('height'),
+                fill: (r.getAttribute('fill') || '').toLowerCase(),
+            }));
+            const circles = el.querySelectorAll('circle').length;
+            return { rects, circles };
+        }"""
+    )
+    assert shape_info["circles"] == 0, f"Orange logo must not use a circle: {shape_info}"
+    assert len(shape_info["rects"]) == 2, f"Orange logo must have exactly 2 rects: {shape_info}"
+    fills = [r["fill"] for r in shape_info["rects"]]
+    assert "#ff7900" in fills and "#ffffff" in fills, f"Expected #FF7900 + #ffffff rects, got {shape_info}"
+
+
+def assert_operator_header_scaled_50pct(section_locator: Locator, operator_key: str) -> None:
+    """Assert operator logo is ~36x36 and operator name is ~32px (+50%, or ~26px for otros)."""
+    logo_box = section_locator.get_by_test_id("operator-logo").bounding_box()
+    assert logo_box is not None, "Missing operator-logo bounding box"
+    assert 34 <= logo_box["width"] <= 38 and 34 <= logo_box["height"] <= 38, (
+        f"Expected 36x36 operator logo (+50%), got {logo_box}"
+    )
+    name = section_locator.get_by_test_id("operator-name")
+    font_size_raw = get_computed_style_props(name, ["fontSize"])["fontSize"]
+    font_px = float(re.sub(r"[^\d.]", "", font_size_raw) or "0")
+    if operator_key == "otros":
+        assert 24.0 <= font_px <= 28.0, f"Expected otros operator name ~26px, got {font_px}px"
+    else:
+        assert 30.0 <= font_px <= 34.0, f"Expected {operator_key} operator name ~32px (+50%), got {font_px}px"
+
+
+def assert_icon_only_copy_button(btn_locator: Locator, context: str = "") -> None:
+    """Assert a copy button renders strictly an inline SVG icon with zero visible label text."""
+    expect(btn_locator).to_be_visible()
+    text = normalize_ws(btn_locator.inner_text())
+    assert text == "", f"{context} copy button must be icon-only (empty inner text), got {text!r}"
+    expect(btn_locator.locator("svg")).to_have_count(1)
+
+
+def assert_copy_coords_tight_left(section_locator: Locator) -> None:
+    """Assert copy-coords-btn is icon-only and sits tightly next to station-coords on the left."""
+    coords = section_locator.get_by_test_id("station-coords")
+    btn = section_locator.get_by_test_id("copy-coords-btn")
+    assert_icon_only_copy_button(btn, "copy-coords-btn")
+    coords_box = coords.bounding_box()
+    btn_box = btn.bounding_box()
+    assert coords_box is not None and btn_box is not None
+    # Same row alignment & tight horizontal gap right next to coords value (not pushed to right edge)
+    assert abs(btn_box["y"] - coords_box["y"]) <= 14, (
+        f"copy-coords-btn should align vertically with coords: coords={coords_box}, btn={btn_box}"
+    )
+    gap_px = btn_box["x"] - (coords_box["x"] + coords_box["width"])
+    assert -2 <= gap_px <= 24, (
+        f"copy-coords-btn should sit tightly right next to coords (<=24px gap), got gap={gap_px:.1f}px "
+        f"(coords={coords_box}, btn={btn_box})"
+    )
+
+
+def assert_no_freq_chevrons(section_locator: Locator) -> None:
+    """Assert zero chevron icons exist in any frequency row."""
+    expect(section_locator.locator(".antenna-card-freq-chevron")).to_have_count(0)
+    expect(section_locator.locator('[data-testid="frequency-row"] svg')).to_have_count(0)
+
+
+def assert_frequency_range_mint_styling(
+    range_locator: Locator,
+    *,
+    is_dark: bool,
+    context: str = "",
+) -> None:
+    """Assert frequency range value is exact rgb(65, 255, 186) (#41FFBA) with proper light/dark pill bg."""
+    styles = get_computed_style_props(
+        range_locator,
+        ["color", "backgroundColor", "borderTopLeftRadius"],
+    )
+    fg = parse_rgba(styles["color"])
+    assert fg[:3] == (65, 255, 186) and fg[3] > 0.95, (
+        f"{context} expected exact #41FFBA rgb(65, 255, 186), got {styles}"
+    )
+    bg = parse_rgba(styles["backgroundColor"])
+    radius_px = float(re.sub(r"[^\d.]", "", styles["borderTopLeftRadius"]) or "0")
+    if is_dark:
+        assert bg[3] == 0.0, f"{context} expected transparent bg in dark mode, got {styles}"
+    else:
+        assert bg[:3] == (15, 23, 42) and bg[3] > 0.95, (
+            f"{context} expected dark pill bg #0f172a rgb(15, 23, 42) in light mode, got {styles}"
+        )
+        assert radius_px > 0, f"{context} expected rounded pill border-radius > 0 in light mode, got {styles}"
+
+
+def assert_yellow_rounded_freq_header(section_locator: Locator) -> None:
+    """Assert frequency header is a yellow rounded card and table has zero top/bottom divider lines."""
+    table = section_locator.get_by_test_id("frequency-table")
+    table_styles = get_computed_style_props(
+        table,
+        ["borderTopWidth", "borderTopStyle", "borderBottomWidth", "borderBottomStyle"],
+    )
+    top_w = float(re.sub(r"[^\d.]", "", table_styles["borderTopWidth"]) or "0")
+    bot_w = float(re.sub(r"[^\d.]", "", table_styles["borderBottomWidth"]) or "0")
+    assert top_w == 0 or table_styles["borderTopStyle"] == "none", (
+        f"Expected zero border-top on frequency-table, got {table_styles}"
+    )
+    assert bot_w == 0 or table_styles["borderBottomStyle"] == "none", (
+        f"Expected zero border-bottom on frequency-table, got {table_styles}"
+    )
+
+    header = table.locator(".antenna-card-freq-header")
+    expect(header).to_be_visible()
+    hdr_styles = get_computed_style_props(
+        header,
+        [
+            "backgroundColor",
+            "borderTopLeftRadius",
+            "borderBottomLeftRadius",
+            "borderTopWidth",
+            "borderBottomWidth",
+        ],
+    )
+    assert_amber_maps_color(hdr_styles["backgroundColor"], "yellow rounded freq header")
+    r_top = float(re.sub(r"[^\d.]", "", hdr_styles["borderTopLeftRadius"]) or "0")
+    r_bot = float(re.sub(r"[^\d.]", "", hdr_styles["borderBottomLeftRadius"]) or "0")
+    assert r_top > 0 and r_bot > 0, f"Expected rounded card border-radius > 0 on freq header, got {hdr_styles}"
+    # No asymmetric bottom horizontal divider bar thicker than the card outline
+    hdr_top_w = float(re.sub(r"[^\d.]", "", hdr_styles["borderTopWidth"]) or "0")
+    hdr_bot_w = float(re.sub(r"[^\d.]", "", hdr_styles["borderBottomWidth"]) or "0")
+    assert hdr_bot_w == hdr_top_w, (
+        f"Expected uniform card outline without bottom divider line on freq header, got {hdr_styles}"
+    )
+
+
+def assert_no_section_separator_bar(card_locator: Locator) -> None:
+    """Assert stacked operator sections have zero border-top horizontal separator bar."""
+    sections = card_locator.get_by_test_id("operator-section")
+    count = sections.count()
+    assert count >= 2, f"Expected >= 2 stacked operator sections, got {count}"
+    for idx in range(1, count):
+        styles = get_computed_style_props(
+            sections.nth(idx),
+            ["borderTopWidth", "borderTopStyle"],
+        )
+        top_w = float(re.sub(r"[^\d.]", "", styles["borderTopWidth"]) or "0")
+        assert top_w == 0 or styles["borderTopStyle"] == "none", (
+            f"Stacked operator section #{idx} must have no border-top horizontal bar, got {styles}"
+        )
+
+
+def assert_mobile_topbar_hidden_and_content_top(page: Page, card_locator: Locator) -> None:
+    """Assert .antenna-card-topbar and close button are hidden on mobile and content starts near the top."""
+    expect(card_locator.locator(".antenna-card-topbar")).not_to_be_visible()
+    expect(page.get_by_test_id("antenna-card-close")).not_to_be_visible()
+    jump_nav = card_locator.get_by_test_id("antenna-card-operator-jump")
+    if jump_nav.count() > 0 and jump_nav.first.is_visible():
+        top_box = jump_nav.first.bounding_box()
+    else:
+        top_box = card_locator.get_by_test_id("operator-name").first.bounding_box()
+    assert top_box is not None and top_box["y"] <= 36, (
+        f"Mobile card content should start near top without topbar gap, got top_box={top_box}"
+    )
+
+
+def assert_desktop_topbar_visible(page: Page, card_locator: Locator) -> None:
+    """Assert .antenna-card-topbar and close button ARE visible on desktop."""
+    expect(card_locator.locator(".antenna-card-topbar")).to_be_visible()
+    expect(page.get_by_test_id("antenna-card-close")).to_be_visible()
+
+
+
 # ---------------------------------------------------------------------------
 # Text, URL & Layout Helpers
 # ---------------------------------------------------------------------------
@@ -694,14 +870,23 @@ def wait_for_lazy_signals(page: Page, expected: ExpectedCard, *, timeout: int = 
                 ).to_have_text(f"+{row.extra_count}", timeout=timeout)
 
 
-def close_station(page: Page, *, method: str = "button", timeout: int = 5000) -> None:
+def close_station(page: Page, *, method: str = "auto", timeout: int = 5000) -> None:
     card = get_card(page)
     if card.count() == 0:
         return
     if method == "escape":
         page.keyboard.press("Escape")
-    else:
+    elif method == "back":
+        page.go_back()
+    elif method == "button":
         page.get_by_test_id("antenna-card-close").click()
+    else:
+        # "auto": desktop uses visible X button; mobile has hidden topbar/X and closes via Escape
+        if is_effective_mobile(page):
+            expect(page.get_by_test_id("antenna-card-close")).not_to_be_visible()
+            page.keyboard.press("Escape")
+        else:
+            page.get_by_test_id("antenna-card-close").click()
     expect(card).to_have_count(0, timeout=timeout)
     page.wait_for_function(
         "() => !window.history.state || !window.history.state.__webAntenasStationCard",

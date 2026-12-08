@@ -16,10 +16,18 @@ from tests.e2e.fixtures import FixtureCatalog, deep_link_hash
 from tests.e2e.helpers import (
     assert_black_pill_color,
     assert_dark_mode_black_pill_border,
+    assert_desktop_topbar_visible,
+    assert_frequency_range_mint_styling,
     assert_hidden_vertical_scrollbars,
+    assert_icon_only_copy_button,
     assert_inline_svg_logo,
+    assert_mobile_topbar_hidden_and_content_top,
+    assert_no_freq_chevrons,
     assert_no_horizontal_overflow,
+    assert_no_section_separator_bar,
     assert_operator_color,
+    assert_orange_square_logo,
+    assert_yellow_rounded_freq_header,
     clear_clipboard_spy,
     close_filters_panel_mobile,
     close_sections_drawer,
@@ -111,12 +119,14 @@ def test_t4_mobile_field_technician_highlight_radar_workflow(
 
     card = open_station(page, expected)
     expect(card).to_have_attribute("data-mobile-fullscreen", "true")
+    assert_mobile_topbar_hidden_and_content_top(page, card)
+    assert_no_section_separator_bar(card)
 
-    # Scroll down to bottom action bar while sticky close button stays pinned at top
+    # Scroll down to bottom action bar while topbar/close remain hidden on mobile
     bar = card.get_by_test_id("antenna-card-actions")
     bar.scroll_into_view_if_needed()
-    close_box = page.get_by_test_id("antenna-card-close").bounding_box()
-    assert close_box is not None and 0 <= close_box["y"] <= 120
+    expect(card.locator(".antenna-card-topbar")).not_to_be_visible()
+    expect(page.get_by_test_id("antenna-card-close")).not_to_be_visible()
 
     # Tap RESALTAR -> card closes immediately so radar pulses visibly on map
     bar.get_by_test_id("action-resaltar").click()
@@ -209,6 +219,13 @@ def test_t4_deleted_and_mixed_history_audit_in_dark_mode(
     # 1. Mixed station where deleted 2007 is older than active 2016/2026
     open_station(desktop_page, mixed_card_exp)
     mov_sec = get_section(desktop_page, "movistar")
+    assert_yellow_rounded_freq_header(mov_sec)
+    assert_no_freq_chevrons(mov_sec)
+    assert_frequency_range_mint_styling(
+        mov_sec.get_by_test_id("frequency-range-value").first,
+        is_dark=True,
+        context="dark-mode mixed station freq value",
+    )
     row_el = mov_sec.locator(f'[data-testid="frequency-row"][data-freq="{mixed_row.normalized_freq}"]')
     expect(row_el.get_by_test_id("frequency-year-pill")).to_contain_text(str(mixed_row.oldest_year))
     expect(row_el.get_by_test_id("frequency-extra-badge")).to_have_text(f"+{mixed_row.extra_count}")
@@ -239,8 +256,13 @@ def test_t4_deleted_and_mixed_history_audit_in_dark_mode(
     vf_del_row.click()
     expect(vf_sec.get_by_test_id("detail-last-seen")).to_have_text(black_row.declarations[0].last_seen)
 
-    # 3. Return to light mode and close via X
+    # 3. Return to light mode, verify #41FFBA dark rounded pill, and close via X
     set_theme(desktop_page, "light")
+    assert_frequency_range_mint_styling(
+        vf_sec.get_by_test_id("frequency-range-value").first,
+        is_dark=False,
+        context="light-mode restored Vodafone freq value",
+    )
     close_station(desktop_page, method="button")
 
 
@@ -307,7 +329,9 @@ def test_t4_extreme_das_stress_and_merged_gids_mobile_workflow(
 
     page = fresh_context_factory(is_mobile=True, initial_hash="#/")
     card = open_station(page, das)
+    assert_mobile_topbar_hidden_and_content_top(page, card)
     ora_sec = get_section(page, "orange")
+    assert_orange_square_logo(ora_sec)
     ora_sec.locator(f'[data-testid="frequency-row"][data-freq="{big_row.normalized_freq}"]').click()
     pills = ora_sec.get_by_test_id("declaration-pill")
     expect(pills).to_have_count(len(big_row.declarations))
@@ -317,11 +341,17 @@ def test_t4_extreme_das_stress_and_merged_gids_mobile_workflow(
     pills.last.click()
     expect(ora_sec.get_by_test_id("detail-band-code")).to_have_text(big_row.declarations[-1].code)
 
-    # Switch to 6-merged-GID station and verify links wrap cleanly & match correspondence
+    # Switch to 6-merged-GID station and verify links + per-code copy buttons wrap cleanly & match correspondence
     card = open_station(page, merged6)
     ora6_sec = get_section(page, "orange")
     links = ora6_sec.get_by_test_id("station-code-link")
+    copy_btns = ora6_sec.get_by_test_id("copy-code-btn")
     expect(links).to_have_count(len(ora6_exp.antenna_codes))
+    expect(copy_btns).to_have_count(len(ora6_exp.antenna_codes))
+    assert_icon_only_copy_button(copy_btns.first, "mobile merged copy-code-btn")
+    clear_clipboard_spy(page)
+    copy_btns.first.click()
+    assert read_clipboard_text(page).strip() == ora6_exp.antenna_codes[0][0]
     assert_no_horizontal_overflow(page, card)
     ora6_sec.get_by_test_id("frequency-row").first.click()
     corr = ora6_sec.get_by_test_id("detail-antenna-correspondence").inner_text()
@@ -409,6 +439,7 @@ def test_t4_responsive_view_mode_and_theme_switching_mid_session(
 
     card = open_station(page, expected)
     expect(card).to_have_attribute("data-mobile-fullscreen", "false")
+    assert_desktop_topbar_visible(page, card)
     digi_sec = get_section(page, "digi")
     digi_sec.get_by_test_id("frequency-row").first.click()
     expect(digi_sec.get_by_test_id("frequency-detail-panel")).to_be_visible()
@@ -417,8 +448,14 @@ def test_t4_responsive_view_mode_and_theme_switching_mid_session(
     set_theme(page, "dark")
     toggle_view_mode(page, target_mobile=True)
     expect(card).to_have_attribute("data-mobile-fullscreen", "true")
+    assert_mobile_topbar_hidden_and_content_top(page, card)
     expect(card.get_by_test_id("antenna-card-operator-jump")).to_be_visible()
     assert page.evaluate("() => document.documentElement.getAttribute('data-theme')") == "dark"
+    assert_frequency_range_mint_styling(
+        digi_sec.get_by_test_id("frequency-range-value").first,
+        is_dark=True,
+        context="dark mobile mid-session freq value",
+    )
 
     # RESALTAR in mobile mode auto-closes card
     card.get_by_test_id("action-resaltar").scroll_into_view_if_needed()
@@ -432,6 +469,7 @@ def test_t4_responsive_view_mode_and_theme_switching_mid_session(
     expect(page.locator(".sections-backdrop.is-open")).to_have_count(0, timeout=4000)
     reopened = open_station(page, expected)
     expect(reopened).to_have_attribute("data-mobile-fullscreen", "false")
+    assert_desktop_topbar_visible(page, reopened)
     resaltar = reopened.get_by_test_id("action-resaltar")
     expect(resaltar).to_have_attribute("aria-pressed", "true")
     expect(resaltar).to_contain_text("QUITAR RESALTADO")

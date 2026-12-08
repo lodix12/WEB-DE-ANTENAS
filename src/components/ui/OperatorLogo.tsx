@@ -12,7 +12,7 @@ export interface OperatorLogoProps {
  */
 export function OperatorLogo({
   operator,
-  size = 24,
+  size = 36,
   className,
 }: OperatorLogoProps) {
   const combinedClassName = className
@@ -92,15 +92,8 @@ export function OperatorLogo({
         aria-hidden="true"
         focusable="false"
       >
-        <rect x="2" y="2" width="24" height="24" rx="3" fill="currentColor" />
-        <circle
-          cx="10.2"
-          cy="17.8"
-          r="3.4"
-          stroke="#ffffff"
-          strokeWidth="2.3"
-        />
-        <rect x="15.8" y="16.6" width="6.8" height="2.4" rx="1.2" fill="#ffffff" />
+        <rect x="0" y="0" width="28" height="28" fill="#FF7900" />
+        <rect x="4" y="20" width="20" height="4" fill="#ffffff" />
       </svg>
     );
   }

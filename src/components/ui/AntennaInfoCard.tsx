@@ -8,7 +8,6 @@ import {
 } from 'react';
 import {
   Check,
-  ChevronDown,
   Compass,
   Copy,
   LocateFixed,
@@ -135,6 +134,7 @@ function AntennaInfoCardContent({
 }: AntennaInfoCardContentProps) {
   const cardRef = useRef<HTMLElement | null>(null);
   const copyTimersRef = useRef<Map<string, number>>(new Map());
+  const codeCopyTimersRef = useRef<Map<string, number>>(new Map());
   const shareTimerRef = useRef<number | null>(null);
 
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>(
@@ -180,6 +180,9 @@ function AntennaInfoCardContent({
   const [copiedCoordsById, setCopiedCoordsById] = useState<
     Record<string, boolean>
   >({});
+  const [copiedCodeByKey, setCopiedCodeByKey] = useState<
+    Record<string, boolean>
+  >({});
   const [copiedShare, setCopiedShare] = useState(false);
 
   useEffect(() => {
@@ -196,11 +199,16 @@ function AntennaInfoCardContent({
 
   useEffect(() => {
     const timersMap = copyTimersRef.current;
+    const codeTimersMap = codeCopyTimersRef.current;
     return () => {
       for (const timerId of timersMap.values()) {
         window.clearTimeout(timerId);
       }
       timersMap.clear();
+      for (const timerId of codeTimersMap.values()) {
+        window.clearTimeout(timerId);
+      }
+      codeTimersMap.clear();
       if (shareTimerRef.current !== null) {
         window.clearTimeout(shareTimerRef.current);
         shareTimerRef.current = null;
@@ -263,6 +271,25 @@ function AntennaInfoCardContent({
         setCopiedCoordsById((prev) => ({ ...prev, [sectionAntennaId]: false }));
       }, 2000);
       copyTimersRef.current.set(sectionAntennaId, nextTimer);
+    },
+    [],
+  );
+
+  const handleCopyCode = useCallback(
+    async (codeKey: string, codeValue: string) => {
+      if (!codeValue) return;
+      const copied = await copyTextToClipboard(codeValue);
+      if (!copied) return;
+      setCopiedCodeByKey((prev) => ({ ...prev, [codeKey]: true }));
+      const prevTimer = codeCopyTimersRef.current.get(codeKey);
+      if (prevTimer !== undefined) {
+        window.clearTimeout(prevTimer);
+      }
+      const nextTimer = window.setTimeout(() => {
+        codeCopyTimersRef.current.delete(codeKey);
+        setCopiedCodeByKey((prev) => ({ ...prev, [codeKey]: false }));
+      }, 2000);
+      codeCopyTimersRef.current.set(codeKey, nextTimer);
     },
     [],
   );
@@ -404,7 +431,7 @@ function AntennaInfoCardContent({
                     >
                       {section.displayName}
                     </h2>
-                    <OperatorLogo operator={section.operatorKey} size={24} />
+                    <OperatorLogo operator={section.operatorKey} size={36} />
                   </div>
 
                   {section.isCartel5g && (
@@ -479,7 +506,16 @@ function AntennaInfoCardContent({
                     type="button"
                     className={`antenna-card-copy-btn${isCoordsCopied ? ' is-copied' : ''}`}
                     data-testid="copy-coords-btn"
-                    aria-label="Copiar coordenadas"
+                    aria-label={
+                      isCoordsCopied
+                        ? 'Coordenadas copiadas'
+                        : 'Copiar coordenadas'
+                    }
+                    title={
+                      isCoordsCopied
+                        ? 'Coordenadas copiadas'
+                        : 'Copiar coordenadas'
+                    }
                     disabled={section.formattedCoords === '—'}
                     onClick={() =>
                       void handleCopyCoords(
@@ -489,20 +525,14 @@ function AntennaInfoCardContent({
                     }
                   >
                     {isCoordsCopied ? (
-                      <>
-                        <Check size={13} aria-hidden="true" />
-                        <span>Copiado</span>
-                      </>
+                      <Check size={14} aria-hidden="true" />
                     ) : (
-                      <>
-                        <Copy size={13} aria-hidden="true" />
-                        <span>Copiar</span>
-                      </>
+                      <Copy size={14} aria-hidden="true" />
                     )}
                   </button>
                 </div>
 
-                <div className="antenna-card-meta-row">
+                <div className="antenna-card-meta-row antenna-card-meta-row-codes">
                   <span className="antenna-card-meta-label">
                     Código de Antena:
                   </span>{' '}
@@ -511,31 +541,56 @@ function AntennaInfoCardContent({
                     data-testid="station-codes"
                   >
                     {section.antennaCodes.length > 0
-                      ? section.antennaCodes.map((codeItem, codeIdx) => (
-                          <span
-                            key={codeItem.gid}
-                            className="antenna-card-code-entry"
-                          >
-                            {codeIdx > 0 && (
-                              <span
-                                className="antenna-card-code-sep"
-                                aria-hidden="true"
-                              >
-                                ,{' '}
-                              </span>
-                            )}
-                            <a
-                              href={codeItem.mineturUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="antenna-card-code-link mono"
-                              data-testid="station-code-link"
-                              title={`Abrir ficha oficial MINETUR de la estación ${codeItem.gid}`}
+                      ? section.antennaCodes.map((codeItem, codeIdx) => {
+                          const codeKey = `${section.antenna.id}::${codeItem.gid}`;
+                          const isCodeCopied = Boolean(copiedCodeByKey[codeKey]);
+                          return (
+                            <span
+                              key={codeItem.gid}
+                              className="antenna-card-code-entry"
                             >
-                              {codeItem.gid}
-                            </a>
-                          </span>
-                        ))
+                              {codeIdx > 0 && (
+                                <span
+                                  className="antenna-card-code-sep"
+                                  aria-hidden="true"
+                                >
+                                  ,{' '}
+                                </span>
+                              )}
+                              <a
+                                href={codeItem.mineturUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="antenna-card-code-link mono"
+                                data-testid="station-code-link"
+                                title={`Abrir ficha oficial MINETUR de la estación ${codeItem.gid}`}
+                              >
+                                {codeItem.gid}
+                              </a>
+                              <button
+                                type="button"
+                                className={`antenna-card-copy-btn antenna-card-copy-btn-code${isCodeCopied ? ' is-copied' : ''}`}
+                                data-testid="copy-code-btn"
+                                data-code={codeItem.gid}
+                                aria-label={`Copiar código de antena ${codeItem.gid}`}
+                                title={
+                                  isCodeCopied
+                                    ? 'Copiado'
+                                    : `Copiar código ${codeItem.gid}`
+                                }
+                                onClick={() =>
+                                  void handleCopyCode(codeKey, codeItem.gid)
+                                }
+                              >
+                                {isCodeCopied ? (
+                                  <Check size={13} aria-hidden="true" />
+                                ) : (
+                                  <Copy size={13} aria-hidden="true" />
+                                )}
+                              </button>
+                            </span>
+                          );
+                        })
                       : '—'}
                   </span>
                 </div>
@@ -614,11 +669,6 @@ function AntennaInfoCardContent({
                               >
                                 {row.displayFreq}
                               </span>
-                              <ChevronDown
-                                size={15}
-                                className={`antenna-card-freq-chevron${isExpanded ? ' is-open' : ''}`}
-                                aria-hidden="true"
-                              />
                             </span>
                           </button>
 

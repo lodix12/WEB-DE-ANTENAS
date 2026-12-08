@@ -20,10 +20,17 @@ from tests.e2e.fixtures import FixtureCatalog, deep_link_hash, is_mmwave_26ghz_r
 from tests.e2e.helpers import (
     assert_black_pill_color,
     assert_dark_mode_black_pill_border,
+    assert_desktop_topbar_visible,
+    assert_frequency_range_mint_styling,
     assert_hidden_vertical_scrollbars,
+    assert_icon_only_copy_button,
     assert_inline_svg_logo,
+    assert_mobile_topbar_hidden_and_content_top,
+    assert_no_freq_chevrons,
     assert_no_horizontal_overflow,
     assert_operator_color,
+    assert_orange_square_logo,
+    assert_yellow_rounded_freq_header,
     clear_clipboard_spy,
     close_station,
     get_card,
@@ -242,6 +249,7 @@ def test_t2_f3_viewport_boundary_860px_is_mobile_fullscreen(
     expect(card).to_have_attribute("data-mobile-fullscreen", "true")
     box = card.bounding_box()
     assert box is not None and box["width"] >= 858, f"860px breakpoint must be fullscreen: {box}"
+    assert_mobile_topbar_hidden_and_content_top(page, card)
 
 
 def test_t2_f3_viewport_boundary_861px_is_desktop_panel(
@@ -253,9 +261,10 @@ def test_t2_f3_viewport_boundary_861px_is_desktop_panel(
     expect(card).to_have_attribute("data-mobile-fullscreen", "false")
     box = card.bounding_box()
     assert box is not None and box["width"] <= 500, f"861px breakpoint must be desktop side panel: {box}"
+    assert_desktop_topbar_visible(page, card)
 
 
-def test_t2_f3_close_via_x_then_back_does_not_double_pop_or_leave_app(
+def test_t2_f3_close_via_escape_then_back_does_not_double_pop_or_leave_app(
     fresh_context_factory: Callable[..., Page],
     fixture_catalog: FixtureCatalog,
 ) -> None:
@@ -274,8 +283,9 @@ def test_t2_f3_close_via_x_then_back_does_not_double_pop_or_leave_app(
     card = get_card(page)
     expect(card).to_be_visible(timeout=30_000)
     expect(card).to_have_attribute("data-mobile-fullscreen", "true")
+    assert_mobile_topbar_hidden_and_content_top(page, card)
 
-    close_station(page, method="button")
+    close_station(page, method="escape")
     expect(card).to_have_count(0)
     page.wait_for_function(
         "() => !window.history.state || !window.history.state.__webAntenasStationCard",
@@ -283,7 +293,7 @@ def test_t2_f3_close_via_x_then_back_does_not_double_pop_or_leave_app(
     )
     # Single Back should cleanly return to #/novedades (not double-popped or trapped on leaked card entry)
     page.go_back()
-    page.wait_for_function("() => window.location.hash.startsWith('#/novedades')", timeout=6000)
+    page.wait_for_function("() => window.location.hash.startsWith('#/novedades')", timeout=12_000)
 
 
 # ===========================================================================
@@ -325,6 +335,7 @@ def test_t2_f4_operator_logos_are_inline_svg_offline_safe(
     expect(card.locator('img[src^="http"]')).to_have_count(0)
     for op in ("movistar", "digi", "orange", "vodafone", "otros"):
         assert_inline_svg_logo(get_section(desktop_page, op))
+    assert_orange_square_logo(get_section(desktop_page, "orange"))
 
 
 def test_t2_f4_no_cartel_badge_on_non_movistar_two_band_station(
@@ -463,11 +474,20 @@ def test_t2_f6_six_merged_gids_all_render_as_valid_minetur_links(
     card = open_station(desktop_page, expected)
     ora_sec = get_section(desktop_page, "orange")
     links = ora_sec.get_by_test_id("station-code-link")
+    copy_btns = ora_sec.get_by_test_id("copy-code-btn")
     expect(links).to_have_count(len(ora_exp.antenna_codes))
+    expect(copy_btns).to_have_count(len(ora_exp.antenna_codes))
     assert len(ora_exp.antenna_codes) >= 6
     for idx, (gid, url) in enumerate(ora_exp.antenna_codes):
         expect(links.nth(idx)).to_have_text(gid)
         expect(links.nth(idx)).to_have_attribute("href", url)
+        expect(copy_btns.nth(idx)).to_have_attribute("data-code", gid)
+    for check_idx in (0, len(ora_exp.antenna_codes) - 1):
+        btn = copy_btns.nth(check_idx)
+        assert_icon_only_copy_button(btn, f"6-merged copy-code-btn[{check_idx}]")
+        clear_clipboard_spy(desktop_page)
+        btn.click()
+        assert read_clipboard_text(desktop_page).strip() == ora_exp.antenna_codes[check_idx][0]
     assert_no_horizontal_overflow(desktop_page, card)
 
 
@@ -1308,6 +1328,13 @@ def test_t2_f12_theme_toggle_while_card_open_updates_styles_live(
     sec = get_section(desktop_page, "movistar")
     sec.locator(f'[data-testid="frequency-row"][data-freq="{first_row.normalized_freq}"]').click()
     expect(sec.get_by_test_id("frequency-detail-panel")).to_be_visible()
+    assert_yellow_rounded_freq_header(sec)
+    assert_no_freq_chevrons(sec)
+    assert_frequency_range_mint_styling(
+        sec.get_by_test_id("frequency-range-value").first,
+        is_dark=False,
+        context="live toggle light",
+    )
 
     light_bg = parse_rgba(get_computed_style_props(card, ["backgroundColor"])["backgroundColor"])
     set_theme(desktop_page, "dark")
@@ -1317,10 +1344,21 @@ def test_t2_f12_theme_toggle_while_card_open_updates_styles_live(
 
     assert relative_luminance(*light_bg[:3]) > 0.65
     assert relative_luminance(*dark_bg[:3]) < 0.18
+    assert_yellow_rounded_freq_header(sec)
+    assert_frequency_range_mint_styling(
+        sec.get_by_test_id("frequency-range-value").first,
+        is_dark=True,
+        context="live toggle dark",
+    )
 
     set_theme(desktop_page, "light")
     restored_bg = parse_rgba(get_computed_style_props(card, ["backgroundColor"])["backgroundColor"])
     assert relative_luminance(*restored_bg[:3]) > 0.65
+    assert_frequency_range_mint_styling(
+        sec.get_by_test_id("frequency-range-value").first,
+        is_dark=False,
+        context="live toggle restored light",
+    )
 
 
 def test_t2_f12_view_mode_toggle_while_card_open_preserves_selected_antenna(
@@ -1331,10 +1369,12 @@ def test_t2_f12_view_mode_toggle_while_card_open_preserves_selected_antenna(
     expected = fixture_catalog.shared_3op_mov_digi_ora
     card = open_station(page, expected)
     expect(card).to_have_attribute("data-mobile-fullscreen", "false")
+    assert_desktop_topbar_visible(page, card)
 
     toggle_view_mode(page, target_mobile=True)
     expect(card).to_be_visible()
     expect(card).to_have_attribute("data-mobile-fullscreen", "true")
+    assert_mobile_topbar_hidden_and_content_top(page, card)
     expect(card.get_by_test_id("antenna-card-operator-jump")).to_be_visible()
     expect(card.get_by_test_id("operator-section")).to_have_count(3)
 

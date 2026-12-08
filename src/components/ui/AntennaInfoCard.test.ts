@@ -38,7 +38,7 @@ function makeAntenna(
 }
 
 describe('OperatorLogo — SVG inline offline para las 5 operadoras', () => {
-  it('renderiza un SVG inline accesible con data-testid="operator-logo" y data-operator para cada operadora', () => {
+  it('renderiza un SVG inline accesible con tamaño por defecto 36×36, data-testid="operator-logo" y data-operator para cada operadora', () => {
     const operators: OperatorKey[] = [
       'movistar',
       'digi',
@@ -47,17 +47,41 @@ describe('OperatorLogo — SVG inline offline para las 5 operadoras', () => {
       'otros',
     ];
     for (const op of operators) {
-      const html = renderToStaticMarkup(
+      const defaultHtml = renderToStaticMarkup(
+        createElement(OperatorLogo, { operator: op }),
+      );
+      expect(defaultHtml).toContain('<svg');
+      expect(defaultHtml).toContain('data-testid="operator-logo"');
+      expect(defaultHtml).toContain(`data-operator="${op}"`);
+      expect(defaultHtml).toContain('aria-hidden="true"');
+      expect(defaultHtml).toContain('width="36"');
+      expect(defaultHtml).toContain('height="36"');
+      expect(defaultHtml).not.toContain('<img');
+
+      const sizedHtml = renderToStaticMarkup(
         createElement(OperatorLogo, { operator: op, size: 22 }),
       );
-      expect(html).toContain('<svg');
-      expect(html).toContain('data-testid="operator-logo"');
-      expect(html).toContain(`data-operator="${op}"`);
-      expect(html).toContain('aria-hidden="true"');
-      expect(html).toContain('width="22"');
-      expect(html).toContain('height="22"');
-      expect(html).not.toContain('<img');
+      expect(sizedHtml).toContain('width="22"');
+      expect(sizedHtml).toContain('height="22"');
     }
+  });
+
+  it('renderiza el logotipo de Orange como cuadrado sólido #FF7900 con barra horizontal blanca inferior (sin círculo)', () => {
+    const orangeSvg = renderToStaticMarkup(
+      createElement(OperatorLogo, { operator: 'orange' }),
+    );
+    expect(orangeSvg).toContain('data-testid="operator-logo"');
+    expect(orangeSvg).toContain('data-operator="orange"');
+    expect(orangeSvg).toContain('width="36"');
+    expect(orangeSvg).toContain('height="36"');
+    expect((orangeSvg.match(/<rect\b/g) ?? []).length).toBe(2);
+    expect(orangeSvg).toMatch(
+      /<rect[^>]*width="28"[^>]*height="28"[^>]*fill="#FF7900"/,
+    );
+    expect(orangeSvg).toMatch(
+      /<rect[^>]*x="4"[^>]*y="20"[^>]*width="20"[^>]*height="4"[^>]*fill="#ffffff"/,
+    );
+    expect(orangeSvg).not.toContain('<circle');
   });
 });
 
@@ -72,7 +96,7 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
     expect(html).toBe('');
   });
 
-  it('renderiza estación individual, badge Cartel 5G exclusivo, enlaces MINETUR fusionados, dirección, coordenadas y botón copiar', () => {
+  it('renderiza estación individual, badge Cartel 5G exclusivo, enlaces MINETUR fusionados, dirección, coordenadas y botones de copiar solo icono', () => {
     const cartel5gAntenna = makeAntenna({
       id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 1500555',
       gid: '1500555',
@@ -99,7 +123,7 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
       }),
     );
 
-    // Contenedor raíz, modo móvil fullscreen y botón cerrar
+    // Contenedor raíz, modo móvil fullscreen y botón cerrar (en DOM para paridad CSS responsive)
     expect(cartelHtml).toContain('data-testid="antenna-info-card"');
     expect(cartelHtml).toContain('role="dialog"');
     expect(cartelHtml).toContain('aria-label="Información de la antena"');
@@ -109,27 +133,49 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
     expect(cartelHtml).toContain('data-testid="antenna-card-close"');
     expect(cartelHtml).toContain('aria-label="Cerrar ficha de antena"');
 
-    // Cabecera de operadora + logotipo SVG + badge Cartel 5G (sin opRaw redundante)
+    // Cabecera de operadora + logotipo SVG 36×36 (+50 %) + badge Cartel 5G (sin opRaw redundante)
     expect(cartelHtml).toContain('data-testid="operator-name"');
     expect(cartelHtml).toContain('>TELEFÓNICA<');
     expect(cartelHtml).not.toContain('TELEFONICA MOVILES ESPAÑA, S.A.U.');
-    expect(cartelHtml).toContain('data-testid="operator-logo"');
+    expect(cartelHtml).toMatch(
+      /<svg[^>]*width="36"[^>]*height="36"[^>]*data-testid="operator-logo"/,
+    );
     expect(cartelHtml).toContain('data-testid="cartel-5g-badge"');
     expect(cartelHtml).toContain('>Cartel 5G<');
 
-    // Dirección, coordenadas a 6 decimales + botón copiar
+    // Dirección, coordenadas a 6 decimales + botón copiar solo icono (sin texto "Copiar"/"Copiado")
     expect(cartelHtml).toContain('data-testid="station-address"');
     expect(cartelHtml).toContain('AV LINARES RIVAS, 12 · A CORUÑA (A CORUÑA)');
     expect(cartelHtml).toContain('data-testid="station-coords"');
     expect(cartelHtml).toContain('43.362344, -8.411540');
     expect(cartelHtml).toContain('data-testid="copy-coords-btn"');
     expect(cartelHtml).toContain('aria-label="Copiar coordenadas"');
+    expect(cartelHtml).not.toContain('>Copiar<');
+    expect(cartelHtml).not.toContain('>Copiado<');
+    expect(cartelHtml).toMatch(
+      /<button[^>]*data-testid="copy-coords-btn"[^>]*><svg\b[\s\S]*?<\/svg><\/button>/,
+    );
 
-    // Todos los códigos fusionados enlazados directamente a MINETUR
+    // Todos los códigos fusionados enlazados directamente a MINETUR + un botón copiar individual por cada código
     expect(cartelHtml).toContain('data-testid="station-codes"');
     expect(
       (cartelHtml.match(/data-testid="station-code-link"/g) ?? []).length,
     ).toBe(2);
+    expect(
+      (cartelHtml.match(/data-testid="copy-code-btn"/g) ?? []).length,
+    ).toBe(2);
+    expect(cartelHtml).toContain('data-code="1500555"');
+    expect(cartelHtml).toContain('aria-label="Copiar código de antena 1500555"');
+    expect(cartelHtml).toContain('data-code="01500555"');
+    expect(cartelHtml).toContain(
+      'aria-label="Copiar código de antena 01500555"',
+    );
+    expect(cartelHtml).toMatch(
+      /<button[^>]*data-testid="copy-code-btn"[^>]*data-code="1500555"[^>]*><svg\b[\s\S]*?<\/svg><\/button>/,
+    );
+    expect(cartelHtml).toMatch(
+      /<button[^>]*data-testid="copy-code-btn"[^>]*data-code="01500555"[^>]*><svg\b[\s\S]*?<\/svg><\/button>/,
+    );
     expect(cartelHtml).toContain(
       'href="https://geoportal.minetur.gob.es/VCTEL/detalleEstacion.do?emplazamiento=1500555"',
     );
@@ -139,10 +185,15 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
     expect(cartelHtml).toContain('target="_blank"');
     expect(cartelHtml).toContain('rel="noopener noreferrer"');
 
+    // Cero chevrons en filas de frecuencias
+    expect(cartelHtml).not.toContain('antenna-card-freq-chevron');
+    expect(cartelHtml).not.toContain('lucide-chevron-down');
+
     // Sin navegación quick-jump para 1 sola operadora
     expect(cartelHtml).not.toContain('data-testid="antenna-card-operator-jump"');
 
     // Una macro estándar de Telefónica (con 800 MHz además de 1800+3500) NO muestra badge Cartel 5G
+    // y renderiza exactamente 1 botón copiar código (estación simple)
     const macroMovistar = makeAntenna({
       id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2800999',
       gid: '2800999',
@@ -164,8 +215,14 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
     expect(macroHtml).not.toContain('aria-modal="true"');
     expect(macroHtml).not.toContain('data-testid="cartel-5g-badge"');
     expect(macroHtml).not.toContain('Cartel 5G');
+    expect(
+      (macroHtml.match(/data-testid="copy-code-btn"/g) ?? []).length,
+    ).toBe(1);
+    expect(macroHtml).toContain('data-code="2800999"');
+    expect(macroHtml).toContain('aria-label="Copiar código de antena 2800999"');
+    expect(macroHtml).not.toContain('antenna-card-freq-chevron');
 
-    // Otra operadora (Orange) con solo 1800+3500 tampoco muestra Cartel 5G
+    // Otra operadora (Orange) con solo 1800+3500 tampoco muestra Cartel 5G y usa el nuevo logo cuadrado #FF7900
     const orangeTwoBands = makeAntenna({
       id: 'ORANGE ESPAGNE, S.A.U. - 2800998',
       gid: '2800998',
@@ -182,6 +239,10 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
       }),
     );
     expect(orangeHtml).not.toContain('data-testid="cartel-5g-badge"');
+    expect(orangeHtml).toContain('fill="#FF7900"');
+    expect(orangeHtml).toMatch(
+      /<svg[^>]*width="36"[^>]*height="36"[^>]*data-testid="operator-logo"[^>]*data-operator="orange"[^>]*><rect[^>]*fill="#FF7900"[^>]*>(?:<\/rect>)?<rect[^>]*fill="#ffffff"[^>]*>(?:<\/rect>)?<\/svg>/,
+    );
   });
 
   it('renderiza tabla de frecuencias: colores por operadora, píldora negra eliminada, +N, orden por año/MHz, 26 GHz, sin etiquetas N78/B3 y panel expandido con 5 etiquetas', () => {
@@ -296,11 +357,13 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
       }),
     );
 
-    // Color de marca Vodafone y cabecera de 2 columnas
+    // Color de marca Vodafone y cabecera de 2 columnas (sin chevrons)
     expect(expandedHtml).toContain('--antenna-op-color:#DC2626');
     expect(expandedHtml).toContain('data-testid="frequency-table"');
     expect(expandedHtml).toContain('>Fecha<');
     expect(expandedHtml).toContain('>Frecuencia (MHz)<');
+    expect(expandedHtml).not.toContain('antenna-card-freq-chevron');
+    expect(expandedHtml).not.toContain('lucide-chevron-down');
 
     // Prohibido mostrar chips/etiquetas comerciales o columna Bloque
     expect(expandedHtml).not.toContain('>N78<');

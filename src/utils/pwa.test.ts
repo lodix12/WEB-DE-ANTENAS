@@ -432,8 +432,19 @@ describe('Sección "Aplicación móvil" en AppHeader (#sections-drawer) y CSS St
     expect(indexCssRawSource).toMatch(
       /\.sections-drawer\s+\.sidebar-scroll\s*\{[^}]*padding-top:\s*calc\(10px\s*\+\s*env\(safe-area-inset-top,\s*0px\)\);[^}]*padding-bottom:\s*calc\(14px\s*\+\s*env\(safe-area-inset-bottom,\s*0px\)\);/s,
     );
-    expect(indexCssRawSource).toContain('.antenna-card .antenna-card-topbar');
-    expect(indexCssRawSource).toContain('.antenna-card .antenna-card-scroll');
+    expect(indexCssRawSource).toMatch(
+      /\.antenna-card\s+\.antenna-card-topbar\s*\{\s*display:\s*none;\s*\}/s,
+    );
+    expect(indexCssRawSource).toMatch(
+      /html\[data-view-mode='mobile'\]\s+\.antenna-card\s+\.antenna-card-topbar\s*\{\s*display:\s*none;\s*\}/s,
+    );
+    expect(indexCssRawSource).toMatch(
+      /\.antenna-card\s+\.antenna-card-operator-jump\s*\{[^}]*padding-top:\s*calc\(8px\s*\+\s*env\(safe-area-inset-top,\s*0px\)\);/s,
+    );
+    expect(indexCssRawSource).toMatch(
+      /\.antenna-card\s+\.antenna-card-scroll\s*\{[^}]*padding-top:\s*calc\(14px\s*\+\s*env\(safe-area-inset-top,\s*0px\)\);[^}]*padding-bottom:\s*calc\(20px\s*\+\s*env\(safe-area-inset-bottom,\s*0px\)\);/s,
+    );
+    expect(indexCssRawSource).not.toContain('.antenna-card-freq-chevron');
     expect(indexCssRawSource).not.toContain('.station-drawer');
     expect(indexCssRawSource).toContain('.sections-pwa-install-btn');
     expect(indexCssRawSource).toContain('.sections-pwa-help-note');

@@ -22,8 +22,11 @@ from tests.e2e.helpers import (
     assert_actions_below_last_section,
     assert_black_pill_color,
     assert_dark_mode_black_pill_border,
+    assert_icon_only_copy_button,
     assert_no_horizontal_overflow,
+    assert_no_section_separator_bar,
     assert_operator_color,
+    assert_orange_square_logo,
     clear_clipboard_spy,
     close_filters_panel_mobile,
     get_card,
@@ -376,11 +379,18 @@ def test_t3_6_merged_gids_plus_correspondence_and_minetur_parity(
     ora_exp = expected.section("orange")
     open_station(desktop_page, expected)
     ora_sec = get_section(desktop_page, "orange")
+    assert_orange_square_logo(ora_sec)
     link_gids = [
         ora_sec.get_by_test_id("station-code-link").nth(i).inner_text().strip()
         for i in range(ora_sec.get_by_test_id("station-code-link").count())
     ]
     assert link_gids == [gid for gid, _url in ora_exp.antenna_codes]
+    copy_code_btns = ora_sec.get_by_test_id("copy-code-btn")
+    expect(copy_code_btns).to_have_count(len(ora_exp.antenna_codes))
+    assert_icon_only_copy_button(copy_code_btns.first, "first merged copy-code-btn")
+    clear_clipboard_spy(desktop_page)
+    copy_code_btns.last.click()
+    assert read_clipboard_text(desktop_page).strip() == link_gids[-1]
     ora_sec.get_by_test_id("frequency-row").first.click()
     corr_text = ora_sec.get_by_test_id("detail-antenna-correspondence").inner_text()
     for gid in link_gids:
@@ -410,6 +420,8 @@ def test_t3_shared_5op_site_all_brand_colors_and_single_action_bar(
 ) -> None:
     expected = fixture_catalog.shared_5op
     card = open_station(desktop_page, expected)
+    assert_no_section_separator_bar(card)
+    assert_orange_square_logo(get_section(desktop_page, "orange"))
     for sec_exp in expected.sections:
         sec = get_section(desktop_page, sec_exp.operator_key)
         name = sec.get_by_test_id("operator-name")
@@ -457,18 +469,25 @@ def test_t3_desktop_copy_coords_and_share_sequential_clipboard_isolation(
 ) -> None:
     expected = fixture_catalog.single_movistar
     card = open_station(desktop_page, expected)
+    mov_sec = get_section(desktop_page, "movistar")
 
     clear_clipboard_spy(desktop_page)
-    get_section(desktop_page, "movistar").get_by_test_id("copy-coords-btn").click()
+    mov_sec.get_by_test_id("copy-coords-btn").click()
     coords_clip = read_clipboard_text(desktop_page).strip()
     assert coords_clip == expected.primary_section.formatted_coords
+
+    clear_clipboard_spy(desktop_page)
+    mov_sec.get_by_test_id("copy-code-btn").first.click()
+    code_clip = read_clipboard_text(desktop_page).strip()
+    assert code_clip == expected.primary_gid
+    assert code_clip != coords_clip
 
     clear_clipboard_spy(desktop_page)
     card.get_by_test_id("action-share").click()
     share_clip = read_clipboard_text(desktop_page).strip()
     params = parse_deeplink_params(share_clip)
     assert params.get("gid") == expected.primary_gid and params.get("id") == expected.primary_id
-    assert share_clip != coords_clip
+    assert share_clip != coords_clip and share_clip != code_clip
 
 
 def test_t3_mobile_back_from_card_then_reopen_different_station_and_back(

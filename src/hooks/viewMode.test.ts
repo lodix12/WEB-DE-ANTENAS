@@ -249,6 +249,16 @@ describe('Modo Versión Móvil / Ordenador de Sobremesa (switch en menú de Secc
     expect(indexCssRawSource).toContain("html[data-view-mode='desktop'] .filter-sidebar");
     expect(indexCssRawSource).toContain("html[data-view-mode='mobile'] .antenna-card");
     expect(indexCssRawSource).toContain("html[data-view-mode='desktop'] .antenna-card");
+    expect(indexCssRawSource).toMatch(
+      /html\[data-view-mode='mobile'\]\s+\.antenna-card\s+\.antenna-card-topbar\s*\{\s*display:\s*none;\s*\}/s,
+    );
+    expect(indexCssRawSource).toMatch(
+      /html\[data-view-mode='desktop'\]\s+\.antenna-card\s+\.antenna-card-topbar\s*\{[^}]*display:\s*flex;/s,
+    );
+    expect(indexCssRawSource).toMatch(
+      /html\[data-view-mode='desktop'\]\s+\.antenna-card-operator-name\s*\{[^}]*font-size:\s*32px;/s,
+    );
+    expect(indexCssRawSource).not.toContain('.antenna-card-freq-chevron');
     expect(indexCssRawSource).not.toContain('.station-drawer');
     expect(indexCssRawSource).not.toContain('#station-unico-card');
     expect(indexCssRawSource).not.toContain('#station-rmr-card');

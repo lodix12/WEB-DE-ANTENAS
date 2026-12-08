@@ -18,10 +18,20 @@ from tests.e2e.helpers import (
     assert_actions_below_last_section,
     assert_amber_maps_color,
     assert_black_pill_color,
+    assert_copy_coords_tight_left,
+    assert_desktop_topbar_visible,
+    assert_frequency_range_mint_styling,
     assert_hidden_vertical_scrollbars,
+    assert_icon_only_copy_button,
     assert_inline_svg_logo,
+    assert_mobile_topbar_hidden_and_content_top,
+    assert_no_freq_chevrons,
     assert_no_horizontal_overflow,
+    assert_no_section_separator_bar,
     assert_operator_color,
+    assert_operator_header_scaled_50pct,
+    assert_orange_square_logo,
+    assert_yellow_rounded_freq_header,
     clear_clipboard_spy,
     close_filters_panel_mobile,
     get_card,
@@ -213,13 +223,15 @@ def test_t1_f3_mobile_fullscreen_geometry_and_zindex(mobile_page: Page, fixture_
     assert box["width"] >= 388 and box["height"] >= 840, f"Mobile fullscreen must span 390x844: {box}"
     z_index = int(card.evaluate("el => Number.parseInt(getComputedStyle(el).zIndex, 10) || 0"))
     assert z_index >= 90, f"Expected mobile fullscreen z-index >= 90, got {z_index}"
+    assert_mobile_topbar_hidden_and_content_top(mobile_page, card)
 
 
-def test_t1_f3_mobile_sticky_close_bar_stays_visible_on_scroll(
+def test_t1_f3_mobile_hides_topbar_and_scrolls_content_from_top(
     mobile_page: Page,
     fixture_catalog: FixtureCatalog,
 ) -> None:
     card = open_station(mobile_page, fixture_catalog.shared_4op)
+    assert_mobile_topbar_hidden_and_content_top(mobile_page, card)
     # Scroll the deepest scrollable element inside the card (or the card itself) by >= 600px
     scrolled = card.evaluate(
         """el => {
@@ -238,24 +250,27 @@ def test_t1_f3_mobile_sticky_close_bar_stays_visible_on_scroll(
         }"""
     )
     assert scrolled >= 200, f"Expected card to scroll vertically on 4-op site, scrolled={scrolled}"
-    close_btn = mobile_page.get_by_test_id("antenna-card-close")
-    expect(close_btn).to_be_visible()
-    close_box = close_btn.bounding_box()
-    assert close_box is not None
-    assert close_box["y"] >= 0 and close_box["y"] + close_box["height"] <= 130, (
-        f"Sticky mobile close button scrolled out of top bar: {close_box}"
+    expect(card.locator(".antenna-card-topbar")).not_to_be_visible()
+    expect(mobile_page.get_by_test_id("antenna-card-close")).not_to_be_visible()
+    jump_nav = card.get_by_test_id("antenna-card-operator-jump")
+    expect(jump_nav).to_be_visible()
+    jump_box = jump_nav.bounding_box()
+    assert jump_box is not None and 0 <= jump_box["y"] <= 20, (
+        f"Mobile operator quick-jump bar should stay pinned at top without topbar gap: {jump_box}"
     )
 
 
 def test_t1_f3_close_button_closes_card_desktop(desktop_page: Page, fixture_catalog: FixtureCatalog) -> None:
     card = open_station(desktop_page, fixture_catalog.single_movistar)
+    assert_desktop_topbar_visible(desktop_page, card)
     desktop_page.get_by_test_id("antenna-card-close").click()
     expect(card).to_have_count(0)
 
 
-def test_t1_f3_close_button_closes_card_mobile(mobile_page: Page, fixture_catalog: FixtureCatalog) -> None:
+def test_t1_f3_close_card_mobile_without_topbar(mobile_page: Page, fixture_catalog: FixtureCatalog) -> None:
     card = open_station(mobile_page, fixture_catalog.single_movistar)
-    mobile_page.get_by_test_id("antenna-card-close").click()
+    assert_mobile_topbar_hidden_and_content_top(mobile_page, card)
+    mobile_page.keyboard.press("Escape")
     expect(card).to_have_count(0)
     expect(mobile_page.locator("#mobile-open-filters-btn")).to_be_visible()
 
@@ -264,6 +279,7 @@ def test_t1_f3_card_dialog_aria_contract(desktop_page: Page, fixture_catalog: Fi
     card = open_station(desktop_page, fixture_catalog.single_movistar)
     expect(card).to_have_attribute("role", "dialog")
     expect(card).to_have_attribute("aria-label", "Información de la antena")
+    assert_desktop_topbar_visible(desktop_page, card)
     close_btn = desktop_page.get_by_test_id("antenna-card-close")
     expect(close_btn).to_have_attribute("id", "antenna-card-close-btn")
     expect(close_btn).to_have_attribute("aria-label", "Cerrar ficha de antena")
@@ -281,6 +297,7 @@ def test_t1_f4_telefonica_name_logo_and_blue_brand(desktop_page: Page, fixture_c
     color = get_computed_style_props(name, ["color"])["color"]
     assert_operator_color(color, "movistar", "operator-name")
     assert_inline_svg_logo(sec)
+    assert_operator_header_scaled_50pct(sec, "movistar")
 
 
 def test_t1_f4_orange_name_logo_and_orange_brand(desktop_page: Page, fixture_catalog: FixtureCatalog) -> None:
@@ -291,6 +308,8 @@ def test_t1_f4_orange_name_logo_and_orange_brand(desktop_page: Page, fixture_cat
     color = get_computed_style_props(name, ["color"])["color"]
     assert_operator_color(color, "orange", "operator-name")
     assert_inline_svg_logo(sec)
+    assert_orange_square_logo(sec)
+    assert_operator_header_scaled_50pct(sec, "orange")
 
 
 def test_t1_f4_vodafone_name_logo_and_red_brand(desktop_page: Page, fixture_catalog: FixtureCatalog) -> None:
@@ -301,6 +320,7 @@ def test_t1_f4_vodafone_name_logo_and_red_brand(desktop_page: Page, fixture_cata
     color = get_computed_style_props(name, ["color"])["color"]
     assert_operator_color(color, "vodafone", "operator-name")
     assert_inline_svg_logo(sec)
+    assert_operator_header_scaled_50pct(sec, "vodafone")
 
 
 def test_t1_f4_digi_name_logo_and_purple_brand(desktop_page: Page, fixture_catalog: FixtureCatalog) -> None:
@@ -311,6 +331,7 @@ def test_t1_f4_digi_name_logo_and_purple_brand(desktop_page: Page, fixture_catal
     color = get_computed_style_props(name, ["color"])["color"]
     assert_operator_color(color, "digi", "operator-name")
     assert_inline_svg_logo(sec)
+    assert_operator_header_scaled_50pct(sec, "digi")
 
 
 def test_t1_f4_otros_shows_opraw_and_generic_icon(desktop_page: Page, fixture_catalog: FixtureCatalog) -> None:
@@ -320,6 +341,7 @@ def test_t1_f4_otros_shows_opraw_and_generic_icon(desktop_page: Page, fixture_ca
     name = sec.get_by_test_id("operator-name")
     expect(name).to_contain_text(expected.primary_section.op_raw)
     assert_inline_svg_logo(sec)
+    assert_operator_header_scaled_50pct(sec, "otros")
 
 
 def test_t1_f4_cartel_5g_badge_present_only_on_cartel(desktop_page: Page, fixture_catalog: FixtureCatalog) -> None:
@@ -452,7 +474,7 @@ def test_t1_f6_copy_coords_button_copies_exact_wgs84(desktop_page: Page, fixture
     open_station(desktop_page, expected)
     sec = get_section(desktop_page, "movistar")
     copy_btn = sec.get_by_test_id("copy-coords-btn")
-    expect(copy_btn).to_be_visible()
+    assert_copy_coords_tight_left(sec)
     expect(copy_btn).to_have_attribute("aria-label", "Copiar coordenadas")
     clear_clipboard_spy(desktop_page)
     copy_btn.click()
@@ -475,6 +497,13 @@ def test_t1_f6_single_antenna_code_minetur_link(desktop_page: Page, fixture_cata
     expect(link).to_have_attribute("target", "_blank")
     rel = (link.get_attribute("rel") or "").lower()
     assert "noopener" in rel and "noreferrer" in rel, f"Expected rel noopener noreferrer, got {rel!r}"
+    copy_code_btns = sec.get_by_test_id("copy-code-btn")
+    expect(copy_code_btns).to_have_count(1)
+    assert_icon_only_copy_button(copy_code_btns.first, "single station copy-code-btn")
+    expect(copy_code_btns.first).to_have_attribute("data-code", gid)
+    clear_clipboard_spy(desktop_page)
+    copy_code_btns.first.click()
+    assert read_clipboard_text(desktop_page).strip() == gid
 
 
 def test_t1_f6_merged_antenna_codes_all_minetur_links(desktop_page: Page, fixture_catalog: FixtureCatalog) -> None:
@@ -483,12 +512,20 @@ def test_t1_f6_merged_antenna_codes_all_minetur_links(desktop_page: Page, fixtur
     open_station(desktop_page, expected)
     sec = get_section(desktop_page, "vodafone")
     links = sec.get_by_test_id("station-code-link")
+    copy_btns = sec.get_by_test_id("copy-code-btn")
     expect(links).to_have_count(len(sec_exp.antenna_codes))
+    expect(copy_btns).to_have_count(len(sec_exp.antenna_codes))
     for idx, (gid, expected_href) in enumerate(sec_exp.antenna_codes):
         link = links.nth(idx)
         expect(link).to_have_text(gid)
         expect(link).to_have_attribute("href", expected_href)
         expect(link).to_have_attribute("target", "_blank")
+        btn = copy_btns.nth(idx)
+        assert_icon_only_copy_button(btn, f"merged copy-code-btn[{idx}]")
+        expect(btn).to_have_attribute("data-code", gid)
+        clear_clipboard_spy(desktop_page)
+        btn.click()
+        assert read_clipboard_text(desktop_page).strip() == gid
 
 
 def test_t1_f6_metadata_vertical_order_matches_sketch(desktop_page: Page, fixture_catalog: FixtureCatalog) -> None:
@@ -604,7 +641,8 @@ def test_t1_f7_space_noisy_deleted_ref_cleaned_in_detail(desktop_page: Page, fix
 
 def test_t1_f8_table_two_column_headers_exact(desktop_page: Page, fixture_catalog: FixtureCatalog) -> None:
     open_station(desktop_page, fixture_catalog.single_movistar)
-    table = get_section(desktop_page, "movistar").get_by_test_id("frequency-table")
+    sec = get_section(desktop_page, "movistar")
+    table = sec.get_by_test_id("frequency-table")
     expect(table).to_be_visible()
     headers = [
         normalize_ws(table.locator("th, [role='columnheader']").nth(i).inner_text())
@@ -617,6 +655,13 @@ def test_t1_f8_table_two_column_headers_exact(desktop_page: Page, fixture_catalo
         text = normalize_ws(table.inner_text())
         assert "Fecha" in text and "Frecuencia (MHz)" in text
         assert "Bloque" not in text
+    assert_yellow_rounded_freq_header(sec)
+    assert_no_freq_chevrons(sec)
+    assert_frequency_range_mint_styling(
+        sec.get_by_test_id("frequency-range-value").first,
+        is_dark=False,
+        context="light-mode frequency value",
+    )
 
 
 def test_t1_f8_plus_n_badge_for_duplicates_and_absent_for_single(
@@ -850,6 +895,7 @@ def test_t1_f10_stacked_sections_vertical_dom_and_visual_order(
     sections = card.get_by_test_id("operator-section")
     ys = [sections.nth(i).bounding_box()["y"] for i in range(4)]  # type: ignore[index]
     assert ys[0] < ys[1] < ys[2] < ys[3], f"Sections must stack vertically top-to-bottom: {ys}"
+    assert_no_section_separator_bar(card)
 
 
 def test_t1_f10_each_shared_section_has_complete_metadata_and_table(
@@ -1030,6 +1076,14 @@ def test_t1_f12_light_mode_surface_and_readable_contrast(desktop_page: Page, fix
     fg_r, fg_g, fg_b, _ = parse_rgba(styles["color"])
     assert relative_luminance(bg_r, bg_g, bg_b) > 0.65, f"Expected light surface in light mode: {styles}"
     assert relative_luminance(fg_r, fg_g, fg_b) < 0.30, f"Expected dark readable text in light mode: {styles}"
+    sec = get_section(desktop_page, "movistar")
+    assert_yellow_rounded_freq_header(sec)
+    assert_no_freq_chevrons(sec)
+    assert_frequency_range_mint_styling(
+        sec.get_by_test_id("frequency-range-value").first,
+        is_dark=False,
+        context="light-mode surface test",
+    )
 
 
 def test_t1_f12_dark_mode_surface_and_readable_contrast(desktop_page: Page, fixture_catalog: FixtureCatalog) -> None:
@@ -1040,6 +1094,14 @@ def test_t1_f12_dark_mode_surface_and_readable_contrast(desktop_page: Page, fixt
     fg_r, fg_g, fg_b, _ = parse_rgba(styles["color"])
     assert relative_luminance(bg_r, bg_g, bg_b) < 0.18, f"Expected dark surface in dark mode: {styles}"
     assert relative_luminance(fg_r, fg_g, fg_b) > 0.55, f"Expected light readable text in dark mode: {styles}"
+    sec = get_section(desktop_page, "movistar")
+    assert_yellow_rounded_freq_header(sec)
+    assert_no_freq_chevrons(sec)
+    assert_frequency_range_mint_styling(
+        sec.get_by_test_id("frequency-range-value").first,
+        is_dark=True,
+        context="dark-mode surface test",
+    )
 
 
 def test_t1_f12_manual_view_mode_desktop_to_mobile_fullscreen(
@@ -1053,6 +1115,7 @@ def test_t1_f12_manual_view_mode_desktop_to_mobile_fullscreen(
     box = card.bounding_box()
     assert box is not None
     assert box["width"] >= 1276 and box["height"] >= 796, f"Manual mobile mode must be fullscreen: {box}"
+    assert_mobile_topbar_hidden_and_content_top(page, card)
 
 
 def test_t1_f12_manual_view_mode_mobile_to_desktop_side_panel(
@@ -1063,6 +1126,7 @@ def test_t1_f12_manual_view_mode_mobile_to_desktop_side_panel(
     toggle_view_mode(page, target_mobile=False)
     card = open_station(page, fixture_catalog.single_movistar)
     expect(card).to_have_attribute("data-mobile-fullscreen", "false")
+    assert_desktop_topbar_visible(page, card)
 
 
 def test_t1_f12_scrollbar_hidden_invariant_on_card_scrollables(

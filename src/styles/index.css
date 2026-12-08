@@ -3451,8 +3451,8 @@ body::-webkit-scrollbar {
 }
 
 .antenna-card-section + .antenna-card-section {
-  padding-top: 20px;
-  border-top: 2px solid var(--border-default);
+  padding-top: 12px;
+  border-top: none;
 }
 
 .antenna-card-section[data-operator='movistar'],
@@ -3493,9 +3493,11 @@ body::-webkit-scrollbar {
 /* Cabecera de operadora: nombre + logo + Cartel 5G a la izquierda; UNICO / RMR a la derecha */
 .antenna-card-section-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  column-gap: 10px;
+  row-gap: 8px;
   min-width: 0;
 }
 
@@ -3511,23 +3513,25 @@ body::-webkit-scrollbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
 .antenna-card-operator-name {
   margin: 0;
-  font-size: 21px;
+  font-size: 32px;
   font-weight: 800;
   letter-spacing: -0.02em;
-  line-height: 1.15;
+  line-height: 1.1;
   color: var(--antenna-op-color, var(--text-primary));
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 .antenna-card-section[data-operator='otros'] .antenna-card-operator-name {
-  font-size: 17px;
+  font-size: 26px;
   letter-spacing: -0.015em;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Contraste accesible de los nombres de operadora en modo oscuro */
@@ -3552,8 +3556,8 @@ body::-webkit-scrollbar {
 }
 
 .antenna-card-operator-logo {
-  width: 24px;
-  height: 24px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
   display: block;
   color: var(--antenna-op-color, var(--text-primary));
@@ -3597,7 +3601,7 @@ body::-webkit-scrollbar {
   align-items: flex-end;
   gap: 6px;
   flex-shrink: 0;
-  max-width: 48%;
+  max-width: 100%;
 }
 
 .antenna-card-subsidy-badge {
@@ -3673,9 +3677,14 @@ body::-webkit-scrollbar {
 }
 
 .antenna-card-meta-row-coords {
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: center;
-  gap: 6px 8px;
+  gap: 4px 6px;
+}
+
+.antenna-card-meta-row-codes {
+  align-items: center;
+  gap: 4px 6px;
 }
 
 .antenna-card-meta-label {
@@ -3695,12 +3704,12 @@ body::-webkit-scrollbar {
 }
 
 .antenna-card-meta-coords-text {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 3px 6px;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
 }
 
 .antenna-card-meta-row-coords .antenna-card-meta-value {
@@ -3713,15 +3722,15 @@ body::-webkit-scrollbar {
   appearance: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 8px;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  padding: 0;
   border-radius: var(--radius-xs);
   border: 1px solid var(--border-default);
   background: var(--bg-surface-subtle);
   color: var(--text-secondary);
-  font-size: 11.5px;
-  font-weight: 600;
   line-height: 1;
   cursor: pointer;
   flex-shrink: 0;
@@ -3729,6 +3738,11 @@ body::-webkit-scrollbar {
     background-color 0.14s ease,
     border-color 0.14s ease,
     color 0.14s ease;
+}
+
+.antenna-card-copy-btn > svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 .antenna-card-copy-btn:hover {
@@ -3742,6 +3756,11 @@ body::-webkit-scrollbar {
   outline-offset: 1px;
 }
 
+.antenna-card-copy-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .antenna-card-copy-btn.is-copied {
   background: var(--status-ok-bg);
   border-color: var(--status-ok);
@@ -3751,19 +3770,20 @@ body::-webkit-scrollbar {
 .antenna-card-codes-list {
   display: inline-flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 3px;
+  align-items: center;
+  gap: 4px 6px;
   min-width: 0;
 }
 
 .antenna-card-code-entry {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
+  gap: 4px;
 }
 
 .antenna-card-code-sep {
   color: var(--text-muted);
-  margin-right: 3px;
+  margin-right: 1px;
 }
 
 .antenna-card-code-link {
@@ -3797,8 +3817,8 @@ body::-webkit-scrollbar {
   flex-direction: column;
   width: 100%;
   min-width: 0;
-  border-top: 1px solid var(--border-subtle);
-  border-bottom: 1px solid var(--border-subtle);
+  border-top: none;
+  border-bottom: none;
   background: var(--bg-surface);
 }
 
@@ -3807,12 +3827,21 @@ body::-webkit-scrollbar {
   grid-template-columns: minmax(96px, auto) minmax(0, 1fr);
   align-items: center;
   gap: 12px;
-  padding: 10px 6px 9px;
-  border-bottom: 1.5px solid var(--border-default);
+  padding: 9px 12px;
+  margin-bottom: 4px;
+  background: #ffb300;
+  border: 1px solid #e09b00;
+  border-radius: 10px;
   font-size: 15px;
   font-weight: 700;
-  color: var(--text-primary);
+  color: #111827;
   letter-spacing: -0.01em;
+}
+
+[data-theme='dark'] .antenna-card-freq-header {
+  background: #fbbf24;
+  border-color: #f59e0b;
+  color: #0f172a;
 }
 
 .antenna-card-freq-col-date {
@@ -3821,7 +3850,6 @@ body::-webkit-scrollbar {
 
 .antenna-card-freq-col-range {
   text-align: right;
-  padding-right: 22px;
 }
 
 .antenna-card-freq-body {
@@ -3880,34 +3908,30 @@ body::-webkit-scrollbar {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
   min-width: 0;
 }
 
 .antenna-card-freq-value {
+  display: inline-block;
   font-size: 15px;
-  font-weight: 500;
-  color: var(--text-primary);
+  font-weight: 600;
+  color: #41FFBA;
+  background: #0f172a;
+  padding: 3px 9px;
+  border-radius: 7px;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
+  line-height: 1.25;
   text-align: right;
   white-space: nowrap;
 }
 
-.antenna-card-freq-chevron {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-muted);
-  flex-shrink: 0;
-  transition:
-    transform 0.18s ease,
-    color 0.14s ease;
-}
-
-.antenna-card-freq-chevron.is-open {
-  transform: rotate(180deg);
-  color: var(--text-primary);
+[data-theme='dark'] .antenna-card-freq-value {
+  color: #41FFBA;
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  font-weight: 600;
 }
 
 /* Cápsula de año + segmento acoplado "+N" (color de operadora o negro si todas eliminadas) */
@@ -5990,9 +6014,7 @@ body::-webkit-scrollbar {
   }
 
   .antenna-card .antenna-card-topbar {
-    padding: calc(10px + env(safe-area-inset-top, 0px))
-      calc(14px + env(safe-area-inset-right, 0px)) 10px
-      calc(14px + env(safe-area-inset-left, 0px));
+    display: none;
   }
 
   .antenna-card .antenna-card-close-btn {
@@ -6003,24 +6025,27 @@ body::-webkit-scrollbar {
   }
 
   .antenna-card .antenna-card-operator-jump {
-    padding: 8px calc(14px + env(safe-area-inset-right, 0px)) 8px
-      calc(14px + env(safe-area-inset-left, 0px));
+    padding-top: calc(8px + env(safe-area-inset-top, 0px));
+    padding-right: calc(14px + env(safe-area-inset-right, 0px));
+    padding-bottom: 8px;
+    padding-left: calc(14px + env(safe-area-inset-left, 0px));
   }
 
   .antenna-card .antenna-card-scroll {
-    padding: 16px calc(16px + env(safe-area-inset-right, 0px))
-      calc(20px + env(safe-area-inset-bottom, 0px))
-      calc(16px + env(safe-area-inset-left, 0px));
+    padding-top: calc(14px + env(safe-area-inset-top, 0px));
+    padding-right: calc(16px + env(safe-area-inset-right, 0px));
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    padding-left: calc(16px + env(safe-area-inset-left, 0px));
+  }
+
+  .antenna-card .antenna-card-operator-jump + .antenna-card-scroll {
+    padding-top: 12px;
   }
 
   @media (max-width: 380px) {
     .antenna-card .antenna-card-scroll {
       padding-left: calc(12px + env(safe-area-inset-left, 0px));
       padding-right: calc(12px + env(safe-area-inset-right, 0px));
-    }
-
-    .antenna-card-operator-name {
-      font-size: 19px;
     }
 
     .antenna-card-freq-header,
@@ -6457,9 +6482,7 @@ html[data-view-mode='mobile'] .antenna-card {
 }
 
 html[data-view-mode='mobile'] .antenna-card .antenna-card-topbar {
-  padding: calc(10px + env(safe-area-inset-top, 0px))
-    calc(14px + env(safe-area-inset-right, 0px)) 10px
-    calc(14px + env(safe-area-inset-left, 0px));
+  display: none;
 }
 
 html[data-view-mode='mobile'] .antenna-card .antenna-card-close-btn {
@@ -6470,14 +6493,21 @@ html[data-view-mode='mobile'] .antenna-card .antenna-card-close-btn {
 }
 
 html[data-view-mode='mobile'] .antenna-card .antenna-card-operator-jump {
-  padding: 8px calc(14px + env(safe-area-inset-right, 0px)) 8px
-    calc(14px + env(safe-area-inset-left, 0px));
+  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+  padding-right: calc(14px + env(safe-area-inset-right, 0px));
+  padding-bottom: 8px;
+  padding-left: calc(14px + env(safe-area-inset-left, 0px));
 }
 
 html[data-view-mode='mobile'] .antenna-card .antenna-card-scroll {
-  padding: 16px calc(16px + env(safe-area-inset-right, 0px))
-    calc(20px + env(safe-area-inset-bottom, 0px))
-    calc(16px + env(safe-area-inset-left, 0px));
+  padding-top: calc(14px + env(safe-area-inset-top, 0px));
+  padding-right: calc(16px + env(safe-area-inset-right, 0px));
+  padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(16px + env(safe-area-inset-left, 0px));
+}
+
+html[data-view-mode='mobile'] .antenna-card .antenna-card-operator-jump + .antenna-card-scroll {
+  padding-top: 12px;
 }
 
 html[data-view-mode='mobile'] .page-container,
@@ -6667,10 +6697,6 @@ html[data-view-mode='mobile'] .novedades-corner-key-popover {
   html[data-view-mode='mobile'] .antenna-card .antenna-card-scroll {
     padding-left: calc(12px + env(safe-area-inset-left, 0px));
     padding-right: calc(12px + env(safe-area-inset-right, 0px));
-  }
-
-  html[data-view-mode='mobile'] .antenna-card-operator-name {
-    font-size: 19px;
   }
 
   html[data-view-mode='mobile'] .antenna-card-freq-header,
@@ -6946,6 +6972,7 @@ html[data-view-mode='desktop'] .antenna-card {
 }
 
 html[data-view-mode='desktop'] .antenna-card .antenna-card-topbar {
+  display: flex;
   padding: 10px 14px;
 }
 
@@ -6960,16 +6987,17 @@ html[data-view-mode='desktop'] .antenna-card .antenna-card-operator-jump {
   padding: 8px 14px;
 }
 
-html[data-view-mode='desktop'] .antenna-card .antenna-card-scroll {
+html[data-view-mode='desktop'] .antenna-card .antenna-card-scroll,
+html[data-view-mode='desktop'] .antenna-card .antenna-card-operator-jump + .antenna-card-scroll {
   padding: 16px 16px 20px;
 }
 
 html[data-view-mode='desktop'] .antenna-card-operator-name {
-  font-size: 21px;
+  font-size: 32px;
 }
 
 html[data-view-mode='desktop'] .antenna-card-section[data-operator='otros'] .antenna-card-operator-name {
-  font-size: 17px;
+  font-size: 26px;
 }
 
 html[data-view-mode='desktop'] .antenna-card-freq-header,
@@ -7126,7 +7154,6 @@ html[data-view-mode='desktop'] .novedades-page-jump {
 @media (prefers-reduced-motion: reduce) {
   .filter-sidebar,
   .desktop-floating-controls,
-  .antenna-card-freq-chevron,
   .antenna-card-declaration-pill {
     transition: none;
   }
