@@ -15235,8 +15235,8 @@ describe('Menú de secciones — Sin cabecera superior ni separadores, espaciado
     // 3. Pie centrado abajo con la versión exacta solicitada
     const versionMarkup = drawerHtml.slice(versionIdx);
     expect(versionMarkup).toContain('class="sections-version-badge"');
-    expect(versionMarkup).toContain('class="sections-version-dot"');
-    expect(versionMarkup).toContain('Versión 1.1.5');
+    expect(versionMarkup).not.toContain('sections-version-dot');
+    expect(versionMarkup).toContain('class="sections-version-text">Versión 1.1.5</span>');
 
     // 4. Reglas CSS en src/styles/index.css: sin separadores, distancias verticales reducidas, X +50% (51px base/sobremesa y 48px en <=355px) y pie centrado
     const fsSpecifier = 'node:fs';
