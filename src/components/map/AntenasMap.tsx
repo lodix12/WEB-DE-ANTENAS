@@ -26,6 +26,7 @@ import {
   ANTENNA_LONG_PRESS_DURATION_MS,
   ANTENNA_LONG_PRESS_MOVE_TOLERANCE_PX,
   DEFAULT_CLUSTERING_LEVEL,
+  DEFAULT_MICROS_MODE,
   MAX_MEASURE_POINTS,
   getClusteringLevelConfig,
   type AntenasMapProps,
@@ -44,10 +45,10 @@ import {
   type UnicoOperatorKey,
 } from '../../types/unico5g';
 import {
-  BAND_CARD_KEY_PREFIX,
   BAND_CARD_PIXEL_RATIO,
   buildSiteBandCardKey,
   getOrCreateBandCardSprite,
+  isBandCardKey,
 } from '../../utils/bandCard';
 import {
   EMPTY_CODE_HIGHLIGHT_GEOJSON,
@@ -125,11 +126,14 @@ const LAYER_RMR_DECLARED_RING = 'antenas-rmr-declared-ring';
 const LAYER_UNCLUSTERED = 'antenas-unclustered';
 const LAYER_UNCLUSTERED_MULTI = 'antenas-unclustered-multi';
 const LAYER_UNCLUSTERED_CARTEL_5G = 'antenas-unclustered-cartel-5g';
+const LAYER_UNCLUSTERED_MICRO = 'antenas-unclustered-micro';
+const LAYER_UNCLUSTERED_MICRO_MULTI = 'antenas-unclustered-micro-multi';
 const LAYER_UNICO_PROJECTS = 'unico-projects-points';
 const LAYER_RMR_PROJECTS = 'rmr-projects-points';
 const LAYER_SELECTED_HALO = 'antenas-selected-halo';
 const LAYER_SELECTED_RING = 'antenas-selected-ring';
 const LAYER_UNCLUSTERED_BANDS = 'antenas-unclustered-bands';
+const LAYER_UNCLUSTERED_MICRO_BANDS = 'antenas-unclustered-micro-bands';
 const LAYER_CODE_HIGHLIGHT_PULSE = 'antenas-code-highlight-pulse';
 const LAYER_CODE_HIGHLIGHT_PULSE_SECONDARY =
   'antenas-code-highlight-pulse-secondary';
@@ -161,12 +165,14 @@ const UNICO_PIN_POPUP_OFFSET: maplibregl.Offset = {
 
 const NONE_SELECTED_SENTINEL = '__none_selected__';
 const MULTI_SPRITE_CACHE = new Map<string, ImageData>();
+const MICRO_MULTI_SPRITE_CACHE = new Map<string, ImageData>();
 
 interface AntennaFeatureProperties {
   id: string;
   op: OperatorKey;
   isMultiOp: boolean;
   isCartel5g: boolean;
+  isMicro: boolean;
   isUnicoDeclared: boolean;
   isRmrDeclared: boolean;
   iconKey: string;
@@ -416,8 +422,137 @@ function registerCartel5gSprite(map: maplibregl.Map): void {
   }
 }
 
+const MICRO_MULTI_ICON_KEY_PREFIX = 'micro-multi:';
+const MICRO_BORDER_COLOR = '#0F172A';
+/** Radio base en píxeles CSS del relleno circular Micro cuando `icon-size` = 1 (`3.93 + 1.95 = 5.88` px = `0.4×` de `14.7` px) */
+const MICRO_FILL_BASE_CSS_RADIUS = 3.93;
+/** Grosor base en píxeles CSS del borde negro oscuro Micro cuando `icon-size` = 1 (`~33%` visual proporcional a Carteles 5G) */
+const MICRO_BORDER_BASE_CSS_WIDTH = 1.95;
+const MICRO_MULTI_SPRITE_PIXEL_RATIO = 4;
+const MICRO_MULTI_SPRITE_CANVAS_PX = 64;
+const MICRO_MULTI_SPRITE_FILL_RADIUS_PX =
+  MICRO_FILL_BASE_CSS_RADIUS * MICRO_MULTI_SPRITE_PIXEL_RATIO;
+const MICRO_MULTI_SPRITE_BORDER_WIDTH_PX =
+  MICRO_BORDER_BASE_CSS_WIDTH * MICRO_MULTI_SPRITE_PIXEL_RATIO;
+const MICRO_MULTI_SPRITE_SEPARATOR_WIDTH_PX = 3.2;
+
+function parseMicroMultiOperatorsFromIconKey(iconKey: string): OperatorKey[] {
+  if (!iconKey.startsWith(MICRO_MULTI_ICON_KEY_PREFIX)) {
+    return [];
+  }
+  const parts = iconKey.slice(MICRO_MULTI_ICON_KEY_PREFIX.length).split('|');
+  const operators: OperatorKey[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const item = parts[i];
+    if (isValidOperatorKey(item) && !operators.includes(item)) {
+      operators.push(item);
+    }
+  }
+  return operators;
+}
+
+/**
+ * Genera en Canvas 2D (`64×64` px, `pixelRatio: 4` -> `16×16` px CSS) un icono circular
+ * multicolor para antenas Micro (`0.4×` de una antena normal, radio exterior `5.88` px CSS =
+ * `3.93` px de relleno + `1.95` px de borde negro oscuro `#0F172A`), repartiendo en sectores
+ * iguales los colores de las operadoras integradas con separadores radiales `#0F172A` (`0.8` px CSS).
+ */
+function createMicroMultiOperatorSprite(operators: OperatorKey[]): ImageData {
+  const size = MICRO_MULTI_SPRITE_CANVAS_PX;
+  const cx = size / 2;
+  const cy = size / 2;
+  const radius = MICRO_MULTI_SPRITE_FILL_RADIUS_PX;
+  const borderColor = MICRO_BORDER_COLOR;
+  const borderWidth = MICRO_MULTI_SPRITE_BORDER_WIDTH_PX;
+  const separatorWidth = MICRO_MULTI_SPRITE_SEPARATOR_WIDTH_PX;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return new ImageData(size, size);
+  }
+
+  const ops: OperatorKey[] = operators.length > 0 ? operators : ['otros'];
+  const firstColor = OPERATOR_META[ops[0]]?.color ?? OPERATOR_META.otros.color;
+
+  // Círculo base completo con el primer operador para un antialiasing exterior uniforme
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = firstColor;
+  ctx.fill();
+
+  if (ops.length >= 2) {
+    const sliceAngle = (Math.PI * 2) / ops.length;
+    const startBase = -Math.PI / 2;
+
+    for (let i = 0; i < ops.length; i++) {
+      const startAngle = startBase + i * sliceAngle;
+      const endAngle =
+        startAngle + sliceAngle + (i < ops.length - 1 ? 0.014 : 0);
+      const meta = OPERATOR_META[ops[i]] ?? OPERATOR_META.otros;
+
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, radius, startAngle, endAngle);
+      ctx.closePath();
+      ctx.fillStyle = meta.color;
+      ctx.fill();
+    }
+
+    // Separadores radiales en negro oscuro entre las operadoras de la Micro
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = separatorWidth;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < ops.length; i++) {
+      const angle = startBase + i * sliceAngle;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius);
+      ctx.stroke();
+    }
+  }
+
+  // Bordeado grueso exterior en negro oscuro (encaja con el `circle-stroke-width` de Micro individual)
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + borderWidth / 2, 0, Math.PI * 2);
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = borderWidth;
+  ctx.stroke();
+
+  return ctx.getImageData(0, 0, size, size);
+}
+
+function registerMicroMultiOperatorSprite(
+  map: maplibregl.Map,
+  iconKey: string,
+): void {
+  if (
+    !iconKey.startsWith(MICRO_MULTI_ICON_KEY_PREFIX) ||
+    map.hasImage(iconKey)
+  ) {
+    return;
+  }
+  const operators = parseMicroMultiOperatorsFromIconKey(iconKey);
+  if (operators.length === 0) {
+    return;
+  }
+  const cacheKey = `micro-dark-border:${iconKey}`;
+  let imageData = MICRO_MULTI_SPRITE_CACHE.get(cacheKey);
+  if (!imageData) {
+    imageData = createMicroMultiOperatorSprite(operators);
+    MICRO_MULTI_SPRITE_CACHE.set(cacheKey, imageData);
+  }
+  if (!map.hasImage(iconKey)) {
+    map.addImage(iconKey, imageData, {
+      pixelRatio: MICRO_MULTI_SPRITE_PIXEL_RATIO,
+    });
+  }
+}
+
 function registerBandCardSprite(map: maplibregl.Map, key: string): void {
-  if (!key.startsWith(BAND_CARD_KEY_PREFIX) || map.hasImage(key)) {
+  if (!isBandCardKey(key) || map.hasImage(key)) {
     return;
   }
   const imageData = getOrCreateBandCardSprite(key);
@@ -878,6 +1013,40 @@ function buildUnclusteredCircleStrokeWidthExpr(
   return expr as maplibregl.ExpressionSpecification;
 }
 
+function buildUnclusteredMicroCircleRadiusExpr(
+  disableClustering: boolean,
+): maplibregl.ExpressionSpecification {
+  const stops = disableClustering
+    ? UNCLUSTERED_MULTI_ICON_STOPS
+    : CLUSTERED_MULTI_ICON_STOPS;
+  const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
+  for (let i = 0; i < stops.length; i++) {
+    const [zoom, iconScale] = stops[i];
+    expr.push(
+      zoom,
+      Number((MICRO_FILL_BASE_CSS_RADIUS * iconScale).toFixed(4)),
+    );
+  }
+  return expr as maplibregl.ExpressionSpecification;
+}
+
+function buildUnclusteredMicroCircleStrokeWidthExpr(
+  disableClustering: boolean,
+): maplibregl.ExpressionSpecification {
+  const stops = disableClustering
+    ? UNCLUSTERED_MULTI_ICON_STOPS
+    : CLUSTERED_MULTI_ICON_STOPS;
+  const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
+  for (let i = 0; i < stops.length; i++) {
+    const [zoom, iconScale] = stops[i];
+    expr.push(
+      zoom,
+      Number((MICRO_BORDER_BASE_CSS_WIDTH * iconScale).toFixed(4)),
+    );
+  }
+  return expr as maplibregl.ExpressionSpecification;
+}
+
 function buildUnclusteredMultiIconSizeExpr(
   disableClustering: boolean,
 ): maplibregl.ExpressionSpecification {
@@ -1112,6 +1281,25 @@ function syncClusteringVisualLayers(
       buildUnclusteredMultiIconSizeExpr(disableClustering),
     );
   }
+  if (map.getLayer(LAYER_UNCLUSTERED_MICRO)) {
+    map.setPaintProperty(
+      LAYER_UNCLUSTERED_MICRO,
+      'circle-radius',
+      buildUnclusteredMicroCircleRadiusExpr(disableClustering),
+    );
+    map.setPaintProperty(
+      LAYER_UNCLUSTERED_MICRO,
+      'circle-stroke-width',
+      buildUnclusteredMicroCircleStrokeWidthExpr(disableClustering),
+    );
+  }
+  if (map.getLayer(LAYER_UNCLUSTERED_MICRO_MULTI)) {
+    map.setLayoutProperty(
+      LAYER_UNCLUSTERED_MICRO_MULTI,
+      'icon-size',
+      buildUnclusteredMultiIconSizeExpr(disableClustering),
+    );
+  }
 }
 
 const EMPTY_MEASURE_POINTS: MeasurePoint[] = [];
@@ -1163,6 +1351,8 @@ export function AntenasMap(props: AntenasMapProps) {
     onClusteringLevelChange,
     carteles5gMode,
     onCarteles5gModeChange,
+    microsMode = DEFAULT_MICROS_MODE,
+    onMicrosModeChange,
     unicoDeclaredById,
     highlightUnicoDeclared,
     onToggleHighlightUnicoDeclared,
@@ -1573,6 +1763,7 @@ export function AntenasMap(props: AntenasMapProps) {
           op: primary.op,
           isMultiOp: site.isMultiOperator,
           isCartel5g: site.isCartel5g,
+          isMicro: site.isMicro,
           isUnicoDeclared,
           isRmrDeclared,
           iconKey: site.iconKey,
@@ -1689,7 +1880,12 @@ export function AntenasMap(props: AntenasMapProps) {
     registerCartel5gSprite(map);
     const activeIconKeys = multiIconKeysRef.current;
     for (let i = 0; i < activeIconKeys.length; i++) {
-      registerMultiOperatorSprite(map, activeIconKeys[i]);
+      const iconKey = activeIconKeys[i];
+      if (iconKey.startsWith(MICRO_MULTI_ICON_KEY_PREFIX)) {
+        registerMicroMultiOperatorSprite(map, iconKey);
+      } else {
+        registerMultiOperatorSprite(map, iconKey);
+      }
     }
     const source = map.getSource(ANTENAS_SOURCE_ID) as
       | maplibregl.GeoJSONSource
@@ -1808,11 +2004,19 @@ export function AntenasMap(props: AntenasMapProps) {
     if (!map) {
       return;
     }
+    const bandsVisibility = effectiveShowBandsOnMap ? 'visible' : 'none';
     if (map.getLayer(LAYER_UNCLUSTERED_BANDS)) {
       map.setLayoutProperty(
         LAYER_UNCLUSTERED_BANDS,
         'visibility',
-        effectiveShowBandsOnMap ? 'visible' : 'none',
+        bandsVisibility,
+      );
+    }
+    if (map.getLayer(LAYER_UNCLUSTERED_MICRO_BANDS)) {
+      map.setLayoutProperty(
+        LAYER_UNCLUSTERED_MICRO_BANDS,
+        'visibility',
+        bandsVisibility,
       );
     }
   }, [effectiveShowBandsOnMap]);
@@ -1985,11 +2189,16 @@ export function AntenasMap(props: AntenasMapProps) {
     const highlightRmrActive = highlightRmrDeclaredRef.current;
     const showRmrProjectsActive = showRmrProjectsRef.current;
 
-    // Registrar el sprite cuadrado marrón de Carteles 5G y los sprites multicolor activos en el atlas WebGL
+    // Registrar el sprite cuadrado marrón de Carteles 5G y los sprites multicolor (Macro y Micro) activos en el atlas WebGL
     registerCartel5gSprite(map);
     const activeIconKeys = multiIconKeysRef.current;
     for (let i = 0; i < activeIconKeys.length; i++) {
-      registerMultiOperatorSprite(map, activeIconKeys[i]);
+      const iconKey = activeIconKeys[i];
+      if (iconKey.startsWith(MICRO_MULTI_ICON_KEY_PREFIX)) {
+        registerMicroMultiOperatorSprite(map, iconKey);
+      } else {
+        registerMultiOperatorSprite(map, iconKey);
+      }
     }
     if (showUnicoProjectsActive) {
       registerAllUnicoProjectSprites(map);
@@ -2128,6 +2337,7 @@ export function AntenasMap(props: AntenasMapProps) {
           ['!', ['has', 'point_count']],
           ['==', ['get', 'isMultiOp'], false],
           ['!=', ['get', 'isCartel5g'], true],
+          ['!=', ['get', 'isMicro'], true],
         ],
         paint: {
           'circle-color': [
@@ -2164,6 +2374,7 @@ export function AntenasMap(props: AntenasMapProps) {
           'all',
           ['!', ['has', 'point_count']],
           ['==', ['get', 'isMultiOp'], true],
+          ['!=', ['get', 'isMicro'], true],
         ],
         layout: {
           'icon-image': ['get', 'iconKey'],
@@ -2191,6 +2402,70 @@ export function AntenasMap(props: AntenasMapProps) {
         ],
         layout: {
           'icon-image': CARTEL_5G_ICON_KEY,
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'icon-size': buildUnclusteredMultiIconSizeExpr(
+            disableClusteringActive,
+          ),
+        },
+      });
+    }
+
+    // Antenas "Micro" de 1 operadora: círculo 0.4× respecto a una antena normal
+    // (3.93 px relleno + 1.95 px borde negro oscuro #0F172A), dibujado sobre macros y Carteles 5G
+    // para mantenerse visible y clicable incluso si co-localiza.
+    if (!map.getLayer(LAYER_UNCLUSTERED_MICRO)) {
+      map.addLayer({
+        id: LAYER_UNCLUSTERED_MICRO,
+        type: 'circle',
+        source: ANTENAS_SOURCE_ID,
+        filter: [
+          'all',
+          ['!', ['has', 'point_count']],
+          ['==', ['get', 'isMicro'], true],
+          ['==', ['get', 'isMultiOp'], false],
+        ],
+        paint: {
+          'circle-color': [
+            'match',
+            ['get', 'op'],
+            'movistar',
+            OPERATOR_META.movistar.color,
+            'orange',
+            OPERATOR_META.orange.color,
+            'vodafone',
+            OPERATOR_META.vodafone.color,
+            'digi',
+            OPERATOR_META.digi.color,
+            OPERATOR_META.otros.color,
+          ],
+          'circle-radius': buildUnclusteredMicroCircleRadiusExpr(
+            disableClusteringActive,
+          ),
+          'circle-pitch-scale': 'viewport',
+          'circle-stroke-width': buildUnclusteredMicroCircleStrokeWidthExpr(
+            disableClusteringActive,
+          ),
+          'circle-stroke-color': MICRO_BORDER_COLOR,
+        },
+      });
+    }
+
+    // Antenas "Micro" multioperador (< 18 m entre distintas operadoras Micro): sprite 64×64 px @ 4×
+    // con sectores iguales, separadores radiales y borde exterior grueso en negro oscuro #0F172A.
+    if (!map.getLayer(LAYER_UNCLUSTERED_MICRO_MULTI)) {
+      map.addLayer({
+        id: LAYER_UNCLUSTERED_MICRO_MULTI,
+        type: 'symbol',
+        source: ANTENAS_SOURCE_ID,
+        filter: [
+          'all',
+          ['!', ['has', 'point_count']],
+          ['==', ['get', 'isMicro'], true],
+          ['==', ['get', 'isMultiOp'], true],
+        ],
+        layout: {
+          'icon-image': ['get', 'iconKey'],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
           'icon-size': buildUnclusteredMultiIconSizeExpr(
@@ -2379,6 +2654,7 @@ export function AntenasMap(props: AntenasMapProps) {
         filter: [
           'all',
           ['!', ['has', 'point_count']],
+          ['!=', ['get', 'isMicro'], true],
           ['!=', ['get', 'bandCardKey'], ''],
         ],
         layout: {
@@ -2408,6 +2684,51 @@ export function AntenasMap(props: AntenasMapProps) {
             0.9,
             15,
             1,
+          ],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+        },
+      });
+    }
+
+    if (!map.getLayer(LAYER_UNCLUSTERED_MICRO_BANDS)) {
+      map.addLayer({
+        id: LAYER_UNCLUSTERED_MICRO_BANDS,
+        type: 'symbol',
+        source: ANTENAS_SOURCE_ID,
+        filter: [
+          'all',
+          ['!', ['has', 'point_count']],
+          ['==', ['get', 'isMicro'], true],
+          ['!=', ['get', 'bandCardKey'], ''],
+        ],
+        layout: {
+          visibility: showBandsOnMapRef.current ? 'visible' : 'none',
+          'icon-image': ['get', 'bandCardKey'],
+          'icon-anchor': 'top',
+          'icon-offset': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            5,
+            ['literal', [0, 5.5]],
+            11,
+            ['literal', [0, 8.5]],
+            14,
+            ['literal', [0, 11]],
+            17,
+            ['literal', [0, 14]],
+          ],
+          'icon-size': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            6,
+            0.39,
+            12,
+            0.45,
+            15,
+            0.5,
           ],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
@@ -2708,9 +3029,11 @@ export function AntenasMap(props: AntenasMapProps) {
     const resolveMissingStyleImage = (id: string) => {
       if (id === CARTEL_5G_ICON_KEY) {
         registerCartel5gSprite(map);
+      } else if (id.startsWith('micro-multi:')) {
+        registerMicroMultiOperatorSprite(map, id);
       } else if (id.startsWith('multi:')) {
         registerMultiOperatorSprite(map, id);
-      } else if (id.startsWith(BAND_CARD_KEY_PREFIX)) {
+      } else if (isBandCardKey(id)) {
         registerBandCardSprite(map, id);
       } else if (id.startsWith(UNICO_COORD_ICON_PREFIX)) {
         registerUnicoProjectSprite(map, id);
@@ -2727,11 +3050,19 @@ export function AntenasMap(props: AntenasMapProps) {
       map.setMinZoom(0);
       applyPitchLock(map, lock3dPitchRef.current);
       ensureCustomSourcesAndLayers(map);
+      const bandsVisibility = showBandsOnMapRef.current ? 'visible' : 'none';
       if (map.getLayer(LAYER_UNCLUSTERED_BANDS)) {
         map.setLayoutProperty(
           LAYER_UNCLUSTERED_BANDS,
           'visibility',
-          showBandsOnMapRef.current ? 'visible' : 'none',
+          bandsVisibility,
+        );
+      }
+      if (map.getLayer(LAYER_UNCLUSTERED_MICRO_BANDS)) {
+        map.setLayoutProperty(
+          LAYER_UNCLUSTERED_MICRO_BANDS,
+          'visibility',
+          bandsVisibility,
         );
       }
       const unicoVisibility = highlightUnicoDeclaredRef.current
@@ -2862,9 +3193,21 @@ export function AntenasMap(props: AntenasMapProps) {
       const layers: string[] = [];
       if (
         showBandsOnMapRef.current &&
+        map.getLayer(LAYER_UNCLUSTERED_MICRO_BANDS)
+      ) {
+        layers.push(LAYER_UNCLUSTERED_MICRO_BANDS);
+      }
+      if (
+        showBandsOnMapRef.current &&
         map.getLayer(LAYER_UNCLUSTERED_BANDS)
       ) {
         layers.push(LAYER_UNCLUSTERED_BANDS);
+      }
+      if (map.getLayer(LAYER_UNCLUSTERED_MICRO_MULTI)) {
+        layers.push(LAYER_UNCLUSTERED_MICRO_MULTI);
+      }
+      if (map.getLayer(LAYER_UNCLUSTERED_MICRO)) {
+        layers.push(LAYER_UNCLUSTERED_MICRO);
       }
       if (map.getLayer(LAYER_UNCLUSTERED_CARTEL_5G)) {
         layers.push(LAYER_UNCLUSTERED_CARTEL_5G);
@@ -3970,7 +4313,12 @@ export function AntenasMap(props: AntenasMapProps) {
     if (styleLoadedRef.current) {
       registerCartel5gSprite(map);
       for (let i = 0; i < multiIconKeys.length; i++) {
-        registerMultiOperatorSprite(map, multiIconKeys[i]);
+        const iconKey = multiIconKeys[i];
+        if (iconKey.startsWith(MICRO_MULTI_ICON_KEY_PREFIX)) {
+          registerMicroMultiOperatorSprite(map, iconKey);
+        } else {
+          registerMultiOperatorSprite(map, iconKey);
+        }
       }
     }
     const source = map.getSource(ANTENAS_SOURCE_ID) as
@@ -4350,6 +4698,8 @@ export function AntenasMap(props: AntenasMapProps) {
         onClusteringLevelChange={handleClusteringLevelChange}
         carteles5gMode={carteles5gMode}
         onCarteles5gModeChange={onCarteles5gModeChange}
+        microsMode={microsMode}
+        onMicrosModeChange={onMicrosModeChange}
         highlightUnicoDeclared={effectiveHighlightUnicoDeclared}
         onToggleHighlightUnicoDeclared={handleToggleHighlightUnicoDeclared}
         showUnicoProjects={effectiveShowUnicoProjects}

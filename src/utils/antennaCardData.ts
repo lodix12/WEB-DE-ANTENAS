@@ -16,7 +16,11 @@ import {
   type ColocatedSiteIndex,
   type MapSiteEntry,
 } from './geo';
-import { compareFrequencyRanges, isCartel5gAntenna } from './rfBands';
+import {
+  compareFrequencyRanges,
+  isCartel5gAntenna,
+  isMicroAntenna,
+} from './rfBands';
 
 export const SHARED_SITE_OPERATOR_ORDER: readonly OperatorKey[] = [
   'movistar',
@@ -76,6 +80,7 @@ export interface OperatorSectionViewModel {
   /** Slightly darker/muted shade for the attached "+N" segment */
   brandColorMuted: string;
   isCartel5g: boolean;
+  isMicro: boolean;
   /** "CALLE · MUNICIPIO (PROVINCIA)" with graceful empty-dir fallback */
   formattedAddress: string;
   /** Exact WGS84 coordinates formatted to 6 decimals: "40.416775, -3.703790" */
@@ -1355,13 +1360,17 @@ function buildOperatorSectionViewModel(
       ? `${member.lat.toFixed(6)}, ${member.lon.toFixed(6)}`
       : EMPTY_PLACEHOLDER;
 
+  const isCartel5g = isCartel5gAntenna(member);
+  const isMicro = !isCartel5g && isMicroAntenna(member);
+
   return {
     antenna: member,
     operatorKey,
     displayName,
     brandColor: style.brandColor,
     brandColorMuted: style.brandColorMuted,
-    isCartel5g: isCartel5gAntenna(member),
+    isCartel5g,
+    isMicro,
     formattedAddress: formatStationAddress(member),
     formattedCoords,
     antennaCodes,

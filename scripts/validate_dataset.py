@@ -135,6 +135,25 @@ def _format_mhz(val: float) -> str:
     return f"{round(val, 4):.4f}".rstrip("0").rstrip(".")
 
 
+def _scale_freq_range_mhz(
+    raw_text: str | None, lo: float, hi: float
+) -> tuple[float, float]:
+    """Escala `(lo, hi)` de GHz a MHz cuando `raw_text` declara unidad `GHz` y `hi < 1000`."""
+    if raw_text and "ghz" in raw_text.lower() and hi < 1000.0:
+        return lo * 1000.0, hi * 1000.0
+    return lo, hi
+
+
+def _format_freq_range_canonical(
+    raw_text: str | None, lo: float, hi: float
+) -> str:
+    """Formatea un rango `(lo, hi)` preservando el sufijo `' GHz'` si `raw_text` declara `GHz` y `hi < 1000`."""
+    base = f"{_format_mhz(lo)} - {_format_mhz(hi)}"
+    if raw_text and "ghz" in raw_text.lower() and hi < 1000.0:
+        return f"{base} GHz"
+    return base
+
+
 def classify_frequency_band(min_mhz: float, max_mhz: float) -> str:
     """Paridad exacta con `scripts/fetch_antenas.py:classify_frequency_band`."""
     lo = min(float(min_mhz), float(max_mhz))
@@ -152,13 +171,27 @@ def classify_frequency_band(min_mhz: float, max_mhz: float) -> str:
         return "1500 MHz"
     if 1700.0 <= mid <= 1890.0:
         return "1800 MHz"
-    if 1895.0 <= mid <= 2200.0:
+    if 1900.0 <= lo < 1920.0 and hi <= 1920.0:
+        return "1900 MHz"
+    if lo >= 1920.0 and mid <= 2200.0:
         return "2100 MHz"
     if 2490.0 <= mid <= 2700.0:
         return "2600 MHz"
     if 3300.0 <= mid <= 3900.0:
         return "3500 MHz"
-    return f"{round(mid)} MHz"
+    rounded_mid = round(mid)
+    if 1900 <= rounded_mid <= 2170:
+        if lo < hi:
+            lo_label = round(lo)
+            hi_label = round(hi)
+            if (lo_label >= 1920 and hi_label <= 2170) or (
+                1900 <= lo_label and hi_label <= 1920
+            ):
+                lo_label = math.floor(lo)
+                hi_label = math.ceil(hi)
+            return f"{lo_label}-{hi_label} MHz"
+        return f"{math.floor(lo)} MHz"
+    return f"{rounded_mid} MHz"
 
 
 def _normalize_band_label(label: str) -> str:
@@ -377,12 +410,13 @@ def validate_dataset_dir(
         if not (math.isfinite(lo) and math.isfinite(hi)) or lo <= 0.0 or hi <= 0.0 or lo > hi:
             freq_cache[freq_str] = None
             return None
-        band = classify_frequency_band(lo, hi)
+        band_lo, band_hi = _scale_freq_range_mhz(freq_str, lo, hi)
+        band = classify_frequency_band(band_lo, band_hi)
         if not band or not band.strip():
             freq_cache[freq_str] = None
             return None
         norm_band = _normalize_band_label(band)
-        formatted = f"{_format_mhz(lo)} - {_format_mhz(hi)}"
+        formatted = _format_freq_range_canonical(freq_str, lo, hi)
         res = (lo, hi, formatted, norm_band, _band_sort_key(norm_band))
         freq_cache[freq_str] = res
         return res
@@ -585,17 +619,18 @@ def validate_dataset_dir(
                         parsed_map: dict[
                             str, tuple[float, float, str, tuple[float, str]]
                         ] = {}
+                        band_map: dict[str, tuple[float, str]] = {}
                         for f_str in raw_freqs_list:
                             pf = freq_cache[f_str]
                             assert pf is not None
                             if pf[2] not in parsed_map:
                                 parsed_map[pf[2]] = (pf[0], pf[1], pf[3], pf[4])
+                            band_map[pf[3]] = pf[4]
                         sorted_f = sorted(
                             parsed_map.items(),
                             key=lambda kv: (kv[1][0], kv[1][1], kv[0]),
                         )
                         exp_freqs = [kv[0] for kv in sorted_f]
-                        band_map = {kv[1][2]: kv[1][3] for kv in sorted_f}
                         exp_bandas = [
                             b
                             for b, _ in sorted(band_map.items(), key=lambda kv: kv[1])

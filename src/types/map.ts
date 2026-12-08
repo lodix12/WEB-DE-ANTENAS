@@ -149,6 +149,46 @@ export function getCarteles5gModeConfig(
   );
 }
 
+export type MicrosMode = 'hide' | 'show' | 'exclusive';
+
+export interface MicrosModeOption {
+  id: MicrosMode;
+  label: string;
+  description: string;
+}
+
+export const DEFAULT_MICROS_MODE: MicrosMode = 'show';
+
+export const MICROS_MODE_OPTIONS: readonly MicrosModeOption[] = [
+  {
+    id: 'hide',
+    label: 'Ocultar',
+    description:
+      'Ocultar antenas Micro en el mapa y descontarlas de los contadores',
+  },
+  {
+    id: 'show',
+    label: 'Mostrar',
+    description: 'Mostrar antenas Micro junto al resto de antenas en el mapa',
+  },
+  {
+    id: 'exclusive',
+    label: 'Exclusivo',
+    description:
+      'Mostrar únicamente las antenas Micro en el mapa y en los contadores',
+  },
+];
+
+export function getMicrosModeConfig(mode: MicrosMode): MicrosModeOption {
+  return (
+    MICROS_MODE_OPTIONS.find((option) => option.id === mode) ??
+    MICROS_MODE_OPTIONS.find(
+      (option) => option.id === DEFAULT_MICROS_MODE,
+    ) ??
+    MICROS_MODE_OPTIONS[1]
+  );
+}
+
 export interface MeasurePoint {
   lat: number;
   lon: number;
@@ -202,6 +242,10 @@ export interface AntenasMapProps {
   carteles5gMode?: Carteles5gMode;
   /** Cambiar el modo de Carteles 5G en el mapa */
   onCarteles5gModeChange?: (mode: Carteles5gMode) => void;
+  /** Modo de visualización/filtrado de Micros ('hide' | 'show' | 'exclusive', por defecto 'show') */
+  microsMode?: MicrosMode;
+  /** Cambiar el modo de Micros en el mapa */
+  onMicrosModeChange?: (mode: MicrosMode) => void;
   /** Mapa O(1) de antenas reales seleccionadas como declaración del programa UNICO 5G */
   unicoDeclaredById?: ReadonlyMap<string, UnicoDeclaredRealAntennaMatch>;
   /** Si el resaltado visual en mapa de antenas seleccionadas como declaración UNICO 5G está activo (por defecto true) */

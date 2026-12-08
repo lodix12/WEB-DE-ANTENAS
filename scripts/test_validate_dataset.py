@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from scripts import fetch_antenas as fa
 from scripts import validate_dataset as vd
 
 
@@ -621,6 +622,371 @@ class TestValidateDataset(unittest.TestCase):
         self.assertGreaterEqual(res["metrics"]["totalAntenas"], 50000)
         if (data_dir / "redes-muy-rurales-5g.json").exists():
             self.assertIn("redes-muy-rurales-5g.json", res["metrics"]["filesChecked"])
+
+    def test_classify_frequency_band_1900_1920_and_straddling_parity(self) -> None:
+        from scripts import build_unico_5g as bu
+        from scripts import fetch_antenas as fa
+
+        cases = [
+            (758.0, 768.0, "700 MHz"),
+            (832.0, 842.0, "800 MHz"),
+            (935.10, 949.90, "900 MHz"),
+            (1452.0, 1492.0, "1500 MHz"),
+            (1805.10, 1825.10, "1800 MHz"),
+            (1899.5, 1899.5, "1899 MHz"),
+            (1899.6, 1899.6, "1899 MHz"),
+            (1899.9, 1899.9, "1899 MHz"),
+            (1900.0, 1900.0, "1900 MHz"),
+            (1900.0, 1905.0, "1900 MHz"),
+            (1910.0, 1915.0, "1900 MHz"),
+            (1915.0, 1920.0, "1900 MHz"),
+            (1919.6, 1920.0, "1900 MHz"),
+            (1919.9, 1919.9, "1900 MHz"),
+            (1900.0, 1920.0, "1900 MHz"),
+            (1920.0, 1920.0, "2100 MHz"),
+            (1920.0, 1935.0, "2100 MHz"),
+            (1920.0, 1980.0, "2100 MHz"),
+            (2110.0, 2170.0, "2100 MHz"),
+            (1915.0, 1925.0, "1915-1925 MHz"),
+            (1895.0, 1905.0, "1895-1905 MHz"),
+            (1899.6, 1900.2, "1899-1901 MHz"),
+            (1919.6, 1920.4, "1919-1921 MHz"),
+            (2620.0, 2640.0, "2600 MHz"),
+            (3460.0, 3600.0, "3500 MHz"),
+            (25.70, 26.70, "26 GHz"),
+        ]
+        for lo, hi, expected in cases:
+            with self.subTest(lo=lo, hi=hi):
+                got_vd = vd.classify_frequency_band(lo, hi)
+                got_fa = fa.classify_frequency_band(lo, hi)
+                self.assertEqual(got_vd, expected)
+                self.assertEqual(got_vd, got_fa)
+
+        # Verificar round-trip sin fugas de puntos degenerados lo == hi hacia etiquetas comerciales
+        for point_mhz, expected_label, expected_bits in (
+            (1899.5, "1899 MHz", bu.BIT_HAS_UNKNOWN_BAND),
+            (1899.6, "1899 MHz", bu.BIT_HAS_UNKNOWN_BAND),
+            (1899.9, "1899 MHz", bu.BIT_HAS_UNKNOWN_BAND),
+            (1900.0, "1900 MHz", bu.BIT_HAS_UNRECOGNIZED_1900),
+            (1919.9, "1900 MHz", bu.BIT_HAS_UNRECOGNIZED_1900),
+            (1920.0, "2100 MHz", bu.BIT_B1),
+        ):
+            with self.subTest(round_trip_point=point_mhz):
+                label = vd.classify_frequency_band(point_mhz, point_mhz)
+                self.assertEqual(label, expected_label)
+                self.assertEqual(
+                    bu.classify_commercial_band_label_bits(label, False, False),
+                    expected_bits,
+                )
+                self.assertEqual(
+                    fa._classify_rf_commercial_band_label_bits(label, False, False),
+                    expected_bits,
+                )
+
+        # Un registro v1 con 1910-1915 MHz valida con bandas=["1900 MHz"] y falla con bandas=["2100 MHz"]
+        rec_1900_ok = {
+            "id": "ORANGE ESPAGNE, S.A.U. - TDD1900",
+            "gid": "TDD1900",
+            "op": "orange",
+            "opRaw": "ORANGE ESPAGNE, S.A.U.",
+            "lat": 40.4200,
+            "lon": -3.7000,
+            "dir": "CL TEST 1900",
+            "mun": "MADRID",
+            "prov": "MADRID",
+            "concesiones": [{"ref": "R-1900", "freq": "1910.00 - 1915.00"}],
+            "bandas": ["1900 MHz"],
+            "frecuencias": ["1910.00 - 1915.00"],
+            "bandsScannedAt": "2026-12-01T23:24:46Z",
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            bundle = _build_valid_dataset_bundle(
+                schema_version=None, extra_records=[rec_1900_ok]
+            )
+            _write_bundle(root, bundle)
+            res_ok = vd.validate_dataset_dir(
+                root, expect_schema_version="1", min_antenas=50
+            )
+            self.assertTrue(res_ok["ok"], msg=res_ok["errors"])
+
+            # Si se etiqueta erróneamente como "2100 MHz", debe fallar validación v1
+            bundle_bad = copy.deepcopy(bundle)
+            for rec in bundle_bad["antenas.json"]["antenas"]:
+                if rec["gid"] == "TDD1900":
+                    rec["bandas"] = ["2100 MHz"]
+            _write_bundle(root, bundle_bad)
+            res_bad = vd.validate_dataset_dir(
+                root, expect_schema_version="1", min_antenas=50
+            )
+            self.assertFalse(res_bad["ok"])
+
+    def test_group4_v1_ghz_frequency_scaling_and_mismatch_rejection(self) -> None:
+        ghz_cases = [
+            (
+                "GHZ1900",
+                "1.905 - 1.915 GHz",
+                "1900 MHz",
+                "1.905 - 1.915 GHz",
+                "2 MHz",
+                "1.905 - 1.915",
+            ),
+            (
+                "GHZ1900LOW",
+                "1.905 - 1.915 ghz",
+                "1900 MHz",
+                "1.905 - 1.915 GHz",
+                "2 MHz",
+                "1.905 - 1.915",
+            ),
+            (
+                "GHZ2100",
+                "1.92 - 1.98 GHz",
+                "2100 MHz",
+                "1.92 - 1.98 GHz",
+                "1900 MHz",
+                "1.92 - 1.98",
+            ),
+            (
+                "GHZ26",
+                "25.70 - 26.70 GHz",
+                "26 GHz",
+                "25.70 - 26.70 GHz",
+                "3500 MHz",
+                "25.70 - 26.70",
+            ),
+            (
+                "GHZ26UNITLESS",
+                "25.70 - 26.70",
+                "26 GHz",
+                "25.70 - 26.70",
+                "3500 MHz",
+                "25.70 - 26.70 GHz",
+            ),
+            (
+                "GHZSTRADDLE",
+                "1.915 - 1.925 GHz",
+                "1915-1925 MHz",
+                "1.915 - 1.925 GHz",
+                "2100 MHz",
+                "1.915 - 1.925",
+            ),
+        ]
+        for gid, raw_freq, expected_band, expected_fmt, bad_band, bad_fmt in ghz_cases:
+            with self.subTest(gid=gid, raw_freq=raw_freq), tempfile.TemporaryDirectory() as tmpdir:
+                root = Path(tmpdir)
+                rec = {
+                    "id": f"ORANGE ESPAGNE, S.A.U. - {gid}",
+                    "gid": gid,
+                    "op": "orange",
+                    "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                    "lat": 40.4200,
+                    "lon": -3.7000,
+                    "dir": f"CL TEST {gid}",
+                    "mun": "MADRID",
+                    "prov": "MADRID",
+                    "concesiones": [{"ref": f"R-{gid}", "freq": raw_freq}],
+                    "bandas": [expected_band],
+                    "frecuencias": [expected_fmt],
+                    "bandsScannedAt": "2026-12-01T23:24:46Z",
+                }
+                bundle_ok = _build_valid_dataset_bundle(
+                    schema_version=None, extra_records=[rec]
+                )
+                _write_bundle(root, bundle_ok)
+                res_ok = vd.validate_dataset_dir(
+                    root, expect_schema_version="1", min_antenas=50
+                )
+                self.assertTrue(res_ok["ok"], msg=res_ok["errors"])
+
+                bundle_bad_band = copy.deepcopy(bundle_ok)
+                for item in bundle_bad_band["antenas.json"]["antenas"]:
+                    if item["gid"] == gid:
+                        item["bandas"] = [bad_band]
+                _write_bundle(root, bundle_bad_band)
+                res_bad_band = vd.validate_dataset_dir(
+                    root, expect_schema_version="1", min_antenas=50
+                )
+                self.assertFalse(
+                    res_bad_band["ok"], msg=f"Debió rechazar banda {bad_band!r}"
+                )
+                self.assertTrue(
+                    any(
+                        "discrepancias entre bandas/frecuencias y concesiones" in e
+                        for e in res_bad_band["errors"]
+                    ),
+                    msg=res_bad_band["errors"],
+                )
+
+                bundle_bad_fmt = copy.deepcopy(bundle_ok)
+                for item in bundle_bad_fmt["antenas.json"]["antenas"]:
+                    if item["gid"] == gid:
+                        item["frecuencias"] = [bad_fmt]
+                _write_bundle(root, bundle_bad_fmt)
+                res_bad_fmt = vd.validate_dataset_dir(
+                    root, expect_schema_version="1", min_antenas=50
+                )
+                self.assertFalse(
+                    res_bad_fmt["ok"], msg=f"Debió rechazar frecuencia {bad_fmt!r}"
+                )
+                self.assertTrue(
+                    any(
+                        "discrepancias entre bandas/frecuencias y concesiones" in e
+                        for e in res_bad_fmt["errors"]
+                    ),
+                    msg=res_bad_fmt["errors"],
+                )
+
+    def test_group4_mixed_mhz_ghz_and_band_enricher_v1_v2_validation(self) -> None:
+        # 1) Estación mixta MHz + GHz con mismo par numérico (1.905 - 1.915 GHz + 1.905 - 1.915 MHz)
+        #    y estación mixta 26 GHz con y sin sufijo GHz: cero colisiones y paridad exacta con fetch_antenas.
+        mixed_records = [
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - MIX1900",
+                "gid": "MIX1900",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "lat": 40.4200,
+                "lon": -3.7000,
+                "dir": "CL MIX 1",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "concesiones": [
+                    {"ref": "R-GHZ", "freq": "1.905 - 1.915 GHz"},
+                    {"ref": "R-MHZ", "freq": "1.905 - 1.915 MHz"},
+                ],
+                "bandas": ["2 MHz", "1900 MHz"],
+                "frecuencias": ["1.905 - 1.915", "1.905 - 1.915 GHz"],
+                "bandsScannedAt": "2026-12-01T23:24:46Z",
+            },
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - MIX26",
+                "gid": "MIX26",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "lat": 40.4210,
+                "lon": -3.7010,
+                "dir": "CL MIX 2",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "concesiones": [
+                    {"ref": "R-26U", "freq": "25.70 - 26.70"},
+                    {"ref": "R-26G", "freq": "25.70 - 26.70 GHz"},
+                ],
+                "bandas": ["26 GHz"],
+                "frecuencias": ["25.70 - 26.70", "25.70 - 26.70 GHz"],
+                "bandsScannedAt": "2026-12-01T23:24:46Z",
+            },
+        ]
+        for rec in mixed_records:
+            exp_b, exp_f = fa.summarize_frequency_ranges(
+                [c["freq"] for c in rec["concesiones"]]
+            )
+            self.assertEqual(rec["bandas"], exp_b)
+            self.assertEqual(rec["frecuencias"], exp_f)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            bundle_v1 = _build_valid_dataset_bundle(
+                schema_version=None, extra_records=mixed_records
+            )
+            _write_bundle(root, bundle_v1)
+            res_v1 = vd.validate_dataset_dir(
+                root, expect_schema_version="1", min_antenas=50
+            )
+            self.assertTrue(res_v1["ok"], msg=res_v1["errors"])
+
+        # 2) Registros producidos por BandEnricher.enrich_dataset sobre HTML GHz pasan
+        #    validación estricta tanto en esquema v1 (con bandas/frecuencias) como en v2.
+        html_by_gid = {
+            "OR1900": """<html><body><h2>CARACTERISTICAS TÉCNICAS</h2><table>
+                <tr><th>Operador</th><th>Referencia</th><th>Banda asignada</th></tr>
+                <tr><td>ORANGE ESPAGNE, S.A.U.</td><td>OR-1</td><td>1.905 - 1.915 GHz</td></tr>
+            </table></body></html>""",
+            "C1": """<html><body><h2>CARACTERISTICAS TÉCNICAS</h2><table>
+                <tr><th>Operador</th><th>Referencia</th><th>Banda asignada</th></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MM-1</td><td>1.805 - 1.825 GHz</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MM-2</td><td>3.50 - 3.60 GHz</td></tr>
+            </table></body></html>""",
+            "M1": """<html><body><h2>CARACTERISTICAS TÉCNICAS</h2><table>
+                <tr><th>Operador</th><th>Referencia</th><th>Banda asignada</th></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MM-3</td><td>1805.00 - 1825.00</td></tr>
+            </table></body></html>""",
+        }
+        raw_records = [
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - OR1900",
+                "gid": "OR1900",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "lat": 40.42,
+                "lon": -3.70,
+                "dir": "CL 1",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            },
+            {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - C1",
+                "gid": "C1",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.43,
+                "lon": -3.70,
+                "dir": "CL 2",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            },
+            {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - M1",
+                "gid": "M1",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.43,
+                "lon": -3.70,
+                "dir": "CL 2",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            },
+        ]
+        enriched_ds = fa.build_dataset(raw_records, crawl_stats={"totalRaw": 3})
+        with tempfile.TemporaryDirectory() as tmpdir:
+            td = Path(tmpdir)
+            enricher = fa.BandEnricher(
+                delay_seconds=0.0,
+                checkpoint_path=td / "checkpoint.json",
+                checkpoint_every=10,
+                fail_fast=True,
+                record_novedades=False,
+                fetch_fn=lambda gid: html_by_gid[gid],
+                sleep_fn=lambda _s: None,
+                clock_fn=lambda: 1000.0,
+            )
+            enricher.enrich_dataset(enriched_ds)
+            v1_records = copy.deepcopy(enriched_ds["antenas"])
+            self.assertEqual(len(v1_records), 3)
+
+            v1_dir = td / "v1"
+            v1_dir.mkdir()
+            bundle_enriched_v1 = _build_valid_dataset_bundle(
+                schema_version=None, extra_records=v1_records
+            )
+            _write_bundle(v1_dir, bundle_enriched_v1)
+            res_enriched_v1 = vd.validate_dataset_dir(
+                v1_dir, expect_schema_version="1", min_antenas=50
+            )
+            self.assertTrue(res_enriched_v1["ok"], msg=res_enriched_v1["errors"])
+
+            v2_records = [fa.strip_record_for_v2(r) for r in v1_records]
+            v2_dir = td / "v2"
+            v2_dir.mkdir()
+            bundle_enriched_v2 = _build_valid_dataset_bundle(
+                schema_version=2, extra_records=v2_records
+            )
+            _write_bundle(v2_dir, bundle_enriched_v2)
+            res_enriched_v2 = vd.validate_dataset_dir(
+                v2_dir, expect_schema_version="2", min_antenas=50
+            )
+            self.assertTrue(res_enriched_v2["ok"], msg=res_enriched_v2["errors"])
 
 
 if __name__ == "__main__":

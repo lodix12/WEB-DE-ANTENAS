@@ -48,6 +48,7 @@ try:
         compute_antenna_rf_band_mask_raw,
         haversine_distance_km,
         is_cartel_5g_band_mask,
+        is_micro_antenna,
         match_unico_declared_antennas_detailed,
         normalize_unico_operator,
         parse_wgs84_coord,
@@ -73,6 +74,7 @@ except ImportError:
         compute_antenna_rf_band_mask_raw,
         haversine_distance_km,
         is_cartel_5g_band_mask,
+        is_micro_antenna,
         match_unico_declared_antennas_detailed,
         normalize_unico_operator,
         parse_wgs84_coord,
@@ -426,7 +428,8 @@ def match_rmr_declared_antennas_masks(
     y antenas reales (`antenas.json`), aplicando:
     - Radio máximo <= 1.200 m (Haversine) y bandas requeridas `N28`, `N28+` o `N78`.
     - Prioridad `N78`/`N28+` (nivel 0) frente a solo `N28` (nivel 1) y distancia mínima global.
-    - Exclusión de Carteles 5G de Movistar (`N78 + B3` o `N78 + B7` exclusivos).
+    - Exclusión de Carteles 5G de Movistar (`N78 + B3` o `N78 + B7` exclusivos) y de
+      cualquier antena "Micro" (`is_micro_antenna`) en todas las operadoras elegibles.
     - Exclusión cruzada inter-programa: ninguna estación real ya reclamada por UNICO 5G
       para la MISMA operadora (`target_op`) puede asignarse a 5G Redes Muy Rurales.
       Operadoras distintas sobre un emplazamiento compartido se resuelven de forma independiente.
@@ -484,6 +487,8 @@ def match_rmr_declared_antennas_masks(
         if declared_bits == 0:
             continue
         if target_op == "movistar" and is_cartel_5g_band_mask(raw_mask):
+            continue
+        if is_micro_antenna(ant, raw_mask):
             continue
 
         priority_tier = 0 if (declared_bits & UNICO_PREFERRED_BAND_MASK) != 0 else 1

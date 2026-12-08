@@ -22,6 +22,12 @@
   --map-cartel-icon-bg: #fffaf5;
   --map-cartel-icon-text: #7c3aed;
   --map-cartel-icon-waves: #d97706;
+  --map-micro-icon-border: #0f172a;
+  --map-micro-icon-halo: transparent;
+  --map-micro-icon-dome: #f0fdfa;
+  --map-micro-icon-core: #0f766e;
+  --map-micro-icon-waves: #06b6d4;
+  --map-micro-icon-waves-outer: #10b981;
   --map-shadow:
     0 10px 26px -6px rgba(15, 23, 42, 0.16),
     0 2px 6px -1px rgba(15, 23, 42, 0.08);
@@ -75,6 +81,12 @@
   --map-cartel-icon-bg: #fff8f0;
   --map-cartel-icon-text: #7c3aed;
   --map-cartel-icon-waves: #fbbf24;
+  --map-micro-icon-border: #0f172a;
+  --map-micro-icon-halo: rgba(148, 163, 184, 0.55);
+  --map-micro-icon-dome: #ecfeff;
+  --map-micro-icon-core: #0d9488;
+  --map-micro-icon-waves: #22d3ee;
+  --map-micro-icon-waves-outer: #34d399;
   --map-shadow:
     0 12px 30px -6px rgba(2, 6, 23, 0.62),
     0 3px 8px -2px rgba(2, 6, 23, 0.42);
@@ -1032,6 +1044,111 @@
   box-shadow: 0 1px 3px rgba(2, 6, 23, 0.35);
 }
 
+/* Bloque MICROS: iconos simétricos de microcélula y conmutador de 3 opciones */
+
+.map-micros-icon {
+  display: block;
+  width: 27px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
+.map-micros-segmented {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--map-surface);
+  border: 1px solid var(--map-border-strong);
+}
+
+.map-micros-segment {
+  appearance: none;
+  height: 28px;
+  padding: 0 6px;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--map-text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.map-micros-segment:hover:not(.is-selected) {
+  background: var(--map-surface-hover);
+  color: var(--map-text);
+}
+
+.map-micros-segment:focus-visible {
+  outline: 2px solid var(--map-accent);
+  outline-offset: -1px;
+}
+
+.map-micros-segment.is-selected {
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.map-micros-segment[data-mode='hide'].is-selected {
+  background: rgba(220, 38, 38, 0.13);
+  border-color: rgba(220, 38, 38, 0.55);
+  color: #b91c1c;
+}
+
+[data-theme='dark'] .antenas-map-root
+  .map-micros-segment[data-mode='hide'].is-selected {
+  background: rgba(248, 113, 113, 0.2);
+  border-color: rgba(248, 113, 113, 0.62);
+  color: #fca5a5;
+  box-shadow: 0 1px 3px rgba(2, 6, 23, 0.35);
+}
+
+.map-micros-segment[data-mode='show'].is-selected {
+  background: var(--map-accent-soft);
+  border-color: var(--map-accent-border);
+  color: var(--map-accent-strong);
+}
+
+[data-theme='dark'] .antenas-map-root
+  .map-micros-segment[data-mode='show'].is-selected {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: var(--map-accent);
+  box-shadow: 0 1px 3px rgba(2, 6, 23, 0.35);
+}
+
+.map-micros-segment[data-mode='exclusive'].is-selected {
+  background: rgba(15, 118, 110, 0.15);
+  border-color: rgba(15, 118, 110, 0.62);
+  color: #0f766e;
+}
+
+[data-theme='dark'] .antenas-map-root
+  .map-micros-segment[data-mode='exclusive'].is-selected {
+  background: rgba(20, 184, 166, 0.24);
+  border-color: rgba(45, 212, 191, 0.65);
+  color: #5eead4;
+  box-shadow: 0 1px 3px rgba(2, 6, 23, 0.35);
+}
+
+@media (pointer: coarse) {
+  .map-micros-segment {
+    height: 32px;
+  }
+}
+
 .map-lock-3d-option {
   appearance: none;
   width: 100%;
@@ -1838,6 +1955,10 @@ html[data-view-mode='mobile'] .map-unico-action-btn {
 }
 
 html[data-view-mode='mobile'] .map-carteles-5g-segment {
+  height: 32px;
+}
+
+html[data-view-mode='mobile'] .map-micros-segment {
   height: 32px;
 }
 

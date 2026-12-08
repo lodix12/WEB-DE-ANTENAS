@@ -473,7 +473,10 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
       id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2801001',
       gid: '2801001',
       op: 'movistar',
-      concesiones: [{ ref: 'MM-2400001', freq: '3460.00 - 3600.00' }],
+      concesiones: [
+        { ref: 'MM-2400002', freq: '852.00 - 862.00' },
+        { ref: 'MM-2400001', freq: '3460.00 - 3600.00' },
+      ],
     });
     const antRmr = makeAntenna({
       id: 'ORANGE ESPAGNE, S.A.U. - 2801002',
@@ -849,11 +852,17 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
     expect(fase2Html).toContain('UNICO 5G · FASE 2');
     expect(fase2Html).toMatch(/Distancia\s+1,15\s*km/);
 
-    // 3 operadoras distintas (< 18 m): movistar + digi + otros → quick-jump visible y orden fijo
+    // 3 operadoras distintas (< 18 m): movistar (macro) + digi + otros → quick-jump visible y orden fijo
+    const movistarMacroStation = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 1502141',
+      gid: '1502141',
+      op: 'movistar',
+      concesiones: [{ ref: 'MM-2400099', freq: '852.00 - 862.00' }],
+    });
     const threeOpHtml = renderToStaticMarkup(
       createElement(AntennaInfoCard, {
         antenna: pendingStation,
-        allAntenas: [pendingStation, digiStation, emptyStation],
+        allAntenas: [pendingStation, digiStation, movistarMacroStation],
         onClose: () => {},
       }),
     );
@@ -870,4 +879,200 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
       'Frecuencias pendientes de sincronización incremental desde MINETUR.',
     );
   });
+
+  it('renderiza la insignia "Micro" (data-testid="micro-badge") para Micros individuales, multioperador y concesiones vacías, con exclusión mutua respecto a Cartel 5G, DIGI y Macros', () => {
+    const baseLat = 40.4201;
+    const baseLon = -3.7021;
+
+    // 1. Micro individual (Orange B7) -> muestra insignia Micro y nunca Cartel 5G
+    const singleMicro = makeAntenna({
+      id: 'ORANGE ESPAGNE, S.A.U. - 2890001',
+      gid: '2890001',
+      op: 'orange',
+      lat: baseLat,
+      lon: baseLon,
+      concesiones: [{ ref: 'OR-2600001', freq: '2640.00 - 2660.00' }],
+    });
+    const singleMicroHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: singleMicro,
+        allAntenas: [singleMicro],
+        onClose: () => {},
+      }),
+    );
+    expect(singleMicroHtml).toContain(
+      '<span class="antenna-card-micro-badge" data-testid="micro-badge">Micro</span>',
+    );
+    expect(singleMicroHtml).not.toContain('data-testid="cartel-5g-badge"');
+
+    // 2. Micro multioperador (< 18 m: Movistar B7 + Orange N78+B3 + Vodafone B1+B3+G9)
+    //    junto a una Macro en la misma coordenada exacta: la ficha Micro apila solo las 3 Micros
+    //    con insignia "Micro" en cada sección y excluye la Macro
+    const microMov = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2890010',
+      gid: '2890010',
+      op: 'movistar',
+      lat: baseLat,
+      lon: baseLon,
+      concesiones: [{ ref: 'MM-2600010', freq: '2620.00 - 2640.00' }],
+    });
+    const microOra = makeAntenna({
+      id: 'ORANGE ESPAGNE, S.A.U. - 2890011',
+      gid: '2890011',
+      op: 'orange',
+      lat: baseLat + 0.00002,
+      lon: baseLon,
+      concesiones: [
+        { ref: 'OR-2600011A', freq: '3500.00 - 3600.00' },
+        { ref: 'OR-2600011B', freq: '1825.00 - 1845.00' },
+      ],
+    });
+    const microVf = makeAntenna({
+      id: 'VODAFONE ESPAÑA, S.A.U. - 2890012',
+      gid: '2890012',
+      op: 'vodafone',
+      lat: baseLat + 0.00003,
+      lon: baseLon,
+      concesiones: [
+        { ref: 'VF-2600012A', freq: '2110.00 - 2130.00' },
+        { ref: 'VF-2600012B', freq: '1855.00 - 1875.00' },
+        { ref: 'VF-2600012C', freq: '925.10 - 934.90' },
+      ],
+    });
+    const colocatedMacro = makeAntenna({
+      id: 'RETEVISIÓN MOVIL, S.A. - 2890099',
+      gid: '2890099',
+      op: 'otros',
+      opRaw: 'RETEVISIÓN MOVIL, S.A.',
+      lat: baseLat,
+      lon: baseLon,
+      concesiones: [
+        { ref: 'OT-2600099A', freq: '791.00 - 801.00' },
+        { ref: 'OT-2600099B', freq: '1805.00 - 1825.00' },
+      ],
+    });
+
+    const multiMicroHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: microOra,
+        allAntenas: [microVf, microOra, microMov, colocatedMacro],
+        onClose: () => {},
+      }),
+    );
+    expect(
+      (multiMicroHtml.match(/data-testid="operator-section"/g) ?? []).length,
+    ).toBe(3);
+    expect(
+      (multiMicroHtml.match(/data-testid="micro-badge"/g) ?? []).length,
+    ).toBe(3);
+    expect(multiMicroHtml).not.toContain('data-testid="cartel-5g-badge"');
+    expect(multiMicroHtml).not.toContain('2890099');
+    expect(multiMicroHtml).toContain('data-testid="antenna-card-operator-jump"');
+
+    // Al seleccionar la Macro co-localizada en la misma coordenada exacta, NO absorbe las 3 Micros
+    const isolatedMacroHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: colocatedMacro,
+        allAntenas: [microVf, microOra, microMov, colocatedMacro],
+        onClose: () => {},
+      }),
+    );
+    expect(
+      (isolatedMacroHtml.match(/data-testid="operator-section"/g) ?? []).length,
+    ).toBe(1);
+    expect(isolatedMacroHtml).not.toContain('data-testid="micro-badge"');
+    expect(isolatedMacroHtml).not.toContain('2890010');
+    expect(isolatedMacroHtml).not.toContain('2890011');
+    expect(isolatedMacroHtml).not.toContain('2890012');
+
+    // 3. Micro escaneada con concesiones: [] (no-DIGI) -> muestra insignia Micro y aviso de concesiones vacías
+    const emptyMicro = makeAntenna({
+      id: 'VODAFONE ESPAÑA, S.A.U. - 2890020',
+      gid: '2890020',
+      op: 'vodafone',
+      concesiones: [],
+    });
+    const emptyMicroHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: emptyMicro,
+        allAntenas: [emptyMicro],
+        onClose: () => {},
+      }),
+    );
+    expect(emptyMicroHtml).toContain('data-testid="micro-badge"');
+    expect(emptyMicroHtml).toContain('>Micro<');
+    expect(emptyMicroHtml).toContain(
+      'Sin concesiones de frecuencia detalladas en la ficha oficial MINETUR.',
+    );
+    expect(emptyMicroHtml).not.toContain('data-testid="cartel-5g-badge"');
+
+    // 4. DIGI excluida de Micros (incluso con B7 o concesiones vacías)
+    const digiB7 = makeAntenna({
+      id: 'DIGI SPAIN TELECOM, S.L.U. - 2890030',
+      gid: '2890030',
+      op: 'digi',
+      concesiones: [{ ref: 'DG-2600030', freq: '2640.00 - 2660.00' }],
+    });
+    const digiHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: digiB7,
+        allAntenas: [digiB7],
+        onClose: () => {},
+      }),
+    );
+    expect(digiHtml).not.toContain('data-testid="micro-badge"');
+    expect(digiHtml).not.toContain('data-testid="cartel-5g-badge"');
+
+    const digiEmpty = makeAntenna({
+      id: 'DIGI SPAIN TELECOM, S.L.U. - 2890031',
+      gid: '2890031',
+      op: 'digi',
+      concesiones: [],
+    });
+    const digiEmptyHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: digiEmpty,
+        allAntenas: [digiEmpty],
+        onClose: () => {},
+      }),
+    );
+    expect(digiEmptyHtml).not.toContain('data-testid="micro-badge"');
+    expect(digiEmptyHtml).not.toContain('data-testid="cartel-5g-badge"');
+    expect(digiEmptyHtml).toContain(
+      'Sin concesiones de frecuencia detalladas en la ficha oficial MINETUR.',
+    );
+
+    // 5. Macro normal (B20 + B3) -> ni Micro ni Cartel 5G
+    const macroHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: colocatedMacro,
+        allAntenas: [colocatedMacro],
+        onClose: () => {},
+      }),
+    );
+    expect(macroHtml).not.toContain('data-testid="micro-badge"');
+    expect(macroHtml).not.toContain('data-testid="cartel-5g-badge"');
+
+    // 6. Cartel 5G (Movistar N78+B7) -> solo Cartel 5G, nunca Micro
+    const cartel5g = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2890040',
+      gid: '2890040',
+      op: 'movistar',
+      concesiones: [
+        { ref: 'MM-2600040A', freq: '2620.00 - 2640.00' },
+        { ref: 'MM-2600040B', freq: '3460.00 - 3600.00' },
+      ],
+    });
+    const cartelHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: cartel5g,
+        allAntenas: [cartel5g],
+        onClose: () => {},
+      }),
+    );
+    expect(cartelHtml).toContain('data-testid="cartel-5g-badge"');
+    expect(cartelHtml).toContain('>Cartel 5G<');
+    expect(cartelHtml).not.toContain('data-testid="micro-badge"');
+  });
 });
+

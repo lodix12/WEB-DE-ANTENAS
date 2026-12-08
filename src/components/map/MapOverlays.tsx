@@ -27,13 +27,22 @@ import {
   CLUSTERING_LEVEL_OPTIONS,
   DEFAULT_CARTELES_5G_MODE,
   DEFAULT_CLUSTERING_LEVEL,
+  DEFAULT_MICROS_MODE,
+  MICROS_MODE_OPTIONS,
   getCarteles5gModeConfig,
   getClusteringLevelConfig,
+  getMicrosModeConfig,
   type Carteles5gMode,
   type ClusteringLevel,
   type MeasurePoint,
+  type MicrosMode,
 } from '../../types/map';
-import { Cartel5gIcon, EuFlagIcon, PrtrIcon } from './MapLayerIcons';
+import {
+  Cartel5gIcon,
+  EuFlagIcon,
+  MicroCellIcon,
+  PrtrIcon,
+} from './MapLayerIcons';
 
 const EMPTY_MEASURE_POINTS: MeasurePoint[] = [];
 
@@ -54,6 +63,8 @@ export interface MapOverlaysProps {
   onClusteringLevelChange?: (level: ClusteringLevel) => void;
   carteles5gMode?: Carteles5gMode;
   onCarteles5gModeChange?: (mode: Carteles5gMode) => void;
+  microsMode?: MicrosMode;
+  onMicrosModeChange?: (mode: MicrosMode) => void;
   highlightUnicoDeclared?: boolean;
   onToggleHighlightUnicoDeclared?: () => void;
   showUnicoProjects?: boolean;
@@ -84,6 +95,8 @@ export function MapOverlays({
   onClusteringLevelChange,
   carteles5gMode = DEFAULT_CARTELES_5G_MODE,
   onCarteles5gModeChange,
+  microsMode = DEFAULT_MICROS_MODE,
+  onMicrosModeChange,
   highlightUnicoDeclared = true,
   onToggleHighlightUnicoDeclared,
   showUnicoProjects = false,
@@ -107,6 +120,9 @@ export function MapOverlays({
   const cartelesBtnRefs = useRef<
     Partial<Record<Carteles5gMode, HTMLButtonElement | null>>
   >({});
+  const microsBtnRefs = useRef<
+    Partial<Record<MicrosMode, HTMLButtonElement | null>>
+  >({});
 
   const toggleMeasureAction = onToggleMeasureMode;
   const isMeasureActive = Boolean(measureModeActive);
@@ -123,6 +139,11 @@ export function MapOverlays({
   const currentCarteles5gOption = useMemo(
     () => getCarteles5gModeConfig(carteles5gMode),
     [carteles5gMode],
+  );
+
+  const currentMicrosOption = useMemo(
+    () => getMicrosModeConfig(microsMode),
+    [microsMode],
   );
 
   useEffect(() => {
@@ -253,6 +274,31 @@ export function MapOverlays({
       const nextOption = CARTELES_5G_MODE_OPTIONS[nextIndex];
       onCarteles5gModeChange?.(nextOption.id);
       cartelesBtnRefs.current[nextOption.id]?.focus();
+    }
+  };
+
+  const handleMicrosKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    currentIndex: number,
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (currentIndex + 1) % MICROS_MODE_OPTIONS.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex =
+        (currentIndex - 1 + MICROS_MODE_OPTIONS.length) %
+        MICROS_MODE_OPTIONS.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = MICROS_MODE_OPTIONS.length - 1;
+    }
+
+    if (nextIndex !== null) {
+      event.preventDefault();
+      const nextOption = MICROS_MODE_OPTIONS[nextIndex];
+      onMicrosModeChange?.(nextOption.id);
+      microsBtnRefs.current[nextOption.id]?.focus();
     }
   };
 
@@ -692,6 +738,63 @@ export function MapOverlays({
                           onClick={() => onCarteles5gModeChange?.(option.id)}
                           onKeyDown={(event) =>
                             handleCarteles5gKeyDown(event, index)
+                          }
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div
+                  className="map-style-popover-divider"
+                  role="separator"
+                />
+                <div
+                  id="map-micros-control"
+                  className="map-layer-group-card map-micros-card"
+                  data-micros-mode={currentMicrosOption.id}
+                >
+                  <div
+                    id="map-micros-heading"
+                    className="map-layer-group-header"
+                  >
+                    <MicroCellIcon
+                      side="left"
+                      className="map-micros-icon"
+                    />
+                    <span className="map-layer-group-title">MICROS</span>
+                    <MicroCellIcon
+                      side="right"
+                      className="map-micros-icon"
+                    />
+                  </div>
+
+                  <div
+                    className="map-micros-segmented"
+                    role="radiogroup"
+                    aria-labelledby="map-micros-heading"
+                  >
+                    {MICROS_MODE_OPTIONS.map((option, index) => {
+                      const selected = option.id === currentMicrosOption.id;
+                      return (
+                        <button
+                          key={option.id}
+                          ref={(node) => {
+                            microsBtnRefs.current[option.id] = node;
+                          }}
+                          id={`map-micros-${option.id}`}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          tabIndex={selected ? 0 : -1}
+                          data-mode={option.id}
+                          className={`map-micros-segment${selected ? ' is-selected' : ''}`}
+                          title={option.description}
+                          onClick={() => onMicrosModeChange?.(option.id)}
+                          onKeyDown={(event) =>
+                            handleMicrosKeyDown(event, index)
                           }
                         >
                           {option.label}

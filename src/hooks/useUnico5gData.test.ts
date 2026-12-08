@@ -42,6 +42,7 @@ import {
 import {
   buildDerivedAntenasStructures,
   isCartel5gAntenna,
+  isMicroAntenna,
   mergeLiveDeltaIntoAntenasDataset,
   parseCustomAntenasJson,
 } from './useAntenasData';
@@ -428,14 +429,14 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     ];
 
     const realAntenas: AntennaRecord[] = [
-      // Caso 1a (~500 m): Movistar N78
+      // Caso 1a (~500 m): Movistar macro N78+B20
       makeRealAntenna({
         id: 'MV-1A',
         gid: '1001',
         op: 'movistar',
         lat: 40.0 + 0.0045,
         lon: -3.5,
-        frecuencias: ['3600.00 - 3700.00'],
+        frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
       }),
       // Caso 1b (~500 m): Orange N28
       makeRealAntenna({
@@ -484,14 +485,14 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
         lon: -1.92,
         frecuencias: ['2620.00 - 2640.00', '26.5 - 27.5 GHz'],
       }),
-      // Caso 3c (~1.145 m <= 1.200 m): Tercera Movistar válida con N78 -> seleccionada (más cercana válida)
+      // Caso 3c (~1.145 m <= 1.200 m): Tercera Movistar válida macro con N78+B20 -> seleccionada (más cercana válida)
       makeRealAntenna({
         id: 'MV-3-THIRD-5G',
         gid: '3003',
         op: 'movistar',
         lat: 41.85 + 0.0103,
         lon: -1.92,
-        frecuencias: ['3600.00 - 3700.00'],
+        frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
       }),
       // Caso 3d (~1.190 m <= 1.200 m): Cuarta Movistar válida con N28 -> más lejana, no debe imponerse sobre MV-3-THIRD-5G
       makeRealAntenna({
@@ -502,14 +503,14 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
         lon: -1.92,
         frecuencias: ['758.00 - 768.00'],
       }),
-      // Caso 4 (~20 m): Movistar pegada a coordenada UNICO de Orange
+      // Caso 4 (~20 m): Movistar macro pegada a coordenada UNICO de Orange
       makeRealAntenna({
         id: 'MV-4-WRONG-OP',
         gid: '4001',
         op: 'movistar',
         lat: 37.1 + 0.00018,
         lon: -2.1,
-        frecuencias: ['3600.00 - 3700.00'],
+        frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
       }),
     ];
 
@@ -1232,8 +1233,8 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
           lon: -7.6,
           mun: 'VILALBA',
           prov: 'LUGO',
-          bandas: ['3500 MHz'],
-          frecuencias: ['3600.00 - 3700.00'],
+          bandas: ['800 MHz', '3500 MHz'],
+          frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
           bandsScannedAt: '2026-11-24T16:00:00Z',
         }),
       ],
@@ -1248,7 +1249,7 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     );
     expect(Array.from(baseMasks)).toEqual([0, 0, UNICO_BIT_N78]);
 
-    // 1) Alta en vivo de una nueva antena real con N78 a ~445 m (<= 1,2 km) -> Sitio 0 pasa a UNICO_BIT_N78
+    // 1) Alta en vivo de una nueva antena real macro con N78+B20 a ~445 m (<= 1,2 km) -> Sitio 0 pasa a UNICO_BIT_N78
     const deltaAddN78 = makeLiveDelta({
       deltaSeq: 1,
       updatedAt: '2026-11-24T17:10:00Z',
@@ -1259,8 +1260,8 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
           op: 'movistar',
           lat: 40.0 + 0.004, // ~445 m
           lon: -3.5,
-          bandas: ['3500 MHz'],
-          frecuencias: ['3600.00 - 3700.00'],
+          bandas: ['800 MHz', '3500 MHz'],
+          frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
           bandsScannedAt: '2026-11-24T17:10:00Z',
         }),
       ],
@@ -1536,8 +1537,8 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
         opRaw: 'ORANGE ESPAGNE, S.A.U.',
         lat: 38.0 + 0.0103,
         lon: -4.0,
-        bandas: ['3500 MHz'],
-        frecuencias: ['3600.00 - 3700.00'],
+        bandas: ['800 MHz', '3500 MHz'],
+        frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
       }),
       makeRealAntenna({
         id: 'VF-TOO-FAR-5G',
@@ -1546,8 +1547,8 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
         opRaw: 'VODAFONE ESPAÑA, S.A.U.',
         lat: 42.0 + 0.012,
         lon: -5.0,
-        bandas: ['3500 MHz'],
-        frecuencias: ['3600.00 - 3700.00'],
+        bandas: ['800 MHz', '3500 MHz'],
+        frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
       }),
     ];
 
@@ -2032,8 +2033,8 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
         opRaw: 'MÁSMÓVIL / XFERA MOVILES, S.A.U.',
         lat: 40.5005,
         lon: -3.5,
-        bandas: ['3500 MHz'],
-        frecuencias: ['3600.00 - 3700.00'],
+        bandas: ['800 MHz', '3500 MHz'],
+        frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
       }),
       makeRealAntenna({
         id: 'AVATEL TELECOM S.A. - 9990003',
@@ -2082,8 +2083,8 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
         op: 'movistar',
         lat: 39.501,
         lon: -3.0,
-        bandas: ['3500 MHz'],
-        frecuencias: ['3600.00 - 3700.00'],
+        bandas: ['800 MHz', '3500 MHz'],
+        frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
       }),
       makeRealAntenna({
         id: 'MV-TIE-B',
@@ -2165,8 +2166,8 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
         opRaw: 'VODAFONE ESPAÑA, S.A.U.',
         lat: 39.105,
         lon: -2.0,
-        bandas: ['3500 MHz'],
-        frecuencias: ['3600.00 - 3700.00'],
+        bandas: ['800 MHz', '3500 MHz'],
+        frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
       }),
       makeRealAntenna({
         id: 'VF-5G-FURTHER',
@@ -2185,8 +2186,8 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
         opRaw: 'ORANGE ESPAGNE, S.A.U.',
         lat: 39.2,
         lon: -2.0,
-        bandas: ['3500 MHz'],
-        frecuencias: ['3600.00 - 3700.00'],
+        bandas: ['800 MHz', '3500 MHz'],
+        frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
       }),
       makeRealAntenna({
         id: 'OR-4G-NEXT',
@@ -2318,8 +2319,8 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
         op: 'movistar',
         lat: 43.0103,
         lon: -2.5,
-        bandas: ['3500 MHz'],
-        frecuencias: ['3600.00 - 3700.00'],
+        bandas: ['800 MHz', '3500 MHz'],
+        frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
       }),
       makeRealAntenna({
         id: 'OR-PREF-2-N28',
@@ -2368,8 +2369,8 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
         opRaw: 'VODAFONE ESPAÑA, S.A.U.',
         lat: 43.4081,
         lon: -2.5,
-        bandas: ['3500 MHz'],
-        frecuencias: ['3600.00 - 3700.00'],
+        bandas: ['800 MHz', '3500 MHz'],
+        frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
       }),
       makeRealAntenna({
         id: 'MV-PREF-4-N28',
@@ -2386,8 +2387,8 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
         op: 'movistar',
         lat: 43.6115,
         lon: -2.5,
-        bandas: ['3500 MHz'],
-        frecuencias: ['3600.00 - 3700.00'],
+        bandas: ['800 MHz', '3500 MHz'],
+        frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
       }),
       makeRealAntenna({
         id: 'VF-COMP-N28',
@@ -2466,8 +2467,8 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
         op: 'movistar',
         lat: 39.3001,
         lon: -2.5,
-        bandas: ['3500 MHz'],
-        frecuencias: ['3600.00 - 3700.00'],
+        bandas: ['800 MHz', '3500 MHz'],
+        frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
       }),
       makeRealAntenna({
         id: 'MV-DUP-ID',
@@ -2953,8 +2954,8 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
           lon: oraUnico.lon,
           mun: 'BARCELONA',
           prov: 'BARCELONA',
-          bandas: ['3500 MHz'],
-          frecuencias: ['3600.00 - 3700.00'],
+          bandas: ['800 MHz', '3500 MHz'],
+          frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
         }),
       ],
     };
@@ -3179,6 +3180,8 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       setNovedadesDateRange: () => {},
       carteles5gMode: 'show',
       setCarteles5gMode: () => {},
+      microsMode: 'show',
+      setMicrosMode: () => {},
       onlyUnicoDeclared: false,
       setOnlyUnicoDeclared: () => {},
       onlyRedesMuyRuralesDeclared: false,
@@ -3374,14 +3377,14 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
         lat: 40.9,
         lon: -3.6,
       }),
-      // 5: Movistar N78+B3+B7 (3 bandas -> NO es Cartel 5G) -> sí declara N78
+      // 5: Movistar N78+B3+B7 (conjunto Micro -> excluida) -> 0
       makeUnicoAntenna({
         id: 'u-mv-b3-b7',
         op: 'movistar',
         lat: 41.0,
         lon: -3.6,
       }),
-      // 6: Orange exclusivamente N78+B7 (no es Telefónica -> NO es Cartel 5G) -> sí declara N78
+      // 6: Orange exclusivamente N78+B7 (conjunto Micro -> excluida) -> 0
       makeUnicoAntenna({
         id: 'u-or-n78-b7',
         op: 'orange',
@@ -3389,12 +3392,28 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
         lat: 41.1,
         lon: -3.6,
       }),
-      // 7: Vodafone exclusivamente N78+B3 (no es Telefónica -> NO es Cartel 5G) -> sí declara N78
+      // 7: Vodafone exclusivamente N78+B3 (conjunto Micro -> excluida) -> 0
       makeUnicoAntenna({
         id: 'u-vf-n78-b3',
         op: 'vodafone',
         empresa: 'VODAFONE ESPAÑA, S.A.U.',
         lat: 41.2,
+        lon: -3.6,
+      }),
+      // 8: Orange macro N78+B7+B20 (NO es Micro ni Cartel 5G) -> sí declara N78
+      makeUnicoAntenna({
+        id: 'u-or-macro-n78-b7-b20',
+        op: 'orange',
+        empresa: 'ORANGE ESPAGNE, S.A.U.',
+        lat: 41.3,
+        lon: -3.6,
+      }),
+      // 9: Vodafone macro N78+B3+B20 (NO es Micro ni Cartel 5G) -> sí declara N78
+      makeUnicoAntenna({
+        id: 'u-vf-macro-n78-b3-b20',
+        op: 'vodafone',
+        empresa: 'VODAFONE ESPAÑA, S.A.U.',
+        lat: 41.4,
         lon: -3.6,
       }),
     ];
@@ -3498,6 +3517,32 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
           { ref: 'V-N78', freq: '3700.00 - 3790.00' },
         ],
       }),
+      makeRealAntenna({
+        id: 'OR-MACRO-N78-B7-B20',
+        gid: '9910010',
+        op: 'orange',
+        opRaw: 'ORANGE ESPAGNE, S.A.U.',
+        lat: 41.3,
+        lon: -3.6,
+        concesiones: [
+          { ref: 'O-B20', freq: '791.00 - 801.00' },
+          { ref: 'O-B7', freq: '2620.00 - 2640.00' },
+          { ref: 'O-N78', freq: '3500.00 - 3600.00' },
+        ],
+      }),
+      makeRealAntenna({
+        id: 'VF-MACRO-N78-B3-B20',
+        gid: '9910011',
+        op: 'vodafone',
+        opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+        lat: 41.4,
+        lon: -3.6,
+        concesiones: [
+          { ref: 'V-B20', freq: '801.00 - 811.00' },
+          { ref: 'V-B3', freq: '1805.00 - 1825.00' },
+          { ref: 'V-N78', freq: '3700.00 - 3790.00' },
+        ],
+      }),
     ];
 
     const derived = buildDerivedAntenasStructures(
@@ -3509,12 +3554,14 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       UNICO_BIT_N78,
       UNICO_BIT_N78,
       UNICO_BIT_N78,
-      UNICO_BIT_N78,
+      0,
+      0,
+      0,
       UNICO_BIT_N78,
       UNICO_BIT_N78,
     ];
 
-    // Paridad exacta en las 3 rutas: sin máscaras, solo bandCodeMasks (11 bits), y bandCodeMasks + cartel5gMask
+    // Paridad exacta en las 4 rutas: sin máscaras, solo bandCodeMasks (11 bits), +cartel5gMask, y +cartel5gMask+microMask
     const resRaw = matchUnicoDeclaredAntennas(
       unicoFixture,
       derived.dataset.antenas,
@@ -3524,14 +3571,21 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       derived.dataset.antenas,
       derived.bandCodeMasks,
     );
-    const resFastPath = matchUnicoDeclaredAntennas(
+    const resCartelOnly = matchUnicoDeclaredAntennas(
       unicoFixture,
       derived.dataset.antenas,
       derived.bandCodeMasks,
       derived.cartel5gMask,
     );
+    const resFastPath = matchUnicoDeclaredAntennas(
+      unicoFixture,
+      derived.dataset.antenas,
+      derived.bandCodeMasks,
+      derived.cartel5gMask,
+      derived.microMask,
+    );
 
-    for (const res of [resRaw, resBandMasksOnly, resFastPath]) {
+    for (const res of [resRaw, resBandMasksOnly, resCartelOnly, resFastPath]) {
       expect(Array.from(res.declaredMasks)).toEqual(expectedMasks);
       expect(res.declaredRealAntennasById.has('MV-CARTEL-N78-B3')).toBe(false);
       expect(res.declaredRealAntennasById.has('MV-CARTEL-N78-B7')).toBe(false);
@@ -3544,13 +3598,19 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       );
       expect(res.declaredRealAntennasById.has('MV-NON-CARTEL-B38')).toBe(true);
       expect(res.declaredRealAntennasById.has('MV-NON-CARTEL-B3-B7')).toBe(
+        false,
+      );
+      expect(res.declaredRealAntennasById.has('OR-N78-B7')).toBe(false);
+      expect(res.declaredRealAntennasById.has('VF-N78-B3')).toBe(false);
+      expect(res.declaredRealAntennasById.has('OR-MACRO-N78-B7-B20')).toBe(
         true,
       );
-      expect(res.declaredRealAntennasById.has('OR-N78-B7')).toBe(true);
-      expect(res.declaredRealAntennasById.has('VF-N78-B3')).toBe(true);
+      expect(res.declaredRealAntennasById.has('VF-MACRO-N78-B3-B20')).toBe(
+        true,
+      );
     }
 
-    // Verificación sobre los 2 expedientes reales afectados en public/data/unico-5g.json
+    // Verificación sobre los expedientes reales afectados en public/data/unico-5g.json
     const [realUnico, realAntenasDoc] = await Promise.all([
       loadRealUnicoDatasetFromDisk(),
       loadRealAntenasDatasetFromDisk(),
@@ -3561,6 +3621,7 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       realDerived.dataset.antenas,
       realDerived.bandCodeMasks,
       realDerived.cartel5gMask,
+      realDerived.microMask,
     );
     const idx5268 = realUnico.antenas.findIndex((a) => a.id === 'u5g-5268');
     const idx6822 = realUnico.antenas.findIndex((a) => a.id === 'u5g-6822');
@@ -3574,6 +3635,7 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       const ant = realDerived.byId.get(antId);
       expect(ant).toBeDefined();
       expect(isCartel5gAntenna(ant!)).toBe(false);
+      expect(isMicroAntenna(ant!)).toBe(false);
     }
   }, 15_000);
 });

@@ -1146,3 +1146,16 @@ def test_t1_f12_zero_horizontal_page_overflow_desktop_and_mobile(
     assert_no_horizontal_overflow(desktop_page, d_card)
     m_card = open_station(mobile_page, fixture_catalog.single_movistar)
     assert_no_horizontal_overflow(mobile_page, m_card)
+
+
+# ===========================================================================
+# F16 — Micros Small Cells (Tier 1 re-exports for run_e2e.py)
+# ===========================================================================
+
+from tests.e2e.test_micros_e2e import (  # noqa: E402, F401
+    test_micros_t1_info_card_micro_badge_on_single_empty_non_movistar_and_shared_micros,
+    test_micros_t1_info_card_no_micro_badge_on_macro_digi_and_cartel_5g,
+    test_micros_t1_layers_popover_control_layout_icons_keyboard_and_teal_palette,
+    test_micros_t1_maplibre_micro_layers_geometry_z_order_and_sprites,
+    test_micros_t1_visibility_modes_filter_counts_and_digi_exclusion,
+)

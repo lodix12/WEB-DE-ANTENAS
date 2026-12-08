@@ -7,19 +7,27 @@ from unittest import mock
 from scripts import build_unico_5g as bu
 from scripts import fetch_antenas as fa
 from scripts.build_unico_5g import (
+    BIT_B1,
     BIT_B3,
     BIT_B7,
     BIT_B7_PLUS,
     BIT_B20,
+    BIT_B38,
+    BIT_G9,
+    BIT_HAS_ANY_UNKNOWN_BAND,
     BIT_HAS_UNKNOWN_BAND,
+    BIT_HAS_UNRECOGNIZED_1900,
     BIT_N28,
     BIT_N28_PLUS,
     BIT_N78,
     BIT_N258,
+    MICRO_BAND_MASKS,
     OPERATOR_ORDER,
     UNICO_DECLARED_ANY_MASK,
     apply_unico_declarations,
     build_unico_5g_dataset,
+    classify_commercial_band_label_bits,
+    classify_frequency_range_bits,
     compute_antenna_rf_band_mask,
     compute_antenna_rf_band_mask_raw,
     compute_antenna_unico_5g_mask,
@@ -28,9 +36,13 @@ from scripts.build_unico_5g import (
     haversine_distance_km,
     is_cartel_5g_antenna,
     is_cartel_5g_band_mask,
+    is_micro_antenna,
+    is_micro_band_mask,
+    match_unico_declared_antennas_detailed,
     match_unico_declared_antennas_masks,
     normalize_province_and_ccaa,
     normalize_unico_operator,
+    resolve_canonical_operator_key,
     resolve_real_station_unico_op,
     sync_unico_5g_declarations_file,
     unico_declarations_need_update,
@@ -247,19 +259,19 @@ class TestBuildUnico5g(unittest.TestCase):
                 "lon": -3.0,
                 "frecuencias": ["758.00 - 788.00"],
             },
-            # Movistar within 1.2 km (~1.145 km) of u-0 with N78
+            # Movistar within 1.2 km (~1.145 km) of u-0 with N78 (macro B20+N78)
             {
                 "op": "movistar",
                 "lat": 40.0103,
                 "lon": -3.0,
-                "frecuencias": ["3600.00 - 3700.00"],
+                "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"],
             },
-            # Movistar > 1.2 km (~1.279 km) from u-1
+            # Movistar > 1.2 km (~1.279 km) from u-1 (macro B20+N78)
             {
                 "op": "movistar",
                 "lat": 40.2115,
                 "lon": -3.0,
-                "frecuencias": ["3600.00 - 3700.00"],
+                "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"],
             },
             # Vodafone invalid #1: 4G-only closer (~111 m) to u-2
             {
@@ -289,12 +301,12 @@ class TestBuildUnico5g(unittest.TestCase):
                 "lon": -3.0,
                 "frecuencias": ["758.00 - 768.00"],
             },
-            # Vodafone preferred #1: N78 (~1.000 m) -> MUST win over closer solo N28 (~556 m)
+            # Vodafone preferred #1: N78 macro (~1.000 m) -> MUST win over closer solo N28 (~556 m)
             {
                 "op": "vodafone",
                 "lat": 40.409,
                 "lon": -3.0,
-                "frecuencias": ["3600.00 - 3700.00"],
+                "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"],
             },
             # Vodafone preferred #2: N28+ farther (~1.145 m) -> loses by distance against N78 (~1.000 m)
             {
@@ -344,7 +356,7 @@ class TestBuildUnico5g(unittest.TestCase):
                 "op": "movistar",
                 "lat": 40.0,
                 "lon": -3.5,
-                "frecuencias": ["3600.00 - 3700.00"],
+                "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"],
             },
             {
                 "id": "MV-2",
@@ -379,7 +391,7 @@ class TestBuildUnico5g(unittest.TestCase):
             {"id": "u-c3", "op": "orange", "lat": 41.0025, "lon": -2.0},
         ]
         cascade_real = [
-            {"id": "OR-1", "op": "orange", "lat": 41.0000, "lon": -2.0, "frecuencias": ["3600.00 - 3700.00"]},
+            {"id": "OR-1", "op": "orange", "lat": 41.0000, "lon": -2.0, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
             {"id": "OR-2", "op": "orange", "lat": 41.0030, "lon": -2.0, "frecuencias": ["758.00 - 768.00"]},
             {"id": "OR-3", "op": "orange", "lat": 41.0060, "lon": -2.0, "frecuencias": ["758.00 - 788.00"]},
         ]
@@ -400,9 +412,9 @@ class TestBuildUnico5g(unittest.TestCase):
             {"id": "MV-P1-N28P", "op": "movistar", "lat": 42.0103, "lon": -2.5, "frecuencias": ["758.00 - 788.00"]},
             {"id": "OR-P2-N28", "op": "orange", "lat": 42.20045, "lon": -2.5, "frecuencias": ["758.00 - 768.00"]},
             {"id": "OR-P2-N28P", "op": "orange", "lat": 42.2036, "lon": -2.5, "frecuencias": ["758.00 - 788.00"]},
-            {"id": "OR-P2-N78", "op": "orange", "lat": 42.2081, "lon": -2.5, "frecuencias": ["3600.00 - 3700.00"]},
+            {"id": "OR-P2-N78", "op": "orange", "lat": 42.2081, "lon": -2.5, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
             {"id": "VF-P3-N28", "op": "vodafone", "lat": 42.40045, "lon": -2.5, "frecuencias": ["758.00 - 768.00"]},
-            {"id": "VF-P3-N78-OUT", "op": "vodafone", "lat": 42.4115, "lon": -2.5, "frecuencias": ["3600.00 - 3700.00"]},
+            {"id": "VF-P3-N78-OUT", "op": "vodafone", "lat": 42.4115, "lon": -2.5, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
         ]
         self.assertEqual(
             match_unico_declared_antennas_masks(pref_unico, pref_real),
@@ -415,7 +427,7 @@ class TestBuildUnico5g(unittest.TestCase):
             {"id": "u-t1", "op": "movistar", "lat": 39.5, "lon": -3.0},
         ]
         tie_real = [
-            {"id": "T-A", "op": "movistar", "lat": 39.501, "lon": -3.0, "frecuencias": ["3600.00 - 3700.00"]},
+            {"id": "T-A", "op": "movistar", "lat": 39.501, "lon": -3.0, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
             {"id": "T-B", "op": "movistar", "lat": 39.499, "lon": -3.0, "frecuencias": ["758.00 - 768.00"]},
         ]
         self.assertEqual(match_unico_declared_antennas_masks(tie_unico, tie_real), [BIT_N78, BIT_N28])
@@ -433,9 +445,9 @@ class TestBuildUnico5g(unittest.TestCase):
         ]
         fourg_real = [
             {"id": "VF-4G", "op": "vodafone", "lat": 39.1001, "lon": -2.0, "frecuencias": ["791.00 - 801.00"]},
-            {"id": "VF-5G", "op": "vodafone", "lat": 39.105, "lon": -2.0, "frecuencias": ["3600.00 - 3700.00"]},
+            {"id": "VF-5G", "op": "vodafone", "lat": 39.105, "lon": -2.0, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
             {"id": "VF-5G-2", "op": "vodafone", "lat": 39.110, "lon": -2.0, "frecuencias": ["758.00 - 788.00"]},
-            {"id": "OR-5G-1", "op": "orange", "lat": 39.2, "lon": -2.0, "frecuencias": ["3600.00 - 3700.00"]},
+            {"id": "OR-5G-1", "op": "orange", "lat": 39.2, "lon": -2.0, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
             {"id": "OR-4G-2", "op": "orange", "lat": 39.203, "lon": -2.0, "frecuencias": ["791.00 - 801.00"]},
             {"id": "OR-4G-3", "op": "orange", "lat": 39.206, "lon": -2.0, "frecuencias": ["1805.00 - 1825.00"]},
             {"id": "OR-5G-4", "op": "orange", "lat": 39.211, "lon": -2.0, "frecuencias": ["758.00 - 768.00"]},
@@ -454,10 +466,10 @@ class TestBuildUnico5g(unittest.TestCase):
             "not-a-dict",
         ]
         dup_real = [
-            {"id": "MV-DUP", "op": "movistar", "lat": 39.3001, "lon": -2.5, "frecuencias": ["3600.00 - 3700.00"]},
+            {"id": "MV-DUP", "op": "movistar", "lat": 39.3001, "lon": -2.5, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
             {"id": "MV-DUP", "op": "movistar", "lat": 39.3035, "lon": -2.5, "frecuencias": ["758.00 - 768.00"]},
-            {"id": "MV-INF", "op": "movistar", "lat": float("inf"), "lon": -2.5, "frecuencias": ["3600.00 - 3700.00"]},
-            {"id": "MV-BOOL", "op": "movistar", "lat": True, "lon": False, "frecuencias": ["3600.00 - 3700.00"]},
+            {"id": "MV-INF", "op": "movistar", "lat": float("inf"), "lon": -2.5, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
+            {"id": "MV-BOOL", "op": "movistar", "lat": True, "lon": False, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
         ]
         self.assertEqual(
             match_unico_declared_antennas_masks(dup_unico, dup_real),  # type: ignore[arg-type]
@@ -568,9 +580,12 @@ class TestBuildUnico5g(unittest.TestCase):
                     "dir": "SOL",
                     "mun": "MADRID",
                     "prov": "MADRID",
-                    "bandas": ["3500 MHz"],
-                    "frecuencias": ["3600.00 - 3700.00"],
-                    "concesiones": [{"ref": "C-1", "freq": "3600.00 - 3700.00"}],
+                    "bandas": ["800 MHz", "3500 MHz"],
+                    "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"],
+                    "concesiones": [
+                        {"ref": "C-0", "freq": "801.00 - 811.00"},
+                        {"ref": "C-1", "freq": "3600.00 - 3700.00"},
+                    ],
                     "bandsScannedAt": "2026-11-24T15:00:00Z",
                 }
             ],
@@ -1110,6 +1125,7 @@ class TestBuildUnico5g(unittest.TestCase):
                         "lat": 41.3852,
                         "lon": 2.1735,
                         "concesiones": [
+                            {"ref": "V-B20", "freq": "801.00 - 811.00"},
                             {"ref": "V-N78", "freq": "3500.00 - 3600.00"},
                         ],
                     },
@@ -1245,12 +1261,22 @@ class TestBuildUnico5g(unittest.TestCase):
         self.assertFalse(is_cartel_5g_antenna(mv_b3_and_b7))
         self.assertFalse(is_cartel_5g_antenna(or_n78_b7))
         self.assertFalse(is_cartel_5g_antenna(vf_n78_b3))
+        # Las combinaciones N78+B3+B7 (Movistar), N78+B7 (Orange) y N78+B3 (Vodafone) NO son
+        # Carteles 5G pero SÍ son Micros (y quedan igualmente excluidas de UNICO 5G).
+        self.assertFalse(is_micro_antenna(cartel_b3_v2))
+        self.assertFalse(is_micro_antenna(cartel_b7_v1))
+        self.assertFalse(is_micro_antenna(mv_extra_unknown_1500))
+        self.assertFalse(is_micro_antenna(mv_b7_plus))
+        self.assertFalse(is_micro_antenna(mv_b38))
+        self.assertTrue(is_micro_antenna(mv_b3_and_b7))
+        self.assertTrue(is_micro_antenna(or_n78_b7))
+        self.assertTrue(is_micro_antenna(vf_n78_b3))
 
         # 2) Emparejamiento UNICO 5G:
         # - u-cartel-fallback: Cartel 5G (N78+B3) a 0 m se ignora y cae en respaldo a macro N28 a ~556 m
         # - u-cartel-alone: solo hay Cartel 5G (N78+B7) a 0 m -> queda sin declarar (0)
-        # - u-mv-unknown1500 / u-mv-b7p / u-mv-b38 / u-mv-b3-b7: no son Cartel 5G -> sí declaran N78
-        # - u-or-n78-b7 / u-vf-n78-b3: otros operadores con N78+B7 / N78+B3 NO son Cartel 5G -> sí declaran N78
+        # - u-mv-unknown1500 / u-mv-b7p / u-mv-b38: macros no Cartel ni Micro -> sí declaran N78
+        # - u-mv-b3-b7 / u-or-n78-b7 / u-vf-n78-b3: son Micros -> excluidas de UNICO 5G (0)
         unico_antenas = [
             {"id": "u-cartel-fallback", "op": "movistar", "lat": 40.5000, "lon": -3.6000},
             {"id": "u-cartel-alone", "op": "movistar", "lat": 40.6000, "lon": -3.6000},
@@ -1283,8 +1309,424 @@ class TestBuildUnico5g(unittest.TestCase):
         masks = match_unico_declared_antennas_masks(unico_antenas, real_antenas)
         self.assertEqual(
             masks,
-            [BIT_N28, 0, BIT_N78, BIT_N78, BIT_N78, BIT_N78, BIT_N78, BIT_N78],
+            [BIT_N28, 0, BIT_N78, BIT_N78, BIT_N78, 0, 0, 0],
         )
+
+    def test_b1_narrowing_and_1900_1920_classification(self) -> None:
+        self.assertEqual(BIT_HAS_UNRECOGNIZED_1900, 1 << 15)
+        self.assertEqual(
+            BIT_HAS_ANY_UNKNOWN_BAND,
+            BIT_HAS_UNKNOWN_BAND | BIT_HAS_UNRECOGNIZED_1900,
+        )
+        self.assertEqual(bu.RF_BAND_RAW_BITS_MASK, 0xC7FF)
+
+        # Rangos dentro de 1900-1920 MHz -> BIT_HAS_UNRECOGNIZED_1900 (nunca B1)
+        for raw_1900 in (
+            "1900.00 - 1905.00",
+            "1910.00 - 1915.00",
+            "1915.00 - 1920.00",
+            "1919.60 - 1920.00",
+            "1900.00 - 1920.00",
+            "1.905 - 1.915 GHz",
+            "1900 MHz",
+            "1919.9 MHz",
+        ):
+            with self.subTest(raw_1900=raw_1900):
+                self.assertEqual(
+                    classify_frequency_range_bits(raw_1900),
+                    BIT_HAS_UNRECOGNIZED_1900,
+                )
+                self.assertEqual(
+                    compute_antenna_rf_band_mask(
+                        {"concesiones": [{"ref": "R", "freq": raw_1900}]}
+                    ),
+                    0,
+                )
+
+        # B1 acotada a 1920-2170 MHz
+        for raw_b1 in (
+            "1920.00 - 1935.00",
+            "1920.00 - 1980.00",
+            "2110.00 - 2170.00",
+            "1.92 - 1.98 GHz",
+            "1920 MHz",
+            "2100 MHz",
+        ):
+            with self.subTest(raw_b1=raw_b1):
+                self.assertEqual(classify_frequency_range_bits(raw_b1), BIT_B1)
+
+        # Rangos que cruzan fronteras (1915-1925, 1895-1905) u otras bandas desconocidas -> BIT_HAS_UNKNOWN_BAND
+        for raw_unknown in (
+            "1915.00 - 1925.00",
+            "1895.00 - 1905.00",
+            "1.915 - 1.925 GHz",
+            "1452.00 - 1492.00",
+        ):
+            with self.subTest(raw_unknown=raw_unknown):
+                self.assertEqual(
+                    classify_frequency_range_bits(raw_unknown),
+                    BIT_HAS_UNKNOWN_BAND,
+                )
+
+        # Etiquetas comerciales (incluidas cadenas de rango en `bandas`)
+        for label_1900 in ("1900 MHz", "1919.9 MHz", "1.91 GHz", "1910-1915 MHz"):
+            with self.subTest(label_1900=label_1900):
+                self.assertEqual(
+                    classify_commercial_band_label_bits(label_1900, False, False),
+                    BIT_HAS_UNRECOGNIZED_1900,
+                )
+        for label_b1 in ("1920 MHz", "2100 MHz", "1.92 GHz", "1920-1980 MHz"):
+            with self.subTest(label_b1=label_b1):
+                self.assertEqual(
+                    classify_commercial_band_label_bits(label_b1, False, False),
+                    BIT_B1,
+                )
+        for label_unknown in (
+            "1915-1925 MHz",
+            "1895-1905 MHz",
+            "1899.9 MHz",
+            "1500 MHz",
+        ):
+            with self.subTest(label_unknown=label_unknown):
+                self.assertEqual(
+                    classify_commercial_band_label_bits(label_unknown, False, False),
+                    BIT_HAS_UNKNOWN_BAND,
+                )
+
+    def test_micro_classification_all_13_sets_exclusions_and_edge_cases(self) -> None:
+        expected_13_masks = frozenset(
+            {
+                BIT_B7,
+                BIT_B3,
+                BIT_N78,
+                BIT_N78 | BIT_B7,
+                BIT_N78 | BIT_B7 | BIT_B3,
+                BIT_B1 | BIT_B3,
+                BIT_B1 | BIT_B3 | BIT_G9,
+                BIT_N78 | BIT_B1 | BIT_B3 | BIT_G9,
+                BIT_B1,
+                BIT_N78 | BIT_B3,
+                BIT_N78 | BIT_B3 | BIT_G9,
+                BIT_N78 | BIT_B7 | BIT_G9,
+                BIT_N78 | BIT_B7 | BIT_B1 | BIT_B3 | BIT_G9,
+            }
+        )
+        self.assertEqual(len(expected_13_masks), 13)
+        self.assertEqual(MICRO_BAND_MASKS, expected_13_masks)
+
+        # 1) Los 13 conjuntos canónicos permitidos (solos y con 1900-1920 MHz) son Micro;
+        #    con cualquier desconocida externa dejan de ser Micro.
+        for mask in expected_13_masks:
+            self.assertTrue(is_micro_band_mask(mask))
+            self.assertTrue(is_micro_band_mask(mask | BIT_HAS_UNRECOGNIZED_1900))
+            self.assertFalse(is_micro_band_mask(mask | BIT_HAS_UNKNOWN_BAND))
+            self.assertFalse(
+                is_micro_band_mask(mask | BIT_HAS_UNRECOGNIZED_1900 | BIT_HAS_UNKNOWN_BAND)
+            )
+
+        # 2) Los 18 subconjuntos no vacíos de {N78, B7, B1, B3, G9} fuera de los 13 permitidos -> False
+        micro_universe = (BIT_N78, BIT_B7, BIT_B1, BIT_B3, BIT_G9)
+        disallowed_subsets: list[int] = []
+        for bits in range(1, 1 << len(micro_universe)):
+            combo = 0
+            for idx, bit in enumerate(micro_universe):
+                if bits & (1 << idx):
+                    combo |= bit
+            if combo not in MICRO_BAND_MASKS:
+                disallowed_subsets.append(combo)
+        self.assertEqual(len(disallowed_subsets), 18)
+        for disallowed in disallowed_subsets:
+            self.assertFalse(is_micro_band_mask(disallowed))
+            self.assertFalse(is_micro_band_mask(disallowed | BIT_HAS_UNRECOGNIZED_1900))
+
+        # 3) Bandas externas (B20, N28, N28+, B38, B7+, N258) siempre descalifican Micro
+        for ext_bit in (BIT_N28, BIT_N28_PLUS, BIT_B20, BIT_B38, BIT_B7_PLUS, BIT_N258):
+            self.assertFalse(is_micro_band_mask(ext_bit))
+            self.assertFalse(is_micro_band_mask(ext_bit | BIT_HAS_UNRECOGNIZED_1900))
+            for allowed in MICRO_BAND_MASKS:
+                self.assertFalse(is_micro_band_mask(allowed | ext_bit))
+                self.assertFalse(
+                    is_micro_band_mask(allowed | ext_bit | BIT_HAS_UNRECOGNIZED_1900)
+                )
+
+        # 4) Máscara 0 vs 1900-1920 sola vs desconocida externa
+        self.assertFalse(is_micro_band_mask(0))
+        self.assertTrue(is_micro_band_mask(BIT_HAS_UNRECOGNIZED_1900))
+        self.assertFalse(is_micro_band_mask(BIT_HAS_UNKNOWN_BAND))
+        self.assertFalse(
+            is_micro_band_mask(BIT_HAS_UNRECOGNIZED_1900 | BIT_HAS_UNKNOWN_BAND)
+        )
+
+        # 5) concesiones: [] (escaneada vacía) vs None (pendiente) vs legacy v1 sin concesiones
+        self.assertTrue(is_micro_antenna({"op": "movistar", "concesiones": []}))
+        self.assertTrue(is_micro_antenna({"op": "orange", "concesiones": [], "bandas": [], "frecuencias": []}))
+        self.assertTrue(is_micro_antenna({"op": "vodafone", "concesiones": []}))
+        self.assertTrue(is_micro_antenna({"op": "otros", "opRaw": "RETEVISION MOVIL SA", "concesiones": []}))
+        self.assertFalse(is_micro_antenna({"op": "digi", "opRaw": "DS MOBILE NETWORKS, S.L.", "concesiones": []}))
+        self.assertFalse(is_micro_antenna({"op": "movistar", "concesiones": None}))
+        self.assertFalse(is_micro_antenna({"op": "movistar"}))
+        self.assertFalse(is_micro_antenna({"op": "movistar", "bandas": [], "frecuencias": []}))
+        self.assertFalse(
+            is_micro_antenna({"op": "movistar", "concesiones": [{"ref": "X", "freq": ""}]})
+        )
+
+        # 6) Exclusión DIGI estricta (sin falsos positivos en `TELEAST DIGITAL, SL`)
+        for digi_ant in (
+            {
+                "op": "digi",
+                "opRaw": "DS MOBILE NETWORKS, S.L.",
+                "concesiones": [{"ref": "D1", "freq": "1805.10 - 1825.10"}],
+            },
+            {
+                "op": "otros",
+                "opRaw": "DS MOBILE NETWORKS, S.L.",
+                "concesiones": [{"ref": "D2", "freq": "2110.00 - 2120.00"}],
+            },
+            {
+                "op": "otros",
+                "opRaw": "DIGI SPAIN TELECOM, S.L.U.",
+                "concesiones": [{"ref": "D3", "freq": "1910.00 - 1915.00"}],
+            },
+            {
+                "op": "",
+                "opRaw": "DIGI SPAIN TELECOM, S.L.U.",
+                "concesiones": [],
+            },
+        ):
+            with self.subTest(digi_ant=digi_ant):
+                self.assertFalse(is_micro_antenna(digi_ant))
+
+        # TELEAST DIGITAL, SL contiene "DIGI" como subcadena de "DIGITAL" -> NO es DIGI
+        teleast_b3 = {
+            "op": "otros",
+            "opRaw": "TELEAST DIGITAL, SL",
+            "concesiones": [{"ref": "T1", "freq": "1805.10 - 1825.10"}],
+        }
+        teleast_b38 = {
+            "op": "otros",
+            "opRaw": "TELEAST DIGITAL, SL",
+            "concesiones": [{"ref": "T2", "freq": "2575.00 - 2615.00"}],
+        }
+        self.assertTrue(is_micro_antenna(teleast_b3))
+        self.assertFalse(is_micro_antenna(teleast_b38))
+
+        # 7) Precedencia Cartel 5G vs Micro y caso Movistar N78+B3+1910-1915
+        mv_n78_b3_1900 = {
+            "op": "movistar",
+            "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+            "concesiones": [
+                {"ref": "C1", "freq": "1805.10 - 1825.10"},
+                {"ref": "C2", "freq": "1910.00 - 1915.00"},
+                {"ref": "C3", "freq": "3460.00 - 3600.00"},
+            ],
+        }
+        mv_n78_b3_straddle = {
+            "op": "movistar",
+            "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+            "concesiones": [
+                {"ref": "C1", "freq": "1805.10 - 1825.10"},
+                {"ref": "C2", "freq": "1915.00 - 1925.00"},
+                {"ref": "C3", "freq": "3460.00 - 3600.00"},
+            ],
+        }
+        self.assertFalse(is_cartel_5g_antenna(mv_n78_b3_1900))
+        self.assertTrue(is_micro_antenna(mv_n78_b3_1900))
+        self.assertFalse(is_cartel_5g_antenna(mv_n78_b3_straddle))
+        self.assertFalse(is_micro_antenna(mv_n78_b3_straddle))
+
+        # 8) Normalización de `op` no canónico y coherencia estricta Cartel 5G <-> Micro
+        n78_only = [{"ref": "R-N78", "freq": "3500.00 - 3600.00"}]
+        n78_b3 = [
+            {"ref": "R-N78", "freq": "3500.00 - 3600.00"},
+            {"ref": "R-B3", "freq": "1800.00 - 1820.00"},
+        ]
+        n78_b7 = [
+            {"ref": "R-N78", "freq": "3500.00 - 3600.00"},
+            {"ref": "R-B7", "freq": "2620.00 - 2640.00"},
+        ]
+
+        # Variantes no canónicas de DIGI en `op` (sin `opRaw`) siempre -> "digi" y nunca Micro/Cartel
+        for digi_non_canon in (
+            {"op": "digi spain", "concesiones": n78_only},
+            {"op": "digi spain", "concesiones": []},
+            {"op": "DIGI SPAIN TELECOM, S.L.U.", "concesiones": n78_only},
+            {"op": "DIGI SPAIN TELECOM, S.L.U.", "concesiones": []},
+            {"op": "DS MOBILE NETWORKS, S.L.", "concesiones": n78_only},
+            {"op": "DS MOBILE NETWORKS, S.L.", "concesiones": []},
+        ):
+            with self.subTest(digi_non_canon=digi_non_canon):
+                self.assertEqual(resolve_canonical_operator_key(digi_non_canon), "digi")
+                self.assertFalse(is_micro_antenna(digi_non_canon))
+                self.assertFalse(is_cartel_5g_antenna(digi_non_canon))
+
+        # Variantes de Telefónica / Movistar (incl. acentos, mayúsculas y op="" con opRaw) -> "movistar"
+        # y acuerdo total entre is_cartel_5g_antenna (True) e is_micro_antenna (False) en N78+B3 y N78+B7
+        for mv_variant in (
+            {"op": "TELEFONICA", "concesiones": n78_b3},
+            {"op": "TELEFÓNICA", "concesiones": n78_b3},
+            {"op": "MOVISTAR", "concesiones": n78_b3},
+            {"op": "TELEFÓNICA", "concesiones": n78_b7},
+            {
+                "op": "",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "concesiones": n78_b3,
+            },
+            {
+                "op": "UNKNOWN_LEGACY_KEY",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "concesiones": n78_b3,
+            },
+        ):
+            with self.subTest(mv_variant=mv_variant):
+                self.assertEqual(resolve_canonical_operator_key(mv_variant), "movistar")
+                self.assertTrue(is_cartel_5g_antenna(mv_variant))
+                self.assertFalse(is_micro_antenna(mv_variant))
+
+        # `op="otros"` explícito con `opRaw` Telefónica se mantiene como "otros" (no Cartel 5G, sí Micro)
+        explicit_otros_tef = {
+            "op": "otros",
+            "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+            "concesiones": n78_b3,
+        }
+        self.assertEqual(resolve_canonical_operator_key(explicit_otros_tef), "otros")
+        self.assertFalse(is_cartel_5g_antenna(explicit_otros_tef))
+        self.assertTrue(is_micro_antenna(explicit_otros_tef))
+
+        # Subcadenas con "DIGI" dentro de otras palabras en `op` o `opRaw` nunca se clasifican como "digi"
+        for non_digi_name in (
+            "TELEAST DIGITAL, SL",
+            "DIGITAL TELECOM",
+            "INDIGITAL",
+            "DIGITEL",
+        ):
+            with self.subTest(non_digi_name=non_digi_name):
+                ant_via_op = {"op": non_digi_name, "concesiones": n78_only}
+                ant_via_raw = {"op": "otros", "opRaw": non_digi_name, "concesiones": n78_only}
+                self.assertEqual(resolve_canonical_operator_key(ant_via_op), "otros")
+                self.assertEqual(resolve_canonical_operator_key(ant_via_raw), "otros")
+                self.assertTrue(is_micro_antenna(ant_via_op))
+                self.assertTrue(is_micro_antenna(ant_via_raw))
+                self.assertFalse(is_cartel_5g_antenna(ant_via_op))
+                self.assertFalse(is_cartel_5g_antenna(ant_via_raw))
+
+        # Otras operadoras no canónicas y vacías
+        self.assertEqual(
+            resolve_canonical_operator_key({"op": "AVATEL TELECOM, S.A."}),
+            "orange",
+        )
+        self.assertEqual(
+            resolve_canonical_operator_key({"op": "XFERA MÓVILES, S.A.U."}),
+            "orange",
+        )
+        self.assertEqual(
+            resolve_canonical_operator_key({"op": "ORANGE ESPAGNE, S.A.U."}),
+            "orange",
+        )
+        self.assertEqual(
+            resolve_canonical_operator_key({"op": "VODAFONE ESPAÑA, S.A.U."}),
+            "vodafone",
+        )
+        self.assertEqual(resolve_canonical_operator_key({"op": "", "opRaw": ""}), "")
+        self.assertEqual(resolve_canonical_operator_key({}), "")
+
+    def test_unico_excludes_micros_all_operators_and_public_dataset_invariants(self) -> None:
+        # Micros con N78 en Movistar, Orange y Vodafone nunca deben ser elegidos por UNICO 5G
+        # y deben permitir el salto a una macro válida disponible <= 1.200 m.
+        unico = [
+            {"id": "u-mv-fb", "op": "movistar", "lat": 40.0000, "lon": -3.0000},
+            {"id": "u-mv-only", "op": "movistar", "lat": 40.1000, "lon": -3.0000},
+            {"id": "u-or-fb", "op": "orange", "lat": 40.2000, "lon": -3.0000},
+            {"id": "u-vf-only", "op": "vodafone", "lat": 40.3000, "lon": -3.0000},
+        ]
+        real = [
+            # Micro Movistar N78+B3+1910-1915 a 0 m -> excluida
+            {
+                "id": "MV-MICRO-1900",
+                "op": "movistar",
+                "lat": 40.0000,
+                "lon": -3.0000,
+                "concesiones": [
+                    {"ref": "M1", "freq": "1805.10 - 1825.10"},
+                    {"ref": "M2", "freq": "1910.00 - 1915.00"},
+                    {"ref": "M3", "freq": "3460.00 - 3600.00"},
+                ],
+            },
+            # Respaldo macro Movistar N28 a ~556 m -> seleccionada
+            {
+                "id": "MV-MACRO-FB",
+                "op": "movistar",
+                "lat": 40.0050,
+                "lon": -3.0000,
+                "concesiones": [{"ref": "M4", "freq": "778.00 - 788.00"}],
+            },
+            # Micro Movistar N78+B7+B1+B3+G9 sola a 0 m -> excluida (0)
+            {
+                "id": "MV-MICRO-5B",
+                "op": "movistar",
+                "lat": 40.1000,
+                "lon": -3.0000,
+                "concesiones": [
+                    {"ref": "M5", "freq": "935.10 - 949.90"},
+                    {"ref": "M6", "freq": "1805.10 - 1825.10"},
+                    {"ref": "M7", "freq": "2110.00 - 2120.00"},
+                    {"ref": "M8", "freq": "2620.00 - 2640.00"},
+                    {"ref": "M9", "freq": "3460.00 - 3600.00"},
+                ],
+            },
+            # Micro Orange N78 sola a 0 m -> excluida, cae a macro Orange N28+ a ~445 m
+            {
+                "id": "OR-MICRO-N78",
+                "op": "orange",
+                "lat": 40.2000,
+                "lon": -3.0000,
+                "concesiones": [{"ref": "O1", "freq": "3600.00 - 3710.00"}],
+            },
+            {
+                "id": "OR-MACRO-N28P",
+                "op": "orange",
+                "lat": 40.2040,
+                "lon": -3.0000,
+                "concesiones": [{"ref": "O2", "freq": "758.00 - 788.00"}],
+            },
+            # Micro Vodafone N78+B3+G9 sola a 0 m -> excluida (0)
+            {
+                "id": "VF-MICRO-3B",
+                "op": "vodafone",
+                "lat": 40.3000,
+                "lon": -3.0000,
+                "concesiones": [
+                    {"ref": "V1", "freq": "935.10 - 949.90"},
+                    {"ref": "V2", "freq": "1805.10 - 1825.10"},
+                    {"ref": "V3", "freq": "3700.00 - 3790.00"},
+                ],
+            },
+        ]
+        self.assertEqual(
+            match_unico_declared_antennas_masks(unico, real),
+            [BIT_N28, 0, BIT_N28_PLUS, 0],
+        )
+
+        # Verificación real sobre public/data si existe: 0 solapamiento Cartel/Micro y 0 Micros reclamadas por UNICO
+        repo_root = Path(__file__).resolve().parent.parent
+        antenas_path = repo_root / "public" / "data" / "antenas.json"
+        unico_path = repo_root / "public" / "data" / "unico-5g.json"
+        if antenas_path.exists() and unico_path.exists():
+            antenas_list = json.loads(antenas_path.read_text(encoding="utf-8"))["antenas"]
+            unico_list = json.loads(unico_path.read_text(encoding="utf-8"))["antenas"]
+            _, claimed_idx_by_op, _ = match_unico_declared_antennas_detailed(
+                unico_list, antenas_list
+            )
+            claimed_all = set().union(*claimed_idx_by_op.values())
+            for idx, ant in enumerate(antenas_list):
+                raw = compute_antenna_rf_band_mask_raw(ant)
+                is_c = is_cartel_5g_antenna(ant, raw)
+                is_m = is_micro_antenna(ant, raw)
+                self.assertFalse(is_c and is_m, msg=f"Solapamiento Cartel/Micro en {ant.get('id')}")
+                if ant.get("op") == "digi":
+                    self.assertFalse(is_m, msg=f"DIGI clasificada como Micro: {ant.get('id')}")
+                if idx in claimed_all:
+                    self.assertFalse(is_c, msg=f"Cartel 5G reclamado por UNICO: {ant.get('id')}")
+                    self.assertFalse(is_m, msg=f"Micro reclamada por UNICO: {ant.get('id')}")
 
 
 if __name__ == "__main__":

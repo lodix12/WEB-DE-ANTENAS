@@ -31,6 +31,8 @@ import {
   computeAntennaRfBandMaskRaw,
   isCartel5gAntenna,
   isCartel5gBandMask,
+  isMicroAntenna,
+  isMicroBandMask,
   useAntenasData,
   type DerivedAntenasStructures,
 } from './useAntenasData';
@@ -442,7 +444,7 @@ function resolveRealStationRmrOp(
 /**
  * Emparejamiento 1-a-1 por operadora entre coordenadas oficiales de 5G Redes Muy Rurales
  * y antenas reales con paridad exacta respecto a `matchUnicoDeclaredAntennas`:
- * - Radio máximo `<= 1.200 m` (`1,2 km`), excluyendo "Carteles 5G" de Telefónica.
+ * - Radio máximo `<= 1.200 m` (`1,2 km`), excluyendo "Carteles 5G" de Telefónica y antenas "Micro".
  * - Prioridad de banda: `N78` o `N28+` (nivel 0) > solo `N28` (nivel 1), resuelto por
  *   distancia mínima global creciente (min-heap).
  * - Exclusión entre programas: si se proporciona `excludedUnicoById`, toda antena real
@@ -455,6 +457,7 @@ export function matchRedesMuyRuralesDeclaredAntennas(
   realBandMasks?: Uint16Array,
   realCartel5gMask?: Uint8Array,
   excludedUnicoById?: ReadonlyMap<string, UnicoDeclaredRealAntennaMatch>,
+  realMicroMask?: Uint8Array,
 ): RedesMuyRuralesDeclaredMatchResult {
   const nRmr = rmrAntenas.length;
   const declaredMasks = new Uint16Array(nRmr);
@@ -508,6 +511,14 @@ export function matchRedesMuyRuralesDeclaredAntennas(
             : isCartel5gBandMask(rawMask);
       if (isCartel5g) continue;
     }
+
+    const isMicro =
+      realMicroMask !== undefined && i < realMicroMask.length
+        ? realMicroMask[i] === 1
+        : hasPrecomputedBandMask
+          ? isMicroBandMask(rawMask) && isMicroAntenna(ant)
+          : isMicroAntenna(ant, rawMask);
+    if (isMicro) continue;
 
     const priorityTier: 0 | 1 =
       (declaredBits & UNICO_PREFERRED_BAND_MASK) !== 0 ? 0 : 1;
@@ -675,6 +686,7 @@ export function matchRedesMuyRuralesDeclaredAntennasMasks(
   realBandMasks?: Uint16Array,
   realCartel5gMask?: Uint8Array,
   excludedUnicoById?: ReadonlyMap<string, UnicoDeclaredRealAntennaMatch>,
+  realMicroMask?: Uint8Array,
 ): Uint16Array {
   return matchRedesMuyRuralesDeclaredAntennas(
     rmrAntenas,
@@ -682,6 +694,7 @@ export function matchRedesMuyRuralesDeclaredAntennasMasks(
     realBandMasks,
     realCartel5gMask,
     excludedUnicoById,
+    realMicroMask,
   ).declaredMasks;
 }
 
@@ -729,6 +742,7 @@ function getCachedRmrDeclaredMatch(
     antenasDerived.bandCodeMasks,
     antenasDerived.cartel5gMask,
     excludedKey === NO_EXCLUDED_UNICO_SENTINEL ? undefined : excludedKey,
+    antenasDerived.microMask,
   );
   byExcluded.set(excludedKey, computed);
   return computed;
@@ -840,7 +854,7 @@ export function selectEffectiveRedesMuyRuralesDeclaredMasks(params: {
   persistedMasks: Uint16Array | null;
   antenasDerived:
     | (Pick<DerivedAntenasStructures, 'dataset' | 'bandCodeMasks'> &
-        Partial<Pick<DerivedAntenasStructures, 'cartel5gMask'>>)
+        Partial<Pick<DerivedAntenasStructures, 'cartel5gMask' | 'microMask'>>)
     | null;
   isAntenasFetching: boolean;
   precomputedLiveMasks?: Uint16Array | null;
@@ -896,6 +910,7 @@ export function selectEffectiveRedesMuyRuralesDeclaredMasks(params: {
     antenasDerived.bandCodeMasks,
     antenasDerived.cartel5gMask,
     excludedUnicoById,
+    antenasDerived.microMask,
   );
 }
 

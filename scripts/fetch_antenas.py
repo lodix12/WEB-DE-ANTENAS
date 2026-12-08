@@ -3498,9 +3498,12 @@ def _entries_have_n78(entries: list[dict[str, Any]]) -> bool:
         max_mhz = _parse_float(entry.get("maxMhz"))
         if min_mhz is not None and max_mhz is not None:
             lo, hi = (min_mhz, max_mhz) if min_mhz <= max_mhz else (max_mhz, min_mhz)
+            raw_decl = entry.get("frecuenciaDeclarada") or entry.get("frecuencia")
+            if isinstance(raw_decl, str):
+                lo, hi = _scale_freq_range_mhz(raw_decl, lo, hi)
             if 3300.0 <= lo and hi <= 3900.0:
                 return True
-        freq_str = entry.get("frecuencia") or entry.get("frecuenciaDeclarada")
+        freq_str = entry.get("frecuenciaDeclarada") or entry.get("frecuencia")
         if isinstance(freq_str, str) and _text_has_n78_band(freq_str):
             return True
     return False
@@ -3590,8 +3593,10 @@ _RF_BIT_SAW_2600_RANGE = 1 << 11
 _RF_BIT_SAW_700_RANGE = 1 << 12
 _RF_BIT_EXPLICIT_N28_CODE = 1 << 13
 _RF_BIT_HAS_UNKNOWN_BAND = 1 << 14
+_RF_BIT_HAS_UNRECOGNIZED_1900 = 1 << 15
+_RF_BIT_HAS_ANY_UNKNOWN_BAND = _RF_BIT_HAS_UNKNOWN_BAND | _RF_BIT_HAS_UNRECOGNIZED_1900
 _RF_BAND_BITS_MASK = 0x7FF
-_RF_BAND_RAW_BITS_MASK = _RF_BAND_BITS_MASK | _RF_BIT_HAS_UNKNOWN_BAND
+_RF_BAND_RAW_BITS_MASK = _RF_BAND_BITS_MASK | _RF_BIT_HAS_ANY_UNKNOWN_BAND
 _CARTEL_5G_MASK_N78_B3 = _RF_BIT_N78 | _RF_BIT_B3
 _CARTEL_5G_MASK_N78_B7 = _RF_BIT_N78 | _RF_BIT_B7
 
@@ -3648,8 +3653,10 @@ def _classify_rf_numeric_range_bits(
         ):
             return _RF_BIT_B38 | _RF_BIT_SAW_2600_RANGE
         return _RF_BIT_B7 | _RF_BIT_SAW_2600_RANGE
-    if 1900.0 <= lo and hi <= 2170.0:
+    if 1920.0 <= lo and hi <= 2170.0:
         return _RF_BIT_B1
+    if 1900.0 <= lo and hi <= 1920.0:
+        return _RF_BIT_HAS_UNRECOGNIZED_1900
     if 1710.0 <= lo and hi <= 1880.0:
         return _RF_BIT_B3
     if 880.0 <= lo and hi <= 960.0:
@@ -3737,8 +3744,10 @@ def _classify_rf_commercial_band_label_bits(
         if 2570.0 < val < 2620.0 and val != 2600.0:
             return _RF_BIT_B38
         return 0 if saw_2600_range else _RF_BIT_B7
-    if 1900.0 <= val <= 2170.0:
+    if 1920.0 <= val <= 2170.0:
         return _RF_BIT_B1
+    if 1900.0 <= val < 1920.0:
+        return _RF_BIT_HAS_UNRECOGNIZED_1900
     if 1710.0 <= val <= 1880.0:
         return _RF_BIT_B3
     if 880.0 <= val <= 960.0:
@@ -3812,16 +3821,11 @@ def _entries_are_cartel_5g(entries: list[dict[str, Any]]) -> bool:
         if min_mhz is not None and max_mhz is not None:
             lo, hi = (min_mhz, max_mhz) if min_mhz <= max_mhz else (max_mhz, min_mhz)
             raw_decl = entry.get("frecuenciaDeclarada") or entry.get("frecuencia")
-            if (
-                isinstance(raw_decl, str)
-                and _N78_GHZ_UNIT_RE.search(raw_decl)
-                and hi < 1000.0
-            ):
-                lo *= 1000.0
-                hi *= 1000.0
+            if isinstance(raw_decl, str):
+                lo, hi = _scale_freq_range_mhz(raw_decl, lo, hi)
             mask |= _classify_rf_numeric_range_bits(lo, hi, has_range_end=True)
         else:
-            freq_str = entry.get("frecuencia") or entry.get("frecuenciaDeclarada")
+            freq_str = entry.get("frecuenciaDeclarada") or entry.get("frecuencia")
             if isinstance(freq_str, str) and freq_str.strip():
                 mask |= _classify_rf_frequency_range_bits(freq_str)
         banda = entry.get("banda")
@@ -4564,7 +4568,7 @@ def _norm_freq_str(value: str) -> str:
         lo, hi = float(m.group(1)), float(m.group(2))
         if lo > hi:
             lo, hi = hi, lo
-        return f"{_format_mhz(lo)} - {_format_mhz(hi)}"
+        return _format_freq_range_canonical(cleaned, lo, hi)
     return cleaned.upper()
 
 
@@ -4617,6 +4621,25 @@ def normalize_band_labels(labels: list[str] | set[str]) -> list[str]:
     return sorted(deduped, key=_band_sort_key_cached)
 
 
+def _scale_freq_range_mhz(
+    raw_text: str | None, lo: float, hi: float
+) -> tuple[float, float]:
+    """Escala `(lo, hi)` de GHz a MHz cuando `raw_text` declara unidad `GHz` y `hi < 1000`."""
+    if raw_text and "ghz" in raw_text.lower() and hi < 1000.0:
+        return lo * 1000.0, hi * 1000.0
+    return lo, hi
+
+
+def _format_freq_range_canonical(
+    raw_text: str | None, lo: float, hi: float
+) -> str:
+    """Formatea un rango `(lo, hi)` preservando el sufijo `' GHz'` si `raw_text` declara `GHz` y `hi < 1000`."""
+    base = f"{_format_mhz(lo)} - {_format_mhz(hi)}"
+    if raw_text and "ghz" in raw_text.lower() and hi < 1000.0:
+        return f"{base} GHz"
+    return base
+
+
 def classify_frequency_band(min_mhz: float, max_mhz: float) -> str:
     """Clasifica un rango de frecuencias (MHz) en su etiqueta comercial española."""
     lo = min(float(min_mhz), float(max_mhz))
@@ -4634,26 +4657,54 @@ def classify_frequency_band(min_mhz: float, max_mhz: float) -> str:
         return "1500 MHz"
     if 1700.0 <= mid <= 1890.0:
         return "1800 MHz"
-    if 1895.0 <= mid <= 2200.0:
+    if 1900.0 <= lo < 1920.0 and hi <= 1920.0:
+        return "1900 MHz"
+    if lo >= 1920.0 and mid <= 2200.0:
         return "2100 MHz"
     if 2490.0 <= mid <= 2700.0:
         return "2600 MHz"
     if 3300.0 <= mid <= 3900.0:
         return "3500 MHz"
-    return f"{round(mid)} MHz"
+    rounded_mid = round(mid)
+    if 1900 <= rounded_mid <= 2170:
+        if lo < hi:
+            lo_label = round(lo)
+            hi_label = round(hi)
+            if (lo_label >= 1920 and hi_label <= 2170) or (
+                1900 <= lo_label and hi_label <= 1920
+            ):
+                lo_label = math.floor(lo)
+                hi_label = math.ceil(hi)
+            return f"{lo_label}-{hi_label} MHz"
+        return f"{math.floor(lo)} MHz"
+    return f"{rounded_mid} MHz"
+
+
+def _entry_to_freq_range_input(entry: dict[str, Any]) -> str | tuple[float, float]:
+    """Extrae el rango de frecuencia textual (preservando unidad `GHz`) o `(minMhz, maxMhz)` para resumir bandas."""
+    for key in ("frecuenciaDeclarada", "frecuencia"):
+        raw = entry.get(key)
+        if isinstance(raw, str):
+            cleaned = raw.strip()
+            if cleaned and FREQ_RANGE_RE.match(cleaned):
+                return cleaned
+    return (float(entry["minMhz"]), float(entry["maxMhz"]))
 
 
 def summarize_frequency_ranges(
-    ranges: list[tuple[float, float]] | list[str],
+    ranges: list[tuple[float, float]] | list[str] | list[str | tuple[float, float]],
 ) -> tuple[list[str], list[str]]:
     """
     Deduplica y ordena numéricamente rangos `(min_mhz, max_mhz)` o cadenas `"min - max"`,
     devolviendo `(bandas_ordenadas, frecuencias_ordenadas)`.
     """
     parsed: dict[str, tuple[float, float]] = {}
+    band_set: set[str] = set()
     for item in ranges:
+        raw_text: str | None = None
         if isinstance(item, str):
-            m = FREQ_RANGE_RE.match(item.strip())
+            raw_text = item.strip()
+            m = FREQ_RANGE_RE.match(raw_text)
             if not m:
                 continue
             lo, hi = float(m.group(1)), float(m.group(2))
@@ -4661,13 +4712,14 @@ def summarize_frequency_ranges(
             lo, hi = float(item[0]), float(item[1])
         if lo > hi:
             lo, hi = hi, lo
-        formatted = f"{_format_mhz(lo)} - {_format_mhz(hi)}"
+        formatted = _format_freq_range_canonical(raw_text, lo, hi)
         if formatted not in parsed:
             parsed[formatted] = (lo, hi)
+        band_lo, band_hi = _scale_freq_range_mhz(raw_text, lo, hi)
+        band_set.add(classify_frequency_band(band_lo, band_hi))
 
     sorted_items = sorted(parsed.items(), key=lambda kv: (kv[1][0], kv[1][1], kv[0]))
     frecuencias = [kv[0] for kv in sorted_items]
-    band_set = {classify_frequency_band(lo, hi) for _, (lo, hi) in sorted_items}
     bandas = normalize_band_labels(band_set)
     return bandas, frecuencias
 
@@ -4910,16 +4962,17 @@ def _fast_inspect_detalle_estacion_html(
             continue
         if lo > hi:
             lo, hi = hi, lo
+        band_lo, band_hi = _scale_freq_range_mhz(banda_raw, lo, hi)
         extracted.append(
             {
                 "operador": operador_raw,
                 "op": classify_operator(operador_raw),
                 "referencia": referencia_raw,
                 "frecuenciaDeclarada": banda_raw,
-                "frecuencia": f"{_format_mhz(lo)} - {_format_mhz(hi)}",
+                "frecuencia": _format_freq_range_canonical(banda_raw, lo, hi),
                 "minMhz": lo,
                 "maxMhz": hi,
-                "banda": classify_frequency_band(lo, hi),
+                "banda": classify_frequency_band(band_lo, band_hi),
             }
         )
     return extracted, has_nonempty_data_row
@@ -5026,7 +5079,8 @@ def inspect_detalle_estacion_html(html: str) -> tuple[list[dict[str, Any]], str]
                 continue
             if lo > hi:
                 lo, hi = hi, lo
-            frecuencia_clean = f"{_format_mhz(lo)} - {_format_mhz(hi)}"
+            frecuencia_clean = _format_freq_range_canonical(banda_raw, lo, hi)
+            band_lo, band_hi = _scale_freq_range_mhz(banda_raw, lo, hi)
             extracted.append(
                 {
                     "operador": operador_raw,
@@ -5036,7 +5090,7 @@ def inspect_detalle_estacion_html(html: str) -> tuple[list[dict[str, Any]], str]
                     "frecuencia": frecuencia_clean,
                     "minMhz": lo,
                     "maxMhz": hi,
-                    "banda": classify_frequency_band(lo, hi),
+                    "banda": classify_frequency_band(band_lo, band_hi),
                 }
             )
 
@@ -5129,7 +5183,8 @@ def parse_detalle_estacion_html(html: str) -> list[dict[str, Any]]:
                 continue
             if lo > hi:
                 lo, hi = hi, lo
-            frecuencia_clean = f"{_format_mhz(lo)} - {_format_mhz(hi)}"
+            frecuencia_clean = _format_freq_range_canonical(banda_raw, lo, hi)
+            band_lo, band_hi = _scale_freq_range_mhz(banda_raw, lo, hi)
             extracted.append(
                 {
                     "operador": operador_raw,
@@ -5139,7 +5194,7 @@ def parse_detalle_estacion_html(html: str) -> list[dict[str, Any]]:
                     "frecuencia": frecuencia_clean,
                     "minMhz": lo,
                     "maxMhz": hi,
-                    "banda": classify_frequency_band(lo, hi),
+                    "banda": classify_frequency_band(band_lo, band_hi),
                 }
             )
 
@@ -8883,10 +8938,7 @@ class BandEnricher:
                                 self.discovered_novedades.append(nov)
                             new_freq_novs.append(nov)
 
-                    rg_ranges = [
-                        (float(e["minMhz"]), float(e["maxMhz"]))
-                        for e in rg_entries
-                    ]
+                    rg_ranges = [_entry_to_freq_range_input(e) for e in rg_entries]
                     rg_bandas, rg_freqs = summarize_frequency_ranges(rg_ranges)
                     rg_concs = summarize_concessions(rg_entries)
                     member_rec["bandas"] = rg_bandas
@@ -8983,10 +9035,7 @@ class BandEnricher:
                         self._seen_eliminacion_ids.add(elim_id)
                         self.discovered_eliminaciones.append(elim)
 
-            combined_ranges = [
-                (float(e["minMhz"]), float(e["maxMhz"]))
-                for e in matched_entries
-            ]
+            combined_ranges = [_entry_to_freq_range_input(e) for e in matched_entries]
             bandas_sorted, freqs_sorted = summarize_frequency_ranges(combined_ranges)
             concs_sorted = summarize_concessions(matched_entries)
 

@@ -1,12 +1,15 @@
 import {
   OPERATOR_ORDER,
   antennaHasN78Band,
+  isXferaLegalEntity,
   normalizeOperatorKeyInput,
   shouldSkipExactCoordSameOperatorFusion,
   type AntennaRecord,
   type ConcesionBanda,
   type OperatorKey,
 } from '../types/antena';
+
+export type SmallCellVisibilityMode = 'hide' | 'show' | 'exclusive';
 
 export const ALL_RF_BAND_CODES = [
   'N28',
@@ -134,13 +137,18 @@ const COMMERCIAL_FREQ_RANGE_RE =
 export function classifyCommercialBandFromFrequencyRange(
   raw: string,
 ): string | null {
-  const match = COMMERCIAL_FREQ_RANGE_RE.exec(raw.trim());
+  const trimmed = raw.trim();
+  const match = COMMERCIAL_FREQ_RANGE_RE.exec(trimmed);
   if (!match) return null;
   const a = Number(match[1]);
   const b = Number(match[2]);
   if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
-  const lo = Math.min(a, b);
-  const hi = Math.max(a, b);
+  let lo = Math.min(a, b);
+  let hi = Math.max(a, b);
+  if (GHZ_UNIT_RE.test(trimmed) && hi < 1000) {
+    lo *= 1000;
+    hi *= 1000;
+  }
   const mid = (lo + hi) / 2;
   if (
     (lo >= 24.0 && lo <= 29.5 && hi >= 24.0 && hi <= 29.5) ||
@@ -153,10 +161,27 @@ export function classifyCommercialBandFromFrequencyRange(
   if (mid >= 875 && mid <= 965) return '900 MHz';
   if (mid >= 1420 && mid <= 1520) return '1500 MHz';
   if (mid >= 1700 && mid <= 1890) return '1800 MHz';
-  if (mid >= 1895 && mid <= 2200) return '2100 MHz';
+  if (lo >= 1900 && lo < 1920 && hi <= 1920) return '1900 MHz';
+  if (lo >= 1920 && mid <= 2200) return '2100 MHz';
   if (mid >= 2490 && mid <= 2700) return '2600 MHz';
   if (mid >= 3300 && mid <= 3900) return '3500 MHz';
-  return `${Math.round(mid)} MHz`;
+  const roundedMid = Math.round(mid);
+  if (roundedMid >= 1900 && roundedMid <= 2170) {
+    if (lo < hi) {
+      let loLabel = Math.round(lo);
+      let hiLabel = Math.round(hi);
+      if (
+        (loLabel >= 1920 && hiLabel <= 2170) ||
+        (loLabel >= 1900 && hiLabel <= 1920)
+      ) {
+        loLabel = Math.floor(lo);
+        hiLabel = Math.ceil(hi);
+      }
+      return `${loLabel}-${hiLabel} MHz`;
+    }
+    return `${Math.floor(lo)} MHz`;
+  }
+  return `${roundedMid} MHz`;
 }
 
 /**
@@ -229,9 +254,9 @@ export function hydrateAntennaRecordBands(
 export const BIT_N28 = 1 << 0;
 export const BIT_N28_PLUS = 1 << 1;
 const BIT_B20 = 1 << 2;
-const BIT_G9 = 1 << 3;
+export const BIT_G9 = 1 << 3;
 export const BIT_B3 = 1 << 4;
-const BIT_B1 = 1 << 5;
+export const BIT_B1 = 1 << 5;
 const BIT_B38 = 1 << 6;
 export const BIT_B7 = 1 << 7;
 const BIT_B7_PLUS = 1 << 8;
@@ -243,10 +268,34 @@ const BIT_SAW_2600_RANGE = 1 << 11;
 const BIT_SAW_700_RANGE = 1 << 12;
 const BIT_EXPLICIT_N28_CODE = 1 << 13;
 export const BIT_HAS_UNKNOWN_BAND = 1 << 14;
+export const BIT_HAS_UNRECOGNIZED_1900 = 1 << 15;
+export const BIT_HAS_ANY_UNKNOWN_BAND =
+  BIT_HAS_UNKNOWN_BAND | BIT_HAS_UNRECOGNIZED_1900;
 export const RF_BAND_BITS_MASK = 0x7ff;
-const RF_BAND_RAW_BITS_MASK = RF_BAND_BITS_MASK | BIT_HAS_UNKNOWN_BAND;
+export const RF_BAND_RAW_BITS_MASK =
+  RF_BAND_BITS_MASK | BIT_HAS_ANY_UNKNOWN_BAND;
 const RF_BAND_CACHE_SIZE = 1 << ALL_RF_BAND_CODES.length;
 const BIT_UNMATCHABLE_BAND = 1 << 14;
+
+/**
+ * Los 13 conjuntos canónicos exclusivos de bandas permitidos para la categoría "Micro"
+ * (solos o combinados únicamente con frecuencias sin reconocer de 1900–1920 MHz).
+ */
+export const MICRO_ALLOWED_BAND_MASKS: ReadonlySet<number> = new Set<number>([
+  BIT_B7,
+  BIT_B3,
+  BIT_N78,
+  BIT_N78 | BIT_B7,
+  BIT_N78 | BIT_B7 | BIT_B3,
+  BIT_B1 | BIT_B3,
+  BIT_B1 | BIT_B3 | BIT_G9,
+  BIT_N78 | BIT_B1 | BIT_B3 | BIT_G9,
+  BIT_B1,
+  BIT_N78 | BIT_B3,
+  BIT_N78 | BIT_B3 | BIT_G9,
+  BIT_N78 | BIT_B7 | BIT_G9,
+  BIT_N78 | BIT_B7 | BIT_B1 | BIT_B3 | BIT_G9,
+]);
 
 const BAND_CODE_ENTRIES: ReadonlyArray<readonly [bit: number, code: string]> = [
   [BIT_N258, 'n258'],
@@ -347,8 +396,11 @@ function classifyFrequencyRangeBits(raw: string): number {
     }
     return BIT_B7 | BIT_SAW_2600_RANGE;
   }
-  if (lo >= 1900 && hi <= 2170) {
+  if (lo >= 1920 && hi <= 2170) {
     return BIT_B1;
+  }
+  if (lo >= 1900 && hi <= 1920) {
+    return BIT_HAS_UNRECOGNIZED_1900;
   }
   if (lo >= 1710 && hi <= 1880) {
     return BIT_B3;
@@ -413,8 +465,11 @@ function classifyCommercialBandLabelBits(
     }
     return saw2600Range ? 0 : BIT_B7;
   }
-  if (val >= 1900 && val <= 2170) {
+  if (val >= 1920 && val <= 2170) {
     return BIT_B1;
+  }
+  if (val >= 1900 && val < 1920) {
+    return BIT_HAS_UNRECOGNIZED_1900;
   }
   if (val >= 1710 && val <= 1880) {
     return BIT_B3;
@@ -486,6 +541,105 @@ export function computeAntennaRfBandMask(
   return computeAntennaRfBandMaskRaw(ant) & RF_BAND_BITS_MASK;
 }
 
+const DIGI_WORD_RE = /\bDIGI\b/;
+
+interface ClassifiedOperatorText {
+  isOrangeOverride: boolean;
+  isDigiOverride: boolean;
+  classified: OperatorKey | null;
+}
+
+const OPERATOR_TEXT_CLASSIFY_CACHE = new Map<string, ClassifiedOperatorText>();
+const OPERATOR_TEXT_CLASSIFY_CACHE_MAX_SIZE = 512;
+
+function stripAccentsUpperTrim(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .trim();
+}
+
+function classifyOperatorTextUpper(textUpper: string): OperatorKey | null {
+  if (!textUpper) return null;
+  if (textUpper.includes('AVATEL') || isXferaLegalEntity(textUpper)) {
+    return 'orange';
+  }
+  if (textUpper.includes('DS MOBILE') || DIGI_WORD_RE.test(textUpper)) {
+    return 'digi';
+  }
+  if (textUpper.includes('TELEFONICA') || textUpper.includes('MOVISTAR')) {
+    return 'movistar';
+  }
+  if (textUpper.includes('ORANGE') || textUpper.includes('MASORANGE')) {
+    return 'orange';
+  }
+  if (textUpper.includes('VODAFONE')) {
+    return 'vodafone';
+  }
+  return null;
+}
+
+function inspectOperatorText(raw: unknown): ClassifiedOperatorText | null {
+  if (typeof raw !== 'string') return null;
+  const cached = OPERATOR_TEXT_CLASSIFY_CACHE.get(raw);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const upper = stripAccentsUpperTrim(raw);
+  if (!upper) {
+    return null;
+  }
+  const info: ClassifiedOperatorText = {
+    isOrangeOverride: upper.includes('AVATEL') || isXferaLegalEntity(upper),
+    isDigiOverride: upper.includes('DS MOBILE') || DIGI_WORD_RE.test(upper),
+    classified: classifyOperatorTextUpper(upper),
+  };
+  if (
+    OPERATOR_TEXT_CLASSIFY_CACHE.size >= OPERATOR_TEXT_CLASSIFY_CACHE_MAX_SIZE
+  ) {
+    OPERATOR_TEXT_CLASSIFY_CACHE.clear();
+  }
+  OPERATOR_TEXT_CLASSIFY_CACHE.set(raw, info);
+  return info;
+}
+
+/**
+ * Resuelve la clave canónica de operadora (`movistar`, `orange`, `vodafone`, `digi`, `otros`)
+ * con paridad exacta respecto a `resolve_canonical_operator_key` en `scripts/build_unico_5g.py`,
+ * evitando falsos positivos por subcadena en DIGI (p. ej. `TELEAST DIGITAL, SL` -> `otros`).
+ */
+export function resolveCanonicalOperatorKey(
+  ant: Pick<AntennaRecord, 'op' | 'opRaw'>,
+): OperatorKey | '' {
+  const rawOp = ant.op;
+  const op = typeof rawOp === 'string' ? rawOp.trim().toLowerCase() : '';
+  const opRawInfo = inspectOperatorText(ant.opRaw);
+
+  if (op === 'masmovil' || opRawInfo?.isOrangeOverride) {
+    return 'orange';
+  }
+  if (op === 'digi' || opRawInfo?.isDigiOverride) {
+    return 'digi';
+  }
+  if (
+    op === 'movistar' ||
+    op === 'orange' ||
+    op === 'vodafone' ||
+    op === 'otros'
+  ) {
+    return op;
+  }
+  const opInfo = inspectOperatorText(rawOp);
+  if (opInfo && opInfo.classified !== null) {
+    return opInfo.classified;
+  }
+  if (opRawInfo) {
+    return opRawInfo.classified ?? 'otros';
+  }
+  return opInfo ? 'otros' : '';
+}
+
 /**
  * Indica si una máscara RF cruda (`computeAntennaRfBandMaskRaw`) corresponde exclusivamente
  * a `"N78 y B3"` o `"N78 y B7"`, sin ninguna otra banda conocida ni desconocida.
@@ -509,8 +663,7 @@ export function isCartel5gAntenna(
   >,
   precomputedRawMask?: number,
 ): boolean {
-  const effectiveOp = normalizeOperatorKeyInput(ant.op, ant.opRaw) ?? ant.op;
-  if (effectiveOp !== 'movistar') {
+  if (resolveCanonicalOperatorKey(ant) !== 'movistar') {
     return false;
   }
   const rawMask =
@@ -518,6 +671,131 @@ export function isCartel5gAntenna(
       ? precomputedRawMask
       : computeAntennaRfBandMaskRaw(ant);
   return isCartel5gBandMask(rawMask);
+}
+
+/**
+ * Indica si una máscara RF cruda (`computeAntennaRfBandMaskRaw`) corresponde
+ * exclusivamente a una antena "Micro":
+ * - Sin bandas desconocidas fuera de 1900–1920 MHz (`BIT_HAS_UNKNOWN_BAND`).
+ * - O bien solo frecuencia sin reconocer de 1900–1920 MHz (`BIT_HAS_UNRECOGNIZED_1900`),
+ *   o bien uno de los 13 conjuntos de `MICRO_ALLOWED_BAND_MASKS` (solo o combinado únicamente
+ *   con 1900–1920 MHz).
+ */
+export function isMicroBandMask(rawMask: number): boolean {
+  const normalized = rawMask & RF_BAND_RAW_BITS_MASK;
+  if ((normalized & BIT_HAS_UNKNOWN_BAND) !== 0) {
+    return false;
+  }
+  const canonical = normalized & RF_BAND_BITS_MASK;
+  const has1900 = (normalized & BIT_HAS_UNRECOGNIZED_1900) !== 0;
+  if (canonical === 0) {
+    return has1900;
+  }
+  return MICRO_ALLOWED_BAND_MASKS.has(canonical);
+}
+
+/**
+ * Determina dinámicamente si una estación (tras completar la fusión de misma operadora)
+ * pertenece a la categoría "Micro":
+ * - Excluye DIGI y Carteles 5G de Telefónica/Movistar (100 % mutuamente excluyente).
+ * - Incluye estaciones no-DIGI ya escaneadas con `concesiones: []` (sin incluir pendientes
+ *   donde `concesiones` es `undefined` ni v1 sin `concesiones`).
+ * - Cuando existen bits RF, exige `isMicroBandMask(rawMask)`.
+ */
+export function isMicroAntenna(
+  ant: Pick<
+    AntennaRecord,
+    'op' | 'opRaw' | 'bandas' | 'frecuencias' | 'concesiones'
+  >,
+  precomputedRawMask?: number,
+): boolean {
+  const canonicalOp = resolveCanonicalOperatorKey(ant);
+  if (canonicalOp === 'digi') {
+    return false;
+  }
+  const rawMask =
+    (precomputedRawMask !== undefined
+      ? precomputedRawMask
+      : computeAntennaRfBandMaskRaw(ant)) & RF_BAND_RAW_BITS_MASK;
+  if (canonicalOp === 'movistar' && isCartel5gBandMask(rawMask)) {
+    return false;
+  }
+  if (rawMask === 0) {
+    return (
+      Array.isArray(ant.concesiones) &&
+      ant.concesiones.length === 0 &&
+      (!ant.frecuencias || ant.frecuencias.length === 0) &&
+      (!ant.bandas || ant.bandas.length === 0)
+    );
+  }
+  return isMicroBandMask(rawMask);
+}
+
+/**
+ * Predicado acoplado de 9 estados para los selectores `CARTELES 5G` y `MICROS`:
+ * - Si al menos uno está en `'exclusive'`, muestra únicamente la unión de las categorías en `'exclusive'`.
+ * - En caso contrario, muestra todo excepto las categorías marcadas en `'hide'`.
+ */
+export function matchesSmallCellModes(
+  isCartel5g: boolean,
+  isMicro: boolean,
+  carteles5gMode: SmallCellVisibilityMode,
+  microsMode: SmallCellVisibilityMode,
+): boolean {
+  if (carteles5gMode === 'exclusive' || microsMode === 'exclusive') {
+    return (
+      (carteles5gMode === 'exclusive' && isCartel5g) ||
+      (microsMode === 'exclusive' && isMicro)
+    );
+  }
+  if (carteles5gMode === 'hide' && isCartel5g) {
+    return false;
+  }
+  if (microsMode === 'hide' && isMicro) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Relajación mínima acoplada (27 casos) al enfocar o localizar una antena concreta:
+ * - Si la antena ya es visible con `(carteles5gMode, microsMode)`, conserva ambos modos intactos.
+ * - En caso contrario, relaja únicamente el/los modos que la ocultan a `'show'`.
+ */
+export function relaxSmallCellModesForAntenna(
+  carteles5gMode: SmallCellVisibilityMode,
+  microsMode: SmallCellVisibilityMode,
+  targetIsCartel5g: boolean,
+  targetIsMicro: boolean,
+): {
+  nextCarteles5gMode: SmallCellVisibilityMode;
+  nextMicrosMode: SmallCellVisibilityMode;
+} {
+  if (
+    matchesSmallCellModes(
+      targetIsCartel5g,
+      targetIsMicro,
+      carteles5gMode,
+      microsMode,
+    )
+  ) {
+    return {
+      nextCarteles5gMode: carteles5gMode,
+      nextMicrosMode: microsMode,
+    };
+  }
+  return {
+    nextCarteles5gMode:
+      (carteles5gMode === 'hide' && targetIsCartel5g) ||
+      (carteles5gMode === 'exclusive' && !targetIsCartel5g)
+        ? 'show'
+        : carteles5gMode,
+    nextMicrosMode:
+      (microsMode === 'hide' && targetIsMicro) ||
+      (microsMode === 'exclusive' && !targetIsMicro)
+        ? 'show'
+        : microsMode,
+  };
 }
 
 export interface ExactCoordFusionPartition {

@@ -721,7 +721,10 @@ describe('buildAntennaCardViewModel — cruce histórico con novedades y elimina
       gid: 'CYLR7018H',
       lat,
       lon,
-      concesiones: [{ ref: 'ZA-2200003', freq: '1855.10 - 1879.90' }],
+      concesiones: [
+        { ref: 'ZA-2200006', freq: '801.00 - 811.00' },
+        { ref: 'ZA-2200003', freq: '1855.10 - 1879.90' },
+      ],
     });
     const vodafone = makeAntenna({
       op: 'vodafone',

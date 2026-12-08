@@ -34,8 +34,10 @@ import {
 import {
   CODE_HIGHLIGHT_DURATION_MS,
   DEFAULT_CARTELES_5G_MODE,
+  DEFAULT_MICROS_MODE,
   type Carteles5gMode,
   type HighlightedAntennaTarget,
+  type MicrosMode,
 } from '../../types/map';
 import { isPermanentHighlightedAntenna } from '../../utils/codeHighlight';
 import { parseCoordinateInput } from '../../utils/export';
@@ -99,6 +101,7 @@ export interface FilterPanelProps {
   novedadesMatchedIds?: ReadonlySet<string> | null;
   novedadBandMaskById?: ReadonlyMap<string, number> | null;
   carteles5gMode?: Carteles5gMode;
+  microsMode?: MicrosMode;
   onlyUnicoDeclared?: boolean;
   onOnlyUnicoDeclaredChange?: (only: boolean) => void;
   unicoDeclaredCount?: number;
@@ -159,6 +162,7 @@ export function FilterPanel({
   novedadesMatchedIds,
   novedadBandMaskById,
   carteles5gMode = DEFAULT_CARTELES_5G_MODE,
+  microsMode = DEFAULT_MICROS_MODE,
   onlyUnicoDeclared = false,
   onOnlyUnicoDeclaredChange,
   unicoDeclaredCount = 0,
@@ -495,6 +499,7 @@ export function FilterPanel({
             novedadesMatchedIds,
             novedadBandMaskById,
             carteles5gMode,
+            microsMode,
             onlyRedesMuyRuralesDeclared,
             redesMuyRuralesDeclaredIds,
           }),
@@ -512,6 +517,7 @@ export function FilterPanel({
       novedadesMatchedIds,
       novedadBandMaskById,
       carteles5gMode,
+      microsMode,
       onlyRedesMuyRuralesDeclared,
       redesMuyRuralesDeclaredIds,
     ],

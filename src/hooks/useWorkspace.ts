@@ -10,6 +10,7 @@ import type {
   FlyToTarget,
   HighlightedAntennaTarget,
   MeasurePoint,
+  MicrosMode,
 } from '../types/map';
 import type { NovedadesDateRange } from '../utils/novedadesMapFilter';
 
@@ -100,6 +101,8 @@ export interface WorkspaceContextValue {
   setNovedadesDateRange: (range: NovedadesDateRange | null) => void;
   carteles5gMode: Carteles5gMode;
   setCarteles5gMode: (mode: Carteles5gMode) => void;
+  microsMode: MicrosMode;
+  setMicrosMode: (mode: MicrosMode) => void;
   onlyUnicoDeclared: boolean;
   setOnlyUnicoDeclared: (only: boolean) => void;
   onlyRedesMuyRuralesDeclared: boolean;

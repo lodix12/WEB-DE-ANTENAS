@@ -33,6 +33,7 @@ from tests.e2e.helpers import (
     get_computed_style_props,
     get_section,
     isolate_operator_filter,
+    make_synthetic_5op_route,
     normalize_ws,
     open_filters_panel,
     open_station,
@@ -415,15 +416,19 @@ def test_t3_unico_and_rmr_transition_clears_previous_badge_cleanly(
 
 
 def test_t3_shared_5op_site_all_brand_colors_and_single_action_bar(
-    desktop_page: Page,
+    fresh_context_factory: Callable[..., Page],
     fixture_catalog: FixtureCatalog,
 ) -> None:
-    expected = fixture_catalog.shared_5op
-    card = open_station(desktop_page, expected)
+    expected = fixture_catalog.build_synthetic_5op_card()
+    page = fresh_context_factory(
+        is_mobile=False,
+        custom_routes=[make_synthetic_5op_route(fixture_catalog)],
+    )
+    card = open_station(page, expected)
     assert_no_section_separator_bar(card)
-    assert_orange_square_logo(get_section(desktop_page, "orange"))
+    assert_orange_square_logo(get_section(page, "orange"))
     for sec_exp in expected.sections:
-        sec = get_section(desktop_page, sec_exp.operator_key)
+        sec = get_section(page, sec_exp.operator_key)
         name = sec.get_by_test_id("operator-name")
         expect(name).to_contain_text(sec_exp.display_name)
         if sec_exp.operator_key != "otros":
@@ -441,7 +446,7 @@ def test_t3_shared_5op_site_all_brand_colors_and_single_action_bar(
 
     actions = card.get_by_test_id("antenna-card-actions")
     expect(actions).to_have_count(1)
-    assert_actions_below_last_section(card, get_section(desktop_page, "otros"), actions)
+    assert_actions_below_last_section(card, get_section(page, "otros"), actions)
 
 
 def test_t3_highlight_switch_between_cartel_5g_and_shared_site(
@@ -507,3 +512,15 @@ def test_t3_mobile_back_from_card_then_reopen_different_station_and_back(
     page.go_back()
     expect(card2).to_have_count(0, timeout=5000)
     expect(page.locator("canvas.maplibregl-canvas")).to_be_attached()
+
+
+# ===========================================================================
+# F16 — Micros Small Cells (Tier 3 re-exports for run_e2e.py)
+# ===========================================================================
+
+from tests.e2e.test_micros_e2e import (  # noqa: E402, F401
+    test_micros_t3_auto_relaxation_across_deeplink_and_code_search,
+    test_micros_t3_band_cards_toggle_in_micros_exclusive_and_empty_concesiones,
+    test_micros_t3_dark_mode_and_mobile_375px_rendering,
+    test_micros_t3_full_9_cell_carteles_micros_truth_table,
+)

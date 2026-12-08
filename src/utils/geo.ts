@@ -11,8 +11,11 @@ import {
 } from '../types/antena';
 import type { NearestAntennaResult } from '../types/map';
 import {
+  computeAntennaRfBandMaskRaw,
   hasSubsetExactCoordFusionRisk,
+  hydrateAntennaRecordBands,
   isCartel5gAntenna,
+  isMicroAntenna,
   partitionExactCoordSameOperatorGroup,
 } from './rfBands';
 
@@ -191,6 +194,8 @@ export interface MapSiteEntry {
   isMultiOperator: boolean;
   /** `true` cuando el marcador corresponde a un "Cartel 5G" de Telefónica (small cell exclusiva N78+B3 o N78+B7) */
   isCartel5g: boolean;
+  /** `true` cuando el marcador corresponde a una antena o emplazamiento compartido "Micro" */
+  isMicro: boolean;
   /** Operadores integrados ordenados canónicamente según `OPERATOR_ORDER` */
   operators: OperatorKey[];
   /** Estaciones representadas por este marcador ordenadas según `OPERATOR_ORDER` */
@@ -199,7 +204,7 @@ export interface MapSiteEntry {
   memberIds: string[];
   /** Estación principal representativa (`members[0]`) */
   primary: AntennaRecord;
-  /** Clave de icono para MapLibre (`"multi:movistar|orange"`, `"cartel5g:movistar"` o `"single:movistar"`) */
+  /** Clave de icono para MapLibre (`"multi:..."`, `"micro-multi:..."`, `"cartel5g:movistar"`, `"micro:..."` o `"single:..."`) */
   iconKey: string;
 }
 
@@ -355,12 +360,19 @@ function clusterMultiOperatorSitesByCompleteLinkage(
   const maxDistanceKm = maxDistanceMeters / 1000;
   const maxLatDiffDeg = (maxDistanceMeters / 110_500) * 1.05;
 
-  // Los "Carteles 5G" de Telefónica (small cells exclusivas N78+B3 o N78+B7) jamás se fusionan
-  // con ninguna otra antena, ni de la propia Telefónica ni de otro operador.
+  // Partición estricta en 3 clases disjuntas para agrupación multi-operador `< 18 m`:
+  // 1. "Carteles 5G" de Telefónica: jamás se fusionan con ninguna otra antena (0 aristas).
+  // 2. "Micros": solo pueden agruparse entre sí con Micros de otras operadoras (nunca con Macros).
+  // 3. Antenas normales (Macros): solo pueden agruparse entre sí con Macros de otras operadoras.
   const isCartel5g = new Uint8Array(n);
+  const isMicro = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
-    if (records[i].op === 'movistar' && isCartel5gAntenna(records[i])) {
+    const rec = records[i];
+    const rawMask = computeAntennaRfBandMaskRaw(rec);
+    if (isCartel5gAntenna(rec, rawMask)) {
       isCartel5g[i] = 1;
+    } else if (isMicroAntenna(rec, rawMask)) {
+      isMicro[i] = 1;
     }
   }
 
@@ -372,6 +384,7 @@ function clusterMultiOperatorSitesByCompleteLinkage(
       const rec = records[i];
       for (let j = 0; j < i; j++) {
         if (isCartel5g[j] === 1) continue;
+        if (isMicro[i] !== isMicro[j]) continue;
         const candidate = records[j];
         // Solo generamos aristas entre operadores distintos; dos antenas del mismo operador
         // jamás se agrupan como miembros separados en esta fase.
@@ -409,6 +422,9 @@ function clusterMultiOperatorSitesByCompleteLinkage(
           if (!bucket) continue;
           for (let k = 0; k < bucket.length; k++) {
             const j = bucket[k];
+            if (isMicro[i] !== isMicro[j]) {
+              continue;
+            }
             const candidate = records[j];
             // Solo generamos aristas entre operadores distintos; dos antenas del mismo operador
             // (en particular Telefónica/Movistar) jamás se auto-fusionan en esta fase.
@@ -909,7 +925,7 @@ function mergeRfFieldsFromMembers(
   let latestScannedMs = Number.NEGATIVE_INFINITY;
 
   for (let i = 0; i < sorted.length; i++) {
-    const item = sorted[i];
+    const item = hydrateAntennaRecordBands(sorted[i]);
     if (Array.isArray(item.bandas)) {
       anyHasBandas = true;
       for (let b = 0; b < item.bandas.length; b++) {
@@ -1083,18 +1099,25 @@ function buildSingleMapSite(
   ant: AntennaRecord,
   memberIds?: string[],
 ): MapSiteEntry {
-  const cartel5g = ant.op === 'movistar' && isCartel5gAntenna(ant);
+  const rawMask = computeAntennaRfBandMaskRaw(ant);
+  const cartel5g = isCartel5gAntenna(ant, rawMask);
+  const micro = !cartel5g && isMicroAntenna(ant, rawMask);
   return {
     siteId: ant.id,
     lat: ant.lat,
     lon: ant.lon,
     isMultiOperator: false,
     isCartel5g: cartel5g,
+    isMicro: micro,
     operators: [ant.op],
     members: [ant],
     memberIds: memberIds ?? [ant.id],
     primary: ant,
-    iconKey: cartel5g ? 'cartel5g:movistar' : `single:${ant.op}`,
+    iconKey: cartel5g
+      ? 'cartel5g:movistar'
+      : micro
+        ? `micro:${ant.op}`
+        : `single:${ant.op}`,
   };
 }
 
@@ -1138,17 +1161,21 @@ function buildMultiMapSite(
   }
 
   const primary = members[0];
+  const micro = isMicroAntenna(primary);
   return {
     siteId: `site:${members.map((m) => m.id).join('||')}`,
     lat: sumLat / members.length,
     lon: sumLon / members.length,
     isMultiOperator: true,
     isCartel5g: false,
+    isMicro: micro,
     operators,
     members,
     memberIds,
     primary,
-    iconKey: `multi:${operators.join('|')}`,
+    iconKey: micro
+      ? `micro-multi:${operators.join('|')}`
+      : `multi:${operators.join('|')}`,
   };
 }
 
@@ -1378,37 +1405,7 @@ function groupColocatedAntennasForMapUnindexed(
     }
 
     if (operators.length >= 2) {
-      let sumLat = 0;
-      let sumLon = 0;
-      const memberIds: string[] = [];
-
-      for (let k = 0; k < members.length; k++) {
-        const m = members[k];
-        sumLat += m.lat;
-        sumLon += m.lon;
-        const expanded = extraMergedIdsByPrimaryId?.get(m.id);
-        if (expanded) {
-          for (let e = 0; e < expanded.length; e++) {
-            memberIds.push(expanded[e]);
-          }
-        } else {
-          memberIds.push(m.id);
-        }
-      }
-
-      const primary = members[0];
-      sites.push({
-        siteId: `site:${members.map((m) => m.id).join('||')}`,
-        lat: sumLat / members.length,
-        lon: sumLon / members.length,
-        isMultiOperator: true,
-        isCartel5g: false,
-        operators,
-        members,
-        memberIds,
-        primary,
-        iconKey: `multi:${operators.join('|')}`,
-      });
+      sites.push(buildMultiMapSite(members, extraMergedIdsByPrimaryId));
     } else if (operators[0] === 'vodafone') {
       const fused = fuseVodafoneGroup(members);
       const memberIds: string[] = [];
@@ -1420,22 +1417,12 @@ function groupColocatedAntennasForMapUnindexed(
           memberIds.push(members[k].id);
         }
       }
-      sites.push({
-        siteId: fused.id,
-        lat: fused.lat,
-        lon: fused.lon,
-        isMultiOperator: false,
-        isCartel5g: false,
-        operators: ['vodafone'],
-        members: [fused],
-        memberIds,
-        primary: fused,
-        iconKey: 'single:vodafone',
-      });
+      sites.push(buildSingleMapSite(fused, memberIds));
     } else {
       for (let k = 0; k < compIndices.length; k++) {
         const ant = normalizedRecords[compIndices[k]];
-        sites.push(buildSingleMapSite(ant));
+        const memberIds = extraMergedIdsByPrimaryId?.get(ant.id);
+        sites.push(buildSingleMapSite(ant, memberIds));
       }
     }
   }
@@ -1644,12 +1631,18 @@ export function buildColocatedSiteIndex(
     }
   };
 
+  // Construimos componentes conectados exclusivamente por aristas inter-operador < maxDistanceMeters
+  // dentro de la misma clase (Micro <-> Micro o Macro <-> Macro; Carteles 5G siempre aislados).
+  const isMicro = new Uint8Array(baseValidCount);
   const grid = new Map<number, number[]>();
   for (let i = 0; i < baseValidCount; i++) {
     const rec = baseValid[i];
-    if (rec.op === 'movistar' && isCartel5gAntenna(rec)) {
+    const rawMask = computeAntennaRfBandMaskRaw(rec);
+    if (isCartel5gAntenna(rec, rawMask)) {
       continue;
     }
+    const recIsMicro = isMicroAntenna(rec, rawMask) ? 1 : 0;
+    isMicro[i] = recIsMicro;
     const row = Math.floor((rec.lat + 90) / cellDeg);
     const col = Math.floor((rec.lon + 180) / cellDeg);
 
@@ -1660,6 +1653,9 @@ export function buildColocatedSiteIndex(
         if (!bucket) continue;
         for (let k = 0; k < bucket.length; k++) {
           const j = bucket[k];
+          if (recIsMicro !== isMicro[j]) {
+            continue;
+          }
           const candidate = baseValid[j];
           if (rec.op === candidate.op) {
             continue;

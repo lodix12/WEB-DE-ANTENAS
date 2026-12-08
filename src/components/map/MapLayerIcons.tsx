@@ -160,3 +160,97 @@ export function Cartel5gIcon({
     </svg>
   );
 }
+
+/**
+ * Icono vectorial simétrico de microcélula/domo circular para el bloque "MICROS":
+ * domo circular con borde negro oscuro, núcleo emisor verde azulado (teal) y 3 ondas
+ * concéntricas cian/esmeralda orientadas hacia fuera respecto al título "MICROS".
+ * - `side="left"`: domo cerca del título (`cx=21.5`) y ondas hacia la izquierda.
+ * - `side="right"`: domo cerca del título (`cx=12.5`) y ondas hacia la derecha.
+ */
+export function MicroCellIcon({
+  side,
+  className,
+}: {
+  side: 'left' | 'right';
+  className?: string;
+}) {
+  const isLeft = side === 'left';
+  const cx = isLeft ? 21.5 : 12.5;
+
+  return (
+    <svg
+      className={className}
+      data-micro-icon-side={side}
+      viewBox="0 0 34 22"
+      width="27"
+      height="17"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {/* Halo sutil de contraste en modo oscuro para perfilar el borde negro */}
+      <circle
+        cx={cx}
+        cy="11"
+        r="7.1"
+        stroke="var(--map-micro-icon-halo, transparent)"
+        strokeWidth="1"
+      />
+
+      {/* Domo circular con borde negro oscuro reflejando el marcador Micro del mapa */}
+      <circle
+        cx={cx}
+        cy="11"
+        r="6"
+        fill="var(--map-micro-icon-dome, #f0fdfa)"
+        stroke="var(--map-micro-icon-border, #0f172a)"
+        strokeWidth="2.3"
+      />
+
+      {/* Núcleo emisor central en verde azulado oscuro (teal) */}
+      <circle
+        cx={cx}
+        cy="11"
+        r="2.1"
+        fill="var(--map-micro-icon-core, #0f766e)"
+      />
+
+      {/* 3 ondas concéntricas cian/esmeralda radiando hacia fuera (espejo exacto en x=17) */}
+      <g strokeWidth="1.65" strokeLinecap="round">
+        {isLeft ? (
+          <>
+            <path
+              d="M12.67 6.31 A10 10 0 0 0 12.67 15.69"
+              stroke="var(--map-micro-icon-waves, #06b6d4)"
+            />
+            <path
+              d="M9.81 4.25 A13.5 13.5 0 0 0 9.81 17.75"
+              stroke="var(--map-micro-icon-waves, #06b6d4)"
+            />
+            <path
+              d="M6.93 2.24 A17 17 0 0 0 6.93 19.76"
+              stroke="var(--map-micro-icon-waves-outer, #10b981)"
+            />
+          </>
+        ) : (
+          <>
+            <path
+              d="M21.33 6.31 A10 10 0 0 1 21.33 15.69"
+              stroke="var(--map-micro-icon-waves, #06b6d4)"
+            />
+            <path
+              d="M24.19 4.25 A13.5 13.5 0 0 1 24.19 17.75"
+              stroke="var(--map-micro-icon-waves, #06b6d4)"
+            />
+            <path
+              d="M27.07 2.24 A17 17 0 0 1 27.07 19.76"
+              stroke="var(--map-micro-icon-waves-outer, #10b981)"
+            />
+          </>
+        )}
+      </g>
+    </svg>
+  );
+}
+

@@ -15,7 +15,7 @@ import {
   type OperatorSummary,
   type ProvinceSummary,
 } from '../types/antena';
-import type { Carteles5gMode } from '../types/map';
+import type { Carteles5gMode, MicrosMode } from '../types/map';
 import {
   createDatasetAbortError,
   fetchJsonWithMetaCache,
@@ -34,10 +34,12 @@ import {
 } from '../utils/geo';
 import {
   ALL_RF_BAND_CODES,
-  BIT_HAS_UNKNOWN_BAND,
+  BIT_HAS_ANY_UNKNOWN_BAND,
+  BIT_HAS_UNRECOGNIZED_1900,
   BIT_N258,
   BIT_N28,
   BIT_N28_PLUS,
+  MICRO_ALLOWED_BAND_MASKS,
   RF_BAND_BITS_MASK,
   buildSelectedRfBandsMask,
   compareBandLabels,
@@ -50,14 +52,18 @@ import {
   hydrateAntennaRecordBands,
   isCartel5gAntenna,
   isCartel5gBandMask,
+  isMicroAntenna,
+  isMicroBandMask,
   isNormalizedBandsArray,
   matchesAntennaBandsFilter,
   matchesRfBandMask,
+  matchesSmallCellModes,
   normalizeAntennaBandsList,
   normalizeCommercialBandLabel,
   parseBandMhzSortValue,
   parseFrequencyRangeSortBounds,
   partitionExactCoordSameOperatorGroup,
+  relaxSmallCellModesForAntenna,
   resolveAntennaRfBandCodes,
   type AntennaBandsFilterTarget,
   type RfBandCode,
@@ -82,8 +88,11 @@ import {
 export {
   ALL_RF_BAND_CODES,
   ALL_SPANISH_COMUNIDADES,
+  BIT_HAS_ANY_UNKNOWN_BAND,
+  BIT_HAS_UNRECOGNIZED_1900,
   CANONICAL_COMUNIDAD_PROVINCES,
   CANONICAL_PROVINCE_ALIASES,
+  MICRO_ALLOWED_BAND_MASKS,
   buildSelectedRfBandsMask,
   compareBandLabels,
   compareFrequencyRanges,
@@ -96,14 +105,18 @@ export {
   inferOperatorKeyFromAntennaId,
   isCartel5gAntenna,
   isCartel5gBandMask,
+  isMicroAntenna,
+  isMicroBandMask,
   isXferaLegalEntity,
   matchesAntennaBandsFilter,
   matchesRfBandMask,
+  matchesSmallCellModes,
   normalizeAntennaBandsList,
   normalizeCommercialBandLabel,
   normalizeOperatorKeyInput,
   parseBandMhzSortValue,
   parseFrequencyRangeSortBounds,
+  relaxSmallCellModesForAntenna,
   resolveAntennaRfBandCodes,
   type AntennaBandsFilterTarget,
   type RfBandCode,
@@ -151,6 +164,8 @@ export interface DerivedAntenasStructures {
   bandCodeMasks: Uint16Array;
   /** Bandera O(1) alineada con dataset.antenas indicando "Carteles 5G" de Telefónica (1 = sí, 0 = no) */
   cartel5gMask: Uint8Array;
+  /** Bandera O(1) alineada con dataset.antenas indicando antenas "Micro" calculadas tras fusión misma operadora (1 = sí, 0 = no) */
+  microMask: Uint8Array;
   /** Máscara de 11 bits de bandas RF por ID de antena (solo antenas con bandas 100 % canónicas) para consumo O(1) en bandCard.ts */
   bandCodeMasksById: ReadonlyMap<string, number>;
   /** Índice espacial perezoso de componentes `< 15 m` para agrupación O(N) en AntenasMap */
@@ -2020,6 +2035,7 @@ export function buildDerivedAntenasStructures(
   >();
   const bandCodeMasks = new Uint16Array(antenas.length);
   const cartel5gMask = new Uint8Array(antenas.length);
+  const microMask = new Uint8Array(antenas.length);
   const bandCodeMasksById = new Map<string, number>();
   const bandBitCounts = new Uint32Array(ALL_RF_BAND_CODES.length);
   let n28FilterCount = 0;
@@ -2056,10 +2072,12 @@ export function buildDerivedAntenasStructures(
     const antMaskRaw = computeAntennaRfBandMaskRaw(ant);
     const antMask = antMaskRaw & RF_BAND_BITS_MASK;
     bandCodeMasks[i] = antMask;
-    if (ant.op === 'movistar' && isCartel5gBandMask(antMaskRaw)) {
+    if (isCartel5gAntenna(ant, antMaskRaw)) {
       cartel5gMask[i] = 1;
+    } else if (isMicroAntenna(ant, antMaskRaw)) {
+      microMask[i] = 1;
     }
-    if ((antMaskRaw & BIT_HAS_UNKNOWN_BAND) === 0) {
+    if ((antMaskRaw & BIT_HAS_ANY_UNKNOWN_BAND) === 0) {
       bandCodeMasksById.set(ant.id, antMask);
     } else {
       bandCodeMasksById.delete(ant.id);
@@ -2238,6 +2256,7 @@ export function buildDerivedAntenasStructures(
     bandsPopulatedCount,
     bandCodeMasks,
     cartel5gMask,
+    microMask,
     bandCodeMasksById,
     get colocatedSiteIndex(): ColocatedSiteIndex {
       if (cachedColocatedSiteIndex === null) {
@@ -2991,6 +3010,8 @@ export interface AntenasFilterInput {
   carteles5gMode?: Carteles5gMode;
   /** Compatibilidad heredada: si es `false` equivale a `carteles5gMode: 'hide'`. */
   showCarteles5g?: boolean;
+  /** Modo de filtrado de antenas "Micro" ('hide' | 'show' | 'exclusive'). Por defecto `'show'`. */
+  microsMode?: MicrosMode;
 }
 
 function resolveCarteles5gFilterMode(
@@ -3005,6 +3026,19 @@ function resolveCarteles5gFilterMode(
     return carteles5gMode;
   }
   return showCarteles5g === false ? 'hide' : 'show';
+}
+
+function resolveMicrosFilterMode(
+  microsMode: MicrosMode | undefined,
+): MicrosMode {
+  if (
+    microsMode === 'hide' ||
+    microsMode === 'show' ||
+    microsMode === 'exclusive'
+  ) {
+    return microsMode;
+  }
+  return 'show';
 }
 
 interface SearchMatcher {
@@ -3069,6 +3103,7 @@ export function filterAntenas({
   novedadBandMaskById,
   carteles5gMode,
   showCarteles5g = true,
+  microsMode,
 }: AntenasFilterInput): AntennaRecord[] {
   if (!derived) return [];
   const { antenas } = derived.dataset;
@@ -3095,9 +3130,9 @@ export function filterAntenas({
     carteles5gMode,
     showCarteles5g,
   );
-  const hideCarteles5g = effectiveCarteles5gMode === 'hide';
-  const onlyCarteles5g = effectiveCarteles5gMode === 'exclusive';
-  const applyCarteles5gFilter = hideCarteles5g || onlyCarteles5g;
+  const effectiveMicrosMode = resolveMicrosFilterMode(microsMode);
+  const applySmallCellFilter =
+    effectiveCarteles5gMode !== 'show' || effectiveMicrosMode !== 'show';
 
   // Si el usuario escribe coordenadas válidas ("40.4168, -3.7038"), no filtramos el texto literal
   // para que pueda ver las antenas alrededor de ese punto en el mapa.
@@ -3113,7 +3148,7 @@ export function filterAntenas({
     selectedBandsMask === 0 &&
     matchers.length === 0 &&
     !applyNovedadesFilter &&
-    !applyCarteles5gFilter
+    !applySmallCellFilter
   ) {
     return antenas;
   }
@@ -3130,15 +3165,28 @@ export function filterAntenas({
     derived.cartel5gMask && derived.cartel5gMask.length === antenas.length
       ? derived.cartel5gMask
       : null;
+  const microMask =
+    derived.microMask && derived.microMask.length === antenas.length
+      ? derived.microMask
+      : null;
   const searchIndex = matchers.length > 0 ? derived.searchIndex : null;
 
   const result: AntennaRecord[] = [];
   for (let i = 0; i < antenas.length; i++) {
     const ant = antenas[i];
-    if (applyCarteles5gFilter) {
+    if (applySmallCellFilter) {
       const isCartel =
         cartel5gMask !== null ? cartel5gMask[i] === 1 : isCartel5gAntenna(ant);
-      if (hideCarteles5g ? isCartel : !isCartel) {
+      const isMicro =
+        microMask !== null ? microMask[i] === 1 : isMicroAntenna(ant);
+      if (
+        !matchesSmallCellModes(
+          isCartel,
+          isMicro,
+          effectiveCarteles5gMode,
+          effectiveMicrosMode,
+        )
+      ) {
         continue;
       }
     }
@@ -3213,6 +3261,7 @@ export function useFilteredAntenas({
   novedadBandMaskById,
   carteles5gMode,
   showCarteles5g = true,
+  microsMode,
 }: AntenasFilterInput): AntennaRecord[] {
   return useMemo(
     () =>
@@ -3232,6 +3281,7 @@ export function useFilteredAntenas({
         novedadBandMaskById,
         carteles5gMode,
         showCarteles5g,
+        microsMode,
       }),
     [
       derived,
@@ -3249,6 +3299,7 @@ export function useFilteredAntenas({
       novedadBandMaskById,
       carteles5gMode,
       showCarteles5g,
+      microsMode,
     ],
   );
 }
@@ -3309,6 +3360,7 @@ export function computeMapFilterFacetCounts({
   novedadBandMaskById,
   carteles5gMode,
   showCarteles5g = true,
+  microsMode,
   onlyUnicoDeclared = false,
   unicoDeclaredIds,
   onlyRedesMuyRuralesDeclared = false,
@@ -3371,9 +3423,9 @@ export function computeMapFilterFacetCounts({
     carteles5gMode,
     showCarteles5g,
   );
-  const hideCarteles5g = effectiveCarteles5gMode === 'hide';
-  const onlyCarteles5g = effectiveCarteles5gMode === 'exclusive';
-  const applyCarteles5gFilter = hideCarteles5g || onlyCarteles5g;
+  const effectiveMicrosMode = resolveMicrosFilterMode(microsMode);
+  const applySmallCellFilter =
+    effectiveCarteles5gMode !== 'show' || effectiveMicrosMode !== 'show';
 
   const hasNonOperatorFilters = Boolean(
     targetComunidad ||
@@ -3383,7 +3435,7 @@ export function computeMapFilterFacetCounts({
       matchers.length > 0 ||
       applySubsidyFilter ||
       applyNovedadesFilter ||
-      applyCarteles5gFilter,
+      applySmallCellFilter,
   );
   const hasNonBandFilters = Boolean(
     !allOpsSelected ||
@@ -3393,7 +3445,7 @@ export function computeMapFilterFacetCounts({
       matchers.length > 0 ||
       applySubsidyFilter ||
       applyNovedadesFilter ||
-      applyCarteles5gFilter,
+      applySmallCellFilter,
   );
   const hasNonTerritorialFilters = Boolean(
     !allOpsSelected ||
@@ -3402,7 +3454,7 @@ export function computeMapFilterFacetCounts({
       matchers.length > 0 ||
       applySubsidyFilter ||
       applyNovedadesFilter ||
-      applyCarteles5gFilter,
+      applySmallCellFilter,
   );
 
   const buildStaticComunidadCounts = (): Map<string, number> => {
@@ -3469,6 +3521,10 @@ export function computeMapFilterFacetCounts({
     derived.cartel5gMask && derived.cartel5gMask.length === antenas.length
       ? derived.cartel5gMask
       : null;
+  const microMask =
+    derived.microMask && derived.microMask.length === antenas.length
+      ? derived.microMask
+      : null;
 
   const needAntMask = selectedBandsMask !== 0 || bandBitCounts !== null;
   const searchIndex = matchers.length > 0 ? derived.searchIndex : null;
@@ -3476,10 +3532,19 @@ export function computeMapFilterFacetCounts({
   for (let i = 0; i < antenas.length; i++) {
     const ant = antenas[i];
 
-    if (applyCarteles5gFilter) {
+    if (applySmallCellFilter) {
       const isCartel =
         cartel5gMask !== null ? cartel5gMask[i] === 1 : isCartel5gAntenna(ant);
-      if (hideCarteles5g ? isCartel : !isCartel) {
+      const isMicro =
+        microMask !== null ? microMask[i] === 1 : isMicroAntenna(ant);
+      if (
+        !matchesSmallCellModes(
+          isCartel,
+          isMicro,
+          effectiveCarteles5gMode,
+          effectiveMicrosMode,
+        )
+      ) {
         continue;
       }
     }
@@ -3612,6 +3677,7 @@ export function useMapFilterFacetCounts({
   novedadBandMaskById,
   carteles5gMode,
   showCarteles5g = true,
+  microsMode,
   onlyUnicoDeclared = false,
   unicoDeclaredIds,
   onlyRedesMuyRuralesDeclared = false,
@@ -3635,6 +3701,7 @@ export function useMapFilterFacetCounts({
         novedadBandMaskById,
         carteles5gMode,
         showCarteles5g,
+        microsMode,
         onlyUnicoDeclared,
         unicoDeclaredIds,
         onlyRedesMuyRuralesDeclared,
@@ -3656,6 +3723,7 @@ export function useMapFilterFacetCounts({
       novedadBandMaskById,
       carteles5gMode,
       showCarteles5g,
+      microsMode,
       onlyUnicoDeclared,
       unicoDeclaredIds,
       onlyRedesMuyRuralesDeclared,

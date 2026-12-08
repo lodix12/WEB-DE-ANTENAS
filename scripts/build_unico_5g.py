@@ -63,14 +63,35 @@ BIT_SAW_2600_RANGE = 1 << 11
 BIT_SAW_700_RANGE = 1 << 12
 BIT_EXPLICIT_N28_CODE = 1 << 13
 BIT_HAS_UNKNOWN_BAND = 1 << 14
+BIT_HAS_UNRECOGNIZED_1900 = 1 << 15
+BIT_HAS_ANY_UNKNOWN_BAND = BIT_HAS_UNKNOWN_BAND | BIT_HAS_UNRECOGNIZED_1900
 RF_BAND_BITS_MASK = 0x7FF
-RF_BAND_RAW_BITS_MASK = RF_BAND_BITS_MASK | BIT_HAS_UNKNOWN_BAND
+RF_BAND_RAW_BITS_MASK = RF_BAND_BITS_MASK | BIT_HAS_ANY_UNKNOWN_BAND
 UNICO_PREFERRED_BAND_MASK = BIT_N28_PLUS | BIT_N78
 UNICO_DECLARED_ANY_MASK = BIT_N28 | BIT_N28_PLUS | BIT_N78
+
+MICRO_BAND_MASKS: frozenset[int] = frozenset(
+    {
+        BIT_B7,
+        BIT_B3,
+        BIT_N78,
+        BIT_N78 | BIT_B7,
+        BIT_N78 | BIT_B7 | BIT_B3,
+        BIT_B1 | BIT_B3,
+        BIT_B1 | BIT_B3 | BIT_G9,
+        BIT_N78 | BIT_B1 | BIT_B3 | BIT_G9,
+        BIT_B1,
+        BIT_N78 | BIT_B3,
+        BIT_N78 | BIT_B3 | BIT_G9,
+        BIT_N78 | BIT_B7 | BIT_G9,
+        BIT_N78 | BIT_B7 | BIT_B1 | BIT_B3 | BIT_G9,
+    }
+)
 
 FREQ_NUM_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)?", re.ASCII)
 GHZ_UNIT_RE = re.compile(r"ghz", re.IGNORECASE)
 PLUS_COLLAPSE_RE = re.compile(r"\s*\+\s*")
+DIGI_WORD_RE = re.compile(r"\bDIGI\b")
 
 DIRECT_BAND_CODE_BITS: dict[str, int] = {
     "n258": BIT_N258,
@@ -568,8 +589,10 @@ def classify_frequency_range_bits(raw: str) -> int:
         ):
             return BIT_B38 | BIT_SAW_2600_RANGE
         return BIT_B7 | BIT_SAW_2600_RANGE
-    if 1900 <= lo and hi <= 2170:
+    if 1920 <= lo and hi <= 2170:
         return BIT_B1
+    if 1900 <= lo and hi <= 1920:
+        return BIT_HAS_UNRECOGNIZED_1900
     if 1710 <= lo and hi <= 1880:
         return BIT_B3
     if 880 <= lo and hi <= 960:
@@ -624,8 +647,10 @@ def classify_commercial_band_label_bits(
         if 2570 < val < 2620 and val != 2600:
             return BIT_B38
         return 0 if saw_2600_range else BIT_B7
-    if 1900 <= val <= 2170:
+    if 1920 <= val <= 2170:
         return BIT_B1
+    if 1900 <= val < 1920:
+        return BIT_HAS_UNRECOGNIZED_1900
     if 1710 <= val <= 1880:
         return BIT_B3
     if 880 <= val <= 960:
@@ -696,12 +721,132 @@ def is_cartel_5g_antenna(ant: dict[str, Any], raw_mask: int | None = None) -> bo
     Determina si una estación es un "Cartel 5G" (small cell callejera de Telefónica/Movistar
     que contiene exclusivamente las bandas `N78 + B3` o exclusivamente `N78 + B7`).
     """
-    if resolve_real_station_unico_op(ant) != "movistar":
+    if not isinstance(ant, dict) or resolve_canonical_operator_key(ant) != "movistar":
         return False
     effective_raw_mask = (
         compute_antenna_rf_band_mask_raw(ant) if raw_mask is None else raw_mask
     )
     return is_cartel_5g_band_mask(effective_raw_mask)
+
+
+def _classify_operator_text_key(text_upper: str) -> str | None:
+    if not text_upper:
+        return None
+    if "AVATEL" in text_upper or any(
+        tok in text_upper for tok in XFERA_LEGAL_ENTITY_TOKENS
+    ):
+        return "orange"
+    if "DS MOBILE" in text_upper or DIGI_WORD_RE.search(text_upper) is not None:
+        return "digi"
+    if "TELEFONICA" in text_upper or "MOVISTAR" in text_upper:
+        return "movistar"
+    if "ORANGE" in text_upper or "MASORANGE" in text_upper:
+        return "orange"
+    if "VODAFONE" in text_upper:
+        return "vodafone"
+    return None
+
+
+def resolve_canonical_operator_key(ant: dict[str, Any]) -> str:
+    """
+    Resuelve la clave canónica de operadora de una estación (`movistar`, `orange`,
+    `vodafone`, `digi`, `otros`) evitando falsos positivos por subcadena en DIGI
+    (ej. `TELEAST DIGITAL, SL` nunca se clasifica como `digi`).
+    """
+    if not isinstance(ant, dict):
+        return ""
+    raw_op = ant.get("op")
+    op = raw_op.strip().lower() if isinstance(raw_op, str) else ""
+    op_upper = (
+        strip_accents_sort_key(raw_op)
+        if isinstance(raw_op, str) and raw_op.strip()
+        else ""
+    )
+    raw_op_name = ant.get("opRaw")
+    op_raw_upper = (
+        strip_accents_sort_key(raw_op_name)
+        if isinstance(raw_op_name, str) and raw_op_name.strip()
+        else ""
+    )
+
+    if op == "masmovil" or (
+        op_raw_upper
+        and (
+            "AVATEL" in op_raw_upper
+            or any(tok in op_raw_upper for tok in XFERA_LEGAL_ENTITY_TOKENS)
+        )
+    ):
+        return "orange"
+    if op == "digi" or (
+        op_raw_upper
+        and ("DS MOBILE" in op_raw_upper or DIGI_WORD_RE.search(op_raw_upper) is not None)
+    ):
+        return "digi"
+    if op in ("movistar", "orange", "vodafone", "otros"):
+        return op
+    if op_upper:
+        classified_op = _classify_operator_text_key(op_upper)
+        if classified_op is not None:
+            return classified_op
+    if op_raw_upper:
+        classified_raw = _classify_operator_text_key(op_raw_upper)
+        return classified_raw if classified_raw is not None else "otros"
+    return "otros" if op_upper else ""
+
+
+def is_micro_band_mask(raw_mask: int) -> bool:
+    """
+    Indica si una máscara RF cruda (`compute_antenna_rf_band_mask_raw`) corresponde
+    exclusivamente a una antena "Micro":
+    - Sin bandas desconocidas fuera de 1900–1920 MHz (`BIT_HAS_UNKNOWN_BAND`).
+    - O bien solo frecuencia sin reconocer de 1900–1920 MHz (`BIT_HAS_UNRECOGNIZED_1900`),
+      o bien uno de los 13 conjuntos de `MICRO_BAND_MASKS` (solo o combinado únicamente
+      con 1900–1920 MHz).
+    """
+    normalized = raw_mask & RF_BAND_RAW_BITS_MASK
+    if (normalized & BIT_HAS_UNKNOWN_BAND) != 0:
+        return False
+    canonical = normalized & RF_BAND_BITS_MASK
+    has_1900 = (normalized & BIT_HAS_UNRECOGNIZED_1900) != 0
+    if canonical == 0:
+        return has_1900
+    return canonical in MICRO_BAND_MASKS
+
+
+def is_micro_antenna(
+    ant: dict[str, Any],
+    precomputed_raw_mask: int | None = None,
+) -> bool:
+    """
+    Determina si una estación (tras fusión de misma operadora) pertenece a la categoría "Micro".
+    Excluye DIGI y Carteles 5G de Movistar, incluye estaciones ya escaneadas con
+    `concesiones: []` (sin incluir pendientes `concesiones is None` ni v1 sin `concesiones`),
+    y delega en `is_micro_band_mask` cuando existen bits RF.
+    """
+    if not isinstance(ant, dict):
+        return False
+    canonical_op = resolve_canonical_operator_key(ant)
+    if canonical_op == "digi":
+        return False
+
+    raw_mask = (
+        compute_antenna_rf_band_mask_raw(ant)
+        if precomputed_raw_mask is None
+        else precomputed_raw_mask
+    )
+    if canonical_op == "movistar" and is_cartel_5g_band_mask(raw_mask):
+        return False
+
+    normalized = raw_mask & RF_BAND_RAW_BITS_MASK
+    if normalized == 0:
+        concesiones = ant.get("concesiones")
+        return (
+            isinstance(concesiones, list)
+            and len(concesiones) == 0
+            and not ant.get("frecuencias")
+            and not ant.get("bandas")
+        )
+    return is_micro_band_mask(normalized)
 
 
 def compute_antenna_unico_5g_mask(ant: dict[str, Any]) -> int:
@@ -759,15 +904,16 @@ def match_unico_declared_antennas_detailed(
     devolviendo `(declared_masks, claimed_station_indices_by_op, claimed_antenna_ids_by_op)`:
     - Cada ubicación UNICO 5G solo puede coincidir con 1 antena real válida (con bandas requeridas
       `N28`, `N28+` o `N78`) de su misma operadora en <= 1.200 m.
-    - Un "Cartel 5G" de Telefónica/Movistar (small cell exclusiva `N78 + B3` o `N78 + B7`) nunca
-      puede ser seleccionado como declaración de una antena UNICO 5G.
+    - Un "Cartel 5G" de Telefónica/Movistar (small cell exclusiva `N78 + B3` o `N78 + B7`) y
+      cualquier antena "Micro" (`is_micro_antenna`) nunca pueden ser seleccionados como declaración
+      de una antena UNICO 5G.
     - Prioridad de banda: toda antena con `N78` o `N28+` (nivel 0) tiene preferencia frente a una
       antena que tenga solo `N28` (nivel 1), aunque la de `N78`/`N28+` esté más lejos dentro de <= 1.200 m.
     - Dentro de cada nivel de prioridad, las asignaciones se resuelven de más cercano a lejano
       (distancia mínima global creciente).
-    - Si la antena real más próxima no es válida (carece de N28/N28+/N78 o es un Cartel 5G) o ya ha sido
-      elegida como declarada por otro proyecto del mismo operador, se permiten los saltos necesarios para
-      buscar la siguiente antena real válida disponible dentro de <= 1.200 m.
+    - Si la antena real más próxima no es válida (carece de N28/N28+/N78, es un Cartel 5G o es una Micro)
+      o ya ha sido elegida como declarada por otro proyecto del mismo operador, se permiten los saltos
+      necesarios para buscar la siguiente antena real válida disponible dentro de <= 1.200 m.
     - Dos proyectos UNICO de operadoras distintas que coinciden en un emplazamiento real compartido
       se resuelven de forma independiente por operadora y ambos pueden quedar declarados.
     Espejo bit a bit de `matchUnicoDeclaredAntennasMasks` en `src/hooks/useUnico5gData.ts`.
@@ -812,6 +958,8 @@ def match_unico_declared_antennas_detailed(
         if declared_bits == 0:
             continue
         if target_op == "movistar" and is_cartel_5g_band_mask(raw_mask):
+            continue
+        if is_micro_antenna(ant, raw_mask):
             continue
 
         priority_tier = 0 if (declared_bits & UNICO_PREFERRED_BAND_MASK) != 0 else 1

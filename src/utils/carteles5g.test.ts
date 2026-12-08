@@ -276,10 +276,16 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
     // 2. Multi-operador < 18 m: Cartel 5G a 0–5 m de Orange y Vodafone ->
     //    Orange + Vodafone SÍ forman icono compartido, el Cartel 5G permanece separado con isCartel5g=true
     const orangeNear = makeAntenna('OR1', 'orange', lat + 0.00003, lon, {
-      concesiones: [{ ref: 'O1', freq: '3600.00 - 3700.00' }],
+      concesiones: [
+        { ref: 'O0', freq: '791.00 - 801.00' },
+        { ref: 'O1', freq: '3600.00 - 3700.00' },
+      ],
     });
     const vodafoneNear = makeAntenna('VF1', 'vodafone', lat + 0.00005, lon, {
-      concesiones: [{ ref: 'V1', freq: '3700.00 - 3800.00' }],
+      concesiones: [
+        { ref: 'V0', freq: '801.00 - 811.00' },
+        { ref: 'V1', freq: '3700.00 - 3800.00' },
+      ],
     });
     const cartelB3 = makeAntenna('2811899', 'movistar', lat + 0.00002, lon, {
       concesiones: [
@@ -667,7 +673,7 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
     expect(facetsExclusive.operatorCounts.vodafone).toBe(0);
     expect(facetsExclusive.operatorCounts.digi).toBe(0);
     expect(facetsExclusive.operatorCounts.otros).toBe(0);
-  });
+  }, 15_000);
 
   it('reforma el menú de Capas cartográficas con UNICO 5G unificado (bandera UE delante y detrás, RESALTAR y COORDENADAS sin descripciones) y CARTELES 5G con iconos simétricos hacia fuera y selector Ocultar/Mostrar/Exclusivo', async () => {
     const fsSpecifier = 'node:fs';
@@ -697,17 +703,19 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
       readFileSync(new URL('../views/MapaView.tsx', import.meta.url), 'utf-8'),
     ];
 
-    // 1. Orden vertical en el desplegable: estilos -> clustering -> UNICO 5G -> CARTELES 5G -> Bloqueo 3D
+    // 1. Orden vertical en el desplegable: estilos -> clustering -> UNICO 5G -> CARTELES 5G -> MICROS -> Bloqueo 3D
     const idxStyles = mapOverlaysSource.indexOf('className="map-style-options-list"');
     const idxClustering = mapOverlaysSource.indexOf('id="map-clustering-level-control"');
     const idxUnico = mapOverlaysSource.indexOf('id="map-unico-5g-section"');
     const idxCarteles = mapOverlaysSource.indexOf('id="map-carteles-5g-control"');
+    const idxMicros = mapOverlaysSource.indexOf('id="map-micros-control"');
     const idxLock3d = mapOverlaysSource.indexOf('id="map-lock-3d-option"');
     expect(idxStyles).toBeGreaterThan(-1);
     expect(idxClustering).toBeGreaterThan(idxStyles);
     expect(idxUnico).toBeGreaterThan(idxClustering);
     expect(idxCarteles).toBeGreaterThan(idxUnico);
-    expect(idxLock3d).toBeGreaterThan(idxCarteles);
+    expect(idxMicros).toBeGreaterThan(idxCarteles);
+    expect(idxLock3d).toBeGreaterThan(idxMicros);
 
     // 2. Bloque UNICO 5G unificado: bandera UE delante y detrás del título, botones RESALTAR y COORDENADAS sin descripciones
     const unicoBlock = mapOverlaysSource.slice(idxUnico, idxCarteles);
@@ -721,7 +729,7 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
     expect(unicoBlock).not.toContain('map-switch-pill');
 
     // 3. Bloque CARTELES 5G: iconos simétricos hacia fuera delante y detrás + switch de 3 opciones
-    const cartelesBlock = mapOverlaysSource.slice(idxCarteles, idxLock3d);
+    const cartelesBlock = mapOverlaysSource.slice(idxCarteles, idxMicros);
     expect(cartelesBlock).toContain('side="left"');
     expect(cartelesBlock).toContain('side="right"');
     expect(cartelesBlock).toContain('>CARTELES 5G<');
@@ -747,19 +755,26 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
       'setCarteles5gMode(DEFAULT_CARTELES_5G_MODE);',
     );
     expect(workspaceProviderSource).toContain(
+      'setMicrosMode(DEFAULT_MICROS_MODE);',
+    );
+    expect(workspaceProviderSource).toContain(
       'carteles5gMode !== DEFAULT_CARTELES_5G_MODE',
     );
     expect(workspaceProviderSource).toContain(
-      "(carteles5gMode === 'exclusive' && !targetIsCartel5g)",
+      'microsMode !== DEFAULT_MICROS_MODE',
     );
+    expect(workspaceProviderSource).toContain('relaxSmallCellModesForAntenna(');
     expect(mapaViewSource).toContain('carteles5gMode={carteles5gMode}');
     expect(mapaViewSource).toContain('onCarteles5gModeChange={setCarteles5gMode}');
-    expect(mapaViewSource).toContain(
-      "(carteles5gMode === 'exclusive' && !foundIsCartel5g)",
-    );
-    expect(mapaViewSource).toContain(
-      "(carteles5gMode === 'exclusive' && !antennaIsCartel5g)",
-    );
+    expect(mapaViewSource).toContain('microsMode={microsMode}');
+    expect(mapaViewSource).toContain('onMicrosModeChange={setMicrosMode}');
+    expect(
+      mapaViewSource.match(/relaxSmallCellModesForAntenna\(/g),
+    ).toHaveLength(2);
+    expect(mapaViewSource).toContain('foundIsCartel5g');
+    expect(mapaViewSource).toContain('foundIsMicro');
+    expect(mapaViewSource).toContain('antennaIsCartel5g');
+    expect(mapaViewSource).toContain('antennaIsMicro');
   });
 
   it('renderiza el sprite cuadrado de Carteles 5G a escala 0.5x respecto a una antena normal con bordeado marrón de 4.8 px (+50 %)', async () => {

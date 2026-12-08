@@ -37,6 +37,7 @@ from tests.e2e.helpers import (
     get_computed_style_props,
     get_section,
     isolate_operator_filter,
+    make_synthetic_5op_route,
     normalize_ws,
     open_station,
     parse_coords_from_url,
@@ -60,11 +61,18 @@ def test_t2_f1_no_legacy_elements_on_rmr_station(desktop_page: Page, fixture_cat
         expect(desktop_page.locator(sel)).to_have_count(0)
 
 
-def test_t2_f1_no_legacy_elements_on_5op_shared_site(mobile_page: Page, fixture_catalog: FixtureCatalog) -> None:
-    card = open_station(mobile_page, fixture_catalog.shared_5op)
+def test_t2_f1_no_legacy_elements_on_5op_shared_site(
+    fresh_context_factory: Callable[..., Page],
+    fixture_catalog: FixtureCatalog,
+) -> None:
+    page = fresh_context_factory(
+        is_mobile=True,
+        custom_routes=[make_synthetic_5op_route(fixture_catalog)],
+    )
+    card = open_station(page, fixture_catalog.build_synthetic_5op_card())
     expect(card.get_by_test_id("operator-section")).to_have_count(5)
     for sel in (".integrated-operators-card", ".integrated-op-tabs", ".colocation-section", ".station-drawer"):
-        expect(mobile_page.locator(sel)).to_have_count(0)
+        expect(page.locator(sel)).to_have_count(0)
 
 
 def test_t2_f1_no_band_tags_n78_b3_b20_in_any_frequency_row(
@@ -143,12 +151,16 @@ def test_t2_f2_malformed_url_encoded_deeplink_graceful(
 
 
 def test_t2_f2_same_gid_disambiguated_by_id_param(
-    desktop_page: Page,
+    fresh_context_factory: Callable[..., Page],
     fixture_catalog: FixtureCatalog,
 ) -> None:
-    expected = fixture_catalog.shared_5op
+    expected = fixture_catalog.build_synthetic_5op_card()
     digi_sec = expected.section("digi")
-    card = open_station(desktop_page, deep_link_hash(digi_sec.gid, digi_sec.antenna_id))
+    page = fresh_context_factory(
+        is_mobile=False,
+        custom_routes=[make_synthetic_5op_route(fixture_catalog)],
+    )
+    card = open_station(page, deep_link_hash(digi_sec.gid, digi_sec.antenna_id))
     sections = card.get_by_test_id("operator-section")
     expect(sections).to_have_count(5)
     assert [sections.nth(i).get_attribute("data-operator") for i in range(5)] == [
@@ -313,13 +325,17 @@ def test_t2_f4_cartel_5g_near_unico_has_cartel_badge_only(
 
 
 def test_t2_f4_otros_on_5op_shared_site_renders_exact_opraw(
-    desktop_page: Page,
+    fresh_context_factory: Callable[..., Page],
     fixture_catalog: FixtureCatalog,
 ) -> None:
-    expected = fixture_catalog.shared_5op
+    expected = fixture_catalog.build_synthetic_5op_card()
     otros_exp = expected.section("otros")
-    open_station(desktop_page, expected)
-    otros_sec = get_section(desktop_page, "otros")
+    page = fresh_context_factory(
+        is_mobile=False,
+        custom_routes=[make_synthetic_5op_route(fixture_catalog)],
+    )
+    open_station(page, expected)
+    otros_sec = get_section(page, "otros")
     expect(otros_sec.get_by_test_id("operator-name")).to_contain_text(otros_exp.op_raw)
     assert_inline_svg_logo(otros_sec)
     pill = otros_sec.locator('[data-testid="frequency-year-pill"][data-status="active"]').first
@@ -328,14 +344,18 @@ def test_t2_f4_otros_on_5op_shared_site_renders_exact_opraw(
 
 
 def test_t2_f4_operator_logos_are_inline_svg_offline_safe(
-    desktop_page: Page,
+    fresh_context_factory: Callable[..., Page],
     fixture_catalog: FixtureCatalog,
 ) -> None:
-    card = open_station(desktop_page, fixture_catalog.shared_5op)
+    page = fresh_context_factory(
+        is_mobile=False,
+        custom_routes=[make_synthetic_5op_route(fixture_catalog)],
+    )
+    card = open_station(page, fixture_catalog.build_synthetic_5op_card())
     expect(card.locator('img[src^="http"]')).to_have_count(0)
     for op in ("movistar", "digi", "orange", "vodafone", "otros"):
-        assert_inline_svg_logo(get_section(desktop_page, op))
-    assert_orange_square_logo(get_section(desktop_page, "orange"))
+        assert_inline_svg_logo(get_section(page, op))
+    assert_orange_square_logo(get_section(page, "orange"))
 
 
 def test_t2_f4_no_cartel_badge_on_non_movistar_two_band_station(
@@ -1051,11 +1071,15 @@ def test_t2_f9_keyboard_enter_and_space_toggle_frequency_row(
 # ===========================================================================
 
 def test_t2_f10_five_op_unique_site_exact_order_and_5_jump_pills(
-    mobile_page: Page,
+    fresh_context_factory: Callable[..., Page],
     fixture_catalog: FixtureCatalog,
 ) -> None:
-    expected = fixture_catalog.shared_5op
-    card = open_station(mobile_page, expected)
+    expected = fixture_catalog.build_synthetic_5op_card()
+    page = fresh_context_factory(
+        is_mobile=True,
+        custom_routes=[make_synthetic_5op_route(fixture_catalog)],
+    )
+    card = open_station(page, expected)
     sections = card.get_by_test_id("operator-section")
     expect(sections).to_have_count(5)
     assert [sections.nth(i).get_attribute("data-operator") for i in range(5)] == [
@@ -1077,7 +1101,7 @@ def test_t2_f10_five_op_unique_site_exact_order_and_5_jump_pills(
         "operator-jump-otros",
     ]
     card.get_by_test_id("operator-jump-otros").click()
-    mobile_page.wait_for_function(
+    page.wait_for_function(
         """() => {
             const el = document.querySelector('#operator-section-otros [data-testid="operator-name"]');
             if (!el) return false;
@@ -1393,3 +1417,17 @@ def test_t2_f12_dark_mode_persists_across_antenna_switches(
         f'[data-testid="frequency-row"][data-freq="{black_row.normalized_freq}"] [data-testid="frequency-year-pill"]'
     )
     assert_dark_mode_black_pill_border(pill, "persisted dark-mode black pill")
+
+
+# ===========================================================================
+# F16 — Micros Small Cells (Tier 2 re-exports for run_e2e.py)
+# ===========================================================================
+
+from tests.e2e.test_micros_e2e import (  # noqa: E402, F401
+    test_micros_t2_1900_1920_mhz_and_b1_boundaries_via_route_mock,
+    test_micros_t2_concesiones_empty_pending_and_digi_boundaries_via_route_mock,
+    test_micros_t2_dynamic_upgrade_adding_b20_removes_micro_status,
+    test_micros_t2_post_same_operator_fusion_prevents_false_micros,
+    test_micros_t2_real_4900019_micro_isolated_from_0m_4op_macro_site,
+    test_micros_t2_real_micro_excluded_from_unico_5g_and_gordoncillo_cascade,
+)

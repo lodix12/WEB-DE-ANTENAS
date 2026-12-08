@@ -326,14 +326,20 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "op": "movistar",
                 "lat": base_lat,
                 "lon": base_lon,
-                "concesiones": [{"ref": "C1", "freq": "3460.00 - 3600.00"}],
+                "concesiones": [
+                    {"ref": "C0", "freq": "801.00 - 811.00"},
+                    {"ref": "C1", "freq": "3460.00 - 3600.00"},
+                ],
             },
             {
                 "id": "SHARED-ID-1",
                 "op": "orange",
                 "lat": base_lat,
                 "lon": base_lon,
-                "concesiones": [{"ref": "C2", "freq": "3600.00 - 3710.00"}],
+                "concesiones": [
+                    {"ref": "C0B", "freq": "801.00 - 811.00"},
+                    {"ref": "C2", "freq": "3600.00 - 3710.00"},
+                ],
             },
         ]
         masks_id_excl = br.match_rmr_declared_antennas_masks(
@@ -385,7 +391,7 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "lon": lon,
                 "concesiones": [{"ref": "R5", "freq": "778.00 - 788.00"}],
             },
-            # Orange N78+B3 NO es Cartel 5G (la regla solo aplica a Movistar)
+            # Orange N78+B3 NO es Cartel 5G pero SÍ es Micro -> también excluida de RMR 5G
             {
                 "id": "ORANGE-N78-B3",
                 "op": "orange",
@@ -394,6 +400,18 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "concesiones": [
                     {"ref": "R6", "freq": "1825.10 - 1845.10"},
                     {"ref": "R7", "freq": "3600.00 - 3710.00"},
+                ],
+            },
+            # Orange N78+B3+B20 (macro) a ~556 m -> SÍ es seleccionada tras saltar la Micro
+            {
+                "id": "ORANGE-MACRO-N78-B3-B20",
+                "op": "orange",
+                "lat": lat + 0.005,
+                "lon": lon,
+                "concesiones": [
+                    {"ref": "R8", "freq": "801.00 - 811.00"},
+                    {"ref": "R9", "freq": "1825.10 - 1845.10"},
+                    {"ref": "R10", "freq": "3600.00 - 3710.00"},
                 ],
             },
         ]
@@ -405,11 +423,23 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
             br.match_rmr_declared_antennas_masks(rmr, real_cartel_scene),
             [BIT_N28, BIT_N78],
         )
+        # Sin macro Orange disponible, la Micro ORANGE-N78-B3 por sí sola devuelve 0
+        self.assertEqual(
+            br.match_rmr_declared_antennas_masks(rmr, real_cartel_scene[:-1]),
+            [BIT_N28, 0],
+        )
 
-        # Prioridad de banda: N78 o N28+ a 900m gana frente a solo N28 a 50m
-        for pref_name, pref_freq, pref_bit in (
-            ("N78", "3460.00 - 3600.00", BIT_N78),
-            ("N28+", "758.00 - 788.00", BIT_N28_PLUS),
+        # Prioridad de banda: macro N78 o N28+ a 900m gana frente a solo N28 a 50m
+        for pref_name, pref_concs, pref_bit in (
+            (
+                "N78",
+                [
+                    {"ref": "R0", "freq": "801.00 - 811.00"},
+                    {"ref": "R2", "freq": "3460.00 - 3600.00"},
+                ],
+                BIT_N78,
+            ),
+            ("N28+", [{"ref": "R2", "freq": "758.00 - 788.00"}], BIT_N28_PLUS),
         ):
             with self.subTest(preferred=pref_name):
                 real_prio = [
@@ -425,7 +455,7 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                         "op": "movistar",
                         "lat": lat + 0.008,
                         "lon": lon,
-                        "concesiones": [{"ref": "R2", "freq": pref_freq}],
+                        "concesiones": pref_concs,
                     },
                 ]
                 masks = br.match_rmr_declared_antennas_masks(
@@ -433,6 +463,78 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                     real_prio,
                 )
                 self.assertEqual(masks, [pref_bit])
+
+    def test_micro_stations_excluded_from_rmr_for_movistar_and_orange(self) -> None:
+        lat, lon = 42.1000, -5.2000
+        rmr = [
+            {"id": "rmr-mv-only-micro", "op": "movistar", "lat": lat, "lon": lon},
+            {"id": "rmr-mv-fallback", "op": "movistar", "lat": lat + 0.1, "lon": lon},
+            {"id": "rmr-or-only-micro", "op": "orange", "lat": lat + 0.2, "lon": lon},
+            {"id": "rmr-or-fallback", "op": "orange", "lat": lat + 0.3, "lon": lon},
+        ]
+        real = [
+            # Movistar Micro N78 + B3 + 1910-1915 MHz (no Cartel 5G, sí Micro) -> excluida
+            {
+                "id": "MV-MICRO-1900",
+                "op": "movistar",
+                "lat": lat,
+                "lon": lon,
+                "concesiones": [
+                    {"ref": "C1", "freq": "1805.10 - 1825.10"},
+                    {"ref": "C2", "freq": "1910.00 - 1915.00"},
+                    {"ref": "C3", "freq": "3460.00 - 3600.00"},
+                ],
+            },
+            # Movistar Micro N78+B7+B3 a 0 m + macro N28 a ~556 m -> salta la Micro y declara N28
+            {
+                "id": "MV-MICRO-3B",
+                "op": "movistar",
+                "lat": lat + 0.1,
+                "lon": lon,
+                "concesiones": [
+                    {"ref": "C4", "freq": "1805.10 - 1825.10"},
+                    {"ref": "C5", "freq": "2620.00 - 2640.00"},
+                    {"ref": "C6", "freq": "3460.00 - 3600.00"},
+                ],
+            },
+            {
+                "id": "MV-MACRO-FB",
+                "op": "movistar",
+                "lat": lat + 0.105,
+                "lon": lon,
+                "concesiones": [{"ref": "C7", "freq": "778.00 - 788.00"}],
+            },
+            # Orange Micro N78 sola a 0 m -> excluida
+            {
+                "id": "OR-MICRO-N78",
+                "op": "orange",
+                "lat": lat + 0.2,
+                "lon": lon,
+                "concesiones": [{"ref": "C8", "freq": "3600.00 - 3710.00"}],
+            },
+            # Orange Micro N78+B7 a 0 m + macro N28+ a ~556 m -> salta la Micro y declara N28+
+            {
+                "id": "OR-MICRO-N78-B7",
+                "op": "orange",
+                "lat": lat + 0.3,
+                "lon": lon,
+                "concesiones": [
+                    {"ref": "C9", "freq": "2620.00 - 2640.00"},
+                    {"ref": "C10", "freq": "3600.00 - 3710.00"},
+                ],
+            },
+            {
+                "id": "OR-MACRO-FB",
+                "op": "orange",
+                "lat": lat + 0.305,
+                "lon": lon,
+                "concesiones": [{"ref": "C11", "freq": "758.00 - 788.00"}],
+            },
+        ]
+        self.assertEqual(
+            br.match_rmr_declared_antennas_masks(rmr, real),
+            [0, BIT_N28, 0, BIT_N28_PLUS],
+        )
 
     def test_real_public_datasets_matching_and_2101132_exclusion(self) -> None:
         data_dir = self.repo_root / "public" / "data"
@@ -517,7 +619,10 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                         "op": "movistar",
                         "lat": 43.535122,
                         "lon": -6.533509,
-                        "concesiones": [{"ref": "R1", "freq": "3460.00 - 3600.00"}],
+                        "concesiones": [
+                            {"ref": "R0", "freq": "801.00 - 811.00"},
+                            {"ref": "R1", "freq": "3460.00 - 3600.00"},
+                        ],
                     },
                     {
                         "id": "ORA-1",
@@ -638,7 +743,10 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                         "dir": "CL TEST 1",
                         "mun": "VALDES",
                         "prov": "ASTURIAS",
-                        "concesiones": [{"ref": "R1", "freq": "3460.00 - 3600.00"}],
+                        "concesiones": [
+                            {"ref": "R0", "freq": "801.00 - 811.00"},
+                            {"ref": "R1", "freq": "3460.00 - 3600.00"},
+                        ],
                     },
                     {
                         "id": "ORANGE ESPAGNE, S.A.U. - 2002",

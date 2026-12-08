@@ -471,6 +471,7 @@ export function classifyFrequencyBandMhz(freqText: string): string | null {
     (lo >= 24 && hi <= 29.5) ||
     (/ghz/i.test(trimmed) && first < 100);
   const mhzValues = isGhz ? nums.map((n) => n * 1000) : nums;
+  const loMhz = isGhz ? lo * 1000 : lo;
   const mid =
     mhzValues.length >= 2
       ? (mhzValues[0] + mhzValues[1]) / 2
@@ -481,7 +482,7 @@ export function classifyFrequencyBandMhz(freqText: string): string | null {
   if (mid >= 875 && mid <= 965) return '900 MHz';
   if (mid >= 1425 && mid <= 1520) return '1500 MHz';
   if (mid >= 1705 && mid <= 1885) return '1800 MHz';
-  if (mid >= 1895 && mid <= 2205) return '2100 MHz';
+  if (loMhz >= 1920 && mid <= 2205) return '2100 MHz';
   if (mid >= 2495 && mid <= 2695) return '2600 MHz';
   if (mid >= 3300 && mid <= 3850) return '3500 MHz';
   if (mid >= 24000 && mid <= 29500) return '26 GHz';

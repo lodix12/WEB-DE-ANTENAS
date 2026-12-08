@@ -550,6 +550,8 @@ describe('groupColocatedAntennasForMap', () => {
       id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2809303',
       gid: '2809303',
       lat: baseLat + 0.00009, // ~10.0 m (< 18 m, distinta coordenada)
+      bandas: ['800 MHz', '3500 MHz'],
+      frecuencias: ['852.00 - 862.00', '3460.00 - 3600.00'],
     };
     const dist10m =
       haversineDistanceKm(
@@ -1095,8 +1097,8 @@ describe('groupColocatedAntennasForMap', () => {
       dir: 'PZ Callao, 1',
       mun: 'MADRID',
       prov: 'MADRID',
-      bandas: ['3500 MHz'],
-      frecuencias: ['3600.00 - 3700.00'],
+      bandas: ['800 MHz', '3500 MHz'],
+      frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
     };
     const orangeDupN78: AntennaRecord = {
       id: 'ORANGE ESPAGNE, S.A.U. - MAD9999B',
@@ -1108,8 +1110,8 @@ describe('groupColocatedAntennasForMap', () => {
       dir: 'PZ Callao, 1',
       mun: 'MADRID',
       prov: 'MADRID',
-      bandas: ['3500 MHz'],
-      frecuencias: ['3600.00 - 3700.00'],
+      bandas: ['800 MHz', '3500 MHz'],
+      frecuencias: ['791.00 - 801.00', '3600.00 - 3700.00'],
     };
 
     const withOrangeCarteles = groupColocatedAntennasForMap([
@@ -1296,6 +1298,108 @@ describe('groupColocatedAntennasForMap', () => {
         1,
       );
     }
+  });
+
+  it('hydrates unhydrated schema-v2 records during defensive same-operator fusion so mixed hydrated/v2 merges preserve all bands, frequencies, and site classes', () => {
+    // 1) Vodafone < 35 m: hidratada B3 + v2 sin hidratar B20 -> Macro Vodafone separada de Orange Micro
+    const vodHydratedB3: AntennaRecord = {
+      id: 'VODAFONE ESPAÑA, S.A.U. - VMIX1',
+      gid: 'VMIX1',
+      op: 'vodafone',
+      opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+      lat: baseLat,
+      lon: baseLon,
+      dir: 'C/ Mixta, 1',
+      mun: 'MADRID',
+      prov: 'MADRID',
+      bandas: ['1800 MHz'],
+      frecuencias: ['1805.00 - 1825.00'],
+      concesiones: [{ ref: 'M1', freq: '1805.00 - 1825.00' }],
+    };
+    const vodUnhydratedB20: AntennaRecord = {
+      id: 'VODAFONE ESPAÑA, S.A.U. - VMIX2',
+      gid: 'VMIX2',
+      op: 'vodafone',
+      opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+      lat: baseLat + 10 / 111320,
+      lon: baseLon,
+      dir: 'C/ Mixta, 1',
+      mun: 'MADRID',
+      prov: 'MADRID',
+      concesiones: [{ ref: 'M2', freq: '791.00 - 801.00' }],
+    };
+    const oraMicro: AntennaRecord = {
+      id: 'ORANGE ESPAGNE, S.A.U. - OMIX1',
+      gid: 'OMIX1',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      lat: baseLat + 5 / 111320,
+      lon: baseLon,
+      dir: 'C/ Mixta, 1',
+      mun: 'MADRID',
+      prov: 'MADRID',
+      bandas: ['1800 MHz'],
+      frecuencias: ['1805.00 - 1825.00'],
+      concesiones: [{ ref: 'O1', freq: '1805.00 - 1825.00' }],
+    };
+
+    const vodSites = groupColocatedAntennasForMap([
+      vodHydratedB3,
+      vodUnhydratedB20,
+      oraMicro,
+    ]);
+    expect(vodSites).toHaveLength(2);
+    const fusedVod = vodSites.find((s) => s.operators.includes('vodafone'));
+    expect(fusedVod?.isMicro).toBe(false);
+    expect(fusedVod?.iconKey).toBe('single:vodafone');
+    expect(fusedVod?.primary.bandas).toEqual(['800 MHz', '1800 MHz']);
+    expect(fusedVod?.primary.frecuencias).toEqual([
+      '791.00 - 801.00',
+      '1805.00 - 1825.00',
+    ]);
+    // Input v2 record must remain unmutated
+    expect(vodUnhydratedB20.bandas).toBeUndefined();
+    expect(vodUnhydratedB20.frecuencias).toBeUndefined();
+
+    // 2) Hidratada vacía ([]) + v2 sin hidratar (B20) en misma coordenada exacta
+    const oraEmptyHydrated: AntennaRecord = {
+      id: 'ORANGE ESPAGNE, S.A.U. - OEMPTY1',
+      gid: 'OEMPTY1',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      lat: baseLat + 0.05,
+      lon: baseLon,
+      dir: 'C/ Vacía, 1',
+      mun: 'MADRID',
+      prov: 'MADRID',
+      bandas: [],
+      frecuencias: [],
+      concesiones: [],
+    };
+    const oraUnhydratedB20: AntennaRecord = {
+      id: 'ORANGE ESPAGNE, S.A.U. - OEMPTY2',
+      gid: 'OEMPTY2',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      lat: baseLat + 0.05,
+      lon: baseLon,
+      dir: 'C/ Vacía, 1',
+      mun: 'MADRID',
+      prov: 'MADRID',
+      concesiones: [{ ref: 'OE2', freq: '791.00 - 801.00' }],
+    };
+    const emptyPlusV2 = groupColocatedAntennasForMap([
+      oraEmptyHydrated,
+      oraUnhydratedB20,
+    ]);
+    expect(emptyPlusV2).toHaveLength(1);
+    expect(emptyPlusV2[0].isMicro).toBe(false);
+    expect(emptyPlusV2[0].iconKey).toBe('single:orange');
+    expect(emptyPlusV2[0].primary.bandas).toEqual(['800 MHz']);
+    expect(emptyPlusV2[0].primary.frecuencias).toEqual(['791.00 - 801.00']);
+    expect(emptyPlusV2[0].primary.concesiones).toEqual([
+      { ref: 'OE2', freq: '791.00 - 801.00' },
+    ]);
   });
 });
 

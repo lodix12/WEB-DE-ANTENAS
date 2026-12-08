@@ -34,7 +34,9 @@ import {
 import {
   buildSelectedRfBandsMask,
   isCartel5gAntenna,
+  isMicroAntenna,
   matchesRfBandMask,
+  relaxSmallCellModesForAntenna,
 } from '../utils/rfBands';
 
 export function MapaView() {
@@ -63,6 +65,8 @@ export function MapaView() {
     setNovedadesDateRange,
     carteles5gMode,
     setCarteles5gMode,
+    microsMode,
+    setMicrosMode,
     onlyUnicoDeclared,
     setOnlyUnicoDeclared,
     onlyRedesMuyRuralesDeclared,
@@ -331,11 +335,19 @@ export function MapaView() {
         setOnlyNovedades(false);
       }
       const foundIsCartel5g = isCartel5gAntenna(found);
-      if (
-        (carteles5gMode === 'hide' && foundIsCartel5g) ||
-        (carteles5gMode === 'exclusive' && !foundIsCartel5g)
-      ) {
-        setCarteles5gMode('show');
+      const foundIsMicro = !foundIsCartel5g && isMicroAntenna(found);
+      const { nextCarteles5gMode, nextMicrosMode } =
+        relaxSmallCellModesForAntenna(
+          carteles5gMode,
+          microsMode,
+          foundIsCartel5g,
+          foundIsMicro,
+        );
+      if (nextCarteles5gMode !== carteles5gMode) {
+        setCarteles5gMode(nextCarteles5gMode);
+      }
+      if (nextMicrosMode !== microsMode) {
+        setMicrosMode(nextMicrosMode);
       }
       if (
         selectedBands.length > 0 &&
@@ -375,6 +387,8 @@ export function MapaView() {
     setOnlyNovedades,
     carteles5gMode,
     setCarteles5gMode,
+    microsMode,
+    setMicrosMode,
     relaxSubsidyFiltersForAntenna,
     searchQuery,
     setSelectedComunidad,
@@ -400,6 +414,7 @@ export function MapaView() {
     novedadesMatchedIds: activeNovedadesMatchedIds,
     novedadBandMaskById: activeNovedadBandMaskById,
     carteles5gMode,
+    microsMode,
   });
 
   const isUnicoPendingLoad = unicoEnabled && !unicoDataset && !isUnicoError;
@@ -521,6 +536,7 @@ export function MapaView() {
     novedadesMatchedIds: activeNovedadesMatchedIds,
     novedadBandMaskById: activeNovedadBandMaskById,
     carteles5gMode,
+    microsMode,
     onlyUnicoDeclared,
     unicoDeclaredIds: activeUnicoDeclaredIds,
     onlyRedesMuyRuralesDeclared,
@@ -550,11 +566,19 @@ export function MapaView() {
           setOnlyNovedades(false);
         }
         const antennaIsCartel5g = isCartel5gAntenna(antenna);
-        if (
-          (carteles5gMode === 'hide' && antennaIsCartel5g) ||
-          (carteles5gMode === 'exclusive' && !antennaIsCartel5g)
-        ) {
-          setCarteles5gMode('show');
+        const antennaIsMicro = !antennaIsCartel5g && isMicroAntenna(antenna);
+        const { nextCarteles5gMode, nextMicrosMode } =
+          relaxSmallCellModesForAntenna(
+            carteles5gMode,
+            microsMode,
+            antennaIsCartel5g,
+            antennaIsMicro,
+          );
+        if (nextCarteles5gMode !== carteles5gMode) {
+          setCarteles5gMode(nextCarteles5gMode);
+        }
+        if (nextMicrosMode !== microsMode) {
+          setMicrosMode(nextMicrosMode);
         }
         if (
           selectedBands.length > 0 &&
@@ -591,6 +615,8 @@ export function MapaView() {
       setOnlyNovedades,
       carteles5gMode,
       setCarteles5gMode,
+      microsMode,
+      setMicrosMode,
       selectedBands,
       exclusiveBands,
       excludeBands,
@@ -726,6 +752,7 @@ export function MapaView() {
         novedadesMatchedIds={activeNovedadesMatchedIds}
         novedadBandMaskById={activeNovedadBandMaskById}
         carteles5gMode={carteles5gMode}
+        microsMode={microsMode}
         onlyUnicoDeclared={onlyUnicoDeclared}
         onOnlyUnicoDeclaredChange={setOnlyUnicoDeclared}
         unicoDeclaredCount={unicoDeclaredInBaseCount}
@@ -859,6 +886,8 @@ export function MapaView() {
             onClusteringLevelChange={setClusteringLevel}
             carteles5gMode={carteles5gMode}
             onCarteles5gModeChange={setCarteles5gMode}
+            microsMode={microsMode}
+            onMicrosModeChange={setMicrosMode}
             unicoDeclaredById={declaredRealAntennasById}
             highlightUnicoDeclared={highlightUnicoDeclared}
             onToggleHighlightUnicoDeclared={toggleHighlightUnicoDeclared}

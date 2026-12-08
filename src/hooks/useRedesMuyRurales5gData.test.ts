@@ -152,15 +152,15 @@ describe('5G Redes Muy Rurales — Validación, emparejamiento y paridad real Py
     const baseLat = 40.4;
     const baseLon = -3.7;
     const realAntenas: AntennaRecord[] = [
-      // 1) Reclamada por UNICO 5G Movistar -> excluida para RMR Movistar
+      // 1) Reclamada por UNICO 5G Movistar (macro N78+B20) -> excluida para RMR Movistar
       makeAntenna({
         id: 'mov-unico',
         gid: '2101132',
         op: 'movistar',
         lat: baseLat,
         lon: baseLon,
-        frecuencias: ['3500 - 3600 MHz'],
-        bandas: ['3500 MHz'],
+        frecuencias: ['791 - 801 MHz', '3500 - 3600 MHz'],
+        bandas: ['800 MHz', '3500 MHz'],
       }),
       // 2) Cartel 5G Movistar (exclusivamente N78+B3) -> siempre excluido
       makeAntenna({
@@ -172,6 +172,16 @@ describe('5G Redes Muy Rurales — Validación, emparejamiento y paridad real Py
         frecuencias: ['3500 - 3600 MHz', '1805 - 1825 MHz'],
         bandas: ['3500 MHz', '1800 MHz'],
       }),
+      // 2b) Micro Movistar (exclusivamente N78) más cercana (150 m) -> siempre excluida
+      makeAntenna({
+        id: 'mov-micro',
+        gid: '9999002',
+        op: 'movistar',
+        lat: baseLat + 0.0014,
+        lon: baseLon,
+        frecuencias: ['3500 - 3600 MHz'],
+        bandas: ['3500 MHz'],
+      }),
       // 3) Antena Movistar solo N28 más cercana (220 m)
       makeAntenna({
         id: 'mov-n28',
@@ -182,15 +192,25 @@ describe('5G Redes Muy Rurales — Validación, emparejamiento y paridad real Py
         frecuencias: ['758 - 768 MHz'],
         bandas: ['700 MHz'],
       }),
-      // 4) Antena Movistar N78 más lejana (550 m, dentro de <= 1.200 m) -> gana por prioridad de banda
+      // 4) Antena Movistar macro N78+B20 más lejana (550 m, dentro de <= 1.200 m) -> gana por prioridad de banda
       makeAntenna({
         id: 'mov-n78',
         gid: '1000003',
         op: 'movistar',
         lat: baseLat + 0.005,
         lon: baseLon,
-        frecuencias: ['3500 - 3600 MHz'],
-        bandas: ['3500 MHz'],
+        frecuencias: ['791 - 801 MHz', '3500 - 3600 MHz'],
+        bandas: ['800 MHz', '3500 MHz'],
+      }),
+      // 4b) Micro Orange (exclusivamente N78+B7) a 0 m -> siempre excluida
+      makeAntenna({
+        id: 'ora-micro',
+        gid: '5000099',
+        op: 'orange',
+        lat: baseLat,
+        lon: baseLon,
+        frecuencias: ['2620 - 2640 MHz', '3500 - 3600 MHz'],
+        bandas: ['2600 MHz', '3500 MHz'],
       }),
       // 5) Antena Orange en la misma torre que mov-unico -> distinta operadora, SÍ elegible
       makeAntenna({
@@ -231,15 +251,17 @@ describe('5G Redes Muy Rurales — Validación, emparejamiento y paridad real Py
       excludedUnicoById,
     );
 
-    // Movistar salta mov-unico (UNICO) y mov-cartel (Cartel 5G) y prioriza mov-n78 frente a mov-n28
+    // Movistar salta mov-unico (UNICO), mov-cartel (Cartel 5G) y mov-micro (Micro) y prioriza mov-n78 frente a mov-n28
     expect(match.declaredMasks[0]).toBe(UNICO_BIT_N78);
     expect(match.declaredRealAntennasById.has('mov-unico')).toBe(false);
     expect(match.declaredRealAntennasById.has('mov-cartel')).toBe(false);
+    expect(match.declaredRealAntennasById.has('mov-micro')).toBe(false);
     expect(match.declaredRealAntennasById.get('mov-n78')?.entries[0].rmrId).toBe(
       'rmr-m1',
     );
-    // Orange en el mismo emplazamiento sí declara con N28+
+    // Orange salta ora-micro (Micro) y declara con ora-shared (N28+)
     expect(match.declaredMasks[1]).toBe(UNICO_BIT_N28_PLUS);
+    expect(match.declaredRealAntennasById.has('ora-micro')).toBe(false);
     expect(match.declaredRealAntennasById.get('ora-shared')?.entries[0].rmrId).toBe(
       'rmr-o1',
     );

@@ -20,11 +20,13 @@ import {
   CODE_HIGHLIGHT_DURATION_MS,
   DEFAULT_CARTELES_5G_MODE,
   DEFAULT_CLUSTERING_LEVEL,
+  DEFAULT_MICROS_MODE,
   type Carteles5gMode,
   type ClusteringLevel,
   type FlyToTarget,
   type HighlightedAntennaTarget,
   type MeasurePoint,
+  type MicrosMode,
 } from '../types/map';
 import {
   buildPermanentHighlightHistoryState,
@@ -40,7 +42,9 @@ import {
 import {
   computeNextActiveOperators,
   isCartel5gAntenna,
+  isMicroAntenna,
   matchesAntennaBandsFilter,
+  relaxSmallCellModesForAntenna,
 } from '../utils/rfBands';
 import type { NovedadesDateRange } from '../utils/novedadesMapFilter';
 import { getComunidadAutonomaByProvince } from '../utils/spanishProvinces';
@@ -122,6 +126,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [carteles5gMode, setCarteles5gMode] = useState<Carteles5gMode>(
     DEFAULT_CARTELES_5G_MODE,
   );
+  const [microsMode, setMicrosMode] = useState<MicrosMode>(DEFAULT_MICROS_MODE);
   const [onlyUnicoDeclared, setOnlyUnicoDeclared] = useState<boolean>(false);
   const [onlyRedesMuyRuralesDeclared, setOnlyRedesMuyRuralesDeclared] =
     useState<boolean>(false);
@@ -322,6 +327,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setOnlyNovedades(false);
     setNovedadesDateRange(null);
     setCarteles5gMode(DEFAULT_CARTELES_5G_MODE);
+    setMicrosMode(DEFAULT_MICROS_MODE);
     setOnlyUnicoDeclared(false);
     setOnlyRedesMuyRuralesDeclared(false);
     setActiveOperators([...OPERATOR_ORDER]);
@@ -337,6 +343,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     onlyNovedades ||
     novedadesDateRange !== null ||
     carteles5gMode !== DEFAULT_CARTELES_5G_MODE ||
+    microsMode !== DEFAULT_MICROS_MODE ||
     onlyUnicoDeclared ||
     onlyRedesMuyRuralesDeclared ||
     activeOperators.length !== OPERATOR_ORDER.length;
@@ -577,11 +584,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setExcludeBands(false);
       }
       const targetIsCartel5g = isCartel5gAntenna(ant);
-      if (
-        (carteles5gMode === 'hide' && targetIsCartel5g) ||
-        (carteles5gMode === 'exclusive' && !targetIsCartel5g)
-      ) {
-        setCarteles5gMode('show');
+      const targetIsMicro = !targetIsCartel5g && isMicroAntenna(ant);
+      const { nextCarteles5gMode, nextMicrosMode } =
+        relaxSmallCellModesForAntenna(
+          carteles5gMode,
+          microsMode,
+          targetIsCartel5g,
+          targetIsMicro,
+        );
+      if (nextCarteles5gMode !== carteles5gMode) {
+        setCarteles5gMode(nextCarteles5gMode);
+      }
+      if (nextMicrosMode !== microsMode) {
+        setMicrosMode(nextMicrosMode);
       }
       setSelectedAntenna(ant);
       triggerFlyTo(ant.lat, ant.lon, 16);
@@ -591,6 +606,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       exclusiveBands,
       selectedBands,
       carteles5gMode,
+      microsMode,
       setSelectedAntenna,
       triggerFlyTo,
     ],
@@ -626,6 +642,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setNovedadesDateRange,
       carteles5gMode,
       setCarteles5gMode,
+      microsMode,
+      setMicrosMode,
       onlyUnicoDeclared,
       setOnlyUnicoDeclared,
       onlyRedesMuyRuralesDeclared,
@@ -687,6 +705,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       onlyNovedades,
       novedadesDateRange,
       carteles5gMode,
+      microsMode,
       onlyUnicoDeclared,
       onlyRedesMuyRuralesDeclared,
       activeOperators,

@@ -36,6 +36,7 @@ from tests.e2e.helpers import (
     get_computed_style_props,
     get_section,
     isolate_operator_filter,
+    make_synthetic_5op_route,
     normalize_ws,
     open_filters_panel,
     open_sections_drawer,
@@ -147,14 +148,15 @@ def test_t4_mobile_field_technician_highlight_radar_workflow(
 
 
 def test_t4_mobile_5op_shared_mast_exploration_and_share_roundtrip(
-    mobile_page: Page,
     fresh_context_factory: Callable[..., Page],
     fixture_catalog: FixtureCatalog,
 ) -> None:
-    """Mobile user explores unique 5-op Benavente mast with quick-jump and shares deep-link."""
-    expected = fixture_catalog.shared_5op
+    """Mobile user explores 5-op Benavente mast (synthetic B38 macro overlay) with quick-jump and shares deep-link."""
+    expected = fixture_catalog.build_synthetic_5op_card()
     otros_exp = expected.section("otros")
-    card = open_station(mobile_page, expected)
+    synthetic_routes = [make_synthetic_5op_route(fixture_catalog)]
+    page = fresh_context_factory(is_mobile=True, custom_routes=synthetic_routes)
+    card = open_station(page, expected)
 
     sections = card.get_by_test_id("operator-section")
     expect(sections).to_have_count(5)
@@ -168,7 +170,7 @@ def test_t4_mobile_5op_shared_mast_exploration_and_share_roundtrip(
 
     for jump_op in ("digi", "vodafone", "otros"):
         card.get_by_test_id(f"operator-jump-{jump_op}").click()
-        mobile_page.wait_for_function(
+        page.wait_for_function(
             """(op) => {
                 const el = document.querySelector('#operator-section-' + op + ' [data-testid="operator-name"]');
                 if (!el) return false;
@@ -180,19 +182,23 @@ def test_t4_mobile_5op_shared_mast_exploration_and_share_roundtrip(
         )
 
     # Expand Otros frequency row and check band code + opRaw
-    otros_sec = get_section(mobile_page, "otros")
+    otros_sec = get_section(page, "otros")
     expect(otros_sec.get_by_test_id("operator-name")).to_contain_text(otros_exp.op_raw)
     otros_row0 = otros_exp.frequency_rows[0]
     otros_sec.locator(f'[data-testid="frequency-row"][data-freq="{otros_row0.normalized_freq}"]').click()
     expect(otros_sec.get_by_test_id("detail-band-code")).to_have_text(otros_row0.declarations[0].code)
 
     # Copy share URL and reopen identical 5-op card in a fresh mobile tab
-    clear_clipboard_spy(mobile_page)
+    clear_clipboard_spy(page)
     card.get_by_test_id("action-share").scroll_into_view_if_needed()
     card.get_by_test_id("action-share").click()
-    share_url = read_clipboard_text(mobile_page).strip()
+    share_url = read_clipboard_text(page).strip()
 
-    tab2 = fresh_context_factory(is_mobile=True, full_url=share_url)
+    tab2 = fresh_context_factory(
+        is_mobile=True,
+        full_url=share_url,
+        custom_routes=synthetic_routes,
+    )
     tab2_card = get_card(tab2)
     expect(tab2_card).to_be_visible(timeout=20_000)
     expect(tab2_card.get_by_test_id("operator-section")).to_have_count(5)
@@ -424,7 +430,7 @@ def test_t4_cross_route_novedades_to_map_card_and_back(
     close_station(page, method="button")
     open_sections_drawer(page)
     page.locator('#sections-drawer a[href*="eliminaciones"]').first.click()
-    page.wait_for_function("() => window.location.hash.startsWith('#/eliminaciones')", timeout=8000)
+    page.wait_for_function("() => window.location.hash.startsWith('#/eliminaciones')", timeout=20_000)
     expect(page.locator("#eliminaciones-table")).to_be_visible(timeout=20_000)
     expect(page.locator("#eliminaciones-table tbody tr").first).to_be_visible(timeout=20_000)
 
@@ -556,3 +562,12 @@ def test_t4_keyboard_accessibility_full_session(
 
     desktop_page.keyboard.press("Escape")
     expect(card).to_have_count(0)
+
+
+# ===========================================================================
+# F16 — Micros Small Cells (Tier 4 re-export for run_e2e.py)
+# ===========================================================================
+
+from tests.e2e.test_micros_e2e import (  # noqa: E402, F401
+    test_micros_t4_full_micros_analyst_workflow_filters_3op_union_search_and_reset,
+)

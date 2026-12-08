@@ -21,6 +21,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import build_unico_5g as bu  # noqa: E402
 import fetch_antenas as fa  # noqa: E402
 import publish_scan_status as pss  # noqa: E402
 
@@ -13471,6 +13472,617 @@ class FetchAntenasUnitTests(unittest.TestCase):
             self.assertEqual(recorded_p2b[-1]["state"], "completed")
             self.assertEqual(recorded_p2b[-1]["censusBoxesVisited"], 196)
             self.assertEqual(recorded_p2b[-1]["discoveredAntennas"], 1)
+
+    def test_b1_narrowing_1900_1920_cartel_rejection_and_micro_same_op_fusion(
+        self,
+    ) -> None:
+        # 1) Rango 1900-1920 MHz separado de B1 (1920-2170 MHz) y rangos que cruzan fronteras
+        self.assertEqual(fa._RF_BIT_HAS_UNRECOGNIZED_1900, 1 << 15)
+        self.assertEqual(
+            fa._RF_BIT_HAS_ANY_UNKNOWN_BAND,
+            fa._RF_BIT_HAS_UNKNOWN_BAND | fa._RF_BIT_HAS_UNRECOGNIZED_1900,
+        )
+        self.assertEqual(fa._RF_BAND_RAW_BITS_MASK, 0xC7FF)
+
+        for lo, hi in (
+            (1900.0, 1905.0),
+            (1910.0, 1915.0),
+            (1915.0, 1920.0),
+            (1919.6, 1920.0),
+            (1900.0, 1920.0),
+        ):
+            with self.subTest(range_1900=(lo, hi)):
+                self.assertEqual(
+                    fa._classify_rf_numeric_range_bits(lo, hi, has_range_end=True),
+                    fa._RF_BIT_HAS_UNRECOGNIZED_1900,
+                )
+                self.assertEqual(fa.classify_frequency_band(lo, hi), "1900 MHz")
+
+        for lo, hi in (
+            (1920.0, 1920.0),
+            (1920.0, 1935.0),
+            (1920.0, 1980.0),
+            (2110.0, 2170.0),
+            (2155.0, 2170.0),
+        ):
+            with self.subTest(range_b1=(lo, hi)):
+                self.assertEqual(
+                    fa._classify_rf_numeric_range_bits(lo, hi, has_range_end=(lo != hi)),
+                    fa._RF_BIT_B1,
+                )
+                self.assertEqual(fa.classify_frequency_band(lo, hi), "2100 MHz")
+
+        for lo, hi, expected_label in (
+            (1915.0, 1925.0, "1915-1925 MHz"),
+            (1895.0, 1905.0, "1895-1905 MHz"),
+            (1899.6, 1900.2, "1899-1901 MHz"),
+            (1919.6, 1920.4, "1919-1921 MHz"),
+        ):
+            with self.subTest(straddle=(lo, hi)):
+                self.assertEqual(
+                    fa._classify_rf_numeric_range_bits(lo, hi, has_range_end=True),
+                    fa._RF_BIT_HAS_UNKNOWN_BAND,
+                )
+                label = fa.classify_frequency_band(lo, hi)
+                self.assertEqual(label, expected_label)
+                # Hidratar de vuelta como etiqueta comercial nunca inyecta B1 ni 1900-1920
+                self.assertEqual(
+                    fa._classify_rf_commercial_band_label_bits(label, False, False),
+                    fa._RF_BIT_HAS_UNKNOWN_BAND,
+                )
+
+        # Puntos degenerados lo == hi en la frontera 1899.5..1920.0 y paridad exacta con validate_dataset
+        from scripts import validate_dataset as vd
+
+        for point_mhz, expected_label, expected_bits in (
+            (1899.5, "1899 MHz", fa._RF_BIT_HAS_UNKNOWN_BAND),
+            (1899.6, "1899 MHz", fa._RF_BIT_HAS_UNKNOWN_BAND),
+            (1899.9, "1899 MHz", fa._RF_BIT_HAS_UNKNOWN_BAND),
+            (1900.0, "1900 MHz", fa._RF_BIT_HAS_UNRECOGNIZED_1900),
+            (1919.9, "1900 MHz", fa._RF_BIT_HAS_UNRECOGNIZED_1900),
+            (1920.0, "2100 MHz", fa._RF_BIT_B1),
+        ):
+            with self.subTest(point_mhz=point_mhz):
+                label_fa = fa.classify_frequency_band(point_mhz, point_mhz)
+                label_vd = vd.classify_frequency_band(point_mhz, point_mhz)
+                self.assertEqual(label_fa, expected_label)
+                self.assertEqual(label_vd, label_fa)
+                self.assertEqual(
+                    fa._classify_rf_numeric_range_bits(
+                        point_mhz, point_mhz, has_range_end=False
+                    ),
+                    expected_bits,
+                )
+                self.assertEqual(
+                    fa._classify_rf_commercial_band_label_bits(label_fa, False, False),
+                    expected_bits,
+                )
+
+        # Etiquetas comerciales directas y GHz
+        self.assertEqual(
+            fa._classify_rf_commercial_band_label_bits("1900 MHz", False, False),
+            fa._RF_BIT_HAS_UNRECOGNIZED_1900,
+        )
+        self.assertEqual(
+            fa._classify_rf_commercial_band_label_bits("1919.9 MHz", False, False),
+            fa._RF_BIT_HAS_UNRECOGNIZED_1900,
+        )
+        self.assertEqual(
+            fa._classify_rf_commercial_band_label_bits("1920 MHz", False, False),
+            fa._RF_BIT_B1,
+        )
+        self.assertEqual(
+            fa._classify_rf_commercial_band_label_bits("1910-1915 MHz", False, False),
+            fa._RF_BIT_HAS_UNRECOGNIZED_1900,
+        )
+        self.assertEqual(
+            fa._classify_rf_frequency_range_bits("1.905 - 1.915 GHz"),
+            fa._RF_BIT_HAS_UNRECOGNIZED_1900,
+        )
+
+        # 2) Cartel 5G rechaza cualquier presencia de 1900-1920 MHz
+        self.assertFalse(
+            fa._is_cartel_5g_band_mask(
+                fa._RF_BIT_N78 | fa._RF_BIT_B3 | fa._RF_BIT_HAS_UNRECOGNIZED_1900
+            )
+        )
+        self.assertFalse(
+            fa._entries_are_cartel_5g(
+                [
+                    {"minMhz": 1805.1, "maxMhz": 1825.1, "banda": "1800 MHz"},
+                    {"minMhz": 1910.0, "maxMhz": 1915.0, "banda": "1900 MHz"},
+                    {"minMhz": 3460.0, "maxMhz": 3600.0, "banda": "3500 MHz"},
+                ]
+            )
+        )
+        self.assertFalse(
+            fa._record_own_rf_is_cartel_5g(
+                {
+                    "op": "movistar",
+                    "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                    "concesiones": [
+                        {"ref": "C1", "freq": "1805.10 - 1825.10"},
+                        {"ref": "C2", "freq": "1910.00 - 1915.00"},
+                        {"ref": "C3", "freq": "3460.00 - 3600.00"},
+                    ],
+                }
+            )
+        )
+
+        # 3) La fusión de misma operadora NO bloquea Micros (se fusionan primero y se clasifican después)
+        exact_records = [
+            {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2890001",
+                "gid": "2890001",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.416800,
+                "lon": -3.703800,
+                "dir": "CL TEST MICRO 1",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "concesiones": [{"ref": "M-B3", "freq": "1805.10 - 1825.10"}],
+            },
+            {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2890002",
+                "gid": "2890002",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.416800,
+                "lon": -3.703800,
+                "dir": "CL TEST MICRO 1",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "concesiones": [{"ref": "M-B20", "freq": "852.00 - 862.00"}],
+            },
+        ]
+        fused_exact, fused_exact_count = fa.fuse_same_operator_exact_coords(exact_records)
+        self.assertEqual(fused_exact_count, 1)
+        self.assertEqual(len(fused_exact), 1)
+        self.assertEqual(fused_exact[0]["mergedGids"], ["2890001", "2890002"])
+
+        nearby_records = [
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - OR90001",
+                "gid": "OR90001",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "lat": 40.420000,
+                "lon": -3.700000,
+                "dir": "CL TEST NEARBY 1",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "concesiones": [
+                    {"ref": "O-B3", "freq": "1825.10 - 1845.10"},
+                    {"ref": "O-N78", "freq": "3600.00 - 3710.00"},
+                ],
+            },
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - OR90002",
+                "gid": "OR90002",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "lat": 40.420050,  # ~5.5 m (< 18 m)
+                "lon": -3.700000,
+                "dir": "CL TEST NEARBY 1",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "concesiones": [{"ref": "O-B20", "freq": "832.00 - 842.00"}],
+            },
+        ]
+        fused_nearby, fused_nearby_count = fa.fuse_same_operator_nearby(nearby_records)
+        self.assertEqual(fused_nearby_count, 1)
+        self.assertEqual(len(fused_nearby), 1)
+        self.assertEqual(fused_nearby[0]["mergedGids"], ["OR90001", "OR90002"])
+
+    def test_ghz_frequency_scaling_in_summary_and_html_parsers(self) -> None:
+        # 1) summarize_frequency_ranges escala sub-6 GHz y 26 GHz preservando el sufijo ' GHz'
+        #    solo cuando la cadena declara unidad GHz y hi < 1000 (dejando unitless intacto).
+        summary_cases = [
+            ("1.905 - 1.915 GHz", ["1900 MHz"], ["1.905 - 1.915 GHz"]),
+            ("1.905 - 1.915 ghz", ["1900 MHz"], ["1.905 - 1.915 GHz"]),
+            ("1.92 - 1.98 GHz", ["2100 MHz"], ["1.92 - 1.98 GHz"]),
+            ("1.805 - 1.825 GHz", ["1800 MHz"], ["1.805 - 1.825 GHz"]),
+            ("3.50 - 3.60 GHz", ["3500 MHz"], ["3.50 - 3.60 GHz"]),
+            ("25.70 - 26.70 GHz", ["26 GHz"], ["25.70 - 26.70 GHz"]),
+            ("25.70 - 26.70", ["26 GHz"], ["25.70 - 26.70"]),
+            ("1.905 - 1.915 MHz", ["2 MHz"], ["1.905 - 1.915"]),
+            ("1000.00 - 1100.00 GHz", ["1050 MHz"], ["1000.00 - 1100.00"]),
+            ("1.915 - 1.925 GHz", ["1915-1925 MHz"], ["1.915 - 1.925 GHz"]),
+        ]
+        for raw_range, exp_bandas, exp_freqs in summary_cases:
+            with self.subTest(raw_range=raw_range):
+                bandas, freqs = fa.summarize_frequency_ranges([raw_range])
+                self.assertEqual(bandas, exp_bandas)
+                self.assertEqual(freqs, exp_freqs)
+
+        # Rango combinado ordenado comercialmente (1800 -> 3500 -> 26 GHz)
+        combo_bandas, combo_freqs = fa.summarize_frequency_ranges(
+            ["25.70 - 26.70 GHz", "3.50 - 3.60 GHz", "1.805 - 1.825 GHz"]
+        )
+        self.assertEqual(combo_bandas, ["1800 MHz", "3500 MHz", "26 GHz"])
+        self.assertEqual(
+            combo_freqs,
+            ["1.805 - 1.825 GHz", "3.50 - 3.60 GHz", "25.70 - 26.70 GHz"],
+        )
+        # Mismo rango numérico en GHz y MHz en la misma estación: cero colisión en frecuencias
+        mixed_bandas, mixed_freqs = fa.summarize_frequency_ranges(
+            ["1.905 - 1.915 GHz", "1.905 - 1.915 MHz"]
+        )
+        self.assertEqual(mixed_bandas, ["2 MHz", "1900 MHz"])
+        self.assertEqual(mixed_freqs, ["1.905 - 1.915", "1.905 - 1.915 GHz"])
+        self.assertEqual(fa.classify_frequency_band(25700.0, 26700.0), "26 GHz")
+
+        # _norm_freq_str preserva ' GHz' de forma canónica y distingue MHz vs GHz
+        self.assertEqual(fa._norm_freq_str("1.905 - 1.915 ghz"), "1.905 - 1.915 GHz")
+        self.assertEqual(fa._norm_freq_str("1.905 - 1.915 MHz"), "1.905 - 1.915")
+        self.assertEqual(fa._norm_freq_str("25.70 - 26.70"), "25.70 - 26.70")
+        self.assertEqual(fa._norm_freq_str("25.70 - 26.70 GHz"), "25.70 - 26.70 GHz")
+
+        # _entries_have_n78 reconoce rangos N78 en GHz incluso sin clave 'banda'
+        self.assertTrue(
+            fa._entries_have_n78(
+                [
+                    {
+                        "minMhz": 3.5,
+                        "maxMhz": 3.6,
+                        "frecuenciaDeclarada": "3.50 - 3.60 GHz",
+                        "frecuencia": "3.50 - 3.60 GHz",
+                    }
+                ]
+            )
+        )
+
+        # 2) HTML fast-path y fallback parser: Cartel 5G en GHz (N78 + B3) + 1900 MHz + 26 GHz
+        fast_cartel_html = """<html><body><h2>CARACTERISTICAS TÉCNICAS</h2><table>
+        <tr><th>Operador</th><th>Referencia</th><th>Banda asignada</th></tr>
+        <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MM-2500001</td><td>1.805 - 1.825 GHz</td></tr>
+        <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MM-2500002</td><td>3.50 - 3.60 GHz</td></tr>
+        </table></body></html>"""
+
+        fast_inspected = fa._fast_inspect_detalle_estacion_html(fast_cartel_html)
+        self.assertIsNotNone(fast_inspected)
+        assert fast_inspected is not None
+        fast_entries, has_nonempty = fast_inspected
+        self.assertTrue(has_nonempty)
+        self.assertEqual([e["banda"] for e in fast_entries], ["1800 MHz", "3500 MHz"])
+        self.assertEqual(
+            [e["frecuencia"] for e in fast_entries],
+            ["1.805 - 1.825 GHz", "3.50 - 3.60 GHz"],
+        )
+        self.assertTrue(fa._entries_are_cartel_5g(fast_entries))
+
+        inspected_entries, status = fa.inspect_detalle_estacion_html(fast_cartel_html)
+        self.assertEqual(status, "ok")
+        self.assertEqual(inspected_entries, fast_entries)
+        parsed_entries = fa.parse_detalle_estacion_html(fast_cartel_html)
+        self.assertEqual(parsed_entries, fast_entries)
+
+        # Forzar ruta fallback (_DetalleEstacionHTMLParser) usando tabla anidada que _fast_inspect delega
+        fallback_cartel_html = """<html><body><h2>CARACTERISTICAS TÉCNICAS</h2>
+        <table><tr><td>
+          <table>
+            <tr><th>Operador</th><th>Referencia</th><th>Banda asignada</th></tr>
+            <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MM-2500001</td><td>1.805 - 1.825 GHz</td></tr>
+            <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MM-2500002</td><td>3.50 - 3.60 GHz</td></tr>
+          </table>
+        </td></tr></table></body></html>"""
+        self.assertIsNone(fa._fast_inspect_detalle_estacion_html(fallback_cartel_html))
+        fb_inspected, fb_status = fa.inspect_detalle_estacion_html(fallback_cartel_html)
+        self.assertEqual(fb_status, "ok")
+        self.assertEqual([e["banda"] for e in fb_inspected], ["1800 MHz", "3500 MHz"])
+        self.assertEqual(
+            [e["frecuencia"] for e in fb_inspected],
+            ["1.805 - 1.825 GHz", "3.50 - 3.60 GHz"],
+        )
+        self.assertTrue(fa._entries_are_cartel_5g(fb_inspected))
+        fb_parsed = fa.parse_detalle_estacion_html(fallback_cartel_html)
+        self.assertEqual([e["banda"] for e in fb_parsed], ["1800 MHz", "3500 MHz"])
+        self.assertEqual(
+            [e["frecuencia"] for e in fb_parsed],
+            ["1.805 - 1.825 GHz", "3.50 - 3.60 GHz"],
+        )
+        self.assertTrue(fa._entries_are_cartel_5g(fb_parsed))
+
+        # 1.905 - 1.915 GHz -> "1900 MHz" y 25.70 - 26.70 GHz / unitless 25.70 - 26.70 -> "26 GHz"
+        ghz_1900_html = """<html><body><h2>CARACTERISTICAS TÉCNICAS</h2><table>
+        <tr><th>Operador</th><th>Referencia</th><th>Banda asignada</th></tr>
+        <tr><td>ORANGE ESPAGNE, S.A.U.</td><td>OR-1900001</td><td>1.905 - 1.915 GHz</td></tr>
+        <tr><td>ORANGE ESPAGNE, S.A.U.</td><td>OR-2600001</td><td>25.70 - 26.70 GHz</td></tr>
+        <tr><td>ORANGE ESPAGNE, S.A.U.</td><td>OR-2600002</td><td>25.70 - 26.70</td></tr>
+        </table></body></html>"""
+        entries_1900 = fa.parse_detalle_estacion_html(ghz_1900_html)
+        self.assertEqual(
+            [e["banda"] for e in entries_1900], ["1900 MHz", "26 GHz", "26 GHz"]
+        )
+        self.assertEqual(
+            [e["frecuencia"] for e in entries_1900],
+            ["1.905 - 1.915 GHz", "25.70 - 26.70 GHz", "25.70 - 26.70"],
+        )
+
+        # Fallback parser con 1.905 - 1.915 GHz + N78 + B3 -> NO es Cartel 5G
+        fallback_1900_html = """<html><body><h2>CARACTERISTICAS TÉCNICAS</h2>
+        <table><tr><td>
+          <table>
+            <tr><th>Operador</th><th>Referencia</th><th>Banda asignada</th></tr>
+            <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MM-1</td><td>1.805 - 1.825 GHz</td></tr>
+            <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MM-2</td><td>1.905 - 1.915 GHz</td></tr>
+            <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MM-3</td><td>3.50 - 3.60 GHz</td></tr>
+          </table>
+        </td></tr></table></body></html>"""
+        self.assertIsNone(fa._fast_inspect_detalle_estacion_html(fallback_1900_html))
+        fb_1900 = fa.parse_detalle_estacion_html(fallback_1900_html)
+        self.assertEqual(
+            [e["banda"] for e in fb_1900], ["1800 MHz", "1900 MHz", "3500 MHz"]
+        )
+        self.assertEqual(
+            [e["frecuencia"] for e in fb_1900],
+            ["1.805 - 1.825 GHz", "1.905 - 1.915 GHz", "3.50 - 3.60 GHz"],
+        )
+        self.assertFalse(fa._entries_are_cartel_5g(fb_1900))
+
+    def test_ghz_hydrate_micro_cartel5g_and_exact_coord_fusion_separation(self) -> None:
+        # Reproducer 1 (REAL_BUG-R2-1):
+        # 1) Todas las frecuencias Micro sub-6 GHz preservan su máscara RF exacta (cero deriva
+        #    BIT_HAS_UNKNOWN_BAND) e `is_micro_antenna == True` tras `hydrate_dataset_records`.
+        micro_ghz_cases = [
+            ("OR1900", ["1.905 - 1.915 GHz"], ["1900 MHz"], ["1.905 - 1.915 GHz"]),
+            ("ORB1", ["1.92 - 1.98 GHz"], ["2100 MHz"], ["1.92 - 1.98 GHz"]),
+            ("ORB3", ["1.805 - 1.825 GHz"], ["1800 MHz"], ["1.805 - 1.825 GHz"]),
+            ("ORN78", ["3.50 - 3.60 GHz"], ["3500 MHz"], ["3.50 - 3.60 GHz"]),
+            ("ORB7", ["2.62 - 2.64 GHz"], ["2600 MHz"], ["2.62 - 2.64 GHz"]),
+            (
+                "ORMICROCOMBO",
+                ["0.925 - 0.935 GHz", "1.805 - 1.825 GHz", "1.92 - 1.98 GHz"],
+                ["900 MHz", "1800 MHz", "2100 MHz"],
+                ["0.925 - 0.935 GHz", "1.805 - 1.825 GHz", "1.92 - 1.98 GHz"],
+            ),
+        ]
+        for gid, raw_freqs, exp_bandas, exp_freqs in micro_ghz_cases:
+            with self.subTest(gid=gid, raw_freqs=raw_freqs):
+                rec = {
+                    "id": f"ORANGE ESPAGNE, S.A.U. - {gid}",
+                    "gid": gid,
+                    "op": "orange",
+                    "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                    "lat": 40.42,
+                    "lon": -3.70,
+                    "dir": "CL TEST",
+                    "mun": "MADRID",
+                    "prov": "MADRID",
+                    "concesiones": [
+                        {"ref": f"OR-{i}", "freq": f} for i, f in enumerate(raw_freqs, 1)
+                    ],
+                }
+                mask_before = bu.compute_antenna_rf_band_mask_raw(rec)
+                self.assertEqual(mask_before & bu.BIT_HAS_UNKNOWN_BAND, 0)
+                self.assertTrue(bu.is_micro_antenna(rec))
+
+                ds_micro = {"schemaVersion": 2, "antenas": [rec]}
+                fa.hydrate_dataset_records(ds_micro)
+                hydrated = ds_micro["antenas"][0]
+                self.assertEqual(hydrated["bandas"], exp_bandas)
+                self.assertEqual(hydrated["frecuencias"], exp_freqs)
+                mask_after = bu.compute_antenna_rf_band_mask_raw(hydrated)
+                self.assertEqual(mask_after, mask_before)
+                self.assertEqual(mask_after & bu.BIT_HAS_UNKNOWN_BAND, 0)
+                self.assertTrue(bu.is_micro_antenna(hydrated))
+
+        # 2) Cartel 5G en GHz (1.805-1.825 GHz + 3.50-3.60 GHz) mantiene _record_own_rf_is_cartel_5g == True
+        #    tras hydrate_dataset_records y NO se fusiona con una estación Movistar a 0 m.
+        s1 = {
+            "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - C1",
+            "gid": "C1",
+            "op": "movistar",
+            "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+            "lat": 40.42,
+            "lon": -3.70,
+            "dir": "CL TEST",
+            "mun": "MADRID",
+            "prov": "MADRID",
+            "concesiones": [
+                {"ref": "MM-1", "freq": "1.805 - 1.825 GHz"},
+                {"ref": "MM-2", "freq": "3.50 - 3.60 GHz"},
+            ],
+        }
+        s2 = {
+            "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - M1",
+            "gid": "M1",
+            "op": "movistar",
+            "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+            "lat": 40.42,
+            "lon": -3.70,
+            "dir": "CL TEST",
+            "mun": "MADRID",
+            "prov": "MADRID",
+            "concesiones": [{"ref": "MM-3", "freq": "1805.00 - 1825.00"}],
+        }
+        self.assertTrue(fa._record_own_rf_is_cartel_5g(s1))
+        self.assertFalse(bu.is_micro_antenna(s1))
+
+        ds = {"schemaVersion": 2, "antenas": [s1, s2]}
+        fa.hydrate_dataset_records(ds)
+        self.assertEqual(ds["antenas"][0]["bandas"], ["1800 MHz", "3500 MHz"])
+        self.assertEqual(
+            ds["antenas"][0]["frecuencias"], ["1.805 - 1.825 GHz", "3.50 - 3.60 GHz"]
+        )
+        self.assertTrue(fa._record_own_rf_is_cartel_5g(ds["antenas"][0]))
+        self.assertFalse(bu.is_micro_antenna(ds["antenas"][0]))
+
+        fused, fused_count = fa.fuse_same_operator_exact_coords(ds["antenas"])
+        self.assertEqual(fused_count, 0)
+        self.assertEqual(len(fused), 2)
+        by_gid = {r["gid"]: r for r in fused}
+        self.assertEqual(by_gid["C1"]["bandas"], ["1800 MHz", "3500 MHz"])
+        self.assertEqual(
+            by_gid["C1"]["frecuencias"], ["1.805 - 1.825 GHz", "3.50 - 3.60 GHz"]
+        )
+        self.assertTrue(fa._record_own_rf_is_cartel_5g(by_gid["C1"]))
+        self.assertNotIn("mergedGids", by_gid["C1"])
+
+        # 3) Fusión misma operadora de dos Micros GHz preserva ' GHz' y cero bandas fantasma ('2 MHz')
+        micro_pair = [
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - OG1",
+                "gid": "OG1",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "lat": 40.425,
+                "lon": -3.705,
+                "dir": "CL MICRO GHZ",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "concesiones": [{"ref": "OG-1", "freq": "1.905 - 1.915 GHz"}],
+            },
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - OG2",
+                "gid": "OG2",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "lat": 40.425,
+                "lon": -3.705,
+                "dir": "CL MICRO GHZ",
+                "mun": "MADRID",
+                "prov": "MADRID",
+                "concesiones": [{"ref": "OG-2", "freq": "1.805 - 1.825 GHz"}],
+            },
+        ]
+        fused_micro, fused_micro_cnt = fa.fuse_same_operator_exact_coords(micro_pair)
+        self.assertEqual(fused_micro_cnt, 1)
+        self.assertEqual(len(fused_micro), 1)
+        self.assertEqual(fused_micro[0]["bandas"], ["1800 MHz", "1900 MHz"])
+        self.assertEqual(
+            fused_micro[0]["frecuencias"], ["1.805 - 1.825 GHz", "1.905 - 1.915 GHz"]
+        )
+        self.assertTrue(bu.is_micro_antenna(fused_micro[0]))
+
+    def test_band_enricher_ghz_html_preserves_micro_cartel5g_and_live_patches(self) -> None:
+        # Reproducer 2 (REAL_BUG-R2-1):
+        # BandEnricher.enrich_dataset sobre HTML en GHz preserva bandas comerciales, sufijo ' GHz',
+        # clasificación Micro/Cartel 5G, separación Movistar C1 vs M1 y bandPatches en live-stream.
+        html_by_gid = {
+            "OR1900": """<html><body><h2>CARACTERISTICAS TÉCNICAS</h2><table>
+                <tr><th>Operador</th><th>Referencia</th><th>Banda asignada</th></tr>
+                <tr><td>ORANGE ESPAGNE, S.A.U.</td><td>OR-1</td><td>1.905 - 1.915 GHz</td></tr>
+            </table></body></html>""",
+            "C1": """<html><body><h2>CARACTERISTICAS TÉCNICAS</h2><table>
+                <tr><th>Operador</th><th>Referencia</th><th>Banda asignada</th></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MM-1</td><td>1.805 - 1.825 GHz</td></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MM-2</td><td>3.50 - 3.60 GHz</td></tr>
+            </table></body></html>""",
+            "M1": """<html><body><h2>CARACTERISTICAS TÉCNICAS</h2><table>
+                <tr><th>Operador</th><th>Referencia</th><th>Banda asignada</th></tr>
+                <tr><td>TELEFONICA MOVILES ESPAÑA, S.A.U.</td><td>MM-3</td><td>1805.00 - 1825.00</td></tr>
+            </table></body></html>""",
+        }
+        raw_records = [
+            {
+                "id": "ORANGE ESPAGNE, S.A.U. - OR1900",
+                "gid": "OR1900",
+                "op": "orange",
+                "opRaw": "ORANGE ESPAGNE, S.A.U.",
+                "lat": 40.42,
+                "lon": -3.70,
+                "dir": "CL 1",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            },
+            {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - C1",
+                "gid": "C1",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.43,
+                "lon": -3.70,
+                "dir": "CL 2",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            },
+            {
+                "id": "TELEFONICA MOVILES ESPAÑA, S.A.U. - M1",
+                "gid": "M1",
+                "op": "movistar",
+                "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
+                "lat": 40.43,
+                "lon": -3.70,
+                "dir": "CL 2",
+                "mun": "MADRID",
+                "prov": "MADRID",
+            },
+        ]
+        dataset = fa.build_dataset(raw_records, crawl_stats={"totalRaw": 3})
+        # Antes del escaneo, C1 y M1 arrancan fusionadas (0 m, misma op, sin RF aún)
+        self.assertEqual(len(dataset["antenas"]), 2)
+
+        with tempfile.TemporaryDirectory() as td:
+            live_dir = Path(td) / "live"
+            live_writer = fa.LiveDeltaStreamWriter(
+                live_dir,
+                scan_id="scan-ghz-r2",
+                mode="reset",
+                record_novedades=False,
+                chunk_capacity=50,
+                flush_interval_seconds=0.0,
+            )
+            enricher = fa.BandEnricher(
+                delay_seconds=0.0,
+                checkpoint_path=Path(td) / "antenas.json",
+                checkpoint_every=10,
+                fail_fast=True,
+                record_novedades=False,
+                live_stream=live_writer,
+                fetch_fn=lambda gid: html_by_gid[gid],
+                sleep_fn=lambda _s: None,
+                clock_fn=lambda: 1000.0,
+            )
+            enricher.enrich_dataset(dataset)
+
+            # Verificar separación estricta de C1 y M1 tras enriquecimiento + refusión
+            antenas = dataset["antenas"]
+            self.assertEqual(len(antenas), 3)
+            by_gid = {r["gid"]: r for r in antenas}
+            self.assertEqual(set(by_gid.keys()), {"OR1900", "C1", "M1"})
+
+            or1900 = by_gid["OR1900"]
+            self.assertEqual(or1900["bandas"], ["1900 MHz"])
+            self.assertEqual(or1900["frecuencias"], ["1.905 - 1.915 GHz"])
+            self.assertEqual(
+                or1900["concesiones"], [{"ref": "OR-1", "freq": "1.905 - 1.915 GHz"}]
+            )
+            self.assertTrue(bu.is_micro_antenna(or1900))
+
+            c1 = by_gid["C1"]
+            self.assertEqual(c1["bandas"], ["1800 MHz", "3500 MHz"])
+            self.assertEqual(
+                c1["frecuencias"], ["1.805 - 1.825 GHz", "3.50 - 3.60 GHz"]
+            )
+            self.assertNotIn("mergedGids", c1)
+            self.assertTrue(fa._record_own_rf_is_cartel_5g(c1))
+            self.assertFalse(bu.is_micro_antenna(c1))
+
+            m1 = by_gid["M1"]
+            self.assertEqual(m1["bandas"], ["1800 MHz"])
+            self.assertEqual(m1["frecuencias"], ["1805.00 - 1825.00"])
+            self.assertNotIn("mergedGids", m1)
+            self.assertFalse(fa._record_own_rf_is_cartel_5g(m1))
+
+            # Verificar que los bandPatches emitidos al live-stream tampoco pierden el escalado GHz
+            patches_by_gid: dict[str, dict] = {}
+            for p_file in sorted(live_dir.glob("*.json")):
+                doc = json.loads(p_file.read_text(encoding="utf-8"))
+                for patch in doc.get("bandPatches") or []:
+                    patches_by_gid[patch["gid"]] = patch
+            self.assertIn("OR1900", patches_by_gid)
+            self.assertEqual(patches_by_gid["OR1900"]["bandas"], ["1900 MHz"])
+            self.assertEqual(
+                patches_by_gid["OR1900"]["frecuencias"], ["1.905 - 1.915 GHz"]
+            )
+            self.assertIn("C1", patches_by_gid)
+            self.assertEqual(patches_by_gid["C1"]["bandas"], ["1800 MHz", "3500 MHz"])
+            self.assertEqual(
+                patches_by_gid["C1"]["frecuencias"],
+                ["1.805 - 1.825 GHz", "3.50 - 3.60 GHz"],
+            )
 
 
 if __name__ == "__main__":

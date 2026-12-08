@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import argparse
 import functools
+import heapq
 import json
 import math
 import os
 import re
 import sys
 import time
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -59,6 +61,102 @@ UNIT_SUFFIX_RE = re.compile(r"\s*(?:MHz|GHz)\s*$", re.IGNORECASE)
 MINETUR_BASE_URL = "https://geoportal.minetur.gob.es/VCTEL/detalleEstacion.do?emplazamiento="
 MULTI_OP_CLUSTER_RADIUS_M = 18.0
 SUBSIDY_MAX_KM = 1.2
+EARTH_RADIUS_KM = 6371.0088
+DEG_TO_RAD = math.pi / 180.0
+GRID_CELL_DEG = 0.02
+
+# Canonical RF bitmask constants (exact parity with scripts/build_unico_5g.py & src/utils/rfBands.ts)
+BIT_N28 = 1 << 0
+BIT_N28_PLUS = 1 << 1
+BIT_B20 = 1 << 2
+BIT_G9 = 1 << 3
+BIT_B3 = 1 << 4
+BIT_B1 = 1 << 5
+BIT_B38 = 1 << 6
+BIT_B7 = 1 << 7
+BIT_B7_PLUS = 1 << 8
+BIT_N78 = 1 << 9
+BIT_N258 = 1 << 10
+CARTEL_5G_MASK_N78_B3 = BIT_N78 | BIT_B3
+CARTEL_5G_MASK_N78_B7 = BIT_N78 | BIT_B7
+BIT_SAW_2600_RANGE = 1 << 11
+BIT_SAW_700_RANGE = 1 << 12
+BIT_EXPLICIT_N28_CODE = 1 << 13
+BIT_HAS_UNKNOWN_BAND = 1 << 14
+BIT_HAS_UNRECOGNIZED_1900 = 1 << 15
+BIT_HAS_ANY_UNKNOWN_BAND = BIT_HAS_UNKNOWN_BAND | BIT_HAS_UNRECOGNIZED_1900
+RF_BAND_BITS_MASK = 0x7FF
+RF_BAND_RAW_BITS_MASK = RF_BAND_BITS_MASK | BIT_HAS_ANY_UNKNOWN_BAND
+UNICO_PREFERRED_BAND_MASK = BIT_N28_PLUS | BIT_N78
+UNICO_DECLARED_ANY_MASK = BIT_N28 | BIT_N28_PLUS | BIT_N78
+
+MICRO_BAND_MASKS: frozenset[int] = frozenset(
+    {
+        BIT_B7,
+        BIT_B3,
+        BIT_N78,
+        BIT_N78 | BIT_B7,
+        BIT_N78 | BIT_B7 | BIT_B3,
+        BIT_B1 | BIT_B3,
+        BIT_B1 | BIT_B3 | BIT_G9,
+        BIT_N78 | BIT_B1 | BIT_B3 | BIT_G9,
+        BIT_B1,
+        BIT_N78 | BIT_B3,
+        BIT_N78 | BIT_B3 | BIT_G9,
+        BIT_N78 | BIT_B7 | BIT_G9,
+        BIT_N78 | BIT_B7 | BIT_B1 | BIT_B3 | BIT_G9,
+    }
+)
+
+BAND_BIT_TO_CODE: tuple[tuple[int, str], ...] = (
+    (BIT_N28, "N28"),
+    (BIT_N28_PLUS, "N28+"),
+    (BIT_B20, "B20"),
+    (BIT_G9, "G9"),
+    (BIT_B3, "B3"),
+    (BIT_B1, "B1"),
+    (BIT_B38, "B38"),
+    (BIT_B7, "B7"),
+    (BIT_B7_PLUS, "B7+"),
+    (BIT_N78, "N78"),
+    (BIT_N258, "N258"),
+)
+
+FREQ_NUM_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)?", re.ASCII)
+GHZ_UNIT_RE = re.compile(r"ghz", re.IGNORECASE)
+PLUS_COLLAPSE_RE = re.compile(r"\s*\+\s*")
+DIGI_WORD_RE = re.compile(r"\bDIGI\b")
+
+DIRECT_BAND_CODE_BITS: dict[str, int] = {
+    "n258": BIT_N258,
+    "n78": BIT_N78,
+    "b7+": BIT_B7_PLUS,
+    "b7": BIT_B7,
+    "b38": BIT_B38,
+    "b1": BIT_B1,
+    "b3": BIT_B3,
+    "g9": BIT_G9,
+    "b20": BIT_B20,
+    "n28+": BIT_N28_PLUS,
+    "n28": BIT_N28 | BIT_EXPLICIT_N28_CODE,
+}
+
+XFERA_LEGAL_ENTITY_TOKENS: tuple[str, ...] = (
+    "XFERA",
+    "MASMOVIL",
+    "YOIGO",
+    "EUSKALTEL",
+    "R CABLE",
+    "TELECABLE",
+)
+
+# Synthetic 5-op macro route-overlay constants (4900019 Benavente)
+SYNTHETIC_5OP_PRIMARY_ID = "TELEFONICA MOVILES ESPAÑA, S.A.U. - 4900019"
+SYNTHETIC_5OP_OTROS_ID = "DESARROLLOS URBANOS LAURENTINO CORDERO SL - 4900019"
+SYNTHETIC_5OP_EXTRA_CONCESION: dict[str, str] = {
+    "ref": "SYNTH-B38-26",
+    "freq": "2575.00 - 2595.00",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -180,52 +278,368 @@ def deep_link_hash(gid: str, antenna_id: str) -> str:
     return f"#/?gid={quote(gid, safe='')}&id={quote(antenna_id, safe='')}"
 
 
-def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    r = 6_371_008.8
-    dlat = math.radians(lat2 - lat1)
-    dlon = math.radians(lon2 - lon1)
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Exact geodesic Haversine distance in kilometers matching build_unico_5g.py & geo.ts."""
+    d_lat = (lat2 - lat1) * DEG_TO_RAD
+    d_lon = (lon2 - lon1) * DEG_TO_RAD
+    sin_dlat = math.sin(d_lat / 2.0)
+    sin_dlon = math.sin(d_lon / 2.0)
     a = (
-        math.sin(dlat / 2.0) ** 2
-        + math.cos(math.radians(lat1))
-        * math.cos(math.radians(lat2))
-        * math.sin(dlon / 2.0) ** 2
+        sin_dlat * sin_dlat
+        + math.cos(lat1 * DEG_TO_RAD) * math.cos(lat2 * DEG_TO_RAD) * sin_dlon * sin_dlon
     )
-    return 2.0 * r * math.asin(min(1.0, math.sqrt(a)))
+    c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+    return EARTH_RADIUS_KM * c
 
 
-def classify_bands(antenna: dict[str, Any]) -> frozenset[str]:
-    bands: set[str] = set()
-    for conc in antenna.get("concesiones") or []:
-        bounds = _parse_freq_bounds(normalize_frequency_range(conc.get("freq", "")))
-        if not bounds:
-            continue
-        lo, hi = bounds
-        if 24.0 <= lo <= 30.0:
-            bands.add("N258")
-        elif 750.0 <= lo <= 795.0:
-            bands.add("N28+" if (hi - lo) >= 20.0 else "N28")
-        elif 820.0 <= lo <= 870.0:
-            bands.add("B20")
-        elif 920.0 <= lo <= 965.0:
-            bands.add("G9")
-        elif 1800.0 <= lo <= 1885.0:
-            bands.add("B3")
-        elif 2100.0 <= lo <= 2175.0:
-            bands.add("B1")
-        elif 2570.0 <= lo <= 2619.0:
-            bands.add("B38")
-        elif 2619.0 < lo <= 2700.0:
-            bands.add("B7")
-        elif 3400.0 <= lo <= 3850.0:
-            bands.add("N78")
-    return frozenset(bands)
+def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    return haversine_km(lat1, lon1, lat2, lon2) * 1000.0
 
 
-def is_cartel_5g(antenna: dict[str, Any], bands: frozenset[str] | None = None) -> bool:
-    if antenna.get("op") != "movistar":
+def strip_accents_sort_key(text: str) -> str:
+    normalized = unicodedata.normalize("NFD", text)
+    without_marks = "".join(ch for ch in normalized if unicodedata.category(ch) != "Mn")
+    return without_marks.upper().strip()
+
+
+def lookup_direct_band_code_bits(trimmed: str) -> int | None:
+    lower = trimmed.lower()
+    direct = DIRECT_BAND_CODE_BITS.get(lower)
+    if direct is not None:
+        return direct
+    if "+" in lower:
+        return DIRECT_BAND_CODE_BITS.get(PLUS_COLLAPSE_RE.sub("+", lower))
+    return None
+
+
+def parse_decimal_token(token: str) -> float:
+    return float(token.replace(",", ".")) if "," in token else float(token)
+
+
+def classify_frequency_range_bits(raw: str) -> int:
+    """Self-contained exact bitmask mirror of scripts/build_unico_5g.py & src/utils/rfBands.ts."""
+    if not isinstance(raw, str):
+        return 0
+    trimmed = raw.strip()
+    if not trimmed:
+        return 0
+    direct_bit = lookup_direct_band_code_bits(trimmed)
+    if direct_bit is not None:
+        return direct_bit
+
+    m1 = FREQ_NUM_TOKEN_RE.search(trimmed)
+    if m1 is None:
+        return BIT_HAS_UNKNOWN_BAND
+    m2 = FREQ_NUM_TOKEN_RE.search(trimmed, m1.end())
+    a = parse_decimal_token(m1.group(0))
+    b = parse_decimal_token(m2.group(0)) if m2 is not None else a
+    if not (math.isfinite(a) and math.isfinite(b)):
+        return BIT_HAS_UNKNOWN_BAND
+
+    lo, hi = (a, b) if a <= b else (b, a)
+    if GHZ_UNIT_RE.search(trimmed) and hi < 1000:
+        lo *= 1000.0
+        hi *= 1000.0
+
+    if (24 <= lo and hi <= 29.5) or (24000 <= lo and hi <= 29500):
+        return BIT_N258
+    if 3300 <= lo and hi <= 3900:
+        return BIT_N78
+    if 2490 <= lo and hi <= 2700:
+        if (
+            m2 is not None
+            and 2679.5 <= lo <= 2680.5
+            and 2689.5 <= hi <= 2690.5
+        ):
+            return BIT_B7_PLUS | BIT_SAW_2600_RANGE
+        if (
+            (m2 is not None and 2570 <= lo and hi <= 2620)
+            or (m2 is None and lo > 2570 and hi < 2620 and lo != 2600)
+        ):
+            return BIT_B38 | BIT_SAW_2600_RANGE
+        return BIT_B7 | BIT_SAW_2600_RANGE
+    if 1920 <= lo and hi <= 2170:
+        return BIT_B1
+    if 1900 <= lo and hi <= 1920:
+        return BIT_HAS_UNRECOGNIZED_1900
+    if 1710 <= lo and hi <= 1880:
+        return BIT_B3
+    if 880 <= lo and hi <= 960:
+        return BIT_G9
+    if 791 <= lo and hi <= 862:
+        return BIT_B20
+    if 698 <= lo and hi <= 788.5:
+        if (
+            m2 is not None
+            and 757.5 <= lo <= 758.5
+            and 787.5 <= hi <= 788.5
+        ):
+            return BIT_N28_PLUS | BIT_SAW_700_RANGE
+        return BIT_N28 | BIT_SAW_700_RANGE
+    return BIT_HAS_UNKNOWN_BAND
+
+
+def classify_commercial_band_label_bits(
+    raw_label: str,
+    saw_2600_range: bool,
+    saw_700_range: bool,
+) -> int:
+    """Self-contained exact mirror of classify_commercial_band_label_bits."""
+    if not isinstance(raw_label, str):
+        return 0
+    trimmed = raw_label.strip()
+    if not trimmed:
+        return 0
+    direct_bit = lookup_direct_band_code_bits(trimmed)
+    if direct_bit is not None:
+        return direct_bit
+
+    m1 = FREQ_NUM_TOKEN_RE.search(trimmed)
+    if m1 is None:
+        return BIT_HAS_UNKNOWN_BAND
+    m2 = FREQ_NUM_TOKEN_RE.search(trimmed, m1.end())
+    if m2 is not None:
+        range_bits = classify_frequency_range_bits(trimmed)
+        return range_bits if range_bits != 0 else BIT_HAS_UNKNOWN_BAND
+
+    val = parse_decimal_token(m1.group(0))
+    if not math.isfinite(val):
+        return BIT_HAS_UNKNOWN_BAND
+    if GHZ_UNIT_RE.search(trimmed) and val < 1000:
+        val *= 1000.0
+
+    if (24 <= val <= 29.5) or (24000 <= val <= 29500):
+        return BIT_N258
+    if 3300 <= val <= 3900:
+        return BIT_N78
+    if 2490 <= val <= 2700:
+        if 2570 < val < 2620 and val != 2600:
+            return BIT_B38
+        return 0 if saw_2600_range else BIT_B7
+    if 1920 <= val <= 2170:
+        return BIT_B1
+    if 1900 <= val < 1920:
+        return BIT_HAS_UNRECOGNIZED_1900
+    if 1710 <= val <= 1880:
+        return BIT_B3
+    if 880 <= val <= 960:
+        return BIT_G9
+    if 791 <= val <= 862:
+        return BIT_B20
+    if 698 <= val <= 788.5:
+        return 0 if saw_700_range else BIT_N28
+    return BIT_HAS_UNKNOWN_BAND
+
+
+def compute_antenna_rf_band_mask_raw(ant: dict[str, Any]) -> int:
+    """Bit-for-bit mirror of compute_antenna_rf_band_mask_raw / computeAntennaRfBandMaskRaw."""
+    frecuencias = ant.get("frecuencias")
+    concesiones = ant.get("concesiones")
+    bandas = ant.get("bandas")
+    has_freqs = isinstance(frecuencias, list) and len(frecuencias) > 0
+    has_concs = isinstance(concesiones, list) and len(concesiones) > 0
+    has_bandas = isinstance(bandas, list) and len(bandas) > 0
+    if not has_freqs and not has_concs and not has_bandas:
+        return 0
+
+    mask = 0
+    if has_freqs:
+        for freq in frecuencias:
+            if isinstance(freq, str):
+                mask |= classify_frequency_range_bits(freq)
+    elif has_concs:
+        for item in concesiones:
+            if isinstance(item, dict):
+                freq = item.get("freq")
+                if isinstance(freq, str):
+                    mask |= classify_frequency_range_bits(freq)
+    if (mask & BIT_N28_PLUS) != 0 and (mask & BIT_EXPLICIT_N28_CODE) == 0:
+        mask &= ~BIT_N28
+    if has_bandas:
+        saw_2600_range = (mask & BIT_SAW_2600_RANGE) != 0
+        saw_700_range = (mask & BIT_SAW_700_RANGE) != 0
+        for label in bandas:
+            if isinstance(label, str):
+                mask |= classify_commercial_band_label_bits(
+                    label,
+                    saw_2600_range,
+                    saw_700_range,
+                )
+        if (mask & BIT_N28_PLUS) != 0 and (mask & BIT_EXPLICIT_N28_CODE) == 0:
+            mask &= ~BIT_N28
+
+    return mask & RF_BAND_RAW_BITS_MASK
+
+
+def compute_antenna_rf_band_mask(ant: dict[str, Any]) -> int:
+    """Canonical 11-bit RF band mask (bits 0..10)."""
+    return compute_antenna_rf_band_mask_raw(ant) & RF_BAND_BITS_MASK
+
+
+def band_codes_from_mask(mask: int) -> frozenset[str]:
+    canonical = mask & RF_BAND_BITS_MASK
+    return frozenset(code for bit, code in BAND_BIT_TO_CODE if (canonical & bit) != 0)
+
+
+def classify_bands(antenna: dict[str, Any], raw_mask: int | None = None) -> frozenset[str]:
+    effective = (
+        compute_antenna_rf_band_mask(antenna)
+        if raw_mask is None
+        else (raw_mask & RF_BAND_BITS_MASK)
+    )
+    return band_codes_from_mask(effective)
+
+
+def _classify_operator_text_key(text_upper: str) -> str | None:
+    if not text_upper:
+        return None
+    if "AVATEL" in text_upper or any(
+        tok in text_upper for tok in XFERA_LEGAL_ENTITY_TOKENS
+    ):
+        return "orange"
+    if "DS MOBILE" in text_upper or DIGI_WORD_RE.search(text_upper) is not None:
+        return "digi"
+    if "TELEFONICA" in text_upper or "MOVISTAR" in text_upper:
+        return "movistar"
+    if "ORANGE" in text_upper or "MASORANGE" in text_upper:
+        return "orange"
+    if "VODAFONE" in text_upper:
+        return "vodafone"
+    return None
+
+
+def resolve_canonical_operator_key(ant: dict[str, Any]) -> str:
+    """Canonical operator key avoiding substring false positives on DIGI (e.g. TELEAST DIGITAL)."""
+    if not isinstance(ant, dict):
+        return ""
+    raw_op = ant.get("op")
+    op = raw_op.strip().lower() if isinstance(raw_op, str) else ""
+    op_upper = (
+        strip_accents_sort_key(raw_op)
+        if isinstance(raw_op, str) and raw_op.strip()
+        else ""
+    )
+    raw_op_name = ant.get("opRaw")
+    op_raw_upper = (
+        strip_accents_sort_key(raw_op_name)
+        if isinstance(raw_op_name, str) and raw_op_name.strip()
+        else ""
+    )
+
+    if op == "masmovil" or (
+        op_raw_upper
+        and (
+            "AVATEL" in op_raw_upper
+            or any(tok in op_raw_upper for tok in XFERA_LEGAL_ENTITY_TOKENS)
+        )
+    ):
+        return "orange"
+    if op == "digi" or (
+        op_raw_upper
+        and ("DS MOBILE" in op_raw_upper or DIGI_WORD_RE.search(op_raw_upper) is not None)
+    ):
+        return "digi"
+    if op in ("movistar", "orange", "vodafone", "otros"):
+        return op
+    if op_upper:
+        classified_op = _classify_operator_text_key(op_upper)
+        if classified_op is not None:
+            return classified_op
+    if op_raw_upper:
+        classified_raw = _classify_operator_text_key(op_raw_upper)
+        return classified_raw if classified_raw is not None else "otros"
+    return "otros" if op_upper else ""
+
+
+def resolve_real_station_unico_op(ant: dict[str, Any]) -> str | None:
+    """Exact mirror of resolve_real_station_unico_op in scripts/build_unico_5g.py."""
+    op = ant.get("op")
+    if op == "movistar":
+        return "movistar"
+    if op == "vodafone":
+        return "vodafone"
+    if op in ("orange", "masmovil"):
+        return "orange"
+    raw_op_name = ant.get("opRaw")
+    if isinstance(raw_op_name, str) and raw_op_name:
+        op_raw = strip_accents_sort_key(raw_op_name)
+        if "AVATEL" in op_raw or any(tok in op_raw for tok in XFERA_LEGAL_ENTITY_TOKENS):
+            return "orange"
+    return None
+
+
+def is_cartel_5g_band_mask(raw_mask: int) -> bool:
+    normalized = raw_mask & RF_BAND_RAW_BITS_MASK
+    return normalized in (CARTEL_5G_MASK_N78_B3, CARTEL_5G_MASK_N78_B7)
+
+
+def is_cartel_5g(antenna: dict[str, Any], raw_mask: int | None = None) -> bool:
+    if not isinstance(antenna, dict) or resolve_canonical_operator_key(antenna) != "movistar":
         return False
-    b = bands if bands is not None else classify_bands(antenna)
-    return b == frozenset(("N78", "B3")) or b == frozenset(("N78", "B7"))
+    effective_raw_mask = (
+        compute_antenna_rf_band_mask_raw(antenna) if raw_mask is None else raw_mask
+    )
+    return is_cartel_5g_band_mask(effective_raw_mask)
+
+
+def is_micro_band_mask(raw_mask: int) -> bool:
+    normalized = raw_mask & RF_BAND_RAW_BITS_MASK
+    if (normalized & BIT_HAS_UNKNOWN_BAND) != 0:
+        return False
+    canonical = normalized & RF_BAND_BITS_MASK
+    has_1900 = (normalized & BIT_HAS_UNRECOGNIZED_1900) != 0
+    if canonical == 0:
+        return has_1900
+    return canonical in MICRO_BAND_MASKS
+
+
+def is_micro_antenna(
+    antenna: dict[str, Any],
+    precomputed_raw_mask: int | None = None,
+) -> bool:
+    """Exact mirror of is_micro_antenna / isMicroAntenna (post-same-operator-fusion)."""
+    if not isinstance(antenna, dict):
+        return False
+    canonical_op = resolve_canonical_operator_key(antenna)
+    if canonical_op == "digi":
+        return False
+
+    raw_mask = (
+        compute_antenna_rf_band_mask_raw(antenna)
+        if precomputed_raw_mask is None
+        else precomputed_raw_mask
+    )
+    if canonical_op == "movistar" and is_cartel_5g_band_mask(raw_mask):
+        return False
+
+    normalized = raw_mask & RF_BAND_RAW_BITS_MASK
+    if normalized == 0:
+        concesiones = antenna.get("concesiones")
+        return (
+            isinstance(concesiones, list)
+            and len(concesiones) == 0
+            and not antenna.get("frecuencias")
+            and not antenna.get("bandas")
+        )
+    return is_micro_band_mask(normalized)
+
+
+def matches_small_cell_modes(
+    is_cartel: bool,
+    is_micro: bool,
+    carteles5g_mode: str,
+    micros_mode: str,
+) -> bool:
+    """Exact 9-cell truth table for (carteles5gMode x microsMode) from PROJECT.md § Contract #3."""
+    if carteles5g_mode == "exclusive" or micros_mode == "exclusive":
+        return (carteles5g_mode == "exclusive" and is_cartel) or (
+            micros_mode == "exclusive" and is_micro
+        )
+    if carteles5g_mode == "hide" and is_cartel:
+        return False
+    if micros_mode == "hide" and is_micro:
+        return False
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -266,6 +680,7 @@ class ExpectedOperatorSection:
     op_raw: str
     brand_color: str
     is_cartel_5g: bool
+    is_micro: bool
     lat: float
     lon: float
     formatted_address: str
@@ -355,11 +770,18 @@ def resolve_data_dir(explicit_dir: str | Path | None = None) -> Path:
 def _cluster_multi_op_18m(
     antenas: list[dict[str, Any]],
     cartel_indices: set[int],
+    micro_indices: set[int],
 ) -> dict[int, list[int]]:
-    """Exact < 18 m multi-operator complete-linkage clustering (max 1 per operator).
+    """Exact < 18 m 3-class multi-operator complete-linkage clustering (max 1 per operator).
 
-    Carteles 5G are excluded and stay isolated single-member sites.
+    - Carteles 5G stay strictly isolated (0 edges).
+    - Micros ONLY form edges with distinct-operator Micros.
+    - Macros ONLY form edges with distinct-operator Macros.
     """
+    canonical_ops = [
+        resolve_canonical_operator_key(a) or str(a.get("op") or "")
+        for a in antenas
+    ]
     cell_deg = max(0.0006, MULTI_OP_CLUSTER_RADIUS_M / 111_320.0 / 0.65)
     grid: dict[tuple[int, int], list[int]] = {}
     for idx, ant in enumerate(antenas):
@@ -369,7 +791,7 @@ def _cluster_multi_op_18m(
         gy = math.floor(ant["lon"] / cell_deg)
         grid.setdefault((gx, gy), []).append(idx)
 
-    # Collect all cross-operator pairs strictly within < 18.0 m
+    # Collect all cross-operator same-class (Micro<->Micro or Macro<->Macro) pairs strictly within < 18.0 m
     pair_dist: dict[tuple[int, int], float] = {}
     edges: list[tuple[float, int, int]] = []
     for (gx, gy), bucket in grid.items():
@@ -380,12 +802,16 @@ def _cluster_multi_op_18m(
                     continue
                 for i in bucket:
                     ai = antenas[i]
+                    op_i = canonical_ops[i]
+                    i_is_micro = i in micro_indices
                     for j in neighbor_bucket:
                         if j <= i:
                             continue
-                        aj = antenas[j]
-                        if ai["op"] == aj["op"]:
+                        if i_is_micro != (j in micro_indices):
                             continue
+                        if op_i == canonical_ops[j]:
+                            continue
+                        aj = antenas[j]
                         d = haversine_m(ai["lat"], ai["lon"], aj["lat"], aj["lon"])
                         if d < MULTI_OP_CLUSTER_RADIUS_M:
                             key = (i, j)
@@ -393,7 +819,15 @@ def _cluster_multi_op_18m(
                                 pair_dist[key] = d
                                 edges.append((d, i, j))
 
-    edges.sort(key=lambda e: (e[0], e[1], e[2]))
+    edges.sort(
+        key=lambda e: (
+            e[0],
+            min(str(antenas[e[1]].get("id") or ""), str(antenas[e[2]].get("id") or "")),
+            max(str(antenas[e[1]].get("id") or ""), str(antenas[e[2]].get("id") or "")),
+            e[1],
+            e[2],
+        )
+    )
 
     # Complete-linkage greedy merge with max 1 station per operator
     member_to_cluster: dict[int, int] = {}
@@ -407,8 +841,8 @@ def _cluster_multi_op_18m(
             continue
         mi = clusters.get(ci, [i])
         mj = clusters.get(cj, [j])
-        oi = cluster_ops.get(ci, {antenas[i]["op"]})
-        oj = cluster_ops.get(cj, {antenas[j]["op"]})
+        oi = cluster_ops.get(ci, {canonical_ops[i]})
+        oj = cluster_ops.get(cj, {canonical_ops[j]})
         if oi & oj:
             continue
         # Complete-linkage check: every cross-pair must be < 18.0 m
@@ -446,64 +880,114 @@ def _cluster_multi_op_18m(
 
 def _greedy_subsidy_match(
     antenas: list[dict[str, Any]],
-    band_sets: list[frozenset[str]],
+    raw_masks: list[int],
     cartel_indices: set[int],
+    micro_indices: set[int],
     records: list[dict[str, Any]],
     excluded_by_op: dict[str, set[int]] | None = None,
-) -> tuple[dict[str, tuple[dict[str, Any], float]], dict[str, set[int]]]:
-    cell = 0.02
-    by_op_grid: dict[str, dict[tuple[int, int], list[tuple[int, float, float, int]]]] = {}
+    excluded_ids_by_op: dict[str, set[str]] | None = None,
+) -> tuple[
+    dict[str, tuple[dict[str, Any], float]],
+    dict[str, set[int]],
+    dict[str, set[str]],
+]:
+    """Exact bit-for-bit mirror of UNICO 5G & 5G RMR 1-to-1 matching (excludes Carteles 5G & Micros)."""
+    spatial_buckets: dict[str, dict[int, list[tuple[int, str, float, float, int, int]]]] = {}
     for idx, ant in enumerate(antenas):
-        if idx in cartel_indices:
+        if idx in cartel_indices or idx in micro_indices:
             continue
-        bs = band_sets[idx]
-        has_n78 = "N78" in bs
-        has_n28 = "N28" in bs or "N28+" in bs
-        if not (has_n78 or has_n28):
+        target_op = resolve_real_station_unico_op(ant)
+        if not target_op:
             continue
-        tier = 0 if (has_n78 or "N28+" in bs) else 1
-        ant_op = "orange" if ant["op"] == "avatel" else ant["op"]
-        gx = math.floor(ant["lat"] / cell)
-        gy = math.floor(ant["lon"] / cell)
-        by_op_grid.setdefault(ant_op, {}).setdefault((gx, gy), []).append(
-            (idx, ant["lat"], ant["lon"], tier)
+        raw_id = ant.get("id")
+        ant_id = raw_id if isinstance(raw_id, str) else ""
+        if excluded_by_op and idx in excluded_by_op.get(target_op, ()):
+            continue
+        if excluded_ids_by_op and ant_id != "" and ant_id in excluded_ids_by_op.get(target_op, ()):
+            continue
+
+        declared_bits = raw_masks[idx] & UNICO_DECLARED_ANY_MASK
+        if declared_bits == 0:
+            continue
+        lat = float(ant["lat"])
+        lon = float(ant["lon"])
+        if not (math.isfinite(lat) and math.isfinite(lon)):
+            continue
+        priority_tier = 0 if (declared_bits & UNICO_PREFERRED_BAND_MASK) != 0 else 1
+        gx = math.floor(lat / GRID_CELL_DEG)
+        gy = math.floor(lon / GRID_CELL_DEG)
+        cell_key = (gx + 10000) * 100000 + (gy + 20000)
+        spatial_buckets.setdefault(target_op, {}).setdefault(cell_key, []).append(
+            (idx, ant_id, lat, lon, declared_bits, priority_tier)
         )
 
-    candidates: list[tuple[int, float, int, int, str]] = []
-    for u_idx, rec in enumerate(records):
-        raw_op = rec.get("op", "")
-        op = "orange" if raw_op == "avatel" else raw_op
-        grid = by_op_grid.get(op)
-        if not grid:
-            continue
-        excluded = (excluded_by_op or {}).get(op, set())
-        gx = math.floor(rec["lat"] / cell)
-        gy = math.floor(rec["lon"] / cell)
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                for s_idx, slat, slon, tier in grid.get((gx + dx, gy + dy), ()):
-                    if s_idx in excluded:
-                        continue
-                    dist_km = haversine_m(rec["lat"], rec["lon"], slat, slon) / 1000.0
-                    if dist_km <= SUBSIDY_MAX_KM:
-                        candidates.append((tier, dist_km, u_idx, s_idx, op))
+    n_rec = len(records)
+    candidates_by_rec: list[list[tuple[int, float, int, str, int]]] = [[] for _ in range(n_rec)]
+    rec_ops: list[str] = [""] * n_rec
+    heap: list[tuple[int, float, int, int]] = []
 
-    candidates.sort(key=lambda c: (c[0], c[1], c[2], c[3]))
-    used_records: set[int] = set()
+    for r_idx, rec in enumerate(records):
+        op_key = str(rec.get("op") or "")
+        rec_ops[r_idx] = op_key
+        map_for_op = spatial_buckets.get(op_key)
+        if not map_for_op:
+            continue
+        r_lat = float(rec["lat"])
+        r_lon = float(rec["lon"])
+        if not (math.isfinite(r_lat) and math.isfinite(r_lon)):
+            continue
+        gx = math.floor(r_lat / GRID_CELL_DEG)
+        gy = math.floor(r_lon / GRID_CELL_DEG)
+        cands: list[tuple[int, float, int, str, int]] = []
+        for dx in (-1, 0, 1):
+            row_base = (gx + dx + 10000) * 100000
+            for dy in (-1, 0, 1):
+                bucket = map_for_op.get(row_base + (gy + dy + 20000))
+                if not bucket:
+                    continue
+                for s_idx, ant_id, slat, slon, cand_bits, priority_tier in bucket:
+                    dist_km = haversine_km(r_lat, r_lon, slat, slon)
+                    if dist_km <= SUBSIDY_MAX_KM:
+                        cands.append((priority_tier, dist_km, s_idx, ant_id, cand_bits))
+        if cands:
+            cands.sort(key=lambda item: (item[0], item[1], item[2]))
+            candidates_by_rec[r_idx] = cands
+            heapq.heappush(heap, (cands[0][0], cands[0][1], r_idx, 0))
+
+    resolved = [False] * n_rec
     used_stations: dict[str, set[int]] = {}
+    used_ids: dict[str, set[str]] = {}
     matches: dict[str, tuple[dict[str, Any], float]] = {}
 
-    for _tier, dist_km, u_idx, s_idx, op in candidates:
-        if u_idx in used_records:
+    while heap:
+        _, dist_km, r_idx, cand_pos = heapq.heappop(heap)
+        if resolved[r_idx]:
             continue
-        op_used = used_stations.setdefault(op, set())
-        if s_idx in op_used:
+        op_key = rec_ops[r_idx]
+        op_used = used_stations.setdefault(op_key, set())
+        op_used_ids = used_ids.setdefault(op_key, set())
+        cands = candidates_by_rec[r_idx]
+        _, _, s_idx, ant_id, declared_bits = cands[cand_pos]
+        if (
+            declared_bits == 0
+            or s_idx in op_used
+            or (ant_id != "" and ant_id in op_used_ids)
+        ):
+            next_pos = cand_pos + 1
+            if next_pos < len(cands):
+                next_cand = cands[next_pos]
+                heapq.heappush(heap, (next_cand[0], next_cand[1], r_idx, next_pos))
+            else:
+                resolved[r_idx] = True
             continue
-        used_records.add(u_idx)
-        op_used.add(s_idx)
-        matches[antenas[s_idx]["id"]] = (records[u_idx], dist_km)
 
-    return matches, used_stations
+        resolved[r_idx] = True
+        op_used.add(s_idx)
+        if ant_id != "":
+            op_used_ids.add(ant_id)
+        matches[antenas[s_idx]["id"]] = (records[r_idx], dist_km)
+
+    return matches, used_stations, used_ids
 
 
 class FixtureCatalog:
@@ -531,8 +1015,10 @@ class FixtureCatalog:
 
         self.by_id: dict[str, int] = {}
         self.by_gid: dict[str, list[int]] = {}
+        self.raw_masks: list[int] = []
         self.band_sets: list[frozenset[str]] = []
         self.cartel_indices: set[int] = set()
+        self.micro_indices: set[int] = set()
 
         for idx, ant in enumerate(self.antenas):
             self.by_id[ant["id"]] = idx
@@ -540,24 +1026,53 @@ class FixtureCatalog:
             for mg in ant.get("mergedGids") or ():
                 if mg != ant["gid"]:
                     self.by_gid.setdefault(mg, []).append(idx)
-            bs = classify_bands(ant)
-            self.band_sets.append(bs)
-            if is_cartel_5g(ant, bs):
+            raw_mask = compute_antenna_rf_band_mask_raw(ant)
+            self.raw_masks.append(raw_mask)
+            self.band_sets.append(band_codes_from_mask(raw_mask))
+            if is_cartel_5g(ant, raw_mask):
                 self.cartel_indices.add(idx)
+            elif is_micro_antenna(ant, raw_mask):
+                self.micro_indices.add(idx)
 
-        self.site_members_by_idx = _cluster_multi_op_18m(self.antenas, self.cartel_indices)
-        self.unico_matches, unico_used = _greedy_subsidy_match(
+        self.site_members_by_idx = _cluster_multi_op_18m(
             self.antenas,
-            self.band_sets,
             self.cartel_indices,
+            self.micro_indices,
+        )
+
+        # Count distinct multi-operator Micro-Micro shared sites
+        seen_micro_shared_roots: set[int] = set()
+        micro_2op = 0
+        micro_3op = 0
+        for idx in self.micro_indices:
+            members = self.site_members_by_idx[idx]
+            if len(members) >= 2:
+                root = min(members)
+                if root not in seen_micro_shared_roots:
+                    seen_micro_shared_roots.add(root)
+                    if len(members) == 2:
+                        micro_2op += 1
+                    elif len(members) == 3:
+                        micro_3op += 1
+        self.micro_shared_site_count: int = len(seen_micro_shared_roots)
+        self.micro_shared_2op_count: int = micro_2op
+        self.micro_shared_3op_count: int = micro_3op
+
+        self.unico_matches, unico_used, unico_used_ids = _greedy_subsidy_match(
+            self.antenas,
+            self.raw_masks,
+            self.cartel_indices,
+            self.micro_indices,
             unico_payload.get("antenas", []),
         )
-        self.rmr_matches, _ = _greedy_subsidy_match(
+        self.rmr_matches, _, _ = _greedy_subsidy_match(
             self.antenas,
-            self.band_sets,
+            self.raw_masks,
             self.cartel_indices,
+            self.micro_indices,
             rmr_payload.get("antenas", []),
             excluded_by_op=unico_used,
+            excluded_ids_by_op=unico_used_ids,
         )
 
         # Index novedades (tipo == "frecuencia") by (antenna_id, normalized_ref)
@@ -602,6 +1117,75 @@ class FixtureCatalog:
         self._slot_cache: dict[str, ExpectedCard] = {}
         self.load_seconds = time.perf_counter() - t0
 
+    @property
+    def cartel_count(self) -> int:
+        return len(self.cartel_indices)
+
+    @property
+    def micro_count(self) -> int:
+        return len(self.micro_indices)
+
+    @property
+    def macro_count(self) -> int:
+        return len(self.antenas) - len(self.cartel_indices) - len(self.micro_indices)
+
+    def expected_visible_count(self, carteles5g_mode: str, micros_mode: str) -> int:
+        count = 0
+        for idx in range(len(self.antenas)):
+            if matches_small_cell_modes(
+                idx in self.cartel_indices,
+                idx in self.micro_indices,
+                carteles5g_mode,
+                micros_mode,
+            ):
+                count += 1
+        return count
+
+    def expected_operator_counts(
+        self,
+        carteles5g_mode: str = "show",
+        micros_mode: str = "show",
+    ) -> dict[str, int]:
+        counts: dict[str, int] = {op: 0 for op in SHARED_SITE_OPERATOR_ORDER}
+        for idx, ant in enumerate(self.antenas):
+            if matches_small_cell_modes(
+                idx in self.cartel_indices,
+                idx in self.micro_indices,
+                carteles5g_mode,
+                micros_mode,
+            ):
+                op = ant.get("op", "otros")
+                counts[op] = counts.get(op, 0) + 1
+        return counts
+
+    def expected_band_count(
+        self,
+        band_code: str,
+        *,
+        operator_key: str | None = None,
+        carteles5g_mode: str = "show",
+        micros_mode: str = "show",
+    ) -> int:
+        count = 0
+        is_n28 = band_code == "N28"
+        n28_any_mask = BIT_N28 | BIT_N28_PLUS
+        for idx, ant in enumerate(self.antenas):
+            if operator_key is not None and ant.get("op") != operator_key:
+                continue
+            if not matches_small_cell_modes(
+                idx in self.cartel_indices,
+                idx in self.micro_indices,
+                carteles5g_mode,
+                micros_mode,
+            ):
+                continue
+            if is_n28:
+                if (self.raw_masks[idx] & n28_any_mask) != 0:
+                    count += 1
+            elif band_code in self.band_sets[idx]:
+                count += 1
+        return count
+
     def _resolve_live_antenna_id(self, antenna_id: str, codigo: str, op: str) -> str | None:
         if antenna_id in self.by_id:
             return antenna_id
@@ -611,12 +1195,13 @@ class FixtureCatalog:
                     return self.antenas[idx]["id"]
         return None
 
-    def _build_section(self, idx: int) -> ExpectedOperatorSection:
-        cached = self._section_cache.get(idx)
-        if cached is not None:
-            return cached
-
-        ant = self.antenas[idx]
+    def _build_section_from_ant(
+        self,
+        ant: dict[str, Any],
+        *,
+        is_cartel: bool,
+        is_micro: bool,
+    ) -> ExpectedOperatorSection:
         aid = ant["id"]
         op = ant["op"]
         op_raw = ant.get("opRaw", "")
@@ -738,14 +1323,15 @@ class FixtureCatalog:
         unico_entry = self.unico_matches.get(aid)
         rmr_entry = self.rmr_matches.get(aid)
 
-        section = ExpectedOperatorSection(
+        return ExpectedOperatorSection(
             antenna_id=aid,
             gid=ant["gid"],
             operator_key=op,
             display_name=display_name,
             op_raw=op_raw,
             brand_color=brand_color,
-            is_cartel_5g=(idx in self.cartel_indices),
+            is_cartel_5g=is_cartel,
+            is_micro=is_micro,
             lat=float(ant["lat"]),
             lon=float(ant["lon"]),
             formatted_address=format_station_address(ant.get("dir"), ant.get("mun"), ant.get("prov")),
@@ -759,8 +1345,83 @@ class FixtureCatalog:
             rmr_distance_text=format_distance_text(rmr_entry[1]) if rmr_entry else None,
             rmr_distance_km=rmr_entry[1] if rmr_entry else None,
         )
+
+    def _build_section(self, idx: int) -> ExpectedOperatorSection:
+        cached = self._section_cache.get(idx)
+        if cached is not None:
+            return cached
+        section = self._build_section_from_ant(
+            self.antenas[idx],
+            is_cartel=(idx in self.cartel_indices),
+            is_micro=(idx in self.micro_indices),
+        )
         self._section_cache[idx] = section
         return section
+
+    def build_synthetic_5op_card(self) -> ExpectedCard:
+        """Compute exact 5-op ExpectedCard for 4900019 when synthetic B38 makes 'otros' a Macro."""
+        primary_idx = self.by_id[SYNTHETIC_5OP_PRIMARY_ID]
+        otros_idx = self.by_id[SYNTHETIC_5OP_OTROS_ID]
+        macro_members = list(self.site_members_by_idx[primary_idx])
+        macro_ops = {self.antenas[m]["op"] for m in macro_members}
+        if macro_ops != {"movistar", "digi", "orange", "vodafone"}:
+            raise RuntimeError(
+                f"Expected 4-op macro site at {SYNTHETIC_5OP_PRIMARY_ID}, got ops={sorted(macro_ops)}"
+            )
+        otros_raw = self.antenas[otros_idx]
+        for m in macro_members:
+            dist = haversine_m(
+                otros_raw["lat"],
+                otros_raw["lon"],
+                self.antenas[m]["lat"],
+                self.antenas[m]["lon"],
+            )
+            if dist >= MULTI_OP_CLUSTER_RADIUS_M:
+                raise RuntimeError(
+                    f"Synthetic 5-op member {SYNTHETIC_5OP_OTROS_ID} is {dist:.2f}m from {self.antenas[m]['id']}"
+                )
+
+        synthetic_otros_ant = {
+            **otros_raw,
+            "concesiones": [
+                *(otros_raw.get("concesiones") or ()),
+                dict(SYNTHETIC_5OP_EXTRA_CONCESION),
+            ],
+        }
+        synthetic_otros_ant.pop("bandas", None)
+        synthetic_otros_ant.pop("frecuencias", None)
+        if is_micro_antenna(synthetic_otros_ant):
+            raise RuntimeError("Synthetic 5-op 'otros' station unexpectedly remained a Micro")
+
+        sections_list = [self._build_section(m_idx) for m_idx in macro_members]
+        sections_list.append(
+            self._build_section_from_ant(
+                synthetic_otros_ant,
+                is_cartel=False,
+                is_micro=False,
+            )
+        )
+        sections_list.sort(
+            key=lambda sec: (
+                OPERATOR_ORDER_INDEX.get(sec.operator_key, 99),
+                sec.antenna_id,
+            )
+        )
+        primary = self.antenas[primary_idx]
+        all_ants = [self.antenas[m] for m in macro_members] + [synthetic_otros_ant]
+        site_lat = sum(float(a["lat"]) for a in all_ants) / len(all_ants)
+        site_lon = sum(float(a["lon"]) for a in all_ants) / len(all_ants)
+        return ExpectedCard(
+            primary_id=primary["id"],
+            primary_gid=primary["gid"],
+            deep_link_hash=deep_link_hash(primary["gid"], primary["id"]),
+            site_lat=site_lat,
+            site_lon=site_lon,
+            sections=tuple(sections_list),
+            has_mobile_quick_jump=True,
+            google_maps_url=google_maps_pin_url(site_lat, site_lon),
+            street_view_url=street_view_url(site_lat, site_lon),
+        )
 
     def build_card_for_idx(self, idx: int) -> ExpectedCard:
         cached = self._card_cache.get(idx)
@@ -848,7 +1509,12 @@ class FixtureCatalog:
     @property
     def single_movistar(self) -> ExpectedCard:
         def pred(idx: int, ant: dict[str, Any]) -> bool:
-            if ant["op"] != "movistar" or not self._is_isolated(idx) or idx in self.cartel_indices:
+            if (
+                ant["op"] != "movistar"
+                or not self._is_isolated(idx)
+                or idx in self.cartel_indices
+                or idx in self.micro_indices
+            ):
                 return False
             if "Ñ" not in ant["id"]:
                 return False
@@ -885,6 +1551,7 @@ class FixtureCatalog:
             return (
                 ant["op"] == "digi"
                 and self._is_isolated(idx)
+                and idx not in self.micro_indices
                 and "±" not in (ant.get("dir") or "")
                 and len(ant.get("concesiones") or []) >= 1
             )
@@ -901,7 +1568,12 @@ class FixtureCatalog:
     @property
     def single_orange(self) -> ExpectedCard:
         def pred(idx: int, ant: dict[str, Any]) -> bool:
-            if ant["op"] != "orange" or not self._is_isolated(idx) or ant.get("mergedGids"):
+            if (
+                ant["op"] != "orange"
+                or not self._is_isolated(idx)
+                or idx in self.micro_indices
+                or ant.get("mergedGids")
+            ):
                 return False
             if not self._has_no_subsidy(ant) or not self._has_no_history(ant):
                 return False
@@ -920,7 +1592,12 @@ class FixtureCatalog:
     @property
     def single_vodafone(self) -> ExpectedCard:
         def pred(idx: int, ant: dict[str, Any]) -> bool:
-            if ant["op"] != "vodafone" or not self._is_isolated(idx) or ant.get("mergedGids"):
+            if (
+                ant["op"] != "vodafone"
+                or not self._is_isolated(idx)
+                or idx in self.micro_indices
+                or ant.get("mergedGids")
+            ):
                 return False
             if not self._has_no_subsidy(ant) or not self._has_no_history(ant):
                 return False
@@ -939,6 +1616,7 @@ class FixtureCatalog:
             return (
                 ant["op"] == "otros"
                 and self._is_isolated(idx)
+                and idx not in self.micro_indices
                 and bool((ant.get("opRaw") or "").strip())
                 and len(ant.get("concesiones") or []) >= 1
             )
@@ -1137,15 +1815,204 @@ class FixtureCatalog:
         )
 
     @property
-    def shared_5op(self) -> ExpectedCard:
+    def micro_single(self) -> ExpectedCard:
+        def pred(idx: int, ant: dict[str, Any]) -> bool:
+            return (
+                idx in self.micro_indices
+                and idx not in self.cartel_indices
+                and self._is_isolated(idx)
+                and len(ant.get("concesiones") or []) >= 1
+                and not ant.get("mergedGids")
+                and self._has_no_subsidy(ant)
+                and self._has_no_history(ant)
+                and len(self.by_gid.get(ant["gid"], ())) == 1
+            )
+
+        return self._resolve_slot("micro_single", (), pred)
+
+    @property
+    def micro_empty_concesiones(self) -> ExpectedCard:
+        def pred(idx: int, ant: dict[str, Any]) -> bool:
+            if (
+                idx not in self.micro_indices
+                or not self._is_isolated(idx)
+                or not isinstance(ant.get("concesiones"), list)
+                or len(ant["concesiones"]) != 0
+                or ant["id"] in self.eliminaciones_by_ant
+            ):
+                return False
+            return self._build_section(idx).concesiones_state == "empty"
+
+        return self._resolve_slot(
+            "micro_empty_concesiones",
+            (
+                "TELEFONICA MOVILES ESPAÑA, S.A.U. - 1502140",
+                "TELEFONICA MOVILES ESPAÑA, S.A.U. - 1502141",
+            ),
+            pred,
+        )
+
+    @property
+    def micro_shared_2op(self) -> ExpectedCard:
+        def pred(idx: int, ant: dict[str, Any]) -> bool:
+            members = self.site_members_by_idx[idx]
+            return (
+                idx in self.micro_indices
+                and len(members) == 2
+                and all(m in self.micro_indices for m in members)
+                and all(len(self.antenas[m].get("concesiones") or []) >= 1 for m in members)
+            )
+
+        return self._resolve_slot(
+            "micro_shared_2op",
+            (
+                "TELEFONICA MOVILES ESPAÑA, S.A.U. - 4601394",
+                "VODAFONE ESPAÑA, S.A.U. - 59950",
+            ),
+            pred,
+        )
+
+    @property
+    def micro_shared_3op(self) -> ExpectedCard:
+        def pred(idx: int, ant: dict[str, Any]) -> bool:
+            members = self.site_members_by_idx[idx]
+            return (
+                idx in self.micro_indices
+                and len(members) == 3
+                and all(m in self.micro_indices for m in members)
+                and all(len(self.antenas[m].get("concesiones") or []) >= 1 for m in members)
+            )
+
+        return self._resolve_slot(
+            "micro_shared_3op",
+            (
+                "TELEFONICA MOVILES ESPAÑA, S.A.U. - 3001270",
+                "ORANGE ESPAGNE, S.A.U. - MURR1294V",
+                "VODAFONE ESPAÑA, S.A.U. - 81507",
+            ),
+            pred,
+        )
+
+    @property
+    def micro_colocated_macro_0m(self) -> ExpectedCard:
+        def pred(idx: int, ant: dict[str, Any]) -> bool:
+            return (
+                idx in self.micro_indices
+                and ant["op"] == "otros"
+                and self._is_isolated(idx)
+                and len(ant.get("concesiones") or []) >= 1
+            )
+
+        return self._resolve_slot(
+            "micro_colocated_macro_0m",
+            (SYNTHETIC_5OP_OTROS_ID,),
+            pred,
+        )
+
+    @property
+    def macro_4op_colocated_with_micro_0m(self) -> ExpectedCard:
         def pred(idx: int, ant: dict[str, Any]) -> bool:
             members = self.site_members_by_idx[idx]
             ops = {self.antenas[m]["op"] for m in members}
-            return ant["op"] == "movistar" and ops == {"movistar", "digi", "orange", "vodafone", "otros"}
+            return (
+                ant["op"] == "movistar"
+                and len(members) == 4
+                and ops == {"movistar", "digi", "orange", "vodafone"}
+                and all(m not in self.micro_indices for m in members)
+            )
 
         return self._resolve_slot(
-            "shared_5op",
-            ("TELEFONICA MOVILES ESPAÑA, S.A.U. - 4900019",),
+            "macro_4op_colocated_with_micro_0m",
+            (SYNTHETIC_5OP_PRIMARY_ID,),
+            pred,
+        )
+
+    @property
+    def micro_non_movistar_n78_b3_or_b7(self) -> ExpectedCard:
+        def pred(idx: int, ant: dict[str, Any]) -> bool:
+            return (
+                ant["op"] != "movistar"
+                and idx in self.micro_indices
+                and idx not in self.cartel_indices
+                and self._is_isolated(idx)
+                and is_cartel_5g_band_mask(self.raw_masks[idx])
+            )
+
+        return self._resolve_slot(
+            "micro_non_movistar_n78_b3_or_b7",
+            (
+                "ORANGE ESPAGNE, S.A.U. - GALR0032A",
+                "ORANGE ESPAGNE, S.A.U. - GALR0191A",
+            ),
+            pred,
+        )
+
+    @property
+    def micro_near_unico(self) -> ExpectedCard:
+        def pred(idx: int, ant: dict[str, Any]) -> bool:
+            return (
+                idx in self.micro_indices
+                and self._is_isolated(idx)
+                and "N78" in self.band_sets[idx]
+                and self._has_no_subsidy(ant)
+            )
+
+        return self._resolve_slot(
+            "micro_near_unico",
+            ("TELEFONICA MOVILES ESPAÑA, S.A.U. - 4400468",),
+            pred,
+        )
+
+    @property
+    def micro_gordoncillo_excluded(self) -> ExpectedCard:
+        def pred(idx: int, ant: dict[str, Any]) -> bool:
+            return (
+                ant["op"] == "orange"
+                and idx in self.micro_indices
+                and "N78" in self.band_sets[idx]
+                and self._has_no_subsidy(ant)
+            )
+
+        return self._resolve_slot(
+            "micro_gordoncillo_excluded",
+            ("ORANGE ESPAGNE, S.A.U. - CYLR1401A",),
+            pred,
+        )
+
+    @property
+    def macro_gordoncillo_unico_cascade(self) -> ExpectedCard:
+        def pred(idx: int, ant: dict[str, Any]) -> bool:
+            m = self.unico_matches.get(ant["id"])
+            return (
+                ant["op"] == "orange"
+                and idx not in self.micro_indices
+                and m is not None
+                and int(m[0]["fase"]) == 2
+            )
+
+        return self._resolve_slot(
+            "macro_gordoncillo_unico_cascade",
+            ("ORANGE ESPAGNE, S.A.U. - CYLR0433A",),
+            pred,
+        )
+
+    @property
+    def digi_non_micro(self) -> ExpectedCard:
+        def pred(idx: int, ant: dict[str, Any]) -> bool:
+            bs = self.band_sets[idx]
+            return (
+                ant["op"] == "digi"
+                and idx not in self.micro_indices
+                and self._is_isolated(idx)
+                and (bs == frozenset(("B1", "B3")) or bs == frozenset(("B3",)))
+            )
+
+        return self._resolve_slot(
+            "digi_non_micro",
+            (
+                "DS MOBILE NETWORKS, S.L. - BI830002",
+                "DS MOBILE NETWORKS, S.L. - MI810000",
+            ),
             pred,
         )
 
@@ -1584,7 +2451,17 @@ class FixtureCatalog:
         "shared_2op_mov_digi",
         "shared_3op_mov_digi_ora",
         "shared_4op",
-        "shared_5op",
+        "micro_single",
+        "micro_empty_concesiones",
+        "micro_shared_2op",
+        "micro_shared_3op",
+        "micro_colocated_macro_0m",
+        "macro_4op_colocated_with_micro_0m",
+        "micro_non_movistar_n78_b3_or_b7",
+        "micro_near_unico",
+        "micro_gordoncillo_excluded",
+        "macro_gordoncillo_unico_cascade",
+        "digi_non_micro",
         "unico_fase1",
         "unico_fase1_orange",
         "unico_fase1_shared_movistar",
@@ -1650,6 +2527,8 @@ def _main(argv: list[str] | None = None) -> int:
         f"Loaded {catalog.total_antenas} antennas from {catalog.data_dir} "
         f"(active_last_seen={catalog.active_last_seen_date}, "
         f"carteles_5g={len(catalog.cartel_indices)}, "
+        f"micros={len(catalog.micro_indices)}, "
+        f"micro_shared_sites={catalog.micro_shared_site_count}, "
         f"unico={len(catalog.unico_matches)}, rmr={len(catalog.rmr_matches)}) "
         f"in {catalog.load_seconds:.2f}s"
     )
@@ -1662,6 +2541,8 @@ def _main(argv: list[str] | None = None) -> int:
         badges: list[str] = []
         if prim.is_cartel_5g:
             badges.append("Cartel5G")
+        if prim.is_micro:
+            badges.append("Micro")
         if prim.unico_fase:
             badges.append(f"UNICO-F{prim.unico_fase}({prim.unico_distance_text})")
         if prim.rmr_distance_text:

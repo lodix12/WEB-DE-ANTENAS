@@ -442,6 +442,15 @@ function AntennaInfoCardContent({
                       Cartel 5G
                     </span>
                   )}
+
+                  {section.isMicro && (
+                    <span
+                      className="antenna-card-micro-badge"
+                      data-testid="micro-badge"
+                    >
+                      Micro
+                    </span>
+                  )}
                 </div>
 
                 {hasSubsidyBadge && (

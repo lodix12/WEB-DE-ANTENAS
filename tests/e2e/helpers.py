@@ -10,12 +10,18 @@ from __future__ import annotations
 import json
 import math
 import re
-from typing import Any
+from pathlib import Path
+from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import BrowserContext, Locator, Page, Route, expect
 
-from tests.e2e.fixtures import ExpectedCard
+from tests.e2e.fixtures import (
+    ExpectedCard,
+    FixtureCatalog,
+    SYNTHETIC_5OP_EXTRA_CONCESION,
+    SYNTHETIC_5OP_OTROS_ID,
+)
 
 # Valid 67-byte 1x1 transparent PNG (prevents MapLibre raster decode console errors)
 TRANSPARENT_PNG_1X1: bytes = (
@@ -322,6 +328,32 @@ def get_computed_style_props(locator: Locator, props: list[str]) -> dict[str, st
     )
 
 
+def wait_for_element_transitions_settled(locator: Locator, *, timeout: int = 4_000) -> None:
+    """Wait web-first (rAF + Web Animations API, zero fixed sleeps) for CSS transitions/animations to settle."""
+    page = locator.page
+    # Allow 2 animation frames so Chromium commits style changes and starts any triggered CSS transitions
+    page.evaluate(
+        "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    handle = locator.element_handle(timeout=timeout)
+    assert handle is not None, "Target element handle unavailable while waiting for CSS transitions"
+    try:
+        page.wait_for_function(
+            """(el) => {
+                if (!el) return true;
+                if (typeof el.getAnimations !== 'function') return true;
+                const anims = el.getAnimations();
+                return anims.every((a) => a.playState !== 'running' && a.playState !== 'pending');
+            }""",
+            arg=handle,
+            timeout=timeout,
+        )
+    finally:
+        handle.dispose()
+    # One final rAF to flush post-transition computed styles
+    page.evaluate("() => new Promise((resolve) => requestAnimationFrame(resolve))")
+
+
 def assert_operator_color(css_color: str, operator_key: str, context: str = "") -> None:
     r, g, b, a = parse_rgba(css_color)
     msg = f"{context} operator={operator_key!r} got color={css_color!r} (r={r}, g={g}, b={b}, a={a:.2f})"
@@ -405,6 +437,38 @@ def assert_rmr_brown_color(css_color: str, context: str = "") -> None:
     r, g, b, a = parse_rgba(css_color)
     msg = f"{context} got color={css_color!r} (r={r}, g={g}, b={b}, a={a:.2f})"
     assert is_rmr_brown_color(css_color), f"Expected 5G RMR warm brown/amber color: {msg}"
+
+
+def assert_micro_teal_color(
+    css_color: str,
+    *,
+    dark_mode: bool = False,
+    context: str = "",
+) -> None:
+    """Assert Micros teal palette (#0f766e family in light mode, #5eead4 family in dark mode)."""
+    r, g, b, a = parse_rgba(css_color)
+    msg = f"{context} dark_mode={dark_mode} got color={css_color!r} (r={r}, g={g}, b={b}, a={a:.2f})"
+    assert a > 0.8, f"Expected opaque Micro teal color: {msg}"
+    if dark_mode:
+        lum = relative_luminance(r, g, b)
+        assert (
+            g >= 180
+            and b >= 165
+            and g > r + 50
+            and b > r + 40
+            and g >= b - 10
+            and abs(g - b) <= 60
+            and lum > 0.35
+        ), f"Expected bright light-teal Micro color (#5eead4 family) in dark mode: {msg} (lum={lum:.3f})"
+    else:
+        assert (
+            r <= 60
+            and g >= 75
+            and b >= 70
+            and g > r + 35
+            and b > r + 30
+            and abs(g - b) <= 45
+        ), f"Expected deep dark-teal Micro color (#0f766e family) in light mode: {msg}"
 
 
 def assert_inline_svg_logo(section_locator: Locator) -> None:
@@ -1065,23 +1129,986 @@ def isolate_operator_filter(page: Page, operator_key: str) -> None:
 def reset_filters_and_highlight(page: Page) -> None:
     has_highlight = page.locator("#map-code-highlight-banner").count() > 0
     has_filters = page.locator("#map-reset-filters-btn.has-active-filters").count() > 0
-    if not has_highlight and not has_filters:
+    open_cartel_non_default = (
+        page.locator("#map-carteles-5g-control").count() > 0
+        and page.locator("#map-carteles-5g-control").get_attribute("data-carteles-5g-mode") != "show"
+    )
+    open_micro_non_default = (
+        page.locator("#map-micros-control").count() > 0
+        and page.locator("#map-micros-control").get_attribute("data-micros-mode") != "show"
+    )
+    if (
+        not has_highlight
+        and not has_filters
+        and not open_cartel_non_default
+        and not open_micro_non_default
+    ):
         page.wait_for_function(
             "() => !window.history.state || !window.history.state.__webAntenasPinnedHighlight",
             timeout=3000,
         )
         return
-    open_filters_panel(page)
-    reset_btn = page.locator("#map-reset-filters-btn")
-    if reset_btn.count() > 0 and reset_btn.is_visible():
-        reset_btn.click()
-    expect(page.locator("#map-code-highlight-banner")).to_have_count(0, timeout=4000)
-    expect(page.locator("#map-reset-filters-btn.has-active-filters")).to_have_count(0, timeout=4000)
+    if has_highlight or has_filters:
+        open_filters_panel(page)
+        reset_btn = page.locator("#map-reset-filters-btn")
+        if reset_btn.count() > 0 and reset_btn.is_visible():
+            reset_btn.click()
+        expect(page.locator("#map-code-highlight-banner")).to_have_count(0, timeout=4000)
+        expect(page.locator("#map-reset-filters-btn.has-active-filters")).to_have_count(0, timeout=4000)
+    if (
+        page.locator("#map-carteles-5g-control").count() > 0
+        and page.locator("#map-carteles-5g-control").get_attribute("data-carteles-5g-mode") != "show"
+    ):
+        page.locator("#map-carteles-5g-show").click()
+        expect(page.locator("#map-carteles-5g-control")).to_have_attribute("data-carteles-5g-mode", "show", timeout=4000)
+    if (
+        page.locator("#map-micros-control").count() > 0
+        and page.locator("#map-micros-control").get_attribute("data-micros-mode") != "show"
+    ):
+        page.locator("#map-micros-show").click()
+        expect(page.locator("#map-micros-control")).to_have_attribute("data-micros-mode", "show", timeout=4000)
     page.wait_for_function(
         "() => !window.history.state || !window.history.state.__webAntenasPinnedHighlight",
         timeout=3000,
     )
     close_filters_panel_mobile(page)
+
+
+# ---------------------------------------------------------------------------
+# Layers Popover, Small-Cell Modes, Band Cards & Filter/Search Drivers
+# ---------------------------------------------------------------------------
+
+def open_layers_popover(page: Page, *, timeout: int = 5000) -> Locator:
+    popover = page.locator(".map-style-popover")
+    if popover.count() > 0 and popover.first.is_visible():
+        return popover.first
+    page.locator("#map-style-switcher-btn").click()
+    expect(popover.first).to_be_visible(timeout=timeout)
+    return popover.first
+
+
+def close_layers_popover(page: Page, *, timeout: int = 4000) -> None:
+    popover = page.locator(".map-style-popover")
+    if popover.count() == 0:
+        return
+    switcher = page.locator("#map-style-switcher-btn")
+    if switcher.count() > 0 and switcher.first.is_visible():
+        switcher.first.click()
+    else:
+        page.keyboard.press("Escape")
+    expect(popover).to_have_count(0, timeout=timeout)
+
+
+def set_micros_mode(
+    page: Page,
+    mode: str,
+    *,
+    close_popover: bool = False,
+    timeout: int = 5000,
+) -> None:
+    assert mode in ("hide", "show", "exclusive"), f"Invalid micros mode: {mode!r}"
+    open_layers_popover(page, timeout=timeout)
+    btn = page.locator(f"#map-micros-{mode}")
+    btn.scroll_into_view_if_needed()
+    btn.click()
+    expect(page.locator("#map-micros-control")).to_have_attribute(
+        "data-micros-mode",
+        mode,
+        timeout=timeout,
+    )
+    expect(btn).to_have_attribute("aria-checked", "true", timeout=timeout)
+    if close_popover:
+        close_layers_popover(page, timeout=timeout)
+
+
+def get_micros_mode(page: Page) -> str:
+    was_open = page.locator(".map-style-popover").count() > 0
+    if not was_open:
+        open_layers_popover(page)
+    mode = page.locator("#map-micros-control").get_attribute("data-micros-mode") or ""
+    if not was_open:
+        close_layers_popover(page)
+    return mode
+
+
+def set_carteles_5g_mode(
+    page: Page,
+    mode: str,
+    *,
+    close_popover: bool = False,
+    timeout: int = 5000,
+) -> None:
+    assert mode in ("hide", "show", "exclusive"), f"Invalid carteles5g mode: {mode!r}"
+    open_layers_popover(page, timeout=timeout)
+    btn = page.locator(f"#map-carteles-5g-{mode}")
+    btn.scroll_into_view_if_needed()
+    btn.click()
+    expect(page.locator("#map-carteles-5g-control")).to_have_attribute(
+        "data-carteles-5g-mode",
+        mode,
+        timeout=timeout,
+    )
+    expect(btn).to_have_attribute("aria-checked", "true", timeout=timeout)
+    if close_popover:
+        close_layers_popover(page, timeout=timeout)
+
+
+def get_carteles_5g_mode(page: Page) -> str:
+    was_open = page.locator(".map-style-popover").count() > 0
+    if not was_open:
+        open_layers_popover(page)
+    mode = page.locator("#map-carteles-5g-control").get_attribute("data-carteles-5g-mode") or ""
+    if not was_open:
+        close_layers_popover(page)
+    return mode
+
+
+def set_bands_on_map(page: Page, enabled: bool, *, timeout: int = 4000) -> None:
+    btn = page.locator("#map-toggle-bands-btn")
+    if btn.count() == 0:
+        return
+    current = btn.get_attribute("aria-pressed") == "true"
+    if current != enabled:
+        btn.click()
+        expect(btn).to_have_attribute(
+            "aria-pressed",
+            "true" if enabled else "false",
+            timeout=timeout,
+        )
+
+
+def parse_es_int(text: str | None) -> int:
+    """Parse Spanish-formatted integer text like '61.226' or '3 162' into int."""
+    digits = re.sub(r"[^\d]", "", text or "")
+    if not digits:
+        raise ValueError(f"Could not parse integer from {text!r}")
+    return int(digits)
+
+
+def read_filter_counts(page: Page) -> tuple[int, int]:
+    """Read (current_count, total_count) from #map-filter-antennas-summary."""
+    cur_text = page.locator("#map-filter-antennas-summary .filter-count-current").text_content()
+    tot_text = page.locator("#map-filter-antennas-summary .filter-count-total").text_content()
+    return parse_es_int(cur_text), parse_es_int(tot_text)
+
+
+def wait_for_filter_current_count(
+    page: Page,
+    expected_count: int,
+    *,
+    timeout: int = 10_000,
+) -> None:
+    page.wait_for_function(
+        """(expected) => {
+            const el = document.querySelector('#map-filter-antennas-summary .filter-count-current');
+            if (!el) return false;
+            const digits = (el.textContent || '').replace(/[^\\d]/g, '');
+            return digits.length > 0 && Number(digits) === expected;
+        }""",
+        arg=expected_count,
+        timeout=timeout,
+    )
+
+
+def read_operator_filter_count(page: Page, operator_key: str) -> int:
+    raw = page.locator(f"#filter-op-{operator_key} .operator-pill-count").text_content()
+    return parse_es_int(raw)
+
+
+def toggle_band_filter(
+    page: Page,
+    band_code: str,
+    *,
+    expected_pressed: bool | None = None,
+    timeout: int = 4000,
+) -> None:
+    open_filters_panel(page)
+    pill = page.locator(
+        ".band-filter-pill",
+        has=page.locator(".band-filter-pill-label", has_text=re.compile(rf"^{re.escape(band_code)}$")),
+    ).first
+    pill.scroll_into_view_if_needed()
+    was_pressed = pill.get_attribute("aria-pressed") == "true"
+    target = (not was_pressed) if expected_pressed is None else expected_pressed
+    if was_pressed != target:
+        pill.click()
+    expect(pill).to_have_attribute("aria-pressed", "true" if target else "false", timeout=timeout)
+    close_filters_panel_mobile(page)
+
+
+def locate_antenna_by_code(
+    page: Page,
+    code: str,
+    *,
+    operator_hint: str | None = None,
+    timeout: int = 12_000,
+) -> Locator:
+    """Search and locate an antenna by GID code via #map-code-search-input."""
+    open_filters_panel(page)
+    code_input = page.locator("#map-code-search-input")
+    code_input.fill("")
+    code_input.fill(code)
+    if operator_hint:
+        results = page.locator("#map-code-search-results")
+        expect(results).to_be_visible(timeout=timeout)
+        option = results.locator(
+            ".code-search-result-item",
+            has_text=operator_hint,
+        ).first
+        expect(option).to_be_visible(timeout=timeout)
+        option.click()
+    else:
+        submit = page.locator("#map-code-search-submit-btn")
+        expect(submit).to_be_enabled(timeout=timeout)
+        submit.click()
+    banner = page.locator("#map-code-highlight-banner")
+    expect(banner).to_be_visible(timeout=timeout)
+    expect(banner).to_contain_text(f"#{code}", timeout=timeout)
+    close_filters_panel_mobile(page)
+    return banner
+
+
+# ---------------------------------------------------------------------------
+# Read-Only MapLibre GL Inspection Helpers (Opaque-Box via page.evaluate)
+# ---------------------------------------------------------------------------
+
+_FIND_MAPLIBRE_MAP_JS = """
+function findMapInstance() {
+  if (
+    window.__map &&
+    typeof window.__map.getStyle === 'function' &&
+    typeof window.__map.getLayer === 'function' &&
+    typeof window.__map.getSource === 'function'
+  ) {
+    return window.__map;
+  }
+  const isMap = (v) =>
+    Boolean(
+      v &&
+        typeof v === 'object' &&
+        typeof v.getStyle === 'function' &&
+        typeof v.getLayer === 'function' &&
+        typeof v.getSource === 'function' &&
+        typeof v.listImages === 'function'
+    );
+  const roots = [
+    document.querySelector('.antenas-map-root'),
+    document.querySelector('.maplibregl-map'),
+    document.querySelector('canvas.maplibregl-canvas'),
+  ].filter(Boolean);
+  const seenFibers = new Set();
+  for (const rootEl of roots) {
+    let el = rootEl;
+    while (el) {
+      const fiberKey = Object.keys(el).find(
+        (k) => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')
+      );
+      if (fiberKey) {
+        let fiber = el[fiberKey];
+        let hops = 0;
+        while (fiber && hops < 40 && !seenFibers.has(fiber)) {
+          seenFibers.add(fiber);
+          let hook = fiber.memoizedState;
+          let hookSteps = 0;
+          while (hook && hookSteps < 200) {
+            const val = hook.memoizedState;
+            if (isMap(val)) return val;
+            if (val && typeof val === 'object' && isMap(val.current)) return val.current;
+            hook = hook.next;
+            hookSteps += 1;
+          }
+          fiber = fiber.return;
+          hops += 1;
+        }
+      }
+      el = el.parentElement;
+    }
+  }
+  return null;
+}
+"""
+
+
+def inspect_maplibre_layers(page: Page) -> dict[str, Any]:
+    """Read-only snapshot of mounted MapLibre GL layers, specs, visibility, and registered images."""
+    return page.evaluate(
+        f"""() => {{
+            {_FIND_MAPLIBRE_MAP_JS}
+            const map = findMapInstance();
+            if (!map) return {{ found: false, layerIds: [], layersById: {{}}, images: [], zoom: null }};
+            const safeClone = (val) => {{
+                try {{ return JSON.parse(JSON.stringify(val)); }}
+                catch (_e) {{ return null; }}
+            }};
+            const style = map.getStyle();
+            const rawLayers = Array.isArray(style?.layers) ? style.layers : [];
+            const layerIds = [];
+            const layersById = {{}};
+            for (const lyr of rawLayers) {{
+                if (!lyr || !lyr.id) continue;
+                layerIds.push(lyr.id);
+                let liveFilter = lyr.filter ?? null;
+                let liveVis = lyr.layout?.visibility ?? 'visible';
+                try {{
+                    const f = map.getFilter(lyr.id);
+                    if (f !== undefined) liveFilter = f;
+                }} catch (_e) {{}}
+                try {{
+                    const v = map.getLayoutProperty(lyr.id, 'visibility');
+                    if (v !== undefined) liveVis = v;
+                }} catch (_e) {{}}
+                layersById[lyr.id] = {{
+                    id: lyr.id,
+                    type: lyr.type || '',
+                    source: lyr.source || '',
+                    filter: safeClone(liveFilter),
+                    paint: safeClone(lyr.paint || {{}}),
+                    layout: safeClone(lyr.layout || {{}}),
+                    visibility: liveVis || 'visible',
+                }};
+            }}
+            const images = typeof map.listImages === 'function' ? map.listImages() : [];
+            const zoom = typeof map.getZoom === 'function' ? map.getZoom() : null;
+            return {{ found: true, layerIds, layersById, images, zoom }};
+        }}"""
+    )
+
+
+_READ_ANTENAS_SOURCE_FEATURES_JS = """
+function readUnclusteredAntenasFeatures(map) {
+  const src = map.getSource('antenas-source');
+  let rawFeatures = [];
+  let fromQueryFallback = false;
+  if (src) {
+    if (src._data && src._data.geojson && Array.isArray(src._data.geojson.features)) {
+      rawFeatures = src._data.geojson.features;
+    } else if (src._data && Array.isArray(src._data.features)) {
+      rawFeatures = src._data.features;
+    } else if (typeof src.serialize === 'function') {
+      const ser = src.serialize();
+      if (ser && ser.data && Array.isArray(ser.data.features)) {
+        rawFeatures = ser.data.features;
+      }
+    }
+  }
+  if ((!rawFeatures || rawFeatures.length === 0) && typeof map.querySourceFeatures === 'function') {
+    try {
+      rawFeatures = map.querySourceFeatures('antenas-source') || [];
+      fromQueryFallback = true;
+    } catch (_e) {
+      rawFeatures = [];
+    }
+  }
+  if (!Array.isArray(rawFeatures)) return [];
+  const out = [];
+  const seenIds = fromQueryFallback ? new Set() : null;
+  for (const f of rawFeatures) {
+    const p = (f && f.properties) || {};
+    if (p.point_count !== undefined) continue;
+    if (seenIds && p.id !== undefined && p.id !== null) {
+      const idKey = String(p.id);
+      if (seenIds.has(idKey)) continue;
+      seenIds.add(idKey);
+    }
+    out.push(f);
+  }
+  return out;
+}
+
+function deriveFeatureGids(p) {
+  const gids = [];
+  const seen = new Set();
+  const pushGid = (raw) => {
+    if (raw === null || raw === undefined) return;
+    const tok = String(raw).trim();
+    if (!tok || seen.has(tok)) return;
+    seen.add(tok);
+    gids.push(tok);
+  };
+  const extractSuffixAfterDash = (idVal) => {
+    if (typeof idVal !== 'string') return;
+    if (idVal.startsWith('site:')) return;
+    const idx = idVal.lastIndexOf(' - ');
+    if (idx >= 0) {
+      pushGid(idVal.slice(idx + 3));
+    }
+  };
+  if (p.gid !== undefined && p.gid !== null && String(p.gid).trim() !== '') {
+    pushGid(p.gid);
+  }
+  if (typeof p.allGidsPipe === 'string' && p.allGidsPipe.length > 0) {
+    for (const part of p.allGidsPipe.split('|')) {
+      pushGid(part);
+    }
+  }
+  extractSuffixAfterDash(p.id);
+  if (typeof p.memberIdsPipe === 'string' && p.memberIdsPipe.length > 0) {
+    for (const memberId of p.memberIdsPipe.split('|')) {
+      if (memberId) {
+        extractSuffixAfterDash(memberId);
+      }
+    }
+  }
+  return gids;
+}
+"""
+
+
+def wait_for_maplibre_layers_ready(
+    page: Page,
+    *,
+    wait_for_features: bool = True,
+    timeout: int = 15_000,
+) -> dict[str, Any]:
+    """Wait until MapLibre layers mount and (by default) antenas-source uploads >= 1 unclustered feature."""
+    page.wait_for_function(
+        f"""(requireFeatures) => {{
+            {_FIND_MAPLIBRE_MAP_JS}
+            {_READ_ANTENAS_SOURCE_FEATURES_JS}
+            const map = findMapInstance();
+            if (!map) return false;
+            const style = map.getStyle();
+            if (!style || !Array.isArray(style.layers) || !map.getLayer('antenas-unclustered')) {{
+                return false;
+            }}
+            if (!requireFeatures) return true;
+            return readUnclusteredAntenasFeatures(map).length > 0;
+        }}""",
+        arg=wait_for_features,
+        timeout=timeout,
+    )
+    return inspect_maplibre_layers(page)
+
+
+def inspect_maplibre_antenas_source_features(
+    page: Page,
+    *,
+    antenna_id: str | None = None,
+    gid: str | None = None,
+    limit: int = 500,
+) -> dict[str, Any]:
+    """Read-only inspection of unclustered 'antenas-source' GeoJSON features and registered sprites."""
+    return page.evaluate(
+        f"""(args) => {{
+            {_FIND_MAPLIBRE_MAP_JS}
+            {_READ_ANTENAS_SOURCE_FEATURES_JS}
+            const map = findMapInstance();
+            if (!map) {{
+                return {{
+                    found: false,
+                    totalFeatures: 0,
+                    microFeatureCount: 0,
+                    cartelFeatureCount: 0,
+                    matches: [],
+                    images: [],
+                }};
+            }}
+            const features = readUnclusteredAntenasFeatures(map);
+            let microFeatureCount = 0;
+            let cartelFeatureCount = 0;
+            const matches = [];
+            const targetId = args.antennaId;
+            const targetGid = args.gid;
+            const maxMatches = args.limit;
+            for (const f of features) {{
+                const p = (f && f.properties) || {{}};
+                if (p.isMicro === true) microFeatureCount += 1;
+                if (p.isCartel5g === true) cartelFeatureCount += 1;
+                const gids = deriveFeatureGids(p);
+                let matched = true;
+                if (targetId) {{
+                    const pipe = String(p.memberIdsPipe || '');
+                    matched = p.id === targetId || pipe.includes('|' + targetId + '|');
+                }}
+                if (matched && targetGid) {{
+                    matched = gids.includes(targetGid);
+                }}
+                if (matched && matches.length < maxMatches) {{
+                    matches.push({{
+                        id: p.id ?? null,
+                        gid: p.gid ?? gids[0] ?? null,
+                        gids,
+                        op: p.op ?? null,
+                        isMicro: Boolean(p.isMicro),
+                        isCartel5g: Boolean(p.isCartel5g),
+                        isMultiOp: Boolean(p.isMultiOp),
+                        iconKey: p.iconKey ?? '',
+                        bandCardKey: p.bandCardKey ?? '',
+                        memberIdsPipe: p.memberIdsPipe ?? '',
+                        coords: f.geometry && Array.isArray(f.geometry.coordinates) ? f.geometry.coordinates : null,
+                    }});
+                }}
+            }}
+            const images = typeof map.listImages === 'function' ? map.listImages() : [];
+            return {{
+                found: true,
+                totalFeatures: features.length,
+                microFeatureCount,
+                cartelFeatureCount,
+                matches,
+                images,
+            }};
+        }}""",
+        {"antennaId": antenna_id, "gid": gid, "limit": limit},
+    )
+
+
+def wait_for_maplibre_antenas_source_state(
+    page: Page,
+    *,
+    min_features: int = 1,
+    expected_total: int | None = None,
+    expect_all_micro: bool = False,
+    expect_zero_micro: bool = False,
+    expect_union_small_cells: bool = False,
+    expect_zero_small_cells: bool = False,
+    require_band_card_for_id: str | None = None,
+    require_any_band_card: bool = False,
+    antenna_id: str | None = None,
+    gid: str | None = None,
+    limit: int = 500,
+    timeout: int = 15_000,
+) -> dict[str, Any]:
+    """Wait web-first until 'antenas-source' reflects the expected post-useEffect state, then return snapshot."""
+    page.wait_for_function(
+        f"""(opts) => {{
+            {_FIND_MAPLIBRE_MAP_JS}
+            {_READ_ANTENAS_SOURCE_FEATURES_JS}
+            const map = findMapInstance();
+            if (!map) return false;
+            const features = readUnclusteredAntenasFeatures(map);
+            const total = features.length;
+            if (opts.expectedTotal !== null) {{
+                if (total !== opts.expectedTotal) return false;
+            }} else if (total < opts.minFeatures) {{
+                return false;
+            }}
+            let microCount = 0;
+            let cartelCount = 0;
+            let anyBandCard = false;
+            let requiredBandCardMet = !opts.requireBandCardForId;
+            let targetMatched = !(opts.antennaId || opts.gid);
+            for (const f of features) {{
+                const p = (f && f.properties) || {{}};
+                if (p.isMicro === true) microCount += 1;
+                if (p.isCartel5g === true) cartelCount += 1;
+                const bck = typeof p.bandCardKey === 'string' ? p.bandCardKey : '';
+                if (bck.length > 0) anyBandCard = true;
+                if (opts.requireBandCardForId) {{
+                    const pipe = String(p.memberIdsPipe || '');
+                    if (
+                        p.id === opts.requireBandCardForId ||
+                        pipe.includes('|' + opts.requireBandCardForId + '|')
+                    ) {{
+                        if (bck.length > 0) requiredBandCardMet = true;
+                    }}
+                }}
+                if (!targetMatched) {{
+                    let ok = true;
+                    if (opts.antennaId) {{
+                        const pipe = String(p.memberIdsPipe || '');
+                        ok = p.id === opts.antennaId || pipe.includes('|' + opts.antennaId + '|');
+                    }}
+                    if (ok && opts.gid) {{
+                        ok = deriveFeatureGids(p).includes(opts.gid);
+                    }}
+                    if (ok) targetMatched = true;
+                }}
+            }}
+            if (opts.expectAllMicro && (total === 0 || microCount !== total || cartelCount !== 0)) {{
+                return false;
+            }}
+            if (opts.expectZeroMicro && microCount !== 0) {{
+                return false;
+            }}
+            if (
+                opts.expectUnionSmallCells &&
+                (microCount === 0 || cartelCount === 0 || microCount + cartelCount !== total)
+            ) {{
+                return false;
+            }}
+            if (opts.expectZeroSmallCells && (microCount !== 0 || cartelCount !== 0)) {{
+                return false;
+            }}
+            if (opts.requireAnyBandCard && !anyBandCard) {{
+                return false;
+            }}
+            if (!requiredBandCardMet || !targetMatched) {{
+                return false;
+            }}
+            return true;
+        }}""",
+        arg={
+            "minFeatures": min_features,
+            "expectedTotal": expected_total,
+            "expectAllMicro": expect_all_micro,
+            "expectZeroMicro": expect_zero_micro,
+            "expectUnionSmallCells": expect_union_small_cells,
+            "expectZeroSmallCells": expect_zero_small_cells,
+            "requireBandCardForId": require_band_card_for_id,
+            "requireAnyBandCard": require_any_band_card,
+            "antennaId": antenna_id,
+            "gid": gid,
+        },
+        timeout=timeout,
+    )
+    return inspect_maplibre_antenas_source_features(
+        page,
+        antenna_id=antenna_id,
+        gid=gid,
+        limit=limit,
+    )
+
+
+def wait_for_maplibre_image(page: Page, image_key: str, *, timeout: int = 12_000) -> None:
+    """Wait until MapLibre registers ``image_key`` in its style image registry."""
+    page.wait_for_function(
+        f"""(key) => {{
+            {_FIND_MAPLIBRE_MAP_JS}
+            const map = findMapInstance();
+            return Boolean(map && typeof map.hasImage === 'function' && map.hasImage(key));
+        }}""",
+        arg=image_key,
+        timeout=timeout,
+    )
+
+
+def _is_get_prop(node: Any, prop: str) -> bool:
+    return isinstance(node, list) and len(node) == 2 and node[0] == "get" and node[1] == prop
+
+
+def _filter_has_prop_eq(flt: Any, prop: str, expected: Any) -> bool:
+    """Return True iff MapLibre filter AST explicitly requires `prop == expected` (never inside `!`/`!=`)."""
+    if not isinstance(flt, list) or not flt:
+        return False
+    op = flt[0]
+    if op == "all":
+        return any(_filter_has_prop_eq(clause, prop, expected) for clause in flt[1:])
+    if op == "==" and len(flt) == 3:
+        lhs, rhs = flt[1], flt[2]
+        if _is_get_prop(lhs, prop) and rhs == expected and type(rhs) is type(expected):
+            return True
+        if _is_get_prop(rhs, prop) and lhs == expected and type(lhs) is type(expected):
+            return True
+        if lhs == prop and rhs == expected and type(rhs) is type(expected):
+            return True
+        return False
+    if expected is True and _is_get_prop(flt, prop):
+        return True
+    return False
+
+
+def _filter_has_prop_neq(flt: Any, prop: str, excluded: Any) -> bool:
+    """Return True iff MapLibre filter AST explicitly excludes `prop == excluded` (`!=` or `!`)."""
+    if not isinstance(flt, list) or not flt:
+        return False
+    op = flt[0]
+    if op == "all":
+        return any(_filter_has_prop_neq(clause, prop, excluded) for clause in flt[1:])
+    if op == "!=" and len(flt) == 3:
+        lhs, rhs = flt[1], flt[2]
+        if _is_get_prop(lhs, prop) and rhs == excluded and type(rhs) is type(excluded):
+            return True
+        if _is_get_prop(rhs, prop) and lhs == excluded and type(lhs) is type(excluded):
+            return True
+        if lhs == prop and rhs == excluded and type(rhs) is type(excluded):
+            return True
+        return False
+    if op == "!" and len(flt) == 2:
+        return _filter_has_prop_eq(flt[1], prop, excluded)
+    return False
+
+
+def filter_requires_prop_eq(flt: Any, prop: str, expected: Any) -> bool:
+    """Public exact filter-AST check: requires `prop == expected` and does NOT negate `prop == expected`."""
+    return _filter_has_prop_eq(flt, prop, expected) and not _filter_has_prop_neq(flt, prop, expected)
+
+
+def filter_excludes_prop_true(flt: Any, prop: str) -> bool:
+    """Public exact filter-AST check: excludes `prop == true` (via `!= true`, `!(== true)`, or `== false`)."""
+    if _filter_has_prop_eq(flt, prop, True):
+        return False
+    return _filter_has_prop_neq(flt, prop, True) or _filter_has_prop_eq(flt, prop, False)
+
+
+def find_micro_map_layers(snapshot: dict[str, Any]) -> dict[str, dict[str, Any] | None]:
+    """Locate Micro, Macro, and Cartel 5G MapLibre layers by canonical ID or exact filter-AST semantics."""
+    layers_by_id: dict[str, dict[str, Any]] = snapshot.get("layersById") or {}
+    layers = list(layers_by_id.values())
+
+    def _by_id_or_pred(
+        canonical_ids: tuple[str, ...],
+        pred: Callable[[dict[str, Any]], bool],
+    ) -> dict[str, Any] | None:
+        for cid in canonical_ids:
+            if cid in layers_by_id:
+                return layers_by_id[cid]
+        for lyr in layers:
+            if pred(lyr):
+                return lyr
+        return None
+
+    def _is_micro_layer(lyr: dict[str, Any]) -> bool:
+        flt = lyr.get("filter")
+        return _filter_has_prop_eq(flt, "isMicro", True) and not _filter_has_prop_neq(flt, "isMicro", True)
+
+    def _is_band_card_layer(lyr: dict[str, Any]) -> bool:
+        return _filter_has_prop_neq(lyr.get("filter"), "bandCardKey", "")
+
+    return {
+        "micro_single": _by_id_or_pred(
+            ("antenas-unclustered-micro",),
+            lambda l: l.get("type") == "circle"
+            and _is_micro_layer(l)
+            and not _filter_has_prop_eq(l.get("filter"), "isMultiOp", True),
+        ),
+        "micro_multi": _by_id_or_pred(
+            ("antenas-unclustered-micro-multi",),
+            lambda l: l.get("type") == "symbol"
+            and _is_micro_layer(l)
+            and _filter_has_prop_eq(l.get("filter"), "isMultiOp", True)
+            and not _is_band_card_layer(l),
+        ),
+        "micro_bands": _by_id_or_pred(
+            ("antenas-unclustered-micro-bands",),
+            lambda l: l.get("type") == "symbol"
+            and _is_micro_layer(l)
+            and _is_band_card_layer(l),
+        ),
+        "macro_single": _by_id_or_pred(
+            ("antenas-unclustered",),
+            lambda l: l.get("type") == "circle"
+            and l.get("source") == "antenas-source"
+            and not _is_micro_layer(l)
+            and not _filter_has_prop_eq(l.get("filter"), "isMultiOp", True),
+        ),
+        "macro_multi": _by_id_or_pred(
+            ("antenas-unclustered-multi",),
+            lambda l: l.get("type") == "symbol"
+            and not _is_micro_layer(l)
+            and _filter_has_prop_eq(l.get("filter"), "isMultiOp", True)
+            and not _is_band_card_layer(l),
+        ),
+        "cartel_5g": _by_id_or_pred(
+            ("antenas-unclustered-cartel-5g",),
+            lambda l: l.get("type") == "symbol"
+            and _filter_has_prop_eq(l.get("filter"), "isCartel5g", True)
+            and not _filter_has_prop_neq(l.get("filter"), "isCartel5g", True),
+        ),
+        "macro_bands": _by_id_or_pred(
+            ("antenas-unclustered-bands",),
+            lambda l: l.get("type") == "symbol"
+            and not _is_micro_layer(l)
+            and _is_band_card_layer(l),
+        ),
+    }
+
+
+def wait_for_maplibre_layer_visibility(
+    page: Page,
+    layer_key: str,
+    expected_visibility: str,
+    *,
+    timeout: int = 8_000,
+) -> dict[str, Any]:
+    """Wait web-first until a MapLibre layer's live visibility layout property matches expected_visibility."""
+    assert expected_visibility in ("visible", "none"), f"Invalid visibility: {expected_visibility!r}"
+    snapshot = wait_for_maplibre_layers_ready(page, wait_for_features=False, timeout=timeout)
+    layers = find_micro_map_layers(snapshot)
+    target = layers.get(layer_key) or (snapshot.get("layersById") or {}).get(layer_key)
+    assert target is not None, (
+        f"Could not resolve MapLibre layer {layer_key!r}; present layers: {snapshot.get('layerIds')}"
+    )
+    layer_id = target["id"]
+    page.wait_for_function(
+        f"""(args) => {{
+            {_FIND_MAPLIBRE_MAP_JS}
+            const map = findMapInstance();
+            if (!map || !map.getLayer(args.layerId)) return false;
+            let vis = 'visible';
+            try {{
+                const v = map.getLayoutProperty(args.layerId, 'visibility');
+                if (v !== undefined) vis = v;
+            }} catch (_e) {{
+                const style = map.getStyle();
+                const lyr = (style && Array.isArray(style.layers))
+                    ? style.layers.find((l) => l && l.id === args.layerId)
+                    : null;
+                vis = (lyr && lyr.layout && lyr.layout.visibility) || 'visible';
+            }}
+            return (vis || 'visible') === args.expected;
+        }}""",
+        arg={"layerId": layer_id, "expected": expected_visibility},
+        timeout=timeout,
+    )
+    updated = inspect_maplibre_layers(page)
+    updated_layers = find_micro_map_layers(updated)
+    resolved = updated_layers.get(layer_key) or (updated.get("layersById") or {}).get(layer_key)
+    assert resolved is not None
+    return resolved
+
+
+def extract_zoom_interpolate_stops(expr: Any) -> dict[float, Any]:
+    """Parse MapLibre ['interpolate', ..., ['zoom'], z0, v0, ...] or {'stops': [[z0, v0], ...]} into {z: v}."""
+    stops: dict[float, Any] = {}
+    if isinstance(expr, dict) and isinstance(expr.get("stops"), list):
+        for pair in expr["stops"]:
+            if isinstance(pair, (list, tuple)) and len(pair) == 2 and isinstance(pair[0], (int, float)):
+                stops[float(pair[0])] = pair[1]
+        return stops
+    if not isinstance(expr, list) or len(expr) < 5 or expr[0] != "interpolate":
+        return {}
+    pairs = expr[3:]
+    for i in range(0, len(pairs) - 1, 2):
+        z, val = pairs[i], pairs[i + 1]
+        if isinstance(z, (int, float)):
+            stops[float(z)] = val
+    return stops
+
+
+
+# ---------------------------------------------------------------------------
+# Playwright antenas.json Route-Overlay Factories (Synthetic 5-Op & Boundaries)
+# ---------------------------------------------------------------------------
+
+_SYNTHETIC_5OP_PAYLOAD_CACHE: dict[Path, bytes] = {}
+
+
+def make_synthetic_5op_route(
+    catalog: FixtureCatalog,
+) -> tuple[str, Callable[[Route], None]]:
+    """Intercept **/data/antenas.json* adding synthetic B38 to 4900019 'otros' so it becomes Macro.
+
+    Serialized JSON bytes are cached once per catalog.data_dir and never mutate
+    catalog.antenas or public/data/antenas.json on disk.
+    """
+    payload_bytes = _SYNTHETIC_5OP_PAYLOAD_CACHE.get(catalog.data_dir)
+    if payload_bytes is None:
+        with (catalog.data_dir / "antenas.json").open("r", encoding="utf-8") as fh:
+            raw_payload = json.load(fh)
+        patched_antenas: list[dict[str, Any]] = []
+        found = False
+        for ant in raw_payload.get("antenas", []):
+            if ant.get("id") == SYNTHETIC_5OP_OTROS_ID:
+                cloned = {
+                    **ant,
+                    "concesiones": [
+                        *(ant.get("concesiones") or ()),
+                        dict(SYNTHETIC_5OP_EXTRA_CONCESION),
+                    ],
+                }
+                cloned.pop("bandas", None)
+                cloned.pop("frecuencias", None)
+                patched_antenas.append(cloned)
+                found = True
+            else:
+                patched_antenas.append(ant)
+        if not found:
+            raise RuntimeError(f"Could not find {SYNTHETIC_5OP_OTROS_ID!r} in {catalog.data_dir / 'antenas.json'}")
+        raw_payload["antenas"] = patched_antenas
+        payload_bytes = json.dumps(
+            raw_payload,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode("utf-8")
+        _SYNTHETIC_5OP_PAYLOAD_CACHE[catalog.data_dir] = payload_bytes
+
+    def _handler(route: Route) -> None:
+        route.fulfill(
+            status=200,
+            content_type="application/json; charset=utf-8",
+            body=payload_bytes,
+        )
+
+    return ("**/data/antenas.json*", _handler)
+
+
+def make_synthetic_antenas_dataset_route(
+    antenas: list[dict[str, Any]],
+    *,
+    updated_at: str,
+) -> tuple[str, Callable[[Route], None]]:
+    """Intercept **/data/antenas.json* with a minimal schema-v2 dataset for deterministic boundary tests."""
+    op_names: dict[str, str] = {
+        "movistar": "Movistar (Telefónica)",
+        "orange": "Orange (MasOrange)",
+        "vodafone": "Vodafone España",
+        "digi": "DIGI Spain",
+        "otros": "Otros Operadores",
+    }
+    op_counts: dict[str, int] = {k: 0 for k in op_names}
+    op_entities: dict[str, set[str]] = {k: set() for k in op_names}
+    prov_counts: dict[str, dict[str, int]] = {}
+
+    for ant in antenas:
+        op = str(ant.get("op") or "otros")
+        if op not in op_counts:
+            op = "otros"
+        op_counts[op] += 1
+        op_raw = str(ant.get("opRaw") or "").strip()
+        if op_raw:
+            op_entities[op].add(op_raw)
+        prov = str(ant.get("prov") or "MADRID")
+        prov_map = prov_counts.setdefault(prov, {})
+        prov_map[op] = prov_map.get(op, 0) + 1
+
+    operators_obj = {
+        k: {
+            "key": k,
+            "name": op_names[k],
+            "count": op_counts[k],
+            "legalEntities": sorted(op_entities[k]),
+        }
+        for k in ("movistar", "orange", "vodafone", "digi", "otros")
+    }
+    provinces_list = [
+        {
+            "provincia": prov,
+            "count": sum(by_op.values()),
+            "byOperator": by_op,
+        }
+        for prov, by_op in sorted(prov_counts.items())
+    ]
+
+    bands_populated_count = sum(
+        1
+        for a in antenas
+        if isinstance(a.get("concesiones"), list) or isinstance(a.get("bandas"), list)
+    )
+    payload = {
+        "schemaVersion": 2,
+        "updatedAt": updated_at,
+        "sourceUrl": "https://geoportal.minetur.gob.es/VCTEL/vcne.do",
+        "total": len(antenas),
+        "crawlStats": {
+            "requestsCount": 1,
+            "durationSeconds": 0.0,
+            "gridBoxesVisited": 1,
+            "subdividedBoxes": 0,
+            "zoomParam": 12,
+            "delaySeconds": 0.0,
+            "isPartialSeed": False,
+            "bandsPopulatedCount": bands_populated_count,
+            "stopReason": "completed",
+        },
+        "operators": operators_obj,
+        "provinces": provinces_list,
+        "antenas": antenas,
+    }
+    payload_bytes = json.dumps(
+        payload,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+    def _handler(route: Route) -> None:
+        route.fulfill(
+            status=200,
+            content_type="application/json; charset=utf-8",
+            body=payload_bytes,
+        )
+
+    return ("**/data/antenas.json*", _handler)
 
 
 def reset_app_state(page: Page, *, expected_mobile: bool) -> None:
@@ -1104,8 +2131,11 @@ def reset_app_state(page: Page, *, expected_mobile: bool) -> None:
         timeout=3000,
     )
 
-    # 3. Close sections drawer if open
+    # 3. Close sections drawer, mobile filters overlay, layers popover, and disable band cards overlay if active
     close_sections_drawer(page)
+    close_filters_panel_mobile(page)
+    close_layers_popover(page)
+    set_bands_on_map(page, False)
 
     # 4. Restore light theme
     if page.evaluate("() => (document.documentElement.getAttribute('data-theme') || 'light') !== 'light'"):
@@ -1125,7 +2155,7 @@ def reset_app_state(page: Page, *, expected_mobile: bool) -> None:
         )
         close_sections_drawer(page)
 
-    # 6. Clear filters & permanent highlight
+    # 6. Clear filters (including carteles5gMode & microsMode) and permanent highlight
     reset_filters_and_highlight(page)
 
     # 7. Clear clipboard spy
