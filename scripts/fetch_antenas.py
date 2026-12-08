@@ -11423,14 +11423,25 @@ def main(argv: list[str] | None = None) -> int:
         fallback_total: int,
         live_stream_ref: LiveDeltaStreamWriter | None = None,
         scan_mode_ref: str | None = None,
+        *,
+        initial_census_boxes: int = 0,
+        initial_discovered_antennas: int = 0,
     ) -> Callable[[dict[str, Any]], None] | None:
         if status_path is None:
             return None
 
+        last_census_boxes = max(0, int(initial_census_boxes))
+        last_discovered_antennas = max(0, int(initial_discovered_antennas))
+
         def _emit(info: dict[str, Any]) -> None:
+            nonlocal last_census_boxes, last_discovered_antennas
             total_ant = int(info.get("totalAntennas") or fallback_total or 0)
             scanned_ant = int(info.get("scannedAntennas") or 0)
             phase_name = str(info.get("phase") or "frecuencias")
+            if "censusBoxesVisited" in info and info["censusBoxesVisited"] is not None:
+                last_census_boxes = max(0, int(info["censusBoxesVisited"]))
+            if "discoveredAntennas" in info and info["discoveredAntennas"] is not None:
+                last_discovered_antennas = max(0, int(info["discoveredAntennas"]))
             # Nunca emitir state="completed" durante la ejecución en vivo para evitar
             # carreras con publish_scan_status.py --mode watch antes de evaluar has_data_changes.
             payload = build_scan_status_payload(
@@ -11443,8 +11454,8 @@ def main(argv: list[str] | None = None) -> int:
                 started_at=scan_started_iso,
                 total_antennas=total_ant,
                 scanned_antennas=scanned_ant,
-                census_boxes_visited=int(info.get("censusBoxesVisited") or 0),
-                discovered_antennas=int(info.get("discoveredAntennas") or 0),
+                census_boxes_visited=last_census_boxes,
+                discovered_antennas=last_discovered_antennas,
                 delta_seq=live_stream_ref.delta_seq if live_stream_ref is not None else 0,
                 chunk_count=live_stream_ref.chunk_count if live_stream_ref is not None else 0,
                 live_new_antennas_count=(
@@ -11572,8 +11583,24 @@ def main(argv: list[str] | None = None) -> int:
         total_ds_antenas = int(
             dataset.get("total") or len(dataset.get("antenas") or [])
         )
+        ds_census_boxes = max(
+            0, int((dataset.get("crawlStats") or {}).get("gridBoxesVisited") or 0)
+        )
+        if ds_census_boxes <= 0 and status_path is not None and status_path.exists():
+            try:
+                prev_status_doc = json.loads(status_path.read_text(encoding="utf-8"))
+                if isinstance(prev_status_doc, dict):
+                    ds_census_boxes = max(
+                        0, int(prev_status_doc.get("censusBoxesVisited") or 0)
+                    )
+            except (OSError, ValueError, TypeError):
+                pass
         progress_cb = _make_progress_emitter(
-            total_ds_antenas, live_stream, effective_scan_mode
+            total_ds_antenas,
+            live_stream,
+            effective_scan_mode,
+            initial_census_boxes=ds_census_boxes,
+            initial_discovered_antennas=total_ds_antenas,
         )
         staging_path = _resolve_staging_antenas_path(output_path, args.live_dir)
         enricher = BandEnricher(
@@ -11750,6 +11777,8 @@ def main(argv: list[str] | None = None) -> int:
                     started_at=scan_started_iso,
                     total_antennas=eff_total,
                     scanned_antennas=eff_scanned,
+                    census_boxes_visited=ds_census_boxes,
+                    discovered_antennas=eff_total,
                     delta_seq=live_stream.delta_seq if live_stream is not None else 0,
                     chunk_count=live_stream.chunk_count if live_stream is not None else 0,
                     live_new_antennas_count=(
@@ -12090,6 +12119,19 @@ def main(argv: list[str] | None = None) -> int:
                 if callable(getattr(crawler, "extract_idle_connections", None))
                 else []
             )
+            final_census_boxes = max(
+                0, int((dataset.get("crawlStats") or {}).get("gridBoxesVisited") or 0)
+            )
+            final_discovered_antennas = max(
+                0, int(dataset.get("total") or len(dataset.get("antenas") or []))
+            )
+            band_progress_cb = _make_progress_emitter(
+                final_discovered_antennas,
+                live_stream,
+                effective_scan_mode,
+                initial_census_boxes=final_census_boxes,
+                initial_discovered_antennas=final_discovered_antennas,
+            )
             enricher = BandEnricher(
                 delay_seconds=delay,
                 max_band_seconds=args.max_band_seconds,
@@ -12110,7 +12152,7 @@ def main(argv: list[str] | None = None) -> int:
                 novedades_checkpoint_fn=nov_writer,
                 eliminaciones_checkpoint_fn=elim_writer,
                 live_stream=live_stream,
-                progress_callback=progress_cb,
+                progress_callback=band_progress_cb,
                 seed_connections=seeded_conns or None,
             )
             try:

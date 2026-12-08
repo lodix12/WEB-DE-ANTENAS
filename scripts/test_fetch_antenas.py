@@ -13214,6 +13214,264 @@ class FetchAntenasUnitTests(unittest.TestCase):
         self.assertEqual(by_gid_3["2860001"]["mergedGids"], ["2860001", "2860003"])
         self.assertEqual(by_gid_3["2860001"]["bandas"], ["800 MHz", "900 MHz"])
 
+    def test_live_scan_status_preserves_census_counts_during_frecuencias_phase(
+        self,
+    ) -> None:
+        class _FakeResp:
+            def __init__(self, payload: bytes) -> None:
+                self._payload = payload
+
+            def read(self) -> bytes:
+                return self._payload
+
+            def __enter__(self) -> "_FakeResp":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+        def _fake_urlopen(req: object, timeout: float = 30.0) -> _FakeResp:
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "infoantenasGeoJSON" in url:
+                # Dos registros Vodafone equivalentes (144693 y 0144693) que se fusionan en 1 antena canónica
+                fc = {
+                    "type": "FeatureCollection",
+                    "features": [
+                        {
+                            "type": "Feature",
+                            "geometry": {
+                                "type": "Point",
+                                "coordinates": [-3.642914, 40.434322],
+                            },
+                            "properties": {
+                                "Gis_ID": "144693",
+                                "Operador": "VODAFONE ESPAÑA, S.A.U. - 144693",
+                                "Direccion": "CL ALCALA, 100. MADRID, MADRID",
+                            },
+                        },
+                        {
+                            "type": "Feature",
+                            "geometry": {
+                                "type": "Point",
+                                "coordinates": [-3.642914, 40.434322],
+                            },
+                            "properties": {
+                                "Gis_ID": "0144693",
+                                "Operador": "VODAFONE ESPAÑA, S.A.U. - 0144693",
+                                "Direccion": "CL ALCALA, 100. MADRID, MADRID",
+                            },
+                        },
+                    ],
+                }
+                return _FakeResp(json.dumps(fc).encode("utf-8"))
+            html = """
+                <h2>CARACTERISTICAS TÉCNICAS</h2>
+                <table>
+                    <tr><td>Operador</td><td>Referencia</td><td>Banda Asignada (MHz)</td></tr>
+                    <tr><td>VODAFONE ESPAÑA, S.A.U.</td><td>M M -2200490</td><td>935.10 - 949.90</td></tr>
+                </table>
+            """
+            return _FakeResp(html.encode("iso-8859-1"))
+
+        orig_write_status = fa.write_scan_status_file
+
+        # 1) Parte 1/2 (censo + frecuencias): no debe resetear a 0 ni quedarse en conteo pre-fusión (2)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            ant_path = tmp / "antenas.json"
+            status_path = tmp / "scan-status.json"
+            recorded_part1: list[dict[str, object]] = []
+
+            def _capture_status(payload: dict[str, object], path: Path) -> None:
+                recorded_part1.append(dict(payload))
+                orig_write_status(payload, path)
+
+            with (
+                mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen),
+                mock.patch("time.sleep", return_value=None),
+                mock.patch.object(fa, "write_scan_status_file", side_effect=_capture_status),
+            ):
+                rc = fa.main(
+                    [
+                        "--region",
+                        "sample",
+                        "--output",
+                        str(ant_path),
+                        "--delay",
+                        "0.0",
+                        "--workers",
+                        "1",
+                        "--fetch-bands",
+                        "--scan-id",
+                        "live-census-keep-1",
+                        "--scan-part",
+                        "1/2",
+                        "--skip-novedades",
+                        "--skip-unico-sync",
+                        "--skip-redes-muy-rurales-sync",
+                        "--status-output",
+                        str(status_path),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            ant_doc = json.loads(ant_path.read_text(encoding="utf-8"))
+            expected_boxes = ant_doc["crawlStats"]["gridBoxesVisited"]
+            self.assertGreaterEqual(expected_boxes, 1)
+            self.assertEqual(ant_doc["total"], 1)
+
+            running_freq_p1 = [
+                p
+                for p in recorded_part1
+                if p.get("state") == "running" and p.get("phase") == "frecuencias"
+            ]
+            self.assertGreaterEqual(len(running_freq_p1), 1)
+            for p in running_freq_p1:
+                self.assertEqual(p["censusBoxesVisited"], expected_boxes)
+                self.assertEqual(p["discoveredAntennas"], 1)
+            self.assertEqual(recorded_part1[-1]["state"], "completed")
+            self.assertEqual(recorded_part1[-1]["censusBoxesVisited"], expected_boxes)
+            self.assertEqual(recorded_part1[-1]["discoveredAntennas"], 1)
+
+            # 2a) Parte 2/2 (--enrich-bands-only) leyendo gridBoxesVisited de crawlStats
+            p2a_ant = tmp / "p2a_antenas.json"
+            p2a_status = tmp / "p2a_status.json"
+            seed_ds = {
+                "schemaVersion": fa.ANTENAS_SCHEMA_VERSION,
+                "updatedAt": "2026-12-07T23:00:00Z",
+                "total": 1,
+                "crawlStats": {"gridBoxesVisited": 196},
+                "operators": {"vodafone": {"count": 1}},
+                "antenas": [
+                    {
+                        "id": "VODAFONE ESPAÑA, S.A.U. - 144693",
+                        "gid": "144693",
+                        "op": "vodafone",
+                        "opRaw": "VODAFONE ESPAÑA, S.A.U.",
+                        "lat": 40.434322,
+                        "lon": -3.642914,
+                        "dir": "CL ALCALA, 100. MADRID, MADRID",
+                        "mun": "MADRID",
+                        "prov": "MADRID",
+                    }
+                ],
+            }
+            p2a_ant.write_text(json.dumps(seed_ds), encoding="utf-8")
+            recorded_p2a: list[dict[str, object]] = []
+
+            def _capture_p2a(payload: dict[str, object], path: Path) -> None:
+                recorded_p2a.append(dict(payload))
+                orig_write_status(payload, path)
+
+            with (
+                mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen),
+                mock.patch("time.sleep", return_value=None),
+                mock.patch.object(fa, "write_scan_status_file", side_effect=_capture_p2a),
+            ):
+                rc2a = fa.main(
+                    [
+                        "--enrich-bands-only",
+                        "--input",
+                        str(p2a_ant),
+                        "--output",
+                        str(p2a_ant),
+                        "--delay",
+                        "0.0",
+                        "--workers",
+                        "1",
+                        "--scan-id",
+                        "live-census-keep-2a",
+                        "--scan-part",
+                        "2/2",
+                        "--skip-novedades",
+                        "--skip-unico-sync",
+                        "--skip-redes-muy-rurales-sync",
+                        "--status-output",
+                        str(p2a_status),
+                    ]
+                )
+            self.assertEqual(rc2a, 0)
+            p2a_out_doc = json.loads(p2a_ant.read_text(encoding="utf-8"))
+            self.assertEqual(p2a_out_doc["crawlStats"]["bandRequestsCount"], 1)
+            running_freq_p2a = [
+                p
+                for p in recorded_p2a
+                if p.get("state") == "running" and p.get("phase") == "frecuencias"
+            ]
+            self.assertGreaterEqual(len(running_freq_p2a), 2)
+            for p in running_freq_p2a:
+                self.assertEqual(p["censusBoxesVisited"], 196)
+                self.assertEqual(p["discoveredAntennas"], 1)
+            self.assertEqual(recorded_p2a[-1]["state"], "completed")
+            self.assertEqual(recorded_p2a[-1]["censusBoxesVisited"], 196)
+            self.assertEqual(recorded_p2a[-1]["discoveredAntennas"], 1)
+
+            # 2b) Parte 2/2 (--enrich-bands-only) con respaldo en scan-status.json restaurado si falta gridBoxesVisited
+            p2b_ant = tmp / "p2b_antenas.json"
+            p2b_status = tmp / "p2b_status.json"
+            seed_ds_no_boxes = dict(seed_ds)
+            seed_ds_no_boxes["crawlStats"] = {}
+            p2b_ant.write_text(json.dumps(seed_ds_no_boxes), encoding="utf-8")
+            p2b_status.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 2,
+                        "state": "handoff",
+                        "scanId": "live-census-keep-2b",
+                        "censusBoxesVisited": 196,
+                        "discoveredAntennas": 1,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            recorded_p2b: list[dict[str, object]] = []
+
+            def _capture_p2b(payload: dict[str, object], path: Path) -> None:
+                recorded_p2b.append(dict(payload))
+                orig_write_status(payload, path)
+
+            with (
+                mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen),
+                mock.patch("time.sleep", return_value=None),
+                mock.patch.object(fa, "write_scan_status_file", side_effect=_capture_p2b),
+            ):
+                rc2b = fa.main(
+                    [
+                        "--enrich-bands-only",
+                        "--input",
+                        str(p2b_ant),
+                        "--output",
+                        str(p2b_ant),
+                        "--delay",
+                        "0.0",
+                        "--workers",
+                        "1",
+                        "--scan-id",
+                        "live-census-keep-2b",
+                        "--scan-part",
+                        "2/2",
+                        "--skip-novedades",
+                        "--skip-unico-sync",
+                        "--skip-redes-muy-rurales-sync",
+                        "--status-output",
+                        str(p2b_status),
+                    ]
+                )
+            self.assertEqual(rc2b, 0)
+            p2b_out_doc = json.loads(p2b_ant.read_text(encoding="utf-8"))
+            self.assertEqual(p2b_out_doc["crawlStats"]["bandRequestsCount"], 1)
+            running_freq_p2b = [
+                p
+                for p in recorded_p2b
+                if p.get("state") == "running" and p.get("phase") == "frecuencias"
+            ]
+            self.assertGreaterEqual(len(running_freq_p2b), 2)
+            for p in running_freq_p2b:
+                self.assertEqual(p["censusBoxesVisited"], 196)
+                self.assertEqual(p["discoveredAntennas"], 1)
+            self.assertEqual(recorded_p2b[-1]["state"], "completed")
+            self.assertEqual(recorded_p2b[-1]["censusBoxesVisited"], 196)
+            self.assertEqual(recorded_p2b[-1]["discoveredAntennas"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
