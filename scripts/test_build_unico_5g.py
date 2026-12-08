@@ -1393,8 +1393,8 @@ class TestBuildUnico5g(unittest.TestCase):
                     BIT_HAS_UNKNOWN_BAND,
                 )
 
-    def test_micro_classification_all_13_sets_exclusions_and_edge_cases(self) -> None:
-        expected_13_masks = frozenset(
+    def test_micro_classification_all_14_sets_exclusions_and_edge_cases(self) -> None:
+        expected_14_masks = frozenset(
             {
                 BIT_B7,
                 BIT_B3,
@@ -1409,14 +1409,15 @@ class TestBuildUnico5g(unittest.TestCase):
                 BIT_N78 | BIT_B3 | BIT_G9,
                 BIT_N78 | BIT_B7 | BIT_G9,
                 BIT_N78 | BIT_B7 | BIT_B1 | BIT_B3 | BIT_G9,
+                BIT_B7 | BIT_G9,
             }
         )
-        self.assertEqual(len(expected_13_masks), 13)
-        self.assertEqual(MICRO_BAND_MASKS, expected_13_masks)
+        self.assertEqual(len(expected_14_masks), 14)
+        self.assertEqual(MICRO_BAND_MASKS, expected_14_masks)
 
-        # 1) Los 13 conjuntos canónicos permitidos (solos y con 1900-1920 MHz) son Micro;
+        # 1) Los 14 conjuntos canónicos permitidos (solos y con 1900-1920 MHz) son Micro;
         #    con cualquier desconocida externa dejan de ser Micro.
-        for mask in expected_13_masks:
+        for mask in expected_14_masks:
             self.assertTrue(is_micro_band_mask(mask))
             self.assertTrue(is_micro_band_mask(mask | BIT_HAS_UNRECOGNIZED_1900))
             self.assertFalse(is_micro_band_mask(mask | BIT_HAS_UNKNOWN_BAND))
@@ -1424,7 +1425,7 @@ class TestBuildUnico5g(unittest.TestCase):
                 is_micro_band_mask(mask | BIT_HAS_UNRECOGNIZED_1900 | BIT_HAS_UNKNOWN_BAND)
             )
 
-        # 2) Los 18 subconjuntos no vacíos de {N78, B7, B1, B3, G9} fuera de los 13 permitidos -> False
+        # 2) Los 17 subconjuntos no vacíos de {N78, B7, B1, B3, G9} fuera de los 14 permitidos -> False
         micro_universe = (BIT_N78, BIT_B7, BIT_B1, BIT_B3, BIT_G9)
         disallowed_subsets: list[int] = []
         for bits in range(1, 1 << len(micro_universe)):
@@ -1434,7 +1435,7 @@ class TestBuildUnico5g(unittest.TestCase):
                     combo |= bit
             if combo not in MICRO_BAND_MASKS:
                 disallowed_subsets.append(combo)
-        self.assertEqual(len(disallowed_subsets), 18)
+        self.assertEqual(len(disallowed_subsets), 17)
         for disallowed in disallowed_subsets:
             self.assertFalse(is_micro_band_mask(disallowed))
             self.assertFalse(is_micro_band_mask(disallowed | BIT_HAS_UNRECOGNIZED_1900))

@@ -105,6 +105,7 @@ MICRO_BAND_MASKS: frozenset[int] = frozenset(
         BIT_N78 | BIT_B3 | BIT_G9,
         BIT_N78 | BIT_B7 | BIT_G9,
         BIT_N78 | BIT_B7 | BIT_B1 | BIT_B3 | BIT_G9,
+        BIT_B7 | BIT_G9,
     }
 )
 

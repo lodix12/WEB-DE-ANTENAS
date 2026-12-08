@@ -424,17 +424,17 @@ function registerCartel5gSprite(map: maplibregl.Map): void {
 
 const MICRO_MULTI_ICON_KEY_PREFIX = 'micro-multi:';
 const MICRO_BORDER_COLOR = '#0F172A';
-/** Radio base en píxeles CSS del relleno circular Micro cuando `icon-size` = 1 (`3.93 + 1.95 = 5.88` px = `0.4×` de `14.7` px) */
-const MICRO_FILL_BASE_CSS_RADIUS = 3.93;
+/** Radio base en píxeles CSS del relleno circular Micro cuando `icon-size` = 1 (`4.9125 + 2.4375 = 7.35` px = `0.5×` de `14.7` px) */
+const MICRO_FILL_BASE_CSS_RADIUS = 4.9125;
 /** Grosor base en píxeles CSS del borde negro oscuro Micro cuando `icon-size` = 1 (`~33%` visual proporcional a Carteles 5G) */
-const MICRO_BORDER_BASE_CSS_WIDTH = 1.95;
+const MICRO_BORDER_BASE_CSS_WIDTH = 2.4375;
 const MICRO_MULTI_SPRITE_PIXEL_RATIO = 4;
 const MICRO_MULTI_SPRITE_CANVAS_PX = 64;
 const MICRO_MULTI_SPRITE_FILL_RADIUS_PX =
   MICRO_FILL_BASE_CSS_RADIUS * MICRO_MULTI_SPRITE_PIXEL_RATIO;
 const MICRO_MULTI_SPRITE_BORDER_WIDTH_PX =
   MICRO_BORDER_BASE_CSS_WIDTH * MICRO_MULTI_SPRITE_PIXEL_RATIO;
-const MICRO_MULTI_SPRITE_SEPARATOR_WIDTH_PX = 3.2;
+const MICRO_MULTI_SPRITE_SEPARATOR_WIDTH_PX = 4;
 
 function parseMicroMultiOperatorsFromIconKey(iconKey: string): OperatorKey[] {
   if (!iconKey.startsWith(MICRO_MULTI_ICON_KEY_PREFIX)) {
@@ -453,9 +453,9 @@ function parseMicroMultiOperatorsFromIconKey(iconKey: string): OperatorKey[] {
 
 /**
  * Genera en Canvas 2D (`64×64` px, `pixelRatio: 4` -> `16×16` px CSS) un icono circular
- * multicolor para antenas Micro (`0.4×` de una antena normal, radio exterior `5.88` px CSS =
- * `3.93` px de relleno + `1.95` px de borde negro oscuro `#0F172A`), repartiendo en sectores
- * iguales los colores de las operadoras integradas con separadores radiales `#0F172A` (`0.8` px CSS).
+ * multicolor para antenas Micro (`0.5×` de una antena normal, radio exterior `7.35` px CSS =
+ * `4.9125` px de relleno + `2.4375` px de borde negro oscuro `#0F172A`), repartiendo en sectores
+ * iguales los colores de las operadoras integradas con separadores radiales `#0F172A` (`1` px CSS).
  */
 function createMicroMultiOperatorSprite(operators: OperatorKey[]): ImageData {
   const size = MICRO_MULTI_SPRITE_CANVAS_PX;
@@ -2411,8 +2411,8 @@ export function AntenasMap(props: AntenasMapProps) {
       });
     }
 
-    // Antenas "Micro" de 1 operadora: círculo 0.4× respecto a una antena normal
-    // (3.93 px relleno + 1.95 px borde negro oscuro #0F172A), dibujado sobre macros y Carteles 5G
+    // Antenas "Micro" de 1 operadora: círculo 0.5× respecto a una antena normal
+    // (4.9125 px relleno + 2.4375 px borde negro oscuro #0F172A), dibujado sobre macros y Carteles 5G
     // para mantenerse visible y clicable incluso si co-localiza.
     if (!map.getLayer(LAYER_UNCLUSTERED_MICRO)) {
       map.addLayer({
@@ -2724,11 +2724,11 @@ export function AntenasMap(props: AntenasMapProps) {
             ['linear'],
             ['zoom'],
             6,
-            0.39,
+            0.468,
             12,
-            0.45,
+            0.54,
             15,
-            0.5,
+            0.6,
           ],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,

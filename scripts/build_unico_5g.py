@@ -85,6 +85,7 @@ MICRO_BAND_MASKS: frozenset[int] = frozenset(
         BIT_N78 | BIT_B3 | BIT_G9,
         BIT_N78 | BIT_B7 | BIT_G9,
         BIT_N78 | BIT_B7 | BIT_B1 | BIT_B3 | BIT_G9,
+        BIT_B7 | BIT_G9,
     }
 )
 
@@ -800,7 +801,7 @@ def is_micro_band_mask(raw_mask: int) -> bool:
     exclusivamente a una antena "Micro":
     - Sin bandas desconocidas fuera de 1900–1920 MHz (`BIT_HAS_UNKNOWN_BAND`).
     - O bien solo frecuencia sin reconocer de 1900–1920 MHz (`BIT_HAS_UNRECOGNIZED_1900`),
-      o bien uno de los 13 conjuntos de `MICRO_BAND_MASKS` (solo o combinado únicamente
+      o bien uno de los 14 conjuntos de `MICRO_BAND_MASKS` (solo o combinado únicamente
       con 1900–1920 MHz).
     """
     normalized = raw_mask & RF_BAND_RAW_BITS_MASK

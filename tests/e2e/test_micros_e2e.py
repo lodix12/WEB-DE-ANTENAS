@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from typing import Any, Callable
 
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, TimeoutError as PlaywrightTimeoutError, expect
 
 from tests.e2e.fixtures import FixtureCatalog, deep_link_hash
 from tests.e2e.helpers import (
@@ -390,7 +390,7 @@ def test_micros_t1_maplibre_micro_layers_geometry_z_order_and_sprites(
     desktop_page: Page,
     fixture_catalog: FixtureCatalog,
 ) -> None:
-    """MapLibre mounts dedicated 0.4x black-bordered Micro layers & 0.5x Micro band-card layer strictly above Macros & Carteles 5G."""
+    """MapLibre mounts dedicated 0.5x black-bordered Micro layers & 0.6x Micro band-card layer strictly above Macros & Carteles 5G."""
     snapshot = wait_for_maplibre_layers_ready(desktop_page)
     assert snapshot["found"] is True
     layer_ids: list[str] = snapshot["layerIds"]
@@ -440,7 +440,7 @@ def test_micros_t1_maplibre_micro_layers_geometry_z_order_and_sprites(
             f"{micro_key} filter must explicitly require isMicro == true: {micro_lyr.get('filter')}"
         )
 
-    # 2. Micro single circle geometry: 0.4x outer radius of Macro, ~33% thick dark-black border (#0F172A)
+    # 2. Micro single circle geometry: 0.5x outer radius of Macro, ~33% thick dark-black border (#0F172A)
     stroke_color = micro_single.get("paint", {}).get("circle-stroke-color")
     sr, sg, sb = _parse_style_color_rgb(stroke_color)
     assert sr < 35 and sg < 40 and sb < 60, f"Expected dark near-black Micro border (#0F172A), got {stroke_color!r}"
@@ -461,14 +461,14 @@ def test_micros_t1_maplibre_micro_layers_geometry_z_order_and_sprites(
         micro_outer = mr + mw
         scale_ratio = micro_outer / macro_outer
         border_ratio = mw / micro_outer
-        assert abs(scale_ratio - 0.4) < 0.03, (
-            f"Zoom {z}: expected Micro outer radius ~0.4x Macro, got {scale_ratio:.4f} (micro={micro_outer}, macro={macro_outer})"
+        assert abs(scale_ratio - 0.5) < 0.03, (
+            f"Zoom {z}: expected Micro outer radius ~0.5x Macro, got {scale_ratio:.4f} (micro={micro_outer}, macro={macro_outer})"
         )
-        assert abs(border_ratio - (1.95 / 5.88)) < 0.03, (
-            f"Zoom {z}: expected Micro border ~33.2% (1.95/5.88), got {border_ratio:.4f} (r={mr}, w={mw})"
+        assert abs(border_ratio - (2.4375 / 7.35)) < 0.03, (
+            f"Zoom {z}: expected Micro border ~33.2% (2.4375/7.35), got {border_ratio:.4f} (r={mr}, w={mw})"
         )
 
-    # 3. Micro band-card layer icon-size is 0.5x Macro band-card layer icon-size
+    # 3. Micro band-card layer icon-size is 0.6x Macro band-card layer icon-size
     micro_band_stops = extract_zoom_interpolate_stops(micro_bands.get("layout", {}).get("icon-size"))
     macro_band_stops = extract_zoom_interpolate_stops(macro_bands.get("layout", {}).get("icon-size"))
     shared_band_zooms = sorted(set(micro_band_stops) & set(macro_band_stops))
@@ -478,8 +478,8 @@ def test_micros_t1_maplibre_micro_layers_geometry_z_order_and_sprites(
     )
     for z in shared_band_zooms:
         ratio = float(micro_band_stops[z]) / float(macro_band_stops[z])
-        assert abs(ratio - 0.5) < 0.03, (
-            f"Zoom {z}: expected Micro band card icon-size 0.5x Macro, got {ratio:.4f} "
+        assert abs(ratio - 0.6) < 0.03, (
+            f"Zoom {z}: expected Micro band card icon-size 0.6x Macro, got {ratio:.4f} "
             f"(micro={micro_band_stops[z]}, macro={macro_band_stops[z]})"
         )
 
@@ -843,7 +843,7 @@ def test_micros_t2_post_same_operator_fusion_prevents_false_micros(
             lon=-3.7000,
             concesiones=[{"ref": "OR-2400102", "freq": "832.00 - 842.00"}],
         ),
-        # Pair B (Vodafone, ~4.5 m): B3 + B7 -> each alone is Micro, fused B3+B7 is NOT in 13 Micro sets!
+        # Pair B (Vodafone, ~4.5 m): B3 + B7 -> each alone is Micro, fused B3+B7 is NOT in 14 Micro sets!
         _make_synthetic_station(
             gid="FUSEB1",
             op="vodafone",
@@ -1035,7 +1035,10 @@ def test_micros_t3_auto_relaxation_across_deeplink_and_code_search(
     def _dismiss_highlight_if_present() -> None:
         dismiss = desktop_page.locator("#map-code-highlight-dismiss-btn")
         if dismiss.count() > 0 and dismiss.first.is_visible():
-            dismiss.first.click()
+            try:
+                dismiss.first.click(timeout=2000)
+            except PlaywrightTimeoutError:
+                pass
             expect(desktop_page.locator("#map-code-highlight-banner")).to_have_count(0, timeout=4000)
 
     # Case A: Micro under (carteles=exclusive, micros=show) via deep-link -> relaxes carteles to 'show'

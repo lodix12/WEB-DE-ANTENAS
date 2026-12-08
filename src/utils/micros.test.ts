@@ -415,10 +415,10 @@ describe('Micros — F4 estrechamiento de B1 (1920–2170 MHz) y BIT_HAS_UNRECOG
   });
 });
 
-describe('Micros — F5 clasificación dinámica post-fusión, 13 máscaras, operadoras y live delta', () => {
-  it('verifica literalmente las 13 máscaras permitidas, los 18 subconjuntos prohibidos, bandas externas y combinaciones con 1900–1920 MHz', () => {
-    // 1. Verificación literal independiente de los 13 conjuntos exactos
-    const expectedLiteral13 = new Set<number>([
+describe('Micros — F5 clasificación dinámica post-fusión, 14 máscaras, operadoras y live delta', () => {
+  it('verifica literalmente las 14 máscaras permitidas (incluyendo B7+G9), los 17 subconjuntos prohibidos, bandas externas y combinaciones con 1900–1920 MHz', () => {
+    // 1. Verificación literal independiente de los 14 conjuntos exactos
+    const expectedLiteral14 = new Set<number>([
       1 << 7, // B7
       1 << 4, // B3
       1 << 9, // N78
@@ -432,11 +432,12 @@ describe('Micros — F5 clasificación dinámica post-fusión, 13 máscaras, ope
       (1 << 9) | (1 << 4) | (1 << 3), // N78+B3+G9
       (1 << 9) | (1 << 7) | (1 << 3), // N78+B7+G9
       (1 << 9) | (1 << 7) | (1 << 5) | (1 << 4) | (1 << 3), // N78+B7+B1+B3+G9
+      (1 << 7) | (1 << 3), // B7+G9
     ]);
-    expect(MICRO_ALLOWED_BAND_MASKS.size).toBe(13);
-    expect(new Set(MICRO_ALLOWED_BAND_MASKS)).toEqual(expectedLiteral13);
+    expect(MICRO_ALLOWED_BAND_MASKS.size).toBe(14);
+    expect(new Set(MICRO_ALLOWED_BAND_MASKS)).toEqual(expectedLiteral14);
 
-    // 2. Los 31 subconjuntos no vacíos de {N78, B7, B1, B3, G9}: exactos 13 true y 18 false
+    // 2. Los 31 subconjuntos no vacíos de {N78, B7, B1, B3, G9}: exactos 14 true y 17 false
     const microUniverseBits = [BIT_N78, BIT_B7, BIT_B1, BIT_B3, BIT_G9];
     let allowedCount = 0;
     let disallowedCount = 0;
@@ -447,7 +448,7 @@ describe('Micros — F5 clasificación dinámica post-fusión, 13 máscaras, ope
           mask |= microUniverseBits[b];
         }
       }
-      const expected = expectedLiteral13.has(mask);
+      const expected = expectedLiteral14.has(mask);
       expect(isMicroBandMask(mask)).toBe(expected);
       // Combinar con 1900–1920 MHz mantiene exactamente la misma decisión
       expect(isMicroBandMask(mask | BIT_HAS_UNRECOGNIZED_1900)).toBe(expected);
@@ -459,8 +460,8 @@ describe('Micros — F5 clasificación dinámica post-fusión, 13 máscaras, ope
       if (expected) allowedCount++;
       else disallowedCount++;
     }
-    expect(allowedCount).toBe(13);
-    expect(disallowedCount).toBe(18);
+    expect(allowedCount).toBe(14);
+    expect(disallowedCount).toBe(17);
 
     // 3. Máscara 0 vs 1900 solo vs desconocido solo
     expect(isMicroBandMask(0)).toBe(false);
@@ -482,7 +483,7 @@ describe('Micros — F5 clasificación dinámica post-fusión, 13 máscaras, ope
     for (const extBit of externalBits) {
       expect(isMicroBandMask(extBit)).toBe(false);
       expect(isMicroBandMask(extBit | BIT_HAS_UNRECOGNIZED_1900)).toBe(false);
-      for (const allowedMask of expectedLiteral13) {
+      for (const allowedMask of expectedLiteral14) {
         expect(isMicroBandMask(allowedMask | extBit)).toBe(false);
         expect(
           isMicroBandMask(allowedMask | extBit | BIT_HAS_UNRECOGNIZED_1900),
@@ -1772,7 +1773,7 @@ describe('Micros — F9 carteles de bandas (bandcard-micro:, 1900, vacío, borde
 });
 
 describe('Micros — Paridad censal real (public/data/antenas.json, unico-5g.json, redes-muy-rurales-5g.json)', () => {
-  it('coincide exactamente bit a bit con el censo M1 Python (3.162 Micros, 608 Carteles 5G, 7.164 UNICO, 4 RMR e invariantes de colocalización)', async () => {
+  it('coincide exactamente bit a bit con el censo M1 Python (3.512 Micros, 608 Carteles 5G, 7.164 UNICO, 4 RMR e invariantes de colocalización)', async () => {
     const [antenasRaw, unicoRaw, rmrRaw] = await Promise.all([
       readPublicJson('antenas.json'),
       readPublicJson('unico-5g.json'),
@@ -1824,11 +1825,11 @@ describe('Micros — Paridad censal real (public/data/antenas.json, unico-5g.jso
       }
     }
 
-    expect(totalMicros).toBe(3_162);
+    expect(totalMicros).toBe(3_512);
     expect(microByOp).toEqual({
-      movistar: 1_426,
-      vodafone: 961,
-      orange: 770,
+      movistar: 1_755,
+      vodafone: 968,
+      orange: 784,
       otros: 5,
       digi: 0,
     });
@@ -1927,7 +1928,7 @@ describe('Micros — Paridad censal real (public/data/antenas.json, unico-5g.jso
 });
 
 describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icono MicroCellIcon, MapOverlays, CSS y cableado MapaView/FilterPanel (F13-F15)', () => {
-  it('F11: verifica constantes Decision 7 (0.4×, 3.93 + 1.95 = 5.88 px CSS, #0F172A), expresiones de zoom, parseMicroMultiOperatorsFromIconKey y geometría Canvas 2D 64×64 @ 4× del sprite multioperador Micro', async () => {
+  it('F11: verifica constantes Decision 7 (0.5×, 4.9125 + 2.4375 = 7.35 px CSS, #0F172A), expresiones de zoom, parseMicroMultiOperatorsFromIconKey y geometría Canvas 2D 64×64 @ 4× del sprite multioperador Micro', async () => {
     const fsSpecifier = 'node:fs';
     const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
       readFileSync: (path: URL, encoding: string) => string;
@@ -1986,14 +1987,14 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
     const microSeparatorPx = readNumericConst(
       'MICRO_MULTI_SPRITE_SEPARATOR_WIDTH_PX',
     );
-    expect(microFillCssRadius).toBeCloseTo(3.93, 6);
-    expect(microBorderCssWidth).toBeCloseTo(1.95, 6);
+    expect(microFillCssRadius).toBeCloseTo(4.9125, 6);
+    expect(microBorderCssWidth).toBeCloseTo(2.4375, 6);
     const microOuterCssRadius = microFillCssRadius + microBorderCssWidth;
-    expect(microOuterCssRadius).toBeCloseTo(5.88, 6);
-    expect(microOuterCssRadius).toBeCloseTo(14.7 * 0.4, 6);
+    expect(microOuterCssRadius).toBeCloseTo(7.35, 6);
+    expect(microOuterCssRadius).toBeCloseTo(14.7 * 0.5, 6);
     expect(microPixelRatio).toBe(4);
     expect(microCanvasPx).toBe(64);
-    expect(microSeparatorPx).toBeCloseTo(3.2, 6);
+    expect(microSeparatorPx).toBeCloseTo(4, 6);
 
     const clusteredStops: readonly [number, number][] = [
       [5, 0.408],
@@ -2083,7 +2084,7 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
       helpers.parseMicroMultiOperatorsFromIconKey('micro:movistar'),
     ).toEqual([]);
 
-    // 3. Expresiones de zoom (clustered y unclustered): radio + borde = exacto 0.4× en todos los stops
+    // 3. Expresiones de zoom (clustered y unclustered): radio + borde = exacto 0.5× en todos los stops
     for (const [disableClustering, expectedStops] of [
       [false, clusteredStops],
       [true, unclusteredStops],
@@ -2103,9 +2104,9 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
         const s = Number(strokeExpr[3 + i * 2 + 1]);
         expect(radiusExpr[3 + i * 2]).toBe(zoom);
         expect(strokeExpr[3 + i * 2]).toBe(zoom);
-        expect(r).toBeCloseTo(3.93 * scale, 4);
-        expect(s).toBeCloseTo(1.95 * scale, 4);
-        expect(r + s).toBeCloseTo(14.7 * 0.4 * scale, 3);
+        expect(r).toBeCloseTo(4.9125 * scale, 4);
+        expect(s).toBeCloseTo(2.4375 * scale, 4);
+        expect(r + s).toBeCloseTo(14.7 * 0.5 * scale, 3);
       }
     }
 
@@ -2215,7 +2216,7 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
     expect(tri.fillEvents).toHaveLength(4);
     expect(tri.fillEvents[0].arc.cx).toBe(32);
     expect(tri.fillEvents[0].arc.cy).toBe(32);
-    expect(tri.fillEvents[0].arc.r).toBeCloseTo(15.72, 6);
+    expect(tri.fillEvents[0].arc.r).toBeCloseTo(19.65, 6);
     expect(tri.fillEvents[0].fillStyle).toBe(OPERATOR_META.movistar.color);
 
     const expectedOps: OperatorKey[] = ['movistar', 'orange', 'vodafone'];
@@ -2223,38 +2224,38 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
     for (let i = 0; i < 3; i++) {
       const ev = tri.fillEvents[i + 1];
       expect(ev.fillStyle).toBe(OPERATOR_META[expectedOps[i]].color);
-      expect(ev.arc.r).toBeCloseTo(15.72, 6);
+      expect(ev.arc.r).toBeCloseTo(19.65, 6);
       const start = -Math.PI / 2 + i * sliceAngle;
       const end = start + sliceAngle + (i < 2 ? 0.014 : 0);
       expect(ev.arc.start).toBeCloseTo(start, 6);
       expect(ev.arc.end).toBeCloseTo(end, 6);
     }
 
-    // 3 separadores radiales #0F172A de 3.2 px (0.8 CSS px) + 1 anillo exterior #0F172A de 7.8 px (1.95 CSS px)
+    // 3 separadores radiales #0F172A de 4 px (1 CSS px) + 1 anillo exterior #0F172A de 9.75 px (2.4375 CSS px)
     expect(tri.strokeEvents).toHaveLength(4);
     for (let i = 0; i < 3; i++) {
       const sep = tri.strokeEvents[i];
       expect(sep.strokeStyle).toBe('#0F172A');
-      expect(sep.lineWidth).toBeCloseTo(3.2, 6);
+      expect(sep.lineWidth).toBeCloseTo(4, 6);
       expect(sep.lineCap).toBe('round');
       expect(sep.line).toBeDefined();
       expect(sep.line!.x0).toBe(32);
       expect(sep.line!.y0).toBe(32);
       const dist = Math.hypot(sep.line!.x1 - 32, sep.line!.y1 - 32);
-      expect(dist).toBeCloseTo(15.72, 6);
+      expect(dist).toBeCloseTo(19.65, 6);
     }
     const rim = tri.strokeEvents[3];
     expect(rim.strokeStyle).toBe('#0F172A');
-    expect(rim.lineWidth).toBeCloseTo(7.8, 6);
+    expect(rim.lineWidth).toBeCloseTo(9.75, 6);
     expect(rim.arc).toBeDefined();
     expect(rim.arc!.cx).toBe(32);
     expect(rim.arc!.cy).toBe(32);
-    expect(rim.arc!.r).toBeCloseTo(19.62, 6);
-    // Borde exterior total = 19.62 + 7.8 / 2 = 23.52 px @ 4x = 5.88 CSS px; margen transparente 8.48 px en cada lado
+    expect(rim.arc!.r).toBeCloseTo(24.525, 6);
+    // Borde exterior total = 24.525 + 9.75 / 2 = 29.4 px @ 4x = 7.35 CSS px; margen transparente 2.6 px en cada lado
     const outerEdgePx = rim.arc!.r + rim.lineWidth / 2;
-    expect(outerEdgePx).toBeCloseTo(23.52, 6);
-    expect(outerEdgePx / 4).toBeCloseTo(5.88, 6);
-    expect(32 - outerEdgePx).toBeGreaterThan(8);
+    expect(outerEdgePx).toBeCloseTo(29.4, 6);
+    expect(outerEdgePx / 4).toBeCloseTo(7.35, 6);
+    expect(32 - outerEdgePx).toBeGreaterThan(2);
 
     // 2-op Micro: orange + vodafone
     const bi = runWithMockCanvas(['orange', 'vodafone']);
@@ -2324,8 +2325,8 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
     expect(microBandsBlock).toContain("'icon-ignore-placement': true");
     expect(microBandsBlock).not.toMatch(/\bminzoom\s*:/);
     expect(microBandsBlock).not.toMatch(/\bmaxzoom\s*:/);
-    // Exacto 50% de icon-size (0.39, 0.45, 0.5) e icon-offset calibrado
-    expect(microBandsBlock).toMatch(/6,\s*0\.39,\s*12,\s*0\.45,\s*15,\s*0\.5/);
+    // Exacto 60% de icon-size (0.468, 0.54, 0.6) e icon-offset calibrado
+    expect(microBandsBlock).toMatch(/6,\s*0\.468,\s*12,\s*0\.54,\s*15,\s*0\.6/);
     expect(microBandsBlock).toMatch(
       /5,\s*\['literal',\s*\[0,\s*5\.5\]\],\s*11,\s*\['literal',\s*\[0,\s*8\.5\]\],\s*14,\s*\['literal',\s*\[0,\s*11\]\],\s*17,\s*\['literal',\s*\[0,\s*14\]\]/,
     );
