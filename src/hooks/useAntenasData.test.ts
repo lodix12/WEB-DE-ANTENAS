@@ -12557,14 +12557,19 @@ describe('Paquetes C y D — Máscaras RF (788.5 MHz + bandCodeMasksById), coloc
     );
   });
 
-  it('mantiene las garantías estáticas de Paquete D en AntenasMap.tsx (sin getStyle/isStyleLoaded/styleimagemissing/load duplicado, minzoom 8 en bandas, sin clustering en UNICO y selección con memberIdsPipe)', () => {
+  it('mantiene las garantías estáticas de Paquete D en AntenasMap.tsx (sin getStyle/isStyleLoaded/styleimagemissing/load duplicado, bandas visibles a cualquier zoom, sin clustering en UNICO y selección con memberIdsPipe)', () => {
     expect(antenasMapRawSource).not.toMatch(/\bgetStyle\(/);
     expect(antenasMapRawSource).not.toMatch(/\bisStyleLoaded\(/);
     expect(antenasMapRawSource).not.toContain('styleimagemissing');
     expect(antenasMapRawSource).not.toMatch(/map\.on\(\s*['"]load['"]/);
-    expect(antenasMapRawSource).toMatch(
-      /id:\s*LAYER_UNCLUSTERED_BANDS,[\s\S]*?minzoom:\s*8,/,
+    const bandLayerMatch = antenasMapRawSource.match(
+      /map\.addLayer\(\{\s*id:\s*LAYER_UNCLUSTERED_BANDS,[\s\S]*?\}\);/,
     );
+    expect(bandLayerMatch).not.toBeNull();
+    expect(bandLayerMatch?.[0]).not.toMatch(/\bminzoom\s*:/);
+    expect(bandLayerMatch?.[0]).not.toMatch(/\bmaxzoom\s*:/);
+    expect(bandLayerMatch?.[0]).toMatch(/'icon-allow-overlap':\s*true/);
+    expect(bandLayerMatch?.[0]).toMatch(/'icon-ignore-placement':\s*true/);
     expect(antenasMapRawSource).toMatch(
       /map\.addSource\(UNICO_PROJECTS_SOURCE_ID,\s*\{[\s\S]*?cluster:\s*false,/,
     );
