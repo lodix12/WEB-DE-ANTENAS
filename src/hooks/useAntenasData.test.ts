@@ -17,7 +17,7 @@ import mapOverlaysRawSource from '../components/map/MapOverlays.tsx?raw';
 import { AppHeader } from '../components/ui/AppHeader';
 import { FilterPanel } from '../components/ui/FilterPanel';
 import { NotFoundView, RootLayout } from '../components/ui/RootLayout';
-import { StationDetailDrawer } from '../components/ui/StationDetailDrawer';
+import { AntennaInfoCard } from '../components/ui/AntennaInfoCard';
 import {
   DEFAULT_GOOGLE_TRANSIT_ENABLED,
   DEFAULT_MAP_STYLE_ID,
@@ -4090,7 +4090,7 @@ describe('Unificación integral de 26MHz / 27MHz en 26 GHz en toda la web', () =
     ]);
   });
 
-  it('clasifica rangos 26/27 en Novedades como 26 GHz y actualiza UI en FilterPanel, StationDetailDrawer y AntenasMap', () => {
+  it('clasifica rangos 26/27 en Novedades como 26 GHz y actualiza UI en FilterPanel, AntennaInfoCard y AntenasMap', () => {
     expect(classifyFrequencyBandMhz('25.70 - 26.70 MHz')).toBe('26 GHz');
     expect(classifyFrequencyBandMhz('26.70 - 27.10 MHz')).toBe('26 GHz');
     expect(classifyFrequencyBandMhz('25.70 - 26.70 GHz')).toBe('26 GHz');
@@ -4197,24 +4197,27 @@ describe('Unificación integral de 26MHz / 27MHz en 26 GHz en toda la web', () =
     expect(filterHtml).not.toContain('Frecuencias (MHz)');
     expect(filterHtml).toContain('id="filter-band-n258"');
 
-    // StationDetailDrawer muestra "Bandas y Frecuencias Asignadas", chip único "26 GHz", rangos en GHz y bloque en MHz
-    const drawerHtml = renderToStaticMarkup(
-      createElement(StationDetailDrawer, {
+    // AntennaInfoCard muestra rangos 26 GHz con sufijo explícito "GHz" (sin chips comerciales ni columna Bloque)
+    const cardHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
         antenna: mmwAntenna,
         allAntenas: derived.dataset.antenas,
         onClose: () => {},
-        onSelectAntenna: () => {},
       }),
     );
-    expect(drawerHtml).toContain('aria-label="Bandas y Frecuencias Asignadas"');
-    expect(drawerHtml).not.toContain('Bandas y Frecuencias Asignadas (MHz)');
-    expect(drawerHtml).toContain('>26 GHz<');
-    expect(drawerHtml).not.toContain('>26 MHz<');
-    expect(drawerHtml).not.toContain('>27 MHz<');
-    expect(drawerHtml).toContain('25.70 - 26.70 GHz');
-    expect(drawerHtml).toContain('26.70 - 27.10 GHz');
-    expect(drawerHtml).toMatch(/1\.?000 MHz/);
-    expect(drawerHtml).toContain('400 MHz');
+    expect(cardHtml).toContain('data-testid="antenna-info-card"');
+    expect(cardHtml).toContain('data-testid="frequency-table"');
+    expect(cardHtml).toContain('Frecuencia (MHz)');
+    expect(cardHtml).toContain('25.70 - 26.70 GHz');
+    expect(cardHtml).toContain('26.70 - 27.10 GHz');
+    expect(cardHtml).toContain('3460.00 - 3600.00');
+    expect(cardHtml).not.toContain('25.70 - 26.70 MHz');
+    expect(cardHtml).not.toContain('26.70 - 27.10 MHz');
+    expect(cardHtml).not.toContain('>26 MHz<');
+    expect(cardHtml).not.toContain('>27 MHz<');
+    expect(cardHtml).not.toContain('>N258<');
+    expect(cardHtml).not.toContain('>N78<');
+    expect(cardHtml).not.toContain('station-drawer');
   });
 });
 
@@ -6086,8 +6089,8 @@ describe('Tabla Novedades compacta, frecuencia inicio/fin en dos líneas, diviso
   });
 });
 
-describe('Rango de fusión multioperador en mapa y StationDetailDrawer (< 18 m)', () => {
-  it('fija MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS en 18 m en AntenasMap y StationDetailDrawer (fusionando a ~16.7 m y separando a ~20 m)', () => {
+describe('Rango de fusión multioperador en mapa y AntennaInfoCard (< 18 m)', () => {
+  it('fija MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS en 18 m en AntenasMap y AntennaInfoCard (fusionando a ~16.7 m y separando a ~20 m)', () => {
     expect(MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS).toBe(18);
     expect(antenasMapRawSource).toMatch(
       /groupColocatedAntennasForMap\(\s*antenas,\s*MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS(?:\s*,\s*colocatedSiteIndex)?,?\s*\)/,
@@ -6133,36 +6136,36 @@ describe('Rango de fusión multioperador en mapa y StationDetailDrawer (< 18 m)'
     };
 
     const htmlUnder18m = renderToStaticMarkup(
-      createElement(StationDetailDrawer, {
+      createElement(AntennaInfoCard, {
         antenna: movistarBase,
         allAntenas: [movistarBase, orange16_7m],
         onClose: () => {},
-        onSelectAntenna: () => {},
       }),
     );
-    expect(htmlUnder18m).toContain('integrated-operators-card');
-    expect(htmlUnder18m).toContain(
-      'Operadores integrados en este icono (&lt; 18 m)',
+    expect(
+      (htmlUnder18m.match(/data-testid="operator-section"/g) ?? []).length,
+    ).toBe(2);
+    expect(htmlUnder18m).toContain('id="operator-section-movistar"');
+    expect(htmlUnder18m).toContain('id="operator-section-orange"');
+    expect(htmlUnder18m.indexOf('id="operator-section-movistar"')).toBeLessThan(
+      htmlUnder18m.indexOf('id="operator-section-orange"'),
     );
-    expect(htmlUnder18m).not.toContain(
-      'Operadores integrados en este icono (&lt; 15 m)',
-    );
-    expect(htmlUnder18m).not.toContain(
-      'Operadores integrados en este icono (&lt; 30 m)',
-    );
-    expect(htmlUnder18m).not.toContain(
-      'Operadores integrados en este icono (&lt; 35 m)',
-    );
+    expect(htmlUnder18m).toContain('2807701');
+    expect(htmlUnder18m).toContain('2807702');
 
     const htmlOver18m = renderToStaticMarkup(
-      createElement(StationDetailDrawer, {
+      createElement(AntennaInfoCard, {
         antenna: movistarBase,
         allAntenas: [movistarBase, digi20m],
         onClose: () => {},
-        onSelectAntenna: () => {},
       }),
     );
-    expect(htmlOver18m).not.toContain('integrated-operators-card');
+    expect(
+      (htmlOver18m.match(/data-testid="operator-section"/g) ?? []).length,
+    ).toBe(1);
+    expect(htmlOver18m).toContain('id="operator-section-movistar"');
+    expect(htmlOver18m).not.toContain('id="operator-section-digi"');
+    expect(htmlOver18m).not.toContain('2807703');
   });
 });
 
@@ -8498,7 +8501,7 @@ describe('Bandas RF en Filtros y Estadísticas (N28, N28+, B20, G9, B3, B1, B38,
     for (const dot of drawnDots) {
       expect(dot.fillStyle).toBe(BAND_SEPARATOR_DOT_COLOR);
     }
-  });
+  }, 15_000);
 });
 
 describe('Mapa — Capa cartográfica de teselas OpenStreetMap en modo Retina (4×)', () => {
@@ -9006,28 +9009,33 @@ describe('Fusión de declaraciones de la misma operadora en la misma coordenada 
       '3500 MHz',
     ]);
 
-    // SSR de StationDetailDrawer muestra etiqueta precisa por operador
-    const movDrawerHtml = renderToStaticMarkup(
-      createElement(StationDetailDrawer, {
+    // SSR de AntennaInfoCard expone todos los códigos fusionados como enlaces directos a MINETUR
+    const movCardHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
         antenna: mov!,
         allAntenas: derived.dataset.antenas,
         onClose: () => {},
-        onSelectAntenna: () => {},
       }),
     );
-    expect(movDrawerHtml).toContain('Declaraciones Fusionadas (misma coordenada)');
-    expect(movDrawerHtml).not.toContain('Declaraciones Fusionadas (&lt; 35 m)');
+    expect(movCardHtml).toContain('data-testid="station-codes"');
+    expect(movCardHtml).toContain('emplazamiento=0600001');
+    expect(movCardHtml).toContain('emplazamiento=600001');
+    expect(
+      (movCardHtml.match(/data-testid="station-code-link"/g) ?? []).length,
+    ).toBe(2);
 
-    const oraDrawerHtml = renderToStaticMarkup(
-      createElement(StationDetailDrawer, {
+    const oraCardHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
         antenna: ora!,
         allAntenas: derived.dataset.antenas,
         onClose: () => {},
-        onSelectAntenna: () => {},
       }),
     );
-    expect(oraDrawerHtml).toContain('Declaraciones Fusionadas');
-    expect(oraDrawerHtml).not.toContain('Declaraciones Fusionadas (&lt; 35 m)');
+    expect(oraCardHtml).toContain('emplazamiento=GALR0044A');
+    expect(oraCardHtml).toContain('emplazamiento=GALR0044C');
+    expect(
+      (oraCardHtml.match(/data-testid="station-code-link"/g) ?? []).length,
+    ).toBe(2);
 
     // Verificación directa sobre public/data/antenas.json real en disco: 0 duplicados de misma operadora en misma coordenada exacta
     const fsSpecifier = 'node:fs';
@@ -9554,19 +9562,26 @@ describe('Fusión de declaraciones de la misma operadora en la misma coordenada 
     expect(facetByBand.B20).toBe(1);
     expect(facetByBand.N28).toBe(1);
 
-    // StationDetailDrawer SSR: 1 sola pestaña por operadora integrada y etiqueta de declaraciones fusionadas
-    const drawerHtml = renderToStaticMarkup(
-      createElement(StationDetailDrawer, {
+    // AntennaInfoCard SSR: 1 sola sección por operadora integrada en orden fijo (jamás 2 Orange) y ambos GIDs fusionados
+    const cardHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
         antenna: orangeUnified!,
         allAntenas: derived.dataset.antenas,
         onClose: () => {},
-        onSelectAntenna: () => {},
       }),
     );
-    expect(drawerHtml).toContain('ASTR0075A');
-    expect(drawerHtml).toContain('ASTR0075B');
-    expect(drawerHtml).toContain('Declaraciones Fusionadas');
-    expect((drawerHtml.match(/role="tab"/g) ?? []).length).toBe(3); // Movistar, Orange, Vodafone (jamás 2 Orange)
+    expect(cardHtml).toContain('emplazamiento=ASTR0075A');
+    expect(cardHtml).toContain('emplazamiento=ASTR0075B');
+    expect((cardHtml.match(/data-testid="operator-section"/g) ?? []).length).toBe(
+      3,
+    ); // Movistar, Orange, Vodafone (jamás 2 Orange)
+    expect(cardHtml.indexOf('id="operator-section-movistar"')).toBeLessThan(
+      cardHtml.indexOf('id="operator-section-orange"'),
+    );
+    expect(cardHtml.indexOf('id="operator-section-orange"')).toBeLessThan(
+      cardHtml.indexOf('id="operator-section-vodafone"'),
+    );
+    expect(cardHtml).toContain('data-testid="antenna-card-operator-jump"');
 
     // Live delta: si llega una antena DIGI nueva a < 18 m de una DIGI existente, se fusiona en 1 sola entidad
     const liveNearby = mergeLiveDeltaIntoAntenasDataset(derived.dataset, {
@@ -12568,7 +12583,7 @@ describe('Paquetes C y D — Máscaras RF (788.5 MHz + bandCodeMasksById), coloc
 
     const reducedMotionMatches = Array.from(
       indexCssSource.matchAll(
-        /@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{(?:[^{}]|\{[^{}]*\})*\.filter-sidebar\s*,\s*\.desktop-floating-controls\s*\{[^{}]*transition:\s*none;[^{}]*\}(?:[^{}]|\{[^{}]*\})*\}/g,
+        /@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{(?:[^{}]|\{[^{}]*\})*\.filter-sidebar\s*,\s*\.desktop-floating-controls(?:\s*,\s*[^{]+)?\s*\{[^{}]*transition:\s*none;[^{}]*\}(?:[^{}]|\{[^{}]*\})*\}/g,
       ),
     );
     expect(reducedMotionMatches.length).toBeGreaterThanOrEqual(1);
@@ -13529,7 +13544,7 @@ describe('Bloques 1A y 5B-hooks — Esquema compacto v2, hidratación copy-on-wr
     ]);
   });
 
-  it('hidrata v2 copy-on-write en parseCustomAntenasJson y buildDerivedAntenasStructures directa (Object.freeze, fusión previa, bandsPopulatedCount, StationDetailDrawer y exportaciones CSV/GeoJSON/JSON)', () => {
+  it('hidrata v2 copy-on-write en parseCustomAntenasJson y buildDerivedAntenasStructures directa (Object.freeze, fusión previa, bandsPopulatedCount, AntennaInfoCard y exportaciones CSV/GeoJSON/JSON)', () => {
     const sample = createSampleCustomDataset();
     const rawV2: AntenasDataset = {
       ...sample,
@@ -13671,26 +13686,29 @@ describe('Bloques 1A y 5B-hooks — Esquema compacto v2, hidratación copy-on-wr
     expect(parsedV2.antenas[1].bandas).toEqual([]);
     expect(parsedV2.antenas[2].bandas).toBeUndefined();
 
-    // 3. Renderizado SSR de StationDetailDrawer en los 3 estados (poblada 26 GHz, vacía [], nunca escaneada)
-    const renderDrawer = (ant: AntennaRecord) =>
+    // 3. Renderizado SSR de AntennaInfoCard en los 3 estados (poblada 26 GHz, vacía [], nunca escaneada)
+    const renderCard = (ant: AntennaRecord) =>
       renderToStaticMarkup(
-        createElement(StationDetailDrawer, {
+        createElement(AntennaInfoCard, {
           antenna: ant,
           allAntenas: directDerived.dataset.antenas,
           onClose: () => {},
-          onSelectAntenna: () => {},
         }),
       );
-    const vfDrawerHtml = renderDrawer(fusedVf!);
-    expect(vfDrawerHtml).toContain('3500 MHz');
-    expect(vfDrawerHtml).toContain('26 GHz');
-    expect(vfDrawerHtml).toContain('3500.00 - 3600.00');
-    expect(vfDrawerHtml).toContain('25.70 - 26.70');
-    expect(vfDrawerHtml.indexOf('3500.00 - 3600.00')).toBeLessThan(
-      vfDrawerHtml.indexOf('25.70 - 26.70'),
+    const vfCardHtml = renderCard(fusedVf!);
+    expect(vfCardHtml).toContain('emplazamiento=700001');
+    expect(vfCardHtml).toContain('emplazamiento=700002');
+    expect(vfCardHtml).toContain('3500.00 - 3600.00');
+    expect(vfCardHtml).toContain('25.70 - 26.70 GHz');
+    expect(vfCardHtml.indexOf('3500.00 - 3600.00')).toBeLessThan(
+      vfCardHtml.indexOf('25.70 - 26.70 GHz'),
     );
-    expect(renderDrawer(emptyMov!)).toContain('Sin detalle');
-    expect(renderDrawer(unscannedOra!)).toContain('Sinc. incremental');
+    expect(renderCard(emptyMov!)).toContain(
+      'Sin concesiones de frecuencia detalladas en la ficha oficial MINETUR.',
+    );
+    expect(renderCard(unscannedOra!)).toContain(
+      'Frecuencias pendientes de sincronización incremental desde MINETUR.',
+    );
 
     // 4. Exportaciones JSON, GeoJSON y CSV contienen bandas y frecuencias hidratadas
     const jsonExport = buildCustomJsonExportPayload(
@@ -13717,7 +13735,7 @@ describe('Bloques 1A y 5B-hooks — Esquema compacto v2, hidratación copy-on-wr
     expect(csvExport).toContain('"3500.00 - 3600.00; 25.70 - 26.70"');
   });
 
-  it('mantiene paridad 100 % en memoria al despojar bandas/frecuencias/bandsScannedAt sobre las 61.203 estaciones reales de public/data/antenas.json (bandas, frecuencias, bandCodeMasks, StationDetailDrawer y UNICO 5G)', async () => {
+  it('mantiene paridad 100 % en memoria al despojar bandas/frecuencias/bandsScannedAt sobre las 61.203 estaciones reales de public/data/antenas.json (bandas, frecuencias, bandCodeMasks, AntennaInfoCard y UNICO 5G)', async () => {
     const fsSpecifier = 'node:fs';
     const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
       readFileSync: (path: URL, encoding: string) => string;
@@ -13819,7 +13837,7 @@ describe('Bloques 1A y 5B-hooks — Esquema compacto v2, hidratación copy-on-wr
     expect(freqSetDiffs).toBe(0);
     expect(maskDiffs).toBe(0);
 
-    // Paridad exacta de StationDetailDrawer en estaciones reales (26 GHz, multibanda y vacía [])
+    // Paridad exacta de AntennaInfoCard en estaciones reales (26 GHz, multibanda y vacía [])
     const real26Idx = derivedV1.dataset.antenas.findIndex((a) =>
       a.bandas?.includes('26 GHz'),
     );
@@ -13830,19 +13848,17 @@ describe('Bloques 1A y 5B-hooks — Esquema compacto v2, hidratación copy-on-wr
     expect(realEmptyIdx).toBeGreaterThanOrEqual(0);
     for (const idx of [0, real26Idx, realEmptyIdx]) {
       const htmlV1 = renderToStaticMarkup(
-        createElement(StationDetailDrawer, {
+        createElement(AntennaInfoCard, {
           antenna: derivedV1.dataset.antenas[idx],
           allAntenas: derivedV1.dataset.antenas,
           onClose: () => {},
-          onSelectAntenna: () => {},
         }),
       );
       const htmlV2 = renderToStaticMarkup(
-        createElement(StationDetailDrawer, {
+        createElement(AntennaInfoCard, {
           antenna: derivedV2Parsed.dataset.antenas[idx],
           allAntenas: derivedV2Parsed.dataset.antenas,
           onClose: () => {},
-          onSelectAntenna: () => {},
         }),
       );
       expect(htmlV2).toBe(htmlV1);

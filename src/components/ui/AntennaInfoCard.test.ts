@@ -1,0 +1,810 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type {
+  AntennaRecord,
+  EliminacionRecord,
+  NovedadRecord,
+  OperatorKey,
+} from '../../types/antena';
+import type { HighlightedAntennaTarget } from '../../types/map';
+import type { RedesMuyRuralesDeclaredRealAntennaMatch } from '../../types/redesMuyRurales5g';
+import type { UnicoDeclaredRealAntennaMatch } from '../../types/unico5g';
+import { UNICO_BIT_N28, UNICO_BIT_N78 } from '../../hooks/useUnico5gData';
+import mapaViewRawSource from '../../views/MapaView.tsx?raw';
+import { AntennaInfoCard } from './AntennaInfoCard';
+import { OperatorLogo } from './OperatorLogo';
+
+function makeAntenna(
+  overrides: Partial<AntennaRecord> &
+    Pick<AntennaRecord, 'id' | 'gid' | 'op'>,
+): AntennaRecord {
+  const defaultOpRawByOp: Record<OperatorKey, string> = {
+    movistar: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+    digi: 'DIGI SPAIN TELECOM, S.L.U.',
+    orange: 'ORANGE ESPAGNE, S.A.U.',
+    vodafone: 'VODAFONE ESPAÑA, S.A.U.',
+    otros: 'RETEVISIÓN MOVIL, S.A.',
+  };
+  return {
+    opRaw: defaultOpRawByOp[overrides.op],
+    lat: 40.416775,
+    lon: -3.70379,
+    dir: 'CL GRAN VIA, 28',
+    mun: 'MADRID',
+    prov: 'MADRID',
+    ...overrides,
+  };
+}
+
+describe('OperatorLogo — SVG inline offline para las 5 operadoras', () => {
+  it('renderiza un SVG inline accesible con data-testid="operator-logo" y data-operator para cada operadora', () => {
+    const operators: OperatorKey[] = [
+      'movistar',
+      'digi',
+      'orange',
+      'vodafone',
+      'otros',
+    ];
+    for (const op of operators) {
+      const html = renderToStaticMarkup(
+        createElement(OperatorLogo, { operator: op, size: 22 }),
+      );
+      expect(html).toContain('<svg');
+      expect(html).toContain('data-testid="operator-logo"');
+      expect(html).toContain(`data-operator="${op}"`);
+      expect(html).toContain('aria-hidden="true"');
+      expect(html).toContain('width="22"');
+      expect(html).toContain('height="22"');
+      expect(html).not.toContain('<img');
+    }
+  });
+});
+
+describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y barra inferior', () => {
+  it('no renderiza nada cuando antenna es null', () => {
+    const html = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: null,
+        onClose: () => {},
+      }),
+    );
+    expect(html).toBe('');
+  });
+
+  it('renderiza estación individual, badge Cartel 5G exclusivo, enlaces MINETUR fusionados, dirección, coordenadas y botón copiar', () => {
+    const cartel5gAntenna = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 1500555',
+      gid: '1500555',
+      mergedGids: ['1500555', '01500555'],
+      op: 'movistar',
+      lat: 43.362344,
+      lon: -8.41154,
+      dir: 'AV LINARES RIVAS, 12',
+      mun: 'A CORUÑA',
+      prov: 'A CORUÑA',
+      concesiones: [
+        { ref: 'MM-2400111', freq: '1805.00 - 1825.00' },
+        { ref: 'MM-2500222', freq: '3460.00 - 3600.00' },
+      ],
+    });
+
+    const cartelHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: cartel5gAntenna,
+        allAntenas: [cartel5gAntenna],
+        antenasUpdatedAt: '2026-12-07T10:30:00Z',
+        isMobileView: true,
+        onClose: () => {},
+      }),
+    );
+
+    // Contenedor raíz, modo móvil fullscreen y botón cerrar
+    expect(cartelHtml).toContain('data-testid="antenna-info-card"');
+    expect(cartelHtml).toContain('role="dialog"');
+    expect(cartelHtml).toContain('aria-label="Información de la antena"');
+    expect(cartelHtml).toContain('data-mobile-fullscreen="true"');
+    expect(cartelHtml).toContain('aria-modal="true"');
+    expect(cartelHtml).toContain('id="antenna-card-close-btn"');
+    expect(cartelHtml).toContain('data-testid="antenna-card-close"');
+    expect(cartelHtml).toContain('aria-label="Cerrar ficha de antena"');
+
+    // Cabecera de operadora + logotipo SVG + badge Cartel 5G (sin opRaw redundante)
+    expect(cartelHtml).toContain('data-testid="operator-name"');
+    expect(cartelHtml).toContain('>TELEFÓNICA<');
+    expect(cartelHtml).not.toContain('TELEFONICA MOVILES ESPAÑA, S.A.U.');
+    expect(cartelHtml).toContain('data-testid="operator-logo"');
+    expect(cartelHtml).toContain('data-testid="cartel-5g-badge"');
+    expect(cartelHtml).toContain('>Cartel 5G<');
+
+    // Dirección, coordenadas a 6 decimales + botón copiar
+    expect(cartelHtml).toContain('data-testid="station-address"');
+    expect(cartelHtml).toContain('AV LINARES RIVAS, 12 · A CORUÑA (A CORUÑA)');
+    expect(cartelHtml).toContain('data-testid="station-coords"');
+    expect(cartelHtml).toContain('43.362344, -8.411540');
+    expect(cartelHtml).toContain('data-testid="copy-coords-btn"');
+    expect(cartelHtml).toContain('aria-label="Copiar coordenadas"');
+
+    // Todos los códigos fusionados enlazados directamente a MINETUR
+    expect(cartelHtml).toContain('data-testid="station-codes"');
+    expect(
+      (cartelHtml.match(/data-testid="station-code-link"/g) ?? []).length,
+    ).toBe(2);
+    expect(cartelHtml).toContain(
+      'href="https://geoportal.minetur.gob.es/VCTEL/detalleEstacion.do?emplazamiento=1500555"',
+    );
+    expect(cartelHtml).toContain(
+      'href="https://geoportal.minetur.gob.es/VCTEL/detalleEstacion.do?emplazamiento=01500555"',
+    );
+    expect(cartelHtml).toContain('target="_blank"');
+    expect(cartelHtml).toContain('rel="noopener noreferrer"');
+
+    // Sin navegación quick-jump para 1 sola operadora
+    expect(cartelHtml).not.toContain('data-testid="antenna-card-operator-jump"');
+
+    // Una macro estándar de Telefónica (con 800 MHz además de 1800+3500) NO muestra badge Cartel 5G
+    const macroMovistar = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2800999',
+      gid: '2800999',
+      op: 'movistar',
+      concesiones: [
+        { ref: 'MM-1500001', freq: '791.00 - 801.00' },
+        { ref: 'MM-2400111', freq: '1805.00 - 1825.00' },
+        { ref: 'MM-2500222', freq: '3460.00 - 3600.00' },
+      ],
+    });
+    const macroHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: macroMovistar,
+        isMobileView: false,
+        onClose: () => {},
+      }),
+    );
+    expect(macroHtml).toContain('data-mobile-fullscreen="false"');
+    expect(macroHtml).not.toContain('aria-modal="true"');
+    expect(macroHtml).not.toContain('data-testid="cartel-5g-badge"');
+    expect(macroHtml).not.toContain('Cartel 5G');
+
+    // Otra operadora (Orange) con solo 1800+3500 tampoco muestra Cartel 5G
+    const orangeTwoBands = makeAntenna({
+      id: 'ORANGE ESPAGNE, S.A.U. - 2800998',
+      gid: '2800998',
+      op: 'orange',
+      concesiones: [
+        { ref: 'OR-2400111', freq: '1805.00 - 1825.00' },
+        { ref: 'OR-2500222', freq: '3460.00 - 3600.00' },
+      ],
+    });
+    const orangeHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: orangeTwoBands,
+        onClose: () => {},
+      }),
+    );
+    expect(orangeHtml).not.toContain('data-testid="cartel-5g-badge"');
+  });
+
+  it('renderiza tabla de frecuencias: colores por operadora, píldora negra eliminada, +N, orden por año/MHz, 26 GHz, sin etiquetas N78/B3 y panel expandido con 5 etiquetas', () => {
+    const station = makeAntenna({
+      id: 'VODAFONE ESPAÑA, S.A.U. - 214722',
+      gid: '214722',
+      mergedGids: ['214722', '0214722'],
+      op: 'vodafone',
+      concesiones: [
+        // 26 GHz (año 2024)
+        { ref: 'VF-2409999', freq: '25.70 - 26.70' },
+        // 3500 MHz (año 2024 -> debe ordenar antes que 26 GHz en empate de año)
+        { ref: 'VF-2400100', freq: '3400.00 - 3490.00' },
+        // 1800 MHz con 2 activas + 1 eliminada (espacios internos que deben normalizarse)
+        { ref: 'V F -2500568', freq: '1855.00 - 1875.00' },
+        { ref: 'VF-2200001', freq: '1855.00 - 1875.00' },
+      ],
+    });
+
+    const novedades: NovedadRecord[] = [
+      {
+        id: 'nov-1',
+        tipo: 'frecuencia',
+        op: 'vodafone',
+        opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+        codigo: '214722',
+        antennaId: station.id,
+        codigoBanda: 'VF-2500568',
+        frecuencia: '1855.00 - 1875.00 MHz',
+        ubicacion: 'MADRID',
+        prov: 'MADRID',
+        scannedAt: '2026-11-20T09:15:00Z',
+        fecha: '20/11/2026 10:15:00',
+      },
+      {
+        id: 'nov-2',
+        tipo: 'frecuencia',
+        op: 'vodafone',
+        opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+        codigo: '214722',
+        antennaId: station.id,
+        codigoBanda: 'VF-1800055',
+        frecuencia: '925.10 - 934.90 MHz',
+        ubicacion: 'MADRID',
+        prov: 'MADRID',
+        scannedAt: '2026-10-01T08:00:00Z',
+        fecha: '01/10/2026 10:00:00',
+      },
+    ];
+
+    const eliminaciones: EliminacionRecord[] = [
+      // Frecuencia 100 % eliminada (año 2018 -> primera fila, píldora negra)
+      {
+        id: 'elim-only-deleted',
+        tipo: 'frecuencia',
+        op: 'vodafone',
+        opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+        codigo: '214722',
+        antennaId: station.id,
+        codigoBanda: 'VF-1800055',
+        frecuencia: '925.10 - 934.90 MHz',
+        ubicacion: 'MADRID',
+        prov: 'MADRID',
+        scannedAt: '2026-12-03T12:00:00Z',
+        fecha: '03/12/2026 13:00:00',
+      },
+      // Declaración eliminada en una frecuencia que SIGUE activa (1855-1875):
+      // su año 2019 debe pasar a ser el oldestYear, +N debe contar las 3 declaraciones (+2),
+      // pero la fila sigue activa (color de Vodafone, NO negra)
+      {
+        id: 'elim-overlap',
+        tipo: 'frecuencia',
+        op: 'vodafone',
+        opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+        codigo: '0214722',
+        antennaId: 'VODAFONE ESPAÑA, S.A.U. - 0214722',
+        codigoBanda: 'VF-1900010',
+        frecuencia: '1855.00 - 1875.00',
+        ubicacion: 'MADRID',
+        prov: 'MADRID',
+        scannedAt: '2026-12-04T09:00:00Z',
+        fecha: '04/12/2026 10:00:00',
+      },
+      // Reaparecida activa (VF-2500568): DEBE suprimirse de las eliminadas (no inflar +N a +3)
+      {
+        id: 'elim-reappeared',
+        tipo: 'frecuencia',
+        op: 'vodafone',
+        opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+        codigo: '214722',
+        antennaId: station.id,
+        codigoBanda: 'V F -2500568',
+        frecuencia: '1855.00 - 1875.00',
+        ubicacion: 'MADRID',
+        prov: 'MADRID',
+        scannedAt: '2026-12-01T08:00:00Z',
+        fecha: '01/12/2026 09:00:00',
+      },
+    ];
+
+    // 1. Vista expandida sobre fila mixta (seleccionando índice 1 = VF-2500568) y fila 100 % eliminada
+    const expandedHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: station,
+        allAntenas: [station],
+        antenasUpdatedAt: '2026-12-07T06:00:00Z',
+        novedades,
+        eliminaciones,
+        initialExpandedFreqs: ['925.10 - 934.90', '1855.00 - 1875.00'],
+        initialSelectedDeclarationByFreq: { '1855.00 - 1875.00': 1 },
+        onClose: () => {},
+      }),
+    );
+
+    // Color de marca Vodafone y cabecera de 2 columnas
+    expect(expandedHtml).toContain('--antenna-op-color:#DC2626');
+    expect(expandedHtml).toContain('data-testid="frequency-table"');
+    expect(expandedHtml).toContain('>Fecha<');
+    expect(expandedHtml).toContain('>Frecuencia (MHz)<');
+
+    // Prohibido mostrar chips/etiquetas comerciales o columna Bloque
+    expect(expandedHtml).not.toContain('>N78<');
+    expect(expandedHtml).not.toContain('>B3<');
+    expect(expandedHtml).not.toContain('>B8<');
+    expect(expandedHtml).not.toContain('>N258<');
+    expect(expandedHtml).not.toContain('>Bloque<');
+
+    // Orden exacto de filas: 2018 (925.10) → 2019 (1855.00) → 2024 (3400.00) → 2024 (25.70 GHz)
+    const idx925 = expandedHtml.indexOf('data-freq="925.10 - 934.90"');
+    const idx1855 = expandedHtml.indexOf('data-freq="1855.00 - 1875.00"');
+    const idx3400 = expandedHtml.indexOf('data-freq="3400.00 - 3490.00"');
+    const idx26g = expandedHtml.indexOf('data-freq="25.70 - 26.70"');
+    expect(idx925).toBeGreaterThan(-1);
+    expect(idx1855).toBeGreaterThan(idx925);
+    expect(idx3400).toBeGreaterThan(idx1855);
+    expect(idx26g).toBeGreaterThan(idx3400);
+
+    // 26 GHz con sufijo explícito "GHz"
+    expect(expandedHtml).toContain('>25.70 - 26.70 GHz<');
+    expect(expandedHtml).toContain('>3400.00 - 3490.00<');
+
+    // Fila 925.10: 100 % eliminada → data-status="deleted" (píldora negra), año 2018, sin +N
+    expect(expandedHtml).toMatch(
+      /data-freq="925\.10 - 934\.90"[^>]*data-status="deleted"[^>]*aria-expanded="true"/,
+    );
+
+    // Fila 1855.00: activa con solapamiento eliminado → data-status="active", oldestYear=2019, +2 (suprimida la reaparecida)
+    expect(expandedHtml).toMatch(
+      /data-freq="1855\.00 - 1875\.00"[^>]*data-status="active"[^>]*aria-expanded="true"/,
+    );
+    const mixedRowSlice = expandedHtml.slice(idx1855, idx3400);
+    expect(mixedRowSlice).toContain('>2019<');
+    expect(mixedRowSlice).toContain('data-testid="frequency-extra-badge">+2<');
+    expect(mixedRowSlice).toContain('data-testid="frequency-detail-panel"');
+    expect(mixedRowSlice).toContain('data-testid="declaration-selector-list"');
+    // 3 píldoras seleccionables: 2 activas (2022, 2025) + 1 eliminada (2019)
+    expect(
+      (mixedRowSlice.match(/data-testid="declaration-pill"/g) ?? []).length,
+    ).toBe(3);
+    expect(mixedRowSlice).toMatch(
+      /data-testid="declaration-pill"[^>]*data-status="active"[^>]*aria-pressed="true"[^>]*>2025</,
+    );
+    expect(mixedRowSlice).toMatch(
+      /data-testid="declaration-pill"[^>]*data-status="deleted"[^>]*aria-pressed="false"[^>]*>2019</,
+    );
+
+    // 5 etiquetas exactas en español en el panel de detalle (VF-2500568 normalizado sin espacios)
+    expect(mixedRowSlice).toContain('>Código de banda:<');
+    expect(mixedRowSlice).toContain('data-testid="detail-band-code">VF-2500568<');
+    expect(mixedRowSlice).toContain('>Correspondencia antena:<');
+    expect(mixedRowSlice).toContain(
+      'data-testid="detail-antenna-correspondence">214722, 0214722<',
+    );
+    expect(mixedRowSlice).toContain('>Primera vez vista:<');
+    expect(mixedRowSlice).toContain('data-testid="detail-first-seen">20/11/2026<');
+    expect(mixedRowSlice).toContain('>Última vez actualizada:<');
+    expect(mixedRowSlice).toContain('data-testid="detail-last-updated">—<');
+    expect(mixedRowSlice).toContain('>Última vez vista:<');
+    expect(mixedRowSlice).toContain('data-testid="detail-last-seen">07/12/2026<');
+
+    // En la fila eliminada (925.10), "Última vez vista:" muestra la fecha de eliminación manteniendo la etiqueta exacta
+    const deletedRowSlice = expandedHtml.slice(idx925, idx1855);
+    expect(deletedRowSlice).toContain('data-testid="detail-band-code">VF-1800055<');
+    expect(deletedRowSlice).toContain('data-testid="detail-first-seen">01/10/2026<');
+    expect(deletedRowSlice).toContain('>Última vez vista:<');
+    expect(deletedRowSlice).toContain('data-testid="detail-last-seen">03/12/2026<');
+
+    // Filas no expandidas mantienen aria-expanded="false" y no renderizan panel de detalle
+    expect(expandedHtml).toMatch(
+      /data-freq="3400\.00 - 3490\.00"[^>]*aria-expanded="false"/,
+    );
+    expect(
+      (expandedHtml.match(/data-testid="frequency-detail-panel"/g) ?? []).length,
+    ).toBe(2);
+  });
+
+  it('soporta estaciones DAS con +62 declaraciones (63 píldoras) sin errores ni truncado', () => {
+    const concessions = Array.from({ length: 63 }, (_, idx) => ({
+      ref: `OR-${String(18 + (idx % 8)).padStart(2, '0')}${String(idx + 1).padStart(5, '0')}`,
+      freq: '1825.00 - 1845.00',
+    }));
+    const dasStation = makeAntenna({
+      id: 'ORANGE ESPAGNE, S.A.U. - VALR5333A',
+      gid: 'VALR5333A',
+      op: 'orange',
+      mun: 'VALENCIA',
+      prov: 'VALENCIA',
+      concesiones: concessions,
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: dasStation,
+        initialExpandedFreqs: ['1825.00 - 1845.00'],
+        onClose: () => {},
+      }),
+    );
+
+    expect(html).toContain('data-testid="frequency-extra-badge">+62<');
+    expect(html).toContain('data-testid="declaration-selector-list"');
+    expect((html.match(/data-testid="declaration-pill"/g) ?? []).length).toBe(63);
+  });
+
+  it('renderiza badges estáticos no clicables de UNICO 5G (Fase 1, Fase 2, Fase 1 y 2) y 5G REDES MUY RURALES', () => {
+    const antUnicoBoth = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2801001',
+      gid: '2801001',
+      op: 'movistar',
+      concesiones: [{ ref: 'MM-2400001', freq: '3460.00 - 3600.00' }],
+    });
+    const antRmr = makeAntenna({
+      id: 'ORANGE ESPAGNE, S.A.U. - 2801002',
+      gid: '2801002',
+      op: 'orange',
+      lat: 40.41678,
+      lon: -3.70379,
+      concesiones: [{ ref: 'OR-2500001', freq: '758.00 - 788.00' }],
+    });
+
+    const unicoMap = new Map<string, UnicoDeclaredRealAntennaMatch>([
+      [
+        antUnicoBoth.id,
+        {
+          antennaId: antUnicoBoth.id,
+          op: 'movistar',
+          declaredBits: UNICO_BIT_N78,
+          fases: [1, 2],
+          minDistanceKm: 0.412,
+          entries: [],
+        },
+      ],
+    ]);
+    const rmrMap = new Map<string, RedesMuyRuralesDeclaredRealAntennaMatch>([
+      [
+        antRmr.id,
+        {
+          antennaId: antRmr.id,
+          op: 'orange',
+          declaredBits: UNICO_BIT_N28,
+          minDistanceKm: 0.185,
+          entries: [],
+        },
+      ],
+    ]);
+
+    const html = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: antUnicoBoth,
+        allAntenas: [antUnicoBoth, antRmr],
+        unicoDeclaredById: unicoMap,
+        rmrDeclaredById: rmrMap,
+        onClose: () => {},
+      }),
+    );
+
+    // Ambos badges son <div> estáticos (nunca <button>, sin aria-expanded)
+    expect(html).toMatch(/<div[^>]*data-testid="unico-5g-badge"/);
+    expect(html).not.toMatch(/<button[^>]*data-testid="unico-5g-badge"/);
+    expect(html).toContain('UNICO 5G · FASE 1 Y 2');
+    expect(html).toMatch(/Distancia\s+412\s*m/);
+
+    expect(html).toMatch(/<div[^>]*data-testid="rmr-5g-badge"/);
+    expect(html).not.toMatch(/<button[^>]*data-testid="rmr-5g-badge"/);
+    expect(html).toContain('5G REDES MUY RURALES');
+    expect(html).toMatch(/Distancia\s+185\s*m/);
+
+    // Sin tarjetas legacy UNICO/RMR
+    expect(html).not.toContain('id="station-unico-card"');
+    expect(html).not.toContain('id="station-rmr-card"');
+  });
+
+  it('apila emplazamientos multioperador (< 18 m) en orden fijo Telefónica → DIGI → Orange → Vodafone → Otros y renderiza quick-jump para >= 3 operadoras', () => {
+    const baseLat = 40.416775;
+    const baseLon = -3.70379;
+    const otrosAnt = makeAntenna({
+      id: 'RETEVISIÓN MOVIL, S.A. - 90005',
+      gid: '90005',
+      op: 'otros',
+      opRaw: 'RETEVISIÓN MOVIL, S.A.',
+      lat: baseLat + 0.00004,
+      lon: baseLon,
+    });
+    const vodafoneAnt = makeAntenna({
+      id: 'VODAFONE ESPAÑA, S.A.U. - 90004',
+      gid: '90004',
+      op: 'vodafone',
+      lat: baseLat + 0.00003,
+      lon: baseLon,
+    });
+    const orangeAnt = makeAntenna({
+      id: 'ORANGE ESPAGNE, S.A.U. - 90003',
+      gid: '90003',
+      op: 'orange',
+      lat: baseLat + 0.00002,
+      lon: baseLon,
+    });
+    const digiAnt = makeAntenna({
+      id: 'DIGI SPAIN TELECOM, S.L.U. - 90002',
+      gid: '90002',
+      op: 'digi',
+      lat: baseLat + 0.00001,
+      lon: baseLon,
+    });
+    const movistarAnt = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 90001',
+      gid: '90001',
+      op: 'movistar',
+      lat: baseLat,
+      lon: baseLon,
+    });
+
+    // Pasamos las 5 estaciones en orden inverso y seleccionamos Vodafone como primaria
+    const fiveOpHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: vodafoneAnt,
+        allAntenas: [otrosAnt, vodafoneAnt, orangeAnt, digiAnt, movistarAnt],
+        isMobileView: true,
+        onClose: () => {},
+      }),
+    );
+
+    expect(fiveOpHtml).toContain('>5 operadoras<');
+    expect(
+      (fiveOpHtml.match(/data-testid="operator-section"/g) ?? []).length,
+    ).toBe(5);
+
+    // Orden fijo estricto en el DOM: movistar → digi → orange → vodafone → otros
+    const secMov = fiveOpHtml.indexOf('id="operator-section-movistar"');
+    const secDigi = fiveOpHtml.indexOf('id="operator-section-digi"');
+    const secOra = fiveOpHtml.indexOf('id="operator-section-orange"');
+    const secVf = fiveOpHtml.indexOf('id="operator-section-vodafone"');
+    const secOtr = fiveOpHtml.indexOf('id="operator-section-otros"');
+    expect(secMov).toBeGreaterThan(-1);
+    expect(secDigi).toBeGreaterThan(secMov);
+    expect(secOra).toBeGreaterThan(secDigi);
+    expect(secVf).toBeGreaterThan(secOra);
+    expect(secOtr).toBeGreaterThan(secVf);
+
+    // Nombres de cabecera y colores de marca de las 5 operadoras (incluyendo opRaw para 'otros')
+    expect(fiveOpHtml).toContain('>TELEFÓNICA<');
+    expect(fiveOpHtml).toContain('>DIGI<');
+    expect(fiveOpHtml).toContain('>ORANGE<');
+    expect(fiveOpHtml).toContain('>VODAFONE<');
+    expect(fiveOpHtml).toContain('>RETEVISIÓN MOVIL, S.A.<');
+    expect(fiveOpHtml).toContain('--antenna-op-color:#0066CC');
+    expect(fiveOpHtml).toContain('--antenna-op-color:#7C3AED');
+    expect(fiveOpHtml).toContain('--antenna-op-color:#EA580C');
+    expect(fiveOpHtml).toContain('--antenna-op-color:#DC2626');
+    expect(fiveOpHtml).toContain('--antenna-op-color:#64748B');
+
+    // Quick-jump nav presente para >= 3 operadoras en idéntico orden
+    expect(fiveOpHtml).toContain('data-testid="antenna-card-operator-jump"');
+    expect(fiveOpHtml).toContain(
+      'aria-label="Operadoras en este emplazamiento"',
+    );
+    const jumpMov = fiveOpHtml.indexOf('data-testid="operator-jump-movistar"');
+    const jumpDigi = fiveOpHtml.indexOf('data-testid="operator-jump-digi"');
+    const jumpOra = fiveOpHtml.indexOf('data-testid="operator-jump-orange"');
+    const jumpVf = fiveOpHtml.indexOf('data-testid="operator-jump-vodafone"');
+    const jumpOtr = fiveOpHtml.indexOf('data-testid="operator-jump-otros"');
+    expect(jumpMov).toBeGreaterThan(-1);
+    expect(jumpDigi).toBeGreaterThan(jumpMov);
+    expect(jumpOra).toBeGreaterThan(jumpDigi);
+    expect(jumpVf).toBeGreaterThan(jumpOra);
+    expect(jumpOtr).toBeGreaterThan(jumpVf);
+
+    // Con 2 operadoras NO aparece la barra quick-jump
+    const twoOpHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: movistarAnt,
+        allAntenas: [movistarAnt, orangeAnt],
+        isMobileView: true,
+        onClose: () => {},
+      }),
+    );
+    expect(
+      (twoOpHtml.match(/data-testid="operator-section"/g) ?? []).length,
+    ).toBe(2);
+    expect(twoOpHtml).not.toContain('data-testid="antenna-card-operator-jump"');
+  });
+
+  it('renderiza una única barra inferior de acciones (RESALTAR, MAPA, Street View, Compartir) después de todas las operadoras, sin OSM ni Medir desde aquí', () => {
+    const movistarAnt = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2805001',
+      gid: '2805001',
+      op: 'movistar',
+      lat: 40.416775,
+      lon: -3.70379,
+    });
+    const orangeAnt = makeAntenna({
+      id: 'ORANGE ESPAGNE, S.A.U. - 2805002',
+      gid: '2805002',
+      op: 'orange',
+      lat: 40.416775,
+      lon: -3.70379,
+    });
+
+    // Estado sin resaltar
+    const normalHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: movistarAnt,
+        allAntenas: [movistarAnt, orangeAnt],
+        baseHref: 'https://lodix12.github.io/WEB-DE-ANTENAS/',
+        onClose: () => {},
+      }),
+    );
+
+    expect(
+      (normalHtml.match(/data-testid="antenna-card-actions"/g) ?? []).length,
+    ).toBe(1);
+    const lastSectionEnd = normalHtml.lastIndexOf('</section>');
+    const actionsStart = normalHtml.indexOf('data-testid="antenna-card-actions"');
+    expect(lastSectionEnd).toBeGreaterThan(-1);
+    expect(actionsStart).toBeGreaterThan(lastSectionEnd);
+
+    const actionsHtml = normalHtml.slice(actionsStart);
+    expect(actionsHtml).toContain('data-testid="action-resaltar"');
+    expect(actionsHtml).toContain('aria-pressed="false"');
+    expect(actionsHtml).toContain('>RESALTAR<');
+    expect(actionsHtml).toContain('data-testid="action-google-maps"');
+    expect(actionsHtml).toContain(
+      'href="https://www.google.com/maps/search/?api=1&amp;query=40.416775,-3.70379"',
+    );
+    expect(actionsHtml).toContain('>MAPA<');
+    expect(actionsHtml).toContain('data-testid="action-street-view"');
+    expect(actionsHtml).toContain(
+      'href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=40.416775,-3.70379"',
+    );
+    expect(actionsHtml).toContain('>Street View<');
+    expect(actionsHtml).toContain('data-testid="action-share"');
+    expect(actionsHtml).toContain('>Compartir<');
+
+    // Prohibidos: OpenStreetMap, Medir desde aquí y Co-emplazamiento (< 100 m)
+    expect(normalHtml).not.toMatch(/openstreetmap/i);
+    expect(normalHtml).not.toMatch(/medir desde aqu[ií]/i);
+    expect(normalHtml).not.toMatch(/co-emplazamiento/i);
+
+    // Estado resaltado permanente (incluso cuando el target resaltado es otro miembro del mismo emplazamiento < 18 m)
+    const pinnedTarget: HighlightedAntennaTarget = {
+      antenna: orangeAnt,
+      matchedCode: orangeAnt.gid,
+      token: 'pin-orange-1',
+      startedAt: 1000,
+      expiresAt: null,
+      permanent: true,
+    };
+    const pinnedHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: movistarAnt,
+        allAntenas: [movistarAnt, orangeAnt],
+        highlightedAntenna: pinnedTarget,
+        onClose: () => {},
+      }),
+    );
+    expect(pinnedHtml).toMatch(
+      /data-testid="action-resaltar"[^>]*aria-pressed="true"/,
+    );
+    expect(pinnedHtml).toContain('>QUITAR RESALTADO<');
+
+    // Un resaltado temporal de búsqueda por código NO marca RESALTAR como activo permanente
+    const timedTarget: HighlightedAntennaTarget = {
+      antenna: movistarAnt,
+      matchedCode: movistarAnt.gid,
+      token: 'timed-mov-1',
+      startedAt: 1000,
+      expiresAt: 11000,
+      permanent: false,
+    };
+    const timedHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: movistarAnt,
+        allAntenas: [movistarAnt, orangeAnt],
+        highlightedAntenna: timedTarget,
+        onClose: () => {},
+      }),
+    );
+    expect(timedHtml).toMatch(
+      /data-testid="action-resaltar"[^>]*aria-pressed="false"/,
+    );
+    expect(timedHtml).toContain('>RESALTAR<');
+  });
+
+  it('elimina por completo marcadores legacy (.station-drawer, #station-unico-card, #station-rmr-card, StationDetailDrawer) y conecta lazy loading en MapaView', () => {
+    const sample = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2800001',
+      gid: '2800001',
+      op: 'movistar',
+    });
+    const html = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: sample,
+        onClose: () => {},
+      }),
+    );
+
+    expect(html).not.toContain('station-drawer');
+    expect(html).not.toContain('drawer-body');
+    expect(html).not.toContain('station-unico-card');
+    expect(html).not.toContain('station-rmr-card');
+    expect(html).not.toContain('integrated-operators-card');
+
+    expect(mapaViewRawSource).toContain('AntennaInfoCard');
+    expect(mapaViewRawSource).not.toContain('StationDetailDrawer');
+    expect(mapaViewRawSource).toContain('useNovedadesData(');
+    expect(mapaViewRawSource).toContain('useEliminacionesData(');
+  });
+
+  it('cubre estados vacío/pendiente de concesiones, fallbacks de dirección, UNICO Fase 1/2 individuales, frontera de 3 operadoras y múltiples "otros"', () => {
+    const emptyStation = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 1502140',
+      gid: '1502140',
+      op: 'movistar',
+      dir: '',
+      mun: 'CEUTA',
+      prov: 'SIN PROVINCIA',
+      concesiones: [],
+    });
+    const pendingStation = makeAntenna({
+      id: 'OTRO OPERADOR - 91001',
+      gid: '91001',
+      op: 'otros',
+      opRaw: '',
+      dir: '',
+      mun: '',
+      prov: '',
+    });
+    const digiStation = makeAntenna({
+      id: 'DIGI SPAIN TELECOM, S.L.U. - 91002',
+      gid: '91002',
+      op: 'digi',
+      concesiones: [{ ref: 'DG-2500001', freq: '2640.00 - 2660.00' }],
+    });
+
+    const unicoFase1 = new Map<string, UnicoDeclaredRealAntennaMatch>([
+      [
+        emptyStation.id,
+        {
+          antennaId: emptyStation.id,
+          op: 'movistar',
+          declaredBits: UNICO_BIT_N78,
+          fases: [1],
+          minDistanceKm: 0.05,
+          entries: [],
+        },
+      ],
+    ]);
+    const unicoFase2 = new Map<string, UnicoDeclaredRealAntennaMatch>([
+      [
+        emptyStation.id,
+        {
+          antennaId: emptyStation.id,
+          op: 'movistar',
+          declaredBits: UNICO_BIT_N28,
+          fases: [2],
+          minDistanceKm: 1.15,
+          entries: [],
+        },
+      ],
+    ]);
+
+    const emptyHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: emptyStation,
+        unicoDeclaredById: unicoFase1,
+        onClose: () => {},
+      }),
+    );
+    expect(emptyHtml).toContain(
+      'Sin concesiones de frecuencia detalladas en la ficha oficial MINETUR.',
+    );
+    expect(emptyHtml).toContain('data-testid="station-address">CEUTA<');
+    expect(emptyHtml).toContain('UNICO 5G · FASE 1');
+    expect(emptyHtml).toMatch(/Distancia\s+50\s*m/);
+
+    const fase2Html = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: emptyStation,
+        unicoDeclaredById: unicoFase2,
+        onClose: () => {},
+      }),
+    );
+    expect(fase2Html).toContain('UNICO 5G · FASE 2');
+    expect(fase2Html).toMatch(/Distancia\s+1,15\s*km/);
+
+    // 3 operadoras distintas (< 18 m): movistar + digi + otros → quick-jump visible y orden fijo
+    const threeOpHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: pendingStation,
+        allAntenas: [pendingStation, digiStation, emptyStation],
+        onClose: () => {},
+      }),
+    );
+    expect(threeOpHtml).toContain('data-testid="antenna-card-operator-jump"');
+    expect(threeOpHtml).toContain('id="operator-section-movistar"');
+    expect(threeOpHtml).toContain('id="operator-section-digi"');
+    expect(threeOpHtml).toContain('id="operator-section-otros"');
+    expect(threeOpHtml).toContain('data-testid="operator-jump-movistar"');
+    expect(threeOpHtml).toContain('data-testid="operator-jump-digi"');
+    expect(threeOpHtml).toContain('data-testid="operator-jump-otros"');
+    expect(threeOpHtml).toContain('>OTROS<');
+    expect(threeOpHtml).toContain('Dirección sin especificar');
+    expect(threeOpHtml).toContain(
+      'Frecuencias pendientes de sincronización incremental desde MINETUR.',
+    );
+  });
+});

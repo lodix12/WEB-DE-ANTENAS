@@ -7,8 +7,8 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { AntenasMap } from '../components/map/AntenasMap';
+import { AntennaInfoCard } from '../components/ui/AntennaInfoCard';
 import { FilterPanel } from '../components/ui/FilterPanel';
-import { StationDetailDrawer } from '../components/ui/StationDetailDrawer';
 import {
   getComunidadAutonomaByProvince,
   inferOperatorKeyFromAntennaId,
@@ -18,6 +18,7 @@ import {
   useFilteredAntenas,
   useMapFilterFacetCounts,
 } from '../hooks/useAntenasData';
+import { useEliminacionesData } from '../hooks/useEliminacionesData';
 import { useNovedadesData } from '../hooks/useNovedadesData';
 import { useRedesMuyRurales5gData } from '../hooks/useRedesMuyRurales5gData';
 import { useUnico5gData } from '../hooks/useUnico5gData';
@@ -142,12 +143,18 @@ export function MapaView() {
   const [novedadesCalendarOpen, setNovedadesCalendarOpen] = useState(false);
   const effectiveMobilePanelOpen = isMobileView && mobilePanelOpen;
 
-  const novedadesEnabled = onlyNovedades || novedadesCalendarOpen;
+  const novedadesEnabled =
+    onlyNovedades || novedadesCalendarOpen || selectedAntenna !== null;
   const {
     data: novedadesDataset,
     isLoading: isNovedadesLoading,
     isError: isNovedadesError,
   } = useNovedadesData({ enabled: novedadesEnabled });
+
+  const eliminacionesEnabled = selectedAntenna !== null;
+  const { data: eliminacionesDataset } = useEliminacionesData({
+    enabled: eliminacionesEnabled,
+  });
 
   const isNovedadesPendingLoad =
     novedadesEnabled && !novedadesDataset && !isNovedadesError;
@@ -603,6 +610,10 @@ export function MapaView() {
     [selectedAntenna, derived],
   );
 
+  const handleCloseAntennaCard = useCallback(() => {
+    setSelectedAntenna(null);
+  }, [setSelectedAntenna]);
+
   useEffect(() => {
     if (selectedAntenna && derived && !liveSelectedAntenna) {
       setSelectedAntenna(null);
@@ -886,19 +897,19 @@ export function MapaView() {
         )}
       </div>
 
-      <StationDetailDrawer
+      <AntennaInfoCard
         antenna={liveSelectedAntenna}
-        allAntenas={derived?.dataset.antenas ?? []}
+        allAntenas={derived?.dataset.antenas}
+        colocatedSiteIndex={derived?.colocatedSiteIndex}
+        antenasUpdatedAt={derived?.dataset.updatedAt}
+        novedades={novedadesDataset?.novedades}
+        eliminaciones={eliminacionesDataset?.eliminaciones}
         unicoDeclaredById={declaredRealAntennasById}
         rmrDeclaredById={rmrDeclaredRealAntennasById}
-        onClose={() => setSelectedAntenna(null)}
-        onSelectAntenna={(ant) => {
-          relaxSubsidyFiltersForAntenna(ant.id);
-          if (onlyNovedades && !antennaMatchesActiveNovedades(ant)) {
-            setOnlyNovedades(false);
-          }
-          focusAntennaOnMap(ant);
-        }}
+        highlightedAntenna={highlightedAntenna}
+        isMobileView={isMobileView}
+        onClose={handleCloseAntennaCard}
+        onTogglePermanentHighlight={togglePermanentHighlight}
       />
     </main>
   );

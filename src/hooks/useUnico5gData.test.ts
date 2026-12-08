@@ -12,7 +12,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppHeader } from '../components/ui/AppHeader';
 import { FilterPanel } from '../components/ui/FilterPanel';
-import { StationDetailDrawer } from '../components/ui/StationDetailDrawer';
+import { AntennaInfoCard } from '../components/ui/AntennaInfoCard';
 import { MapOverlays } from '../components/map/MapOverlays';
 import {
   UNICO_PROJECT_ICON_ANCHOR,
@@ -1650,7 +1650,7 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     expect(realMatch.declaredRealAntennasById.size).toBeGreaterThan(5000);
   }, 15_000);
 
-  it('resalta las antenas declaradas UNICO 5G en AntenasMap, MapOverlays, FilterPanel, StationDetailDrawer y MapaView (SSR)', async () => {
+  it('resalta las antenas declaradas UNICO 5G en AntenasMap, MapOverlays, FilterPanel, AntennaInfoCard y MapaView (SSR)', async () => {
     const [antenasMapSource, mapOverlaysSource] = await Promise.all([
       readDiskTextFile('../components/map/AntenasMap.tsx'),
       readDiskTextFile('../components/map/MapOverlays.tsx'),
@@ -1696,7 +1696,7 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     );
     expect(overlaysHtml).toContain('id="map-style-switcher-btn"');
 
-    // 3. FilterPanel + StationDetailDrawer + MapaView con emplazamiento compartido (< 18 m) donde Movistar es UNICO y Vodafone no
+    // 3. FilterPanel + AntennaInfoCard + MapaView con emplazamiento compartido (< 18 m) donde Movistar es UNICO y Vodafone no
     const unicoFixture: UnicoAntennaRecord[] = [
       makeUnicoAntenna({
         id: 'u-ui-mv-1',
@@ -1878,42 +1878,60 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
       'title="No se pudo cargar el catálogo UNICO 5G"',
     );
 
-    // StationDetailDrawer SSR sobre la estación Movistar declarada UNICO
-    const drawerMovistarHtml = renderToStaticMarkup(
-      createElement(StationDetailDrawer, {
+    // AntennaInfoCard SSR sobre la estación Movistar declarada UNICO (apila Movistar + Vodafone en < 18 m)
+    const cardMovistarHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
         antenna: mvAnt,
         allAntenas: derived.dataset.antenas,
         unicoDeclaredById: declaredRealAntennasById,
         onClose: () => {},
-        onSelectAntenna: () => {},
       }),
     );
-    expect(drawerMovistarHtml).toContain('id="station-unico-card"');
-    expect(drawerMovistarHtml).toContain('Declaración UNICO 5G');
-    expect(drawerMovistarHtml).toContain('UNICO 5G · Fase 1');
-    expect(drawerMovistarHtml).toContain('1.200');
-    expect(drawerMovistarHtml).toContain('prioridad N78/N28+ frente a solo N28');
-    expect(drawerMovistarHtml).toContain('Buitrago del Lozoya');
-    expect(drawerMovistarHtml).toContain('integrated-op-unico-tag');
-    expect(drawerMovistarHtml).toContain(
-      'title="TELEFÓNICA MÓVILES ESPAÑA, S.A."',
+    expect(cardMovistarHtml).toContain('data-testid="antenna-info-card"');
+    expect(cardMovistarHtml).not.toContain('id="station-unico-card"');
+    expect(cardMovistarHtml).not.toContain('station-drawer');
+    const mvSectionStart = cardMovistarHtml.indexOf(
+      'id="operator-section-movistar"',
     );
-    expect(drawerMovistarHtml).not.toMatch(/id de propietario/i);
-    expect(drawerMovistarHtml).not.toMatch(/código de emplazamiento/i);
+    const vfSectionStart = cardMovistarHtml.indexOf(
+      'id="operator-section-vodafone"',
+    );
+    expect(mvSectionStart).toBeGreaterThan(-1);
+    expect(vfSectionStart).toBeGreaterThan(mvSectionStart);
+    const mvSectionHtml = cardMovistarHtml.slice(mvSectionStart, vfSectionStart);
+    const vfSectionHtml = cardMovistarHtml.slice(vfSectionStart);
+    expect(mvSectionHtml).toMatch(/<div[^>]*data-testid="unico-5g-badge"/);
+    expect(mvSectionHtml).toContain('UNICO 5G · FASE 1');
+    expect(mvSectionHtml).toContain('Distancia');
+    expect(vfSectionHtml).not.toContain('data-testid="unico-5g-badge"');
+    expect(cardMovistarHtml).not.toMatch(/id de propietario/i);
+    expect(cardMovistarHtml).not.toMatch(/código de emplazamiento/i);
 
-    // StationDetailDrawer SSR sobre la estación Vodafone NO declarada en el mismo mástil
-    const drawerVodafoneHtml = renderToStaticMarkup(
-      createElement(StationDetailDrawer, {
+    // AntennaInfoCard SSR abriendo desde la estación Vodafone NO declarada en el mismo mástil (< 18 m)
+    const cardVodafoneHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
         antenna: vfSharedAnt,
         allAntenas: derived.dataset.antenas,
         unicoDeclaredById: declaredRealAntennasById,
         onClose: () => {},
-        onSelectAntenna: () => {},
       }),
     );
-    expect(drawerVodafoneHtml).not.toContain('id="station-unico-card"');
-    // Pero sí muestra la etiqueta UNICO en la pestaña integrada y vecino de Movistar
-    expect(drawerVodafoneHtml).toContain('integrated-op-unico-tag');
+    expect(cardVodafoneHtml).not.toContain('id="station-unico-card"');
+    const vfClickMvStart = cardVodafoneHtml.indexOf(
+      'id="operator-section-movistar"',
+    );
+    const vfClickVfStart = cardVodafoneHtml.indexOf(
+      'id="operator-section-vodafone"',
+    );
+    expect(vfClickMvStart).toBeGreaterThan(-1);
+    expect(vfClickVfStart).toBeGreaterThan(vfClickMvStart);
+    // Movistar mantiene su badge compacto UNICO 5G y Vodafone sigue sin badge
+    expect(
+      cardVodafoneHtml.slice(vfClickMvStart, vfClickVfStart),
+    ).toContain('data-testid="unico-5g-badge"');
+    expect(cardVodafoneHtml.slice(vfClickVfStart)).not.toContain(
+      'data-testid="unico-5g-badge"',
+    );
 
     // MapaView SSR integrado con QueryClient + Router + WorkspaceProvider
     const syntheticUnicoDataset = parseCustomUnico5gJson({
@@ -2468,7 +2486,7 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
       dupIdRes.declaredRealAntennasById.get('MV-DUP-ID')?.entries[0]?.unicoId,
     ).toBe('u-dup-close');
 
-    // Torre compartida (< 18 m) con AMBAS operadoras (Movistar y Vodafone) declaradas UNICO en StationDetailDrawer SSR
+    // Torre compartida (< 18 m) con AMBAS operadoras (Movistar y Vodafone) declaradas UNICO en AntennaInfoCard SSR
     const dualSharedUnico: UnicoAntennaRecord[] = [
       makeUnicoAntenna({
         id: 'u-dual-mv',
@@ -2507,18 +2525,27 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
       dualDerived.bandCodeMasks,
     );
     expect(dualMatch.declaredRealAntennasById.size).toBe(2);
-    const dualDrawerVfHtml = renderToStaticMarkup(
-      createElement(StationDetailDrawer, {
+    const dualCardVfHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
         antenna: vfShared5g,
         allAntenas: dualDerived.dataset.antenas,
         unicoDeclaredById: dualMatch.declaredRealAntennasById,
         onClose: () => {},
-        onSelectAntenna: () => {},
       }),
     );
-    expect(dualDrawerVfHtml).toContain('id="station-unico-card"');
-    expect(dualDrawerVfHtml).toContain('UNICO 5G · Fase 2');
-    expect(dualDrawerVfHtml).toContain('N28+');
+    expect(dualCardVfHtml).not.toContain('id="station-unico-card"');
+    const dualMvIdx = dualCardVfHtml.indexOf('id="operator-section-movistar"');
+    const dualVfIdx = dualCardVfHtml.indexOf('id="operator-section-vodafone"');
+    expect(dualMvIdx).toBeGreaterThan(-1);
+    expect(dualVfIdx).toBeGreaterThan(dualMvIdx);
+    const dualMvHtml = dualCardVfHtml.slice(dualMvIdx, dualVfIdx);
+    const dualVfHtml = dualCardVfHtml.slice(dualVfIdx);
+    expect(dualMvHtml).toContain('data-testid="unico-5g-badge"');
+    expect(dualMvHtml).toContain('UNICO 5G · FASE 1');
+    expect(dualVfHtml).toContain('data-testid="unico-5g-badge"');
+    expect(dualVfHtml).toContain('UNICO 5G · FASE 2');
+    expect(dualVfHtml).toContain('758.00 - 788.00');
+    expect(dualVfHtml).not.toContain('>N28+<');
   });
 
   it('construye el GeoJSON puntual con las 9.291 coordenadas oficiales exactas de proyectos UNICO 5G y formatea popups individuales, compartidos e interactivos', async () => {

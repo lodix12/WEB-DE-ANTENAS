@@ -32,7 +32,14 @@ export interface PermanentHighlightHistoryEntry {
   index: number;
 }
 
+export interface StationCardHistoryEntry {
+  token: string;
+  index: number;
+}
+
 export const PERMANENT_HIGHLIGHT_HISTORY_KEY = '__webAntenasPinnedHighlight';
+export const STATION_CARD_HISTORY_KEY = '__webAntenasStationCard';
+export const STATION_CARD_HISTORY_TOKEN_KEY = '__webAntenasStationCardToken';
 
 export const EMPTY_CODE_HIGHLIGHT_GEOJSON: FeatureCollection<
   Point,
@@ -44,6 +51,7 @@ export const EMPTY_CODE_HIGHLIGHT_GEOJSON: FeatureCollection<
 
 const CODE_HIGHLIGHT_PULSE_CYCLE_MS = 1400;
 const CODE_HIGHLIGHT_FADEOUT_MS = 1000;
+const DEFAULT_PENDING_POP_FALLBACK_MS = 500;
 
 /**
  * Indica si un objetivo de resaltado está fijado de forma permanente (por pulsación prolongada)
@@ -73,6 +81,15 @@ export function createPermanentHighlightTarget(
     expiresAt: null,
     permanent: true,
   };
+}
+
+/**
+ * Crea un token único para entradas de historial asociadas a la ficha móvil a pantalla completa.
+ */
+export function createStationCardHistoryToken(
+  now: number = Date.now(),
+): string {
+  return `card-${now}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 /**
@@ -120,6 +137,37 @@ export function readPermanentHighlightHistoryToken(
   return typeof raw === 'string' && raw.length > 0 ? raw : null;
 }
 
+export function isStationCardHistoryState(state: unknown): boolean {
+  if (typeof state !== 'object' || state === null) {
+    return false;
+  }
+  const raw = (state as Record<string, unknown>)[STATION_CARD_HISTORY_KEY];
+  return raw === true || (typeof raw === 'string' && raw.length > 0);
+}
+
+export function readStationCardHistoryToken(state: unknown): string | null {
+  if (typeof state !== 'object' || state === null) {
+    return null;
+  }
+  const record = state as Record<string, unknown>;
+  const token = record[STATION_CARD_HISTORY_TOKEN_KEY];
+  if (typeof token === 'string' && token.length > 0) {
+    return token;
+  }
+  const direct = record[STATION_CARD_HISTORY_KEY];
+  if (typeof direct === 'string' && direct.length > 0) {
+    return direct;
+  }
+  return null;
+}
+
+export function readAnyOverlayHistoryToken(state: unknown): string | null {
+  return (
+    readStationCardHistoryToken(state) ??
+    readPermanentHighlightHistoryToken(state)
+  );
+}
+
 export function readHistoryStateIndex(state: unknown): number | null {
   if (typeof state !== 'object' || state === null) {
     return null;
@@ -149,7 +197,36 @@ export function buildPermanentHighlightHistoryState(
     base.key = nextKey;
     base.__TSR_key = nextKey;
   }
+  delete base[STATION_CARD_HISTORY_KEY];
+  delete base[STATION_CARD_HISTORY_TOKEN_KEY];
   base[PERMANENT_HIGHLIGHT_HISTORY_KEY] = token;
+  return base;
+}
+
+/**
+ * Construye el objeto `history.state` para la ficha informativa móvil a pantalla completa
+ * preservando TanStack Router (`__TSR_index`, `key`, `__TSR_key`) y excluyendo el marcador
+ * de resaltado permanente para evitar colisiones al apilar o reemplazar entradas.
+ */
+export function buildStationCardHistoryState(
+  currentState: unknown,
+  token: string,
+  mode: 'push' | 'replace',
+): Record<string, unknown> {
+  const base =
+    typeof currentState === 'object' && currentState !== null
+      ? { ...(currentState as Record<string, unknown>) }
+      : {};
+  if (mode === 'push') {
+    const prevIndex = readHistoryStateIndex(base) ?? 0;
+    const nextKey = `card-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    base.__TSR_index = prevIndex + 1;
+    base.key = nextKey;
+    base.__TSR_key = nextKey;
+  }
+  delete base[PERMANENT_HIGHLIGHT_HISTORY_KEY];
+  base[STATION_CARD_HISTORY_KEY] = true;
+  base[STATION_CARD_HISTORY_TOKEN_KEY] = token;
   return base;
 }
 
@@ -173,6 +250,559 @@ export function shouldClearPermanentHighlightOnPopState(
     return false;
   }
   return true;
+}
+
+/**
+ * Evalúa tras un evento `popstate` si se ha retrocedido por debajo de la entrada de historial
+ * asociada a la ficha móvil a pantalla completa y, por tanto, debe cerrarse la tarjeta.
+ */
+export function shouldCloseStationCardOnPopState(
+  entry: StationCardHistoryEntry | null,
+  currentState: unknown,
+): boolean {
+  if (!entry) {
+    return false;
+  }
+  const currentToken = readStationCardHistoryToken(currentState);
+  if (currentToken !== null && currentToken === entry.token) {
+    return false;
+  }
+  if (
+    currentToken === null &&
+    entry.token.length === 0 &&
+    isStationCardHistoryState(currentState)
+  ) {
+    return false;
+  }
+  const currentIndex = readHistoryStateIndex(currentState);
+  if (currentIndex !== null && currentIndex >= entry.index) {
+    return false;
+  }
+  return true;
+}
+
+export type OverlayHistoryKind = 'station-card' | 'permanent-highlight';
+
+interface PendingHistoryPop {
+  kind: OverlayHistoryKind;
+  token: string;
+}
+
+interface DeferredHistoryPush {
+  kind: OverlayHistoryKind;
+  token: string;
+}
+
+export interface OverlayHistoryLike {
+  readonly state: unknown;
+  pushState(data: unknown, unused: string, url?: string | URL | null): void;
+  replaceState(data: unknown, unused: string, url?: string | URL | null): void;
+  back(): void;
+}
+
+export interface OverlayHistoryCoordinatorOptions {
+  getHistory: () => OverlayHistoryLike | null;
+  getLocationHref: () => string;
+  onCloseStationCard: () => void;
+  onClearPermanentHighlight: () => void;
+  isStationCardOpenInMobile?: () => boolean;
+  isPermanentHighlightActive?: () => boolean;
+  buildHighlightState?: typeof buildPermanentHighlightHistoryState;
+  shouldClearHighlightOnPopState?: typeof shouldClearPermanentHighlightOnPopState;
+  buildCardState?: typeof buildStationCardHistoryState;
+  shouldCloseCardOnPopState?: typeof shouldCloseStationCardOnPopState;
+  pendingPopFallbackMs?: number;
+  setTimer?: (callback: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  clearTimer?: (id: ReturnType<typeof setTimeout>) => void;
+}
+
+export interface OverlayHistoryCoordinator {
+  syncStationCardOpen(isOpenInMobile: boolean): void;
+  activatePermanentHighlight(
+    token: string,
+    options?: { upgradeStationCard?: boolean },
+  ): void;
+  deactivatePermanentHighlight(): void;
+  handlePopState(): void;
+  destroy(): void;
+}
+
+/**
+ * Coordina de forma determinista la pila del historial del navegador entre la ficha móvil
+ * a pantalla completa (`__webAntenasStationCard`) y el resaltado permanente
+ * (`__webAntenasPinnedHighlight`), evitando condiciones de carrera con `history.back()`,
+ * duplicados al cambiar de antena y entradas huérfanas al sustituir resaltados.
+ */
+export function createOverlayHistoryCoordinator(
+  options: OverlayHistoryCoordinatorOptions,
+): OverlayHistoryCoordinator {
+  const buildHighlightState =
+    options.buildHighlightState ?? buildPermanentHighlightHistoryState;
+  const shouldClearHighlightOnPopState =
+    options.shouldClearHighlightOnPopState ??
+    shouldClearPermanentHighlightOnPopState;
+  const buildCardState =
+    options.buildCardState ?? buildStationCardHistoryState;
+  const shouldCloseCardOnPopState =
+    options.shouldCloseCardOnPopState ?? shouldCloseStationCardOnPopState;
+  const pendingPopFallbackMs =
+    options.pendingPopFallbackMs ?? DEFAULT_PENDING_POP_FALLBACK_MS;
+  const setTimer =
+    options.setTimer ??
+    ((callback: () => void, ms: number) => globalThis.setTimeout(callback, ms));
+  const clearTimer =
+    options.clearTimer ??
+    ((id: ReturnType<typeof setTimeout>) => globalThis.clearTimeout(id));
+
+  let stationCard: StationCardHistoryEntry | null = null;
+  let permanentHighlight: PermanentHighlightHistoryEntry | null = null;
+  let pendingPop: PendingHistoryPop | null = null;
+  let pendingPopTimer: ReturnType<typeof setTimeout> | null = null;
+  let deferredPushes: DeferredHistoryPush[] = [];
+  let lastObservedIndex: number | null = (() => {
+    const initialHistory = options.getHistory();
+    return initialHistory ? readHistoryStateIndex(initialHistory.state) : null;
+  })();
+
+  const isTrackedStationCardState = (state: unknown): boolean => {
+    if (!stationCard || !isStationCardHistoryState(state)) {
+      return false;
+    }
+    const token = readStationCardHistoryToken(state);
+    const tokenMatches =
+      token === stationCard.token ||
+      (token === null && stationCard.token === '');
+    if (!tokenMatches) {
+      return false;
+    }
+    const stateIndex = readHistoryStateIndex(state);
+    return stateIndex === null || stateIndex === stationCard.index;
+  };
+
+  const isTrackedPermanentHighlightState = (state: unknown): boolean => {
+    if (!permanentHighlight) {
+      return false;
+    }
+    const token = readPermanentHighlightHistoryToken(state);
+    if (token === null || token !== permanentHighlight.token) {
+      return false;
+    }
+    const stateIndex = readHistoryStateIndex(state);
+    return stateIndex === null || stateIndex === permanentHighlight.index;
+  };
+
+  const isTrackedOverlayState = (state: unknown): boolean =>
+    isTrackedStationCardState(state) || isTrackedPermanentHighlightState(state);
+
+  const isAnyOverlayState = (state: unknown): boolean =>
+    isStationCardHistoryState(state) ||
+    readPermanentHighlightHistoryToken(state) !== null;
+
+  const getOverlayKindFromState = (state: unknown): OverlayHistoryKind =>
+    isStationCardHistoryState(state) ? 'station-card' : 'permanent-highlight';
+
+  const isUntrackedOverlayAtNonRoot = (state: unknown): boolean => {
+    if (!isAnyOverlayState(state) || isTrackedOverlayState(state)) {
+      return false;
+    }
+    const currentIndex = readHistoryStateIndex(state) ?? 0;
+    return currentIndex > 0;
+  };
+
+  const isStillAtPendingPopSlot = (
+    state: unknown,
+    stale: PendingHistoryPop,
+  ): boolean => {
+    if (stale.token.length > 0) {
+      return readAnyOverlayHistoryToken(state) === stale.token;
+    }
+    return isAnyOverlayState(state) && !isTrackedOverlayState(state);
+  };
+
+  const clearPendingPopTimer = () => {
+    if (pendingPopTimer !== null) {
+      clearTimer(pendingPopTimer);
+      pendingPopTimer = null;
+    }
+  };
+
+  const removeDeferredPush = (kind: OverlayHistoryKind) => {
+    deferredPushes = deferredPushes.filter((item) => item.kind !== kind);
+  };
+
+  const enqueueDeferredPush = (kind: OverlayHistoryKind, token: string) => {
+    removeDeferredPush(kind);
+    deferredPushes.push({ kind, token });
+    deferredPushes.sort((a, b) => {
+      if (a.kind === b.kind) return 0;
+      return a.kind === 'permanent-highlight' ? -1 : 1;
+    });
+  };
+
+  const applyHistoryPushOrReplace = (
+    history: OverlayHistoryLike,
+    kind: OverlayHistoryKind,
+    token: string,
+    mode: 'push' | 'replace',
+  ): boolean => {
+    const href = options.getLocationHref();
+    const prevState = history.state;
+    try {
+      if (kind === 'station-card') {
+        const nextState = buildCardState(prevState, token, mode);
+        if (mode === 'replace') {
+          history.replaceState(nextState, '', href);
+        } else {
+          history.pushState(nextState, '', href);
+        }
+        if (mode === 'replace' && isTrackedPermanentHighlightState(prevState)) {
+          permanentHighlight = null;
+        }
+        const nextStateIndex = readHistoryStateIndex(nextState);
+        stationCard = {
+          token,
+          index: nextStateIndex ?? (mode === 'push' ? 1 : 0),
+        };
+        lastObservedIndex = nextStateIndex;
+      } else {
+        const nextState = buildHighlightState(prevState, token, mode);
+        if (mode === 'replace') {
+          history.replaceState(nextState, '', href);
+        } else {
+          history.pushState(nextState, '', href);
+        }
+        if (mode === 'replace' && isTrackedStationCardState(prevState)) {
+          stationCard = null;
+        }
+        const nextStateIndex = readHistoryStateIndex(nextState);
+        permanentHighlight = {
+          token,
+          index: nextStateIndex ?? (mode === 'push' ? 1 : 0),
+        };
+        lastObservedIndex = nextStateIndex;
+      }
+      return true;
+    } catch {
+      if (kind === 'station-card') {
+        stationCard = null;
+      } else {
+        permanentHighlight = null;
+      }
+      return false;
+    }
+  };
+
+  const flushDeferredPushes = (
+    firstMode: 'push' | 'replace' = 'push',
+  ): boolean => {
+    if (pendingPop !== null || deferredPushes.length === 0) {
+      return false;
+    }
+    const history = options.getHistory();
+    const queue = deferredPushes;
+    deferredPushes = [];
+    if (!history) {
+      return false;
+    }
+
+    let mode: 'push' | 'replace' = firstMode;
+    let appliedAny = false;
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i];
+      if (item.kind === 'permanent-highlight') {
+        if (
+          options.isPermanentHighlightActive &&
+          !options.isPermanentHighlightActive()
+        ) {
+          continue;
+        }
+        const effectiveMode =
+          mode === 'replace' ||
+          isUntrackedOverlayAtNonRoot(history.state) ||
+          isTrackedPermanentHighlightState(history.state)
+            ? 'replace'
+            : 'push';
+        if (
+          applyHistoryPushOrReplace(
+            history,
+            'permanent-highlight',
+            item.token,
+            effectiveMode,
+          )
+        ) {
+          appliedAny = true;
+          mode = 'push';
+        }
+      } else {
+        if (
+          options.isStationCardOpenInMobile &&
+          !options.isStationCardOpenInMobile()
+        ) {
+          continue;
+        }
+        const effectiveMode =
+          mode === 'replace' ||
+          isUntrackedOverlayAtNonRoot(history.state) ||
+          isTrackedStationCardState(history.state)
+            ? 'replace'
+            : 'push';
+        if (
+          applyHistoryPushOrReplace(
+            history,
+            'station-card',
+            item.token,
+            effectiveMode,
+          )
+        ) {
+          appliedAny = true;
+          mode = 'push';
+        }
+      }
+    }
+    return appliedAny;
+  };
+
+  const handlePendingPopTimeout = () => {
+    pendingPopTimer = null;
+    const stale = pendingPop;
+    pendingPop = null;
+    if (!stale) {
+      return;
+    }
+    const history = options.getHistory();
+    if (history !== null) {
+      lastObservedIndex = readHistoryStateIndex(history.state);
+    }
+    const stillAtStaleSlot =
+      history !== null && isStillAtPendingPopSlot(history.state, stale);
+    if (deferredPushes.length > 0) {
+      flushDeferredPushes(
+        stillAtStaleSlot ||
+          (history !== null && isUntrackedOverlayAtNonRoot(history.state))
+          ? 'replace'
+          : 'push',
+      );
+    }
+  };
+
+  const startProgrammaticBack = (
+    history: OverlayHistoryLike,
+    kind: OverlayHistoryKind,
+    token: string,
+  ) => {
+    lastObservedIndex = readHistoryStateIndex(history.state);
+    pendingPop = { kind, token };
+    clearPendingPopTimer();
+    pendingPopTimer = setTimer(handlePendingPopTimeout, pendingPopFallbackMs);
+    try {
+      history.back();
+    } catch {
+      clearPendingPopTimer();
+      const failed = pendingPop;
+      pendingPop = null;
+      lastObservedIndex = readHistoryStateIndex(history.state);
+      const stillAtStaleSlot =
+        failed !== null && isStillAtPendingPopSlot(history.state, failed);
+      if (deferredPushes.length > 0) {
+        flushDeferredPushes(
+          stillAtStaleSlot || isUntrackedOverlayAtNonRoot(history.state)
+            ? 'replace'
+            : 'push',
+        );
+      }
+    }
+  };
+
+  const syncStationCardOpen = (isOpenInMobile: boolean) => {
+    if (!isOpenInMobile) {
+      removeDeferredPush('station-card');
+      const entry = stationCard;
+      if (!entry) {
+        return;
+      }
+      const history = options.getHistory();
+      const cardOnTop =
+        history !== null && isTrackedStationCardState(history.state);
+      stationCard = null;
+      if (history && cardOnTop && pendingPop === null) {
+        startProgrammaticBack(history, 'station-card', entry.token);
+      }
+      return;
+    }
+
+    if (pendingPop !== null) {
+      const alreadyDeferred = deferredPushes.some(
+        (item) => item.kind === 'station-card',
+      );
+      if (!alreadyDeferred) {
+        enqueueDeferredPush('station-card', createStationCardHistoryToken());
+      }
+      return;
+    }
+
+    const history = options.getHistory();
+    if (!history) {
+      return;
+    }
+
+    if (isTrackedStationCardState(history.state)) {
+      return;
+    }
+
+    if (stationCard !== null) {
+      stationCard = null;
+    }
+
+    const nextToken = createStationCardHistoryToken();
+    const shouldReplace = isUntrackedOverlayAtNonRoot(history.state);
+
+    applyHistoryPushOrReplace(
+      history,
+      'station-card',
+      nextToken,
+      shouldReplace ? 'replace' : 'push',
+    );
+  };
+
+  const activatePermanentHighlight = (
+    token: string,
+    activateOptions?: { upgradeStationCard?: boolean },
+  ) => {
+    const upgradeStationCard = activateOptions?.upgradeStationCard === true;
+
+    if (pendingPop !== null) {
+      if (upgradeStationCard) {
+        removeDeferredPush('station-card');
+        stationCard = null;
+      }
+      permanentHighlight = null;
+      enqueueDeferredPush('permanent-highlight', token);
+      return;
+    }
+
+    const history = options.getHistory();
+    if (!history) {
+      if (upgradeStationCard) {
+        stationCard = null;
+      }
+      return;
+    }
+
+    if (upgradeStationCard && stationCard !== null) {
+      const cardOnTop = isTrackedStationCardState(history.state);
+      if (cardOnTop) {
+        permanentHighlight = null;
+        stationCard = null;
+        applyHistoryPushOrReplace(
+          history,
+          'permanent-highlight',
+          token,
+          'replace',
+        );
+        return;
+      }
+      stationCard = null;
+    }
+
+    if (isTrackedPermanentHighlightState(history.state)) {
+      applyHistoryPushOrReplace(history, 'permanent-highlight', token, 'replace');
+      return;
+    }
+
+    if (permanentHighlight !== null) {
+      permanentHighlight = null;
+    }
+
+    const shouldReplace = isUntrackedOverlayAtNonRoot(history.state);
+    applyHistoryPushOrReplace(
+      history,
+      'permanent-highlight',
+      token,
+      shouldReplace ? 'replace' : 'push',
+    );
+  };
+
+  const deactivatePermanentHighlight = () => {
+    removeDeferredPush('permanent-highlight');
+    const entry = permanentHighlight;
+    if (!entry) {
+      return;
+    }
+    const history = options.getHistory();
+    const highlightOnTop =
+      history !== null && isTrackedPermanentHighlightState(history.state);
+    permanentHighlight = null;
+    if (history && highlightOnTop && pendingPop === null) {
+      startProgrammaticBack(history, 'permanent-highlight', entry.token);
+    }
+  };
+
+  const handlePopState = () => {
+    const history = options.getHistory();
+    const currentState = history ? history.state : null;
+    const currentIndex = readHistoryStateIndex(currentState);
+    const movedForward =
+      currentIndex !== null &&
+      lastObservedIndex !== null &&
+      currentIndex > lastObservedIndex;
+
+    if (pendingPop !== null && !movedForward) {
+      pendingPop = null;
+      clearPendingPopTimer();
+    }
+
+    lastObservedIndex = currentIndex;
+
+    if (
+      stationCard !== null &&
+      shouldCloseCardOnPopState(stationCard, currentState)
+    ) {
+      stationCard = null;
+      options.onCloseStationCard();
+    }
+
+    if (
+      permanentHighlight !== null &&
+      shouldClearHighlightOnPopState(permanentHighlight, currentState)
+    ) {
+      permanentHighlight = null;
+      options.onClearPermanentHighlight();
+    }
+
+    if (pendingPop !== null) {
+      return;
+    }
+
+    if (history && isUntrackedOverlayAtNonRoot(history.state)) {
+      if (deferredPushes.length > 0 && flushDeferredPushes('replace')) {
+        return;
+      }
+      if (pendingPop === null && isUntrackedOverlayAtNonRoot(history.state)) {
+        const topToken = readAnyOverlayHistoryToken(history.state) ?? '';
+        const kind = getOverlayKindFromState(history.state);
+        startProgrammaticBack(history, kind, topToken);
+        return;
+      }
+    }
+
+    if (deferredPushes.length > 0) {
+      flushDeferredPushes('push');
+    }
+  };
+
+  const destroy = () => {
+    clearPendingPopTimer();
+    pendingPop = null;
+    deferredPushes = [];
+  };
+
+  return {
+    syncStationCardOpen,
+    activatePermanentHighlight,
+    deactivatePermanentHighlight,
+    handlePopState,
+    destroy,
+  };
 }
 
 /**

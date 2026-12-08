@@ -247,8 +247,11 @@ describe('Modo Versión Móvil / Ordenador de Sobremesa (switch en menú de Secc
     expect(indexCssRawSource).toContain("html[data-view-mode='desktop'] .desktop-floating-controls");
     expect(indexCssRawSource).toContain("html[data-view-mode='desktop'] .mobile-controls-bar");
     expect(indexCssRawSource).toContain("html[data-view-mode='desktop'] .filter-sidebar");
-    expect(indexCssRawSource).toContain("html[data-view-mode='mobile'] .station-drawer");
-    expect(indexCssRawSource).toContain("html[data-view-mode='desktop'] .station-drawer");
+    expect(indexCssRawSource).toContain("html[data-view-mode='mobile'] .antenna-card");
+    expect(indexCssRawSource).toContain("html[data-view-mode='desktop'] .antenna-card");
+    expect(indexCssRawSource).not.toContain('.station-drawer');
+    expect(indexCssRawSource).not.toContain('#station-unico-card');
+    expect(indexCssRawSource).not.toContain('#station-rmr-card');
 
     expect(mapCssRawSource).toContain("html[data-view-mode='mobile'] .map-tool-btn-label");
     expect(mapCssRawSource).toContain("html[data-view-mode='desktop'] .map-tool-btn-label");
@@ -319,10 +322,22 @@ describe('Ocultación global de barras indicadoras de scroll vertical en toda la
       /\.sidebar-scroll::-webkit-scrollbar\s*\{[^}]*display:\s*none;[^}]*width:\s*0;[^}]*height:\s*0;/s,
     );
     expect(indexCss).toMatch(
-      /\.drawer-body\s*\{[^}]*overflow-y:\s*auto;[^}]*scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/s,
+      /\.antenna-card-scroll\s*\{[^}]*overflow-y:\s*auto;[^}]*scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/s,
     );
     expect(indexCss).toMatch(
-      /\.drawer-body::-webkit-scrollbar\s*\{[^}]*display:\s*none;[^}]*width:\s*0;[^}]*height:\s*0;/s,
+      /\.antenna-card-scroll::-webkit-scrollbar\s*\{[^}]*display:\s*none;[^}]*width:\s*0;[^}]*height:\s*0;/s,
+    );
+    expect(indexCss).toMatch(
+      /\.antenna-card-declaration-list\s*\{[^}]*overflow-y:\s*auto;[^}]*scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/s,
+    );
+    expect(indexCss).toMatch(
+      /\.antenna-card-declaration-list::-webkit-scrollbar\s*\{[^}]*display:\s*none;[^}]*width:\s*0;[^}]*height:\s*0;/s,
+    );
+    expect(indexCss).toMatch(
+      /\.antenna-card-operator-jump\s*\{[^}]*overflow-x:\s*auto;[^}]*scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/s,
+    );
+    expect(indexCss).toMatch(
+      /\.antenna-card-operator-jump::-webkit-scrollbar\s*\{[^}]*display:\s*none;[^}]*width:\s*0;[^}]*height:\s*0;/s,
     );
     expect(mapCss).toMatch(
       /\.map-style-popover\s*\{[^}]*overflow-y:\s*auto;[^}]*scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/s,

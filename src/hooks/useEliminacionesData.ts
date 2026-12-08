@@ -700,10 +700,17 @@ export function getEliminacionScanBatchKey(
   return getNovedadScanBatchKey(row);
 }
 
-export function useEliminacionesData() {
+export interface UseEliminacionesDataOptions {
+  /** Si es `false`, difiere la descarga y el seguimiento en vivo hasta que se necesite */
+  enabled?: boolean;
+}
+
+export function useEliminacionesData(options?: UseEliminacionesDataOptions) {
+  const enabled = options?.enabled ?? true;
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ['eliminaciones-dataset'],
+    enabled,
     queryFn: async ({ signal }) => {
       if (signal?.aborted) {
         throw createDatasetAbortError();
@@ -735,7 +742,7 @@ export function useEliminacionesData() {
   });
 
   const liveDelta = useLiveScanDelta({
-    enabled: true,
+    enabled,
     referenceUpdatedAt: query.data?.updatedAt ?? null,
     isBaselineScan: query.data?.isBaselineScan,
   });

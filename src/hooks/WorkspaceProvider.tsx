@@ -28,13 +28,14 @@ import {
 } from '../types/map';
 import {
   buildPermanentHighlightHistoryState,
+  buildStationCardHistoryState,
+  createOverlayHistoryCoordinator,
   createPermanentHighlightTarget,
   isPermanentHighlightedAntenna,
   isSameHighlightedAntennaSite,
-  readHistoryStateIndex,
-  readPermanentHighlightHistoryToken,
   shouldClearPermanentHighlightOnPopState,
-  type PermanentHighlightHistoryEntry,
+  shouldCloseStationCardOnPopState,
+  type OverlayHistoryCoordinator,
 } from '../utils/codeHighlight';
 import {
   computeNextActiveOperators,
@@ -128,15 +129,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     ...OPERATOR_ORDER,
   ]);
 
-  const [selectedAntenna, setSelectedAntenna] = useState<AntennaRecord | null>(
-    null,
-  );
+  const [selectedAntenna, setSelectedAntennaState] =
+    useState<AntennaRecord | null>(null);
+  const selectedAntennaRef = useRef<AntennaRecord | null>(null);
   const [highlightedAntenna, setHighlightedAntenna] =
     useState<HighlightedAntennaTarget | null>(null);
   const highlightedAntennaRef = useRef<HighlightedAntennaTarget | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
-  const permanentHighlightHistoryRef =
-    useRef<PermanentHighlightHistoryEntry | null>(null);
+  const overlayHistoryRef = useRef<OverlayHistoryCoordinator | null>(null);
   const [flyToTarget, setFlyToTarget] = useState<FlyToTarget | null>(null);
 
   const [measurePoints, setMeasurePoints] = useState<MeasurePoint[]>([]);
@@ -161,6 +161,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     isViewportMobile,
   );
   const isMobileView = viewMode === 'mobile';
+  const isMobileViewRef = useRef<boolean>(isMobileView);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -347,30 +348,69 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const popPermanentHighlightHistoryIfActive = useCallback(() => {
-    const entry = permanentHighlightHistoryRef.current;
-    permanentHighlightHistoryRef.current = null;
-    if (!entry || typeof window === 'undefined') {
-      return;
+  const getOverlayHistoryCoordinator = useCallback(() => {
+    if (overlayHistoryRef.current === null) {
+      overlayHistoryRef.current = createOverlayHistoryCoordinator({
+        getHistory: () =>
+          typeof window !== 'undefined' ? window.history : null,
+        getLocationHref: () =>
+          typeof window !== 'undefined' ? window.location.href : '',
+        onCloseStationCard: () => {
+          selectedAntennaRef.current = null;
+          setSelectedAntennaState(null);
+        },
+        onClearPermanentHighlight: () => {
+          clearHighlightTimer();
+          if (isPermanentHighlightedAntenna(highlightedAntennaRef.current)) {
+            highlightedAntennaRef.current = null;
+          }
+          setHighlightedAntenna((prev) => {
+            if (isPermanentHighlightedAntenna(prev)) {
+              highlightedAntennaRef.current = null;
+              return null;
+            }
+            return prev;
+          });
+        },
+        isStationCardOpenInMobile: () =>
+          selectedAntennaRef.current !== null && isMobileViewRef.current,
+        isPermanentHighlightActive: () =>
+          isPermanentHighlightedAntenna(highlightedAntennaRef.current),
+        buildHighlightState: buildPermanentHighlightHistoryState,
+        shouldClearHighlightOnPopState: shouldClearPermanentHighlightOnPopState,
+        buildCardState: buildStationCardHistoryState,
+        shouldCloseCardOnPopState: shouldCloseStationCardOnPopState,
+      });
     }
-    const currentToken = readPermanentHighlightHistoryToken(
-      window.history.state,
-    );
-    if (currentToken === entry.token) {
-      try {
-        window.history.back();
-      } catch {
-        // Ignorar restricciones de historial en entornos aislados
+    return overlayHistoryRef.current;
+  }, [clearHighlightTimer]);
+
+  const setSelectedAntenna = useCallback(
+    (ant: AntennaRecord | null) => {
+      selectedAntennaRef.current = ant;
+      setSelectedAntennaState(ant);
+      if (isMobileViewRef.current || ant === null) {
+        getOverlayHistoryCoordinator().syncStationCardOpen(
+          ant !== null && isMobileViewRef.current,
+        );
       }
+    },
+    [getOverlayHistoryCoordinator],
+  );
+
+  useEffect(() => {
+    isMobileViewRef.current = isMobileView;
+    if (selectedAntennaRef.current !== null) {
+      getOverlayHistoryCoordinator().syncStationCardOpen(isMobileView);
     }
-  }, []);
+  }, [isMobileView, getOverlayHistoryCoordinator]);
 
   const clearHighlightedAntenna = useCallback(() => {
     clearHighlightTimer();
     highlightedAntennaRef.current = null;
     setHighlightedAntenna(null);
-    popPermanentHighlightHistoryIfActive();
-  }, [clearHighlightTimer, popPermanentHighlightHistoryIfActive]);
+    getOverlayHistoryCoordinator().deactivatePermanentHighlight();
+  }, [clearHighlightTimer, getOverlayHistoryCoordinator]);
 
   const highlightAntennaTimed = useCallback(
     (
@@ -379,7 +419,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       durationMs: number = CODE_HIGHLIGHT_DURATION_MS,
     ) => {
       clearHighlightTimer();
-      popPermanentHighlightHistoryIfActive();
+      getOverlayHistoryCoordinator().deactivatePermanentHighlight();
 
       const safeDuration = Math.max(1, durationMs);
       const startedAt = Date.now();
@@ -408,7 +448,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         });
       }, safeDuration);
     },
-    [clearHighlightTimer, popPermanentHighlightHistoryIfActive],
+    [clearHighlightTimer, getOverlayHistoryCoordinator],
   );
 
   const togglePermanentHighlight = useCallback(
@@ -427,7 +467,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       ) {
         highlightedAntennaRef.current = null;
         setHighlightedAntenna(null);
-        popPermanentHighlightHistoryIfActive();
+        getOverlayHistoryCoordinator().deactivatePermanentHighlight();
         return;
       }
 
@@ -435,42 +475,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       highlightedAntennaRef.current = nextTarget;
       setHighlightedAntenna(nextTarget);
 
-      if (typeof window !== 'undefined') {
-        const existingEntry = permanentHighlightHistoryRef.current;
-        const currentStateToken = readPermanentHighlightHistoryToken(
-          window.history.state,
-        );
-        try {
-          if (existingEntry && currentStateToken === existingEntry.token) {
-            const replacedState = buildPermanentHighlightHistoryState(
-              window.history.state,
-              nextTarget.token,
-              'replace',
-            );
-            window.history.replaceState(replacedState, '', window.location.href);
-            permanentHighlightHistoryRef.current = {
-              token: nextTarget.token,
-              index:
-                readHistoryStateIndex(replacedState) ?? existingEntry.index,
-            };
-          } else {
-            const pushedState = buildPermanentHighlightHistoryState(
-              window.history.state,
-              nextTarget.token,
-              'push',
-            );
-            window.history.pushState(pushedState, '', window.location.href);
-            permanentHighlightHistoryRef.current = {
-              token: nextTarget.token,
-              index: readHistoryStateIndex(pushedState) ?? 1,
-            };
-          }
-        } catch {
-          permanentHighlightHistoryRef.current = null;
-        }
+      const hasOpenMobileCard =
+        isMobileViewRef.current && selectedAntennaRef.current !== null;
+      if (hasOpenMobileCard) {
+        selectedAntennaRef.current = null;
+        setSelectedAntennaState(null);
       }
+
+      getOverlayHistoryCoordinator().activatePermanentHighlight(
+        nextTarget.token,
+        { upgradeStationCard: hasOpenMobileCard },
+      );
     },
-    [clearHighlightTimer, popPermanentHighlightHistoryIfActive],
+    [clearHighlightTimer, getOverlayHistoryCoordinator],
   );
 
   useEffect(() => {
@@ -487,27 +504,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (typeof window === 'undefined') {
       return;
     }
+    const coordinator = getOverlayHistoryCoordinator();
     const handlePopState = () => {
-      const entry = permanentHighlightHistoryRef.current;
-      if (!shouldClearPermanentHighlightOnPopState(entry, window.history.state)) {
-        return;
-      }
-      permanentHighlightHistoryRef.current = null;
-      clearHighlightTimer();
-      setHighlightedAntenna((prev) => {
-        if (isPermanentHighlightedAntenna(prev)) {
-          highlightedAntennaRef.current = null;
-          return null;
-        }
-        return prev;
-      });
+      coordinator.handlePopState();
     };
 
     window.addEventListener('popstate', handlePopState);
     return () => {
       window.removeEventListener('popstate', handlePopState);
+      coordinator.destroy();
     };
-  }, [clearHighlightTimer]);
+  }, [getOverlayHistoryCoordinator]);
 
   const triggerFlyTo = useCallback((lat: number, lon: number, zoom = 14) => {
     setFlyToTarget({
@@ -579,7 +586,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setSelectedAntenna(ant);
       triggerFlyTo(ant.lat, ant.lon, 16);
     },
-    [excludeBands, exclusiveBands, selectedBands, carteles5gMode, triggerFlyTo],
+    [
+      excludeBands,
+      exclusiveBands,
+      selectedBands,
+      carteles5gMode,
+      setSelectedAntenna,
+      triggerFlyTo,
+    ],
   );
 
   const value = useMemo<WorkspaceContextValue>(
@@ -682,6 +696,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       resetAllFilters,
       hasActiveFilters,
       selectedAntenna,
+      setSelectedAntenna,
       highlightedAntenna,
       highlightAntennaTimed,
       togglePermanentHighlight,

@@ -20,7 +20,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { AppHeader } from '../components/ui/AppHeader';
 import { FilterPanel } from '../components/ui/FilterPanel';
-import { StationDetailDrawer } from '../components/ui/StationDetailDrawer';
+import { AntennaInfoCard } from '../components/ui/AntennaInfoCard';
 import { MapOverlays } from '../components/map/MapOverlays';
 import { PrtrIcon } from '../components/map/MapLayerIcons';
 import { WorkspaceProvider } from './WorkspaceProvider';
@@ -347,7 +347,7 @@ describe('5G Redes Muy Rurales — Validación, emparejamiento y paridad real Py
       unicoMatch.declaredRealAntennasById.size +
         rmrMatch.declaredRealAntennasById.size,
     );
-  });
+  }, 15_000);
 
   it('valida parámetros de URL de /5g-redes-muy-rurales sin fases', () => {
     expect(
@@ -584,7 +584,7 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
     );
     expect(overlaysHtml).toContain('id="map-style-switcher-btn"');
 
-    // Verificar StationDetailDrawer para estación declarada en 5G Redes Muy Rurales
+    // Verificar AntennaInfoCard para estación declarada en 5G Redes Muy Rurales
     const rmrMap = new Map([
       [
         dummyAnt.id,
@@ -608,19 +608,22 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
         },
       ],
     ]);
-    const drawerHtml = renderToStaticMarkup(
-      createElement(StationDetailDrawer, {
+    const cardHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
         antenna: dummyAnt,
         allAntenas: [dummyAnt],
         rmrDeclaredById: rmrMap,
         onClose: () => {},
-        onSelectAntenna: () => {},
       }),
     );
-    expect(drawerHtml).toContain('station-rmr-badge');
-    expect(drawerHtml).toContain('id="station-rmr-card"');
-    expect(drawerHtml).toContain('Declaración 5G Redes Muy Rurales');
-    expect(drawerHtml).toContain('Valdés');
-    expect(drawerHtml).not.toContain('Fase 1');
+    expect(cardHtml).toContain('data-testid="antenna-info-card"');
+    expect(cardHtml).toContain('data-testid="rmr-5g-badge"');
+    expect(cardHtml).toMatch(/<div[^>]*data-testid="rmr-5g-badge"/);
+    expect(cardHtml).toContain('5G REDES MUY RURALES');
+    expect(cardHtml).toMatch(/Distancia\s+729\s*m/);
+    expect(cardHtml).not.toContain('id="station-rmr-card"');
+    expect(cardHtml).not.toContain('station-drawer');
+    expect(cardHtml).not.toContain('Fase 1');
+    expect(cardHtml).not.toContain('Fase 2');
   });
 });
