@@ -22,6 +22,7 @@ from scripts.build_unico_5g import (
     BIT_N78,
     BIT_N258,
     MICRO_BAND_MASKS,
+    MICRO_CONFIRMABLE_B3_G9_MASK,
     OPERATOR_ORDER,
     UNICO_DECLARED_ANY_MASK,
     apply_unico_declarations,
@@ -32,11 +33,15 @@ from scripts.build_unico_5g import (
     compute_antenna_rf_band_mask_raw,
     compute_antenna_unico_5g_mask,
     compute_declared_summary,
+    compute_micro_mask_for_antenas,
     compute_unico_declarations_changed,
     haversine_distance_km,
     is_cartel_5g_antenna,
     is_cartel_5g_band_mask,
+    is_comunidad_de_madrid_province,
     is_micro_antenna,
+    is_micro_b3_g9_candidate_antenna,
+    is_micro_b3_g9_candidate_band_mask,
     is_micro_band_mask,
     match_unico_declared_antennas_detailed,
     match_unico_declared_antennas_masks,
@@ -1728,6 +1733,64 @@ class TestBuildUnico5g(unittest.TestCase):
                 if idx in claimed_all:
                     self.assertFalse(is_c, msg=f"Cartel 5G reclamado por UNICO: {ant.get('id')}")
                     self.assertFalse(is_m, msg=f"Micro reclamada por UNICO: {ant.get('id')}")
+
+    def test_madrid_g9_and_b3_g9_proximity_micro_rules(self) -> None:
+        self.assertEqual(MICRO_CONFIRMABLE_B3_G9_MASK, BIT_B3 | BIT_G9)
+        self.assertTrue(is_comunidad_de_madrid_province("MADRID"))
+        self.assertTrue(is_comunidad_de_madrid_province("Comunidad de Madrid"))
+        self.assertFalse(is_comunidad_de_madrid_province("BARCELONA"))
+        self.assertFalse(is_comunidad_de_madrid_province(""))
+        self.assertFalse(is_comunidad_de_madrid_province(None))
+
+        g9 = [{"ref": "G9", "freq": "935.10 - 949.90"}]
+        b3_g9 = [
+            {"ref": "B3", "freq": "1805.10 - 1825.10"},
+            {"ref": "G9", "freq": "935.10 - 949.90"},
+        ]
+        b7 = [{"ref": "B7", "freq": "2620.00 - 2640.00"}]
+
+        # G9 en Comunidad de Madrid -> Micro (no-DIGI); fuera de Madrid -> False
+        self.assertTrue(is_micro_antenna({"op": "movistar", "prov": "MADRID", "concesiones": g9}))
+        self.assertTrue(
+            is_micro_antenna({"op": "orange", "prov": "Comunidad de Madrid", "concesiones": g9})
+        )
+        self.assertFalse(is_micro_antenna({"op": "digi", "prov": "MADRID", "concesiones": g9}))
+        self.assertFalse(
+            is_micro_antenna({"op": "movistar", "prov": "BARCELONA", "concesiones": g9})
+        )
+
+        # B3+G9 candidata
+        self.assertTrue(is_micro_b3_g9_candidate_band_mask(BIT_B3 | BIT_G9))
+        self.assertTrue(
+            is_micro_b3_g9_candidate_band_mask(BIT_B3 | BIT_G9 | BIT_HAS_UNRECOGNIZED_1900)
+        )
+        self.assertFalse(
+            is_micro_b3_g9_candidate_band_mask(BIT_B3 | BIT_G9 | BIT_HAS_UNKNOWN_BAND)
+        )
+        self.assertTrue(is_micro_b3_g9_candidate_antenna({"op": "orange", "concesiones": b3_g9}))
+        self.assertFalse(is_micro_b3_g9_candidate_antenna({"op": "digi", "concesiones": b3_g9}))
+
+        # Confirmación espacial < 18 m por Micro de otra operadora (incluida G9 en Madrid)
+        antenas = [
+            # 0: Orange B3+G9 en BCN junto a Movistar B7 a ~10 m -> confirmada
+            {"id": "A0", "op": "orange", "prov": "BARCELONA", "lat": 41.38, "lon": 2.17, "concesiones": b3_g9},
+            {"id": "A1", "op": "movistar", "prov": "BARCELONA", "lat": 41.38009, "lon": 2.17, "concesiones": b7},
+            # 2: Orange B3+G9 aislada -> False
+            {"id": "A2", "op": "orange", "prov": "BARCELONA", "lat": 41.39, "lon": 2.17, "concesiones": b3_g9},
+            # 3: Movistar B3+G9 a ~10 m de Movistar B7 (misma operadora) -> False
+            {"id": "A3", "op": "movistar", "prov": "BARCELONA", "lat": 41.40, "lon": 2.17, "concesiones": b3_g9},
+            {"id": "A4", "op": "movistar", "prov": "BARCELONA", "lat": 41.40009, "lon": 2.17, "concesiones": b7},
+            # 5 & 6: Orange B3+G9 confirmada por Movistar G9 en Madrid (< 18 m) -> ambas True
+            {"id": "A5", "op": "orange", "prov": "MADRID", "lat": 40.42, "lon": -3.70, "concesiones": b3_g9},
+            {"id": "A6", "op": "movistar", "prov": "MADRID", "lat": 40.42005, "lon": -3.70, "concesiones": g9},
+            # 7 & 8: Orange B3+G9 junto a Movistar G9 en BCN -> ambas False
+            {"id": "A7", "op": "orange", "prov": "BARCELONA", "lat": 41.41, "lon": 2.17, "concesiones": b3_g9},
+            {"id": "A8", "op": "movistar", "prov": "BARCELONA", "lat": 41.41005, "lon": 2.17, "concesiones": g9},
+        ]
+        self.assertEqual(
+            compute_micro_mask_for_antenas(antenas),
+            [True, True, False, False, True, True, True, False, False],
+        )
 
 
 if __name__ == "__main__":

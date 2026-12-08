@@ -793,6 +793,7 @@ interface ResolvedPhysicalSite {
   memberIds: string[];
   lat: number;
   lon: number;
+  isMicro: boolean;
 }
 
 function buildResolvedSiteFromEntry(
@@ -829,6 +830,7 @@ function buildResolvedSiteFromEntry(
     memberIds,
     lat: Number.isFinite(site.lat) ? site.lat : primaryAntenna.lat,
     lon: Number.isFinite(site.lon) ? site.lon : primaryAntenna.lon,
+    isMicro: site.isMicro,
   };
 }
 
@@ -922,6 +924,7 @@ function resolvePhysicalSiteForAntenna(
     memberIds: [antenna.id],
     lat: antenna.lat,
     lon: antenna.lon,
+    isMicro: !isCartel5gAntenna(antenna) && isMicroAntenna(antenna),
   };
 }
 
@@ -1023,6 +1026,7 @@ function buildOperatorSectionViewModel(
     | ReadonlyMap<string, RedesMuyRuralesDeclaredRealAntennaMatch>
     | null
     | undefined,
+  siteIsMicro?: boolean,
 ): OperatorSectionViewModel {
   const operatorKey: OperatorKey =
     normalizeOperatorKeyInput(member.op, member.opRaw) ?? 'otros';
@@ -1361,7 +1365,7 @@ function buildOperatorSectionViewModel(
       : EMPTY_PLACEHOLDER;
 
   const isCartel5g = isCartel5gAntenna(member);
-  const isMicro = !isCartel5g && isMicroAntenna(member);
+  const isMicro = !isCartel5g && (siteIsMicro ?? isMicroAntenna(member));
 
   return {
     antenna: member,
@@ -1451,6 +1455,7 @@ export function buildAntennaCardViewModel(
       antenasUpdatedAt,
       unicoDeclaredById,
       rmrDeclaredById,
+      site.isMicro,
     );
   }
 

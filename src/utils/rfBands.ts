@@ -298,6 +298,12 @@ export const MICRO_ALLOWED_BAND_MASKS: ReadonlySet<number> = new Set<number>([
   BIT_B7 | BIT_G9,
 ]);
 
+/**
+ * Máscara canónica `"B3+G9"` confirmable como "Micro" cuando existe al menos una Micro
+ * intrínseca de otra operadora dentro del rango de fusión de círculos (`< 18 m`).
+ */
+export const MICRO_CONFIRMABLE_B3_G9_MASK = BIT_B3 | BIT_G9;
+
 const BAND_CODE_ENTRIES: ReadonlyArray<readonly [bit: number, code: string]> = [
   [BIT_N258, 'n258'],
   [BIT_N78, 'n78'],
@@ -696,18 +702,68 @@ export function isMicroBandMask(rawMask: number): boolean {
 }
 
 /**
+ * Indica si la provincia de una estación pertenece a la Comunidad de Madrid.
+ */
+export function isComunidadDeMadridProvince(prov?: string): boolean {
+  if (typeof prov !== 'string' || !prov) {
+    return false;
+  }
+  const normalized = stripAccentsUpperTrim(prov).replace(/\s+/g, ' ');
+  return normalized === 'MADRID' || normalized === 'COMUNIDAD DE MADRID';
+}
+
+/**
+ * Indica si una máscara RF cruda (`computeAntennaRfBandMaskRaw`) corresponde
+ * exclusivamente a la configuración `"B3+G9"` (sola o combinada únicamente con
+ * frecuencias sin reconocer de 1900–1920 MHz), candidata a confirmarse como "Micro"
+ * cuando comparte el rango de fusión de círculos (`< 18 m`) con una Micro de otra operadora.
+ */
+export function isMicroB3G9CandidateBandMask(rawMask: number): boolean {
+  const normalized = rawMask & RF_BAND_RAW_BITS_MASK;
+  if ((normalized & BIT_HAS_UNKNOWN_BAND) !== 0) {
+    return false;
+  }
+  return (normalized & RF_BAND_BITS_MASK) === MICRO_CONFIRMABLE_B3_G9_MASK;
+}
+
+/**
+ * Indica si una estación no-DIGI tiene configuración exclusiva `"B3+G9"` candidata
+ * a confirmarse como "Micro" por proximidad (`< 18 m`) a una Micro de otra operadora.
+ */
+export function isMicroB3G9CandidateAntenna(
+  ant: Pick<
+    AntennaRecord,
+    'op' | 'opRaw' | 'bandas' | 'frecuencias' | 'concesiones'
+  >,
+  precomputedRawMask?: number,
+): boolean {
+  if (resolveCanonicalOperatorKey(ant) === 'digi') {
+    return false;
+  }
+  const rawMask =
+    (precomputedRawMask !== undefined
+      ? precomputedRawMask
+      : computeAntennaRfBandMaskRaw(ant)) & RF_BAND_RAW_BITS_MASK;
+  return isMicroB3G9CandidateBandMask(rawMask);
+}
+
+/**
  * Determina dinámicamente si una estación (tras completar la fusión de misma operadora)
- * pertenece a la categoría "Micro":
+ * pertenece intrínsecamente a la categoría "Micro":
  * - Excluye DIGI y Carteles 5G de Telefónica/Movistar (100 % mutuamente excluyente).
  * - Incluye estaciones no-DIGI ya escaneadas con `concesiones: []` (sin incluir pendientes
  *   donde `concesiones` es `undefined` ni v1 sin `concesiones`).
- * - Cuando existen bits RF, exige `isMicroBandMask(rawMask)`.
+ * - Cuando existen bits RF, exige `isMicroBandMask(rawMask)` o bien configuración exclusiva
+ *   `"G9"` (sola o con 1900–1920 MHz, sin bandas desconocidas externas) en la Comunidad de Madrid.
+ * Nota: las estaciones `"B3+G9"` confirmables por proximidad (`< 18 m`) con una Micro de otra
+ * operadora se resuelven contextualmente en `computeMicroMaskForAntenas`.
  */
 export function isMicroAntenna(
   ant: Pick<
     AntennaRecord,
     'op' | 'opRaw' | 'bandas' | 'frecuencias' | 'concesiones'
-  >,
+  > &
+    Partial<Pick<AntennaRecord, 'prov'>>,
   precomputedRawMask?: number,
 ): boolean {
   const canonicalOp = resolveCanonicalOperatorKey(ant);
@@ -729,7 +785,14 @@ export function isMicroAntenna(
       (!ant.bandas || ant.bandas.length === 0)
     );
   }
-  return isMicroBandMask(rawMask);
+  if (isMicroBandMask(rawMask)) {
+    return true;
+  }
+  return (
+    (rawMask & BIT_HAS_UNKNOWN_BAND) === 0 &&
+    (rawMask & RF_BAND_BITS_MASK) === BIT_G9 &&
+    isComunidadDeMadridProvince(ant.prov)
+  );
 }
 
 /**

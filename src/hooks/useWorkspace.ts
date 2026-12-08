@@ -166,7 +166,7 @@ export interface WorkspaceContextValue {
   setSectionsMenuOpen: (open: boolean) => void;
 
   /* Acciones cruzadas entre vistas */
-  focusAntennaOnMap: (ant: AntennaRecord) => void;
+  focusAntennaOnMap: (ant: AntennaRecord, isMicroOverride?: boolean) => void;
 }
 
 export const WorkspaceContext = createContext<WorkspaceContextValue | null>(

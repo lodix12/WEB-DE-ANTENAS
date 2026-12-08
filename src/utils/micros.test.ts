@@ -64,6 +64,7 @@ import {
 import {
   MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
   buildColocatedSiteIndex,
+  computeMicroMaskForAntenas,
   groupColocatedAntennasForMap,
   haversineDistanceKm,
   type MapSiteEntry,
@@ -82,6 +83,7 @@ import {
   BIT_N28_PLUS,
   BIT_N78,
   MICRO_ALLOWED_BAND_MASKS,
+  MICRO_CONFIRMABLE_B3_G9_MASK,
   RF_BAND_BITS_MASK,
   RF_BAND_RAW_BITS_MASK,
   classifyCommercialBandFromFrequencyRange,
@@ -90,7 +92,10 @@ import {
   hydrateAntennaRecordBands,
   isCartel5gAntenna,
   isCartel5gBandMask,
+  isComunidadDeMadridProvince,
   isMicroAntenna,
+  isMicroB3G9CandidateAntenna,
+  isMicroB3G9CandidateBandMask,
   isMicroBandMask,
   matchesSmallCellModes,
   relaxSmallCellModesForAntenna,
@@ -1773,7 +1778,7 @@ describe('Micros — F9 carteles de bandas (bandcard-micro:, 1900, vacío, borde
 });
 
 describe('Micros — Paridad censal real (public/data/antenas.json, unico-5g.json, redes-muy-rurales-5g.json)', () => {
-  it('coincide exactamente bit a bit con el censo M1 Python (3.512 Micros, 608 Carteles 5G, 7.164 UNICO, 4 RMR e invariantes de colocalización)', async () => {
+  it('coincide exactamente bit a bit con el censo Python (4.087 Micros, 608 Carteles 5G, 7.164 UNICO, 4 RMR e invariantes de colocalización)', async () => {
     const [antenasRaw, unicoRaw, rmrRaw] = await Promise.all([
       readPublicJson('antenas.json'),
       readPublicJson('unico-5g.json'),
@@ -1796,16 +1801,20 @@ describe('Micros — Paridad censal real (public/data/antenas.json, unico-5g.jso
     let totalMicros = 0;
     let totalCarteles = 0;
     let emptyConcesionesMicros = 0;
+    let madridG9Micros = 0;
+    let confirmedB3G9Micros = 0;
     let orangeB7PlusOnlyCount = 0;
     let teleastDigitalCount = 0;
 
+    const recomputedMicroMask = computeMicroMaskForAntenas(antenas);
     for (let i = 0; i < antenas.length; i++) {
       const ant = antenas[i];
       const isCartel = derived.cartel5gMask[i] === 1;
       const isMicro = derived.microMask[i] === 1;
       expect(isCartel && isMicro).toBe(false);
       expect(isCartel).toBe(isCartel5gAntenna(ant));
-      expect(isMicro).toBe(isMicroAntenna(ant));
+      expect(isMicro).toBe(recomputedMicroMask[i] === 1);
+      expect(derived.microIds.has(ant.id)).toBe(isMicro);
 
       if (isCartel) totalCarteles++;
       if (isMicro) {
@@ -1813,6 +1822,11 @@ describe('Micros — Paridad censal real (public/data/antenas.json, unico-5g.jso
         microByOp[ant.op]++;
         if (Array.isArray(ant.concesiones) && ant.concesiones.length === 0) {
           emptyConcesionesMicros++;
+        }
+        if (derived.bandCodeMasks[i] === BIT_G9) {
+          madridG9Micros++;
+        } else if (derived.bandCodeMasks[i] === MICRO_CONFIRMABLE_B3_G9_MASK) {
+          confirmedB3G9Micros++;
         }
       }
       if (ant.op === 'orange' && derived.bandCodeMasks[i] === BIT_B7_PLUS_LITERAL) {
@@ -1825,11 +1839,13 @@ describe('Micros — Paridad censal real (public/data/antenas.json, unico-5g.jso
       }
     }
 
-    expect(totalMicros).toBe(3_512);
+    expect(totalMicros).toBe(4_087);
+    expect(madridG9Micros).toBe(328);
+    expect(confirmedB3G9Micros).toBe(247);
     expect(microByOp).toEqual({
-      movistar: 1_755,
-      vodafone: 968,
-      orange: 784,
+      movistar: 2_098,
+      vodafone: 1_134,
+      orange: 850,
       otros: 5,
       digi: 0,
     });
@@ -1848,7 +1864,7 @@ describe('Micros — Paridad censal real (public/data/antenas.json, unico-5g.jso
         expect(site.isMicro).toBe(false);
       }
       if (site.isMicro) {
-        expect(site.members.every((m) => isMicroAntenna(m))).toBe(true);
+        expect(site.members.every((m) => derived.microIds.has(m.id))).toBe(true);
         if (site.isMultiOperator) {
           multiMicroSiteCount++;
           expect(site.iconKey.startsWith('micro-multi:')).toBe(true);
@@ -1856,7 +1872,7 @@ describe('Micros — Paridad censal real (public/data/antenas.json, unico-5g.jso
           expect(site.iconKey.startsWith('micro:')).toBe(true);
         }
       } else {
-        expect(site.members.every((m) => !isMicroAntenna(m))).toBe(true);
+        expect(site.members.every((m) => !derived.microIds.has(m.id))).toBe(true);
       }
     }
     expect(multiMicroSiteCount).toBeGreaterThan(0);
@@ -3828,6 +3844,353 @@ describe('Micros — Tier 5 White-Box Adversarial Hardening (REAL_GAP-1 a REAL_G
     expect(active1900Row).toBeDefined();
     expect(active1900Row!.displayFreq).toBe('1910.00 - 1915.00');
     expect(active1900Row!.hasActive).toBe(true);
+  });
+});
+
+describe('Micros — G9 en Comunidad de Madrid y confirmación B3+G9 en rango de fusión de círculos (< 18 m)', () => {
+  const G9_CONC = [{ ref: 'M-G9', freq: '935.10 - 949.90' }];
+  const B3_CONC = [{ ref: 'M-B3', freq: '1805.10 - 1825.10' }];
+  const B7_CONC = [{ ref: 'M-B7', freq: '2620.00 - 2640.00' }];
+  const B1_CONC = [{ ref: 'M-B1', freq: '2110.00 - 2130.00' }];
+  const B20_CONC = [{ ref: 'M-B20', freq: '791.00 - 801.00' }];
+  const N78_CONC = [{ ref: 'M-N78', freq: '3500.00 - 3600.00' }];
+  const B3_G9_CONC = [...B3_CONC, ...G9_CONC];
+  const FREQ_1900_CONC = [{ ref: 'M-1900', freq: '1910.00 - 1915.00' }];
+
+  it('clasifica "G9" exclusivamente en la Comunidad de Madrid como Micro intrínseca y excluye DIGI, otras provincias y bandas adicionales', () => {
+    expect(isComunidadDeMadridProvince('MADRID')).toBe(true);
+    expect(isComunidadDeMadridProvince('Madrid')).toBe(true);
+    expect(isComunidadDeMadridProvince('Comunidad de Madrid')).toBe(true);
+    expect(isComunidadDeMadridProvince('  comunidad   de   MADRID  ')).toBe(true);
+    expect(isComunidadDeMadridProvince('BARCELONA')).toBe(false);
+    expect(isComunidadDeMadridProvince('TOLEDO')).toBe(false);
+    expect(isComunidadDeMadridProvince('')).toBe(false);
+    expect(isComunidadDeMadridProvince(undefined)).toBe(false);
+
+    // G9 en Comunidad de Madrid -> Micro para todas las operadoras no-DIGI
+    for (const op of ['movistar', 'orange', 'vodafone', 'otros'] as const) {
+      for (const prov of ['MADRID', 'Madrid', 'Comunidad de Madrid']) {
+        const ant = makeAntenna(`G9-${op}-${prov}`, op, 40.42, -3.7, {
+          prov,
+          concesiones: G9_CONC,
+        });
+        expect(isMicroAntenna(ant)).toBe(true);
+      }
+      // G9 + 1900–1920 MHz en Madrid -> sigue siendo Micro
+      const antWith1900 = makeAntenna(`G9-1900-${op}`, op, 40.42, -3.7, {
+        prov: 'MADRID',
+        concesiones: [...G9_CONC, ...FREQ_1900_CONC],
+      });
+      expect(isMicroAntenna(antWith1900)).toBe(true);
+    }
+
+    // DIGI con G9 en Madrid -> JAMÁS Micro
+    expect(
+      isMicroAntenna(
+        makeAntenna('G9-DIGI', 'digi', 40.42, -3.7, {
+          prov: 'MADRID',
+          concesiones: G9_CONC,
+        }),
+      ),
+    ).toBe(false);
+
+    // G9 fuera de Comunidad de Madrid -> NO Micro
+    for (const prov of ['BARCELONA', 'TOLEDO', 'GUADALAJARA', 'SEVILLA', '']) {
+      expect(
+        isMicroAntenna(
+          makeAntenna(`G9-${prov}`, 'movistar', 41.38, 2.17, {
+            prov,
+            concesiones: G9_CONC,
+          }),
+        ),
+      ).toBe(false);
+    }
+
+    // G9 con banda externa (B20 o desconocida fuera de 1900-1920) en Madrid -> NO Micro
+    expect(
+      isMicroAntenna(
+        makeAntenna('G9-B20', 'movistar', 40.42, -3.7, {
+          prov: 'MADRID',
+          concesiones: [...G9_CONC, ...B20_CONC],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isMicroAntenna(
+        makeAntenna('G9-UNK', 'movistar', 40.42, -3.7, {
+          prov: 'MADRID',
+          concesiones: [...G9_CONC, { ref: 'U', freq: '450.00 - 460.00' }],
+        }),
+      ),
+    ).toBe(false);
+
+    // Fusión misma operadora Vodafone < 35 m en Madrid: G9 + B20 -> Macro; G9 + G9 -> Micro
+    const vfG9a = makeAntenna('VF-G9-A', 'vodafone', 40.42, -3.7, {
+      prov: 'MADRID',
+      concesiones: G9_CONC,
+    });
+    const vfB20 = makeAntenna('VF-B20', 'vodafone', 40.42008, -3.7, {
+      prov: 'MADRID',
+      concesiones: B20_CONC,
+    });
+    const derivedMacro = buildDerivedAntenasStructures(makeDataset([vfG9a, vfB20]));
+    expect(derivedMacro.dataset.antenas).toHaveLength(1);
+    expect(derivedMacro.microMask[0]).toBe(0);
+
+    const vfG9b = makeAntenna('VF-G9-B', 'vodafone', 40.42008, -3.7, {
+      prov: 'MADRID',
+      concesiones: G9_CONC,
+    });
+    const derivedMicro = buildDerivedAntenasStructures(makeDataset([vfG9a, vfG9b]));
+    expect(derivedMicro.dataset.antenas).toHaveLength(1);
+    expect(derivedMicro.microMask[0]).toBe(1);
+  });
+
+  it('confirma "B3+G9" como Micro únicamente cuando tiene una Micro intrínseca de otra operadora en < 18 m (incluyendo G9 de Madrid)', () => {
+    expect(isMicroB3G9CandidateBandMask(BIT_B3 | BIT_G9)).toBe(true);
+    expect(
+      isMicroB3G9CandidateBandMask(BIT_B3 | BIT_G9 | BIT_HAS_UNRECOGNIZED_1900),
+    ).toBe(true);
+    expect(
+      isMicroB3G9CandidateBandMask(BIT_B3 | BIT_G9 | BIT_HAS_UNKNOWN_BAND),
+    ).toBe(false);
+    expect(isMicroB3G9CandidateBandMask(BIT_B3)).toBe(false);
+    expect(isMicroB3G9CandidateBandMask(BIT_G9)).toBe(false);
+
+    // 1. B3+G9 aislada (en Madrid o Barcelona) -> NO Micro
+    const isolatedB3G9Mad = makeAntenna('ISO-MAD', 'orange', 40.42, -3.7, {
+      prov: 'MADRID',
+      concesiones: B3_G9_CONC,
+    });
+    const isolatedB3G9Bcn = makeAntenna('ISO-BCN', 'orange', 41.38, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: B3_G9_CONC,
+    });
+    expect(isMicroB3G9CandidateAntenna(isolatedB3G9Mad)).toBe(true);
+    expect(
+      Array.from(computeMicroMaskForAntenas([isolatedB3G9Mad, isolatedB3G9Bcn])),
+    ).toEqual([0, 0]);
+
+    // 2. Movistar B3+G9 a ~10 m (< 18 m) de Orange B7 (Micro intrínseca) en Barcelona:
+    //    Movistar es primary (OPERATOR_ORDER), debe confirmarse Micro y formar micro-multi!
+    const movB3G9 = makeAntenna('MV-B3G9', 'movistar', 41.38, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: B3_G9_CONC,
+    });
+    const oraB7Close = makeAntenna('OR-B7-10M', 'orange', 41.38009, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: B7_CONC,
+    });
+    expect(
+      haversineDistanceKm(
+        movB3G9.lat,
+        movB3G9.lon,
+        oraB7Close.lat,
+        oraB7Close.lon,
+      ) * 1000,
+    ).toBeLessThan(MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS);
+
+    const derivedClose = buildDerivedAntenasStructures(
+      makeDataset([movB3G9, oraB7Close]),
+    );
+    expect(Array.from(derivedClose.microMask)).toEqual([1, 1]);
+    expect(derivedClose.microIds.has(movB3G9.id)).toBe(true);
+    expect(derivedClose.colocatedSiteIndex.fullSites).toHaveLength(1);
+    const sharedMicroSite = derivedClose.colocatedSiteIndex.fullSites[0];
+    expect(sharedMicroSite.isMultiOperator).toBe(true);
+    expect(sharedMicroSite.isMicro).toBe(true);
+    expect(sharedMicroSite.primary.id).toBe(movB3G9.id);
+    expect(sharedMicroSite.iconKey).toBe('micro-multi:movistar|orange');
+
+    // Al filtrar solo Movistar (ocultando Orange B7), Movistar B3+G9 SIGUE siendo Micro en filtros e iconos
+    const onlyMovVisible = filterAntenas({
+      derived: derivedClose,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: ['movistar'],
+      microsMode: 'exclusive',
+    });
+    expect(onlyMovVisible.map((a) => a.id)).toEqual([movB3G9.id]);
+    expect(
+      filterAntenas({
+        derived: derivedClose,
+        searchQuery: '',
+        selectedProvince: '',
+        activeOperators: ['movistar'],
+        microsMode: 'hide',
+      }),
+    ).toHaveLength(0);
+    const filteredSites = groupColocatedAntennasForMap(
+      onlyMovVisible,
+      MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+      derivedClose.colocatedSiteIndex,
+    );
+    expect(filteredSites).toHaveLength(1);
+    expect(filteredSites[0].isMicro).toBe(true);
+    expect(filteredSites[0].iconKey).toBe('micro:movistar');
+
+    // AntennaInfoCard muestra badge Micro para ambos miembros (vía colocatedSiteIndex y vía allAntenas)
+    for (const vm of [
+      buildAntennaCardViewModel({
+        antenna: movB3G9,
+        allAntenas: derivedClose.dataset.antenas,
+        colocatedSiteIndex: derivedClose.colocatedSiteIndex,
+      }),
+      buildAntennaCardViewModel({
+        antenna: movB3G9,
+        allAntenas: derivedClose.dataset.antenas,
+      }),
+    ]) {
+      expect(vm.sections).toHaveLength(2);
+      expect(vm.sections.every((s) => s.isMicro)).toBe(true);
+    }
+
+    // 3. B3+G9 a >= 18 m (~20 m) de Micro de otra operadora -> NO confirmada
+    const oraB7Far = makeAntenna('OR-B7-20M', 'orange', 41.38018, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: B7_CONC,
+    });
+    expect(
+      haversineDistanceKm(movB3G9.lat, movB3G9.lon, oraB7Far.lat, oraB7Far.lon) *
+        1000,
+    ).toBeGreaterThanOrEqual(MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS);
+    expect(
+      Array.from(computeMicroMaskForAntenas([movB3G9, oraB7Far])),
+    ).toEqual([0, 1]);
+
+    // 4. B3+G9 a < 18 m de Micro de la MISMA operadora (dos Movistar a 10 m) -> NO confirmada
+    const movB7SameOp = makeAntenna('MV-B7-10M', 'movistar', 41.38009, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: B7_CONC,
+    });
+    expect(
+      Array.from(computeMicroMaskForAntenas([movB3G9, movB7SameOp])),
+    ).toEqual([0, 1]);
+
+    // 5. B3+G9 a 0 m de Cartel 5G (Movistar N78+B3) -> NO confirmada
+    const cartel5g = makeAntenna('MV-CARTEL', 'movistar', 41.38, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: [...N78_CONC, ...B3_CONC],
+    });
+    const oraB3G9 = makeAntenna('OR-B3G9', 'orange', 41.38, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: B3_G9_CONC,
+    });
+    expect(Array.from(computeMicroMaskForAntenas([cartel5g, oraB3G9]))).toEqual(
+      [0, 0],
+    );
+
+    // 6. DIGI B3+G9 a 0 m de Micro -> DIGI jamás se confirma; ni DIGI confirma a otro operador
+    const digiB3G9 = makeAntenna('DG-B3G9', 'digi', 41.38, 2.17, {
+      prov: 'MADRID',
+      concesiones: B3_G9_CONC,
+    });
+    const digiEmpty = makeAntenna('DG-EMPTY', 'digi', 41.38, 2.17, {
+      prov: 'MADRID',
+      concesiones: [],
+    });
+    expect(
+      Array.from(computeMicroMaskForAntenas([digiB3G9, oraB7Close])),
+    ).toEqual([0, 1]);
+    expect(
+      Array.from(computeMicroMaskForAntenas([digiEmpty, oraB3G9])),
+    ).toEqual([0, 0]);
+
+    // 7. Dos B3+G9 de operadoras distintas a 0 m SIN ninguna Micro intrínseca -> ninguna se confirma
+    const vfB3G9 = makeAntenna('VF-B3G9', 'vodafone', 41.38, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: B3_G9_CONC,
+    });
+    const twoB3G9Sites = groupColocatedAntennasForMap([oraB3G9, vfB3G9]);
+    expect(twoB3G9Sites).toHaveLength(1);
+    expect(twoB3G9Sites[0].isMicro).toBe(false);
+    expect(twoB3G9Sites[0].iconKey).toBe('multi:orange|vodafone');
+
+    // 8. Composición de ambas reglas: G9 en Madrid SÍ confirma B3+G9 de otra operadora;
+    //    G9 en Barcelona NO confirma B3+G9 de otra operadora.
+    const movG9Mad = makeAntenna('MV-G9-MAD', 'movistar', 40.42, -3.7, {
+      prov: 'MADRID',
+      concesiones: G9_CONC,
+    });
+    const oraB3G9Mad = makeAntenna('OR-B3G9-MAD', 'orange', 40.42005, -3.7, {
+      prov: 'MADRID',
+      concesiones: B3_G9_CONC,
+    });
+    const madSites = groupColocatedAntennasForMap([movG9Mad, oraB3G9Mad]);
+    expect(madSites).toHaveLength(1);
+    expect(madSites[0].isMicro).toBe(true);
+    expect(madSites[0].iconKey).toBe('micro-multi:movistar|orange');
+
+    const movG9Bcn = makeAntenna('MV-G9-BCN', 'movistar', 41.38, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: G9_CONC,
+    });
+    const bcnSites = groupColocatedAntennasForMap([movG9Bcn, oraB3G9]);
+    expect(bcnSites).toHaveLength(1);
+    expect(bcnSites[0].isMicro).toBe(false);
+    expect(bcnSites[0].iconKey).toBe('multi:movistar|orange');
+
+    // 9. B3+G9 confirmada por concesiones: [] y por 1900–1920 MHz, y B3+G9 + 1900–1920 MHz confirmada
+    const vfEmpty = makeAntenna('VF-EMPTY', 'vodafone', 41.38, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: [],
+    });
+    const oraB3G9With1900 = makeAntenna('OR-B3G9-1900', 'orange', 41.38, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: [...B3_G9_CONC, ...FREQ_1900_CONC],
+    });
+    expect(
+      Array.from(computeMicroMaskForAntenas([vfEmpty, oraB3G9With1900])),
+    ).toEqual([1, 1]);
+
+    // 10. Confirmada B3+G9 que queda como sitio individual (Orange B7 a 0m, Movistar B1 a 5m, Movistar B3+G9 a 10m)
+    const orB7Anchor = makeAntenna('OR-ANCHOR', 'orange', 41.39, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: B7_CONC,
+    });
+    const mvB1Closer = makeAntenna('MV-B1-5M', 'movistar', 41.390045, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: B1_CONC,
+    });
+    const mvB3G9Farther = makeAntenna('MV-B3G9-10M', 'movistar', 41.39009, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: B3_G9_CONC,
+    });
+    const derivedSingleConfirmed = buildDerivedAntenasStructures(
+      makeDataset([orB7Anchor, mvB1Closer, mvB3G9Farther]),
+    );
+    expect(Array.from(derivedSingleConfirmed.microMask)).toEqual([1, 1, 1]);
+    const sites3 = derivedSingleConfirmed.colocatedSiteIndex.fullSites;
+    expect(sites3).toHaveLength(2);
+    const singleConfirmedSite = sites3.find(
+      (s) => s.members.length === 1 && s.primary.id === mvB3G9Farther.id,
+    );
+    expect(singleConfirmedSite).toBeDefined();
+    expect(singleConfirmedSite!.isMicro).toBe(true);
+    expect(singleConfirmedSite!.iconKey).toBe('micro:movistar');
+
+    // 11. Fusión misma operadora Vodafone (B3 + G9 < 35 m -> B3+G9) previa a la confirmación por Movistar B7
+    const vfPartB3 = makeAntenna('VF-P-B3', 'vodafone', 41.4, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: B3_CONC,
+    });
+    const vfPartG9 = makeAntenna('VF-P-G9', 'vodafone', 41.40008, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: G9_CONC,
+    });
+    const mvB7Confirm = makeAntenna('MV-CONF', 'movistar', 41.40004, 2.17, {
+      prov: 'BARCELONA',
+      concesiones: B7_CONC,
+    });
+    const derivedFusedConfirm = buildDerivedAntenasStructures(
+      makeDataset([vfPartB3, vfPartG9, mvB7Confirm]),
+    );
+    expect(derivedFusedConfirm.dataset.antenas).toHaveLength(2);
+    expect(Array.from(derivedFusedConfirm.microMask)).toEqual([1, 1]);
+    expect(derivedFusedConfirm.colocatedSiteIndex.fullSites).toHaveLength(1);
+    expect(derivedFusedConfirm.colocatedSiteIndex.fullSites[0].isMicro).toBe(
+      true,
+    );
   });
 });
 

@@ -29,6 +29,7 @@ import {
   MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
   buildColocatedSiteIndex,
   clusterSameOperatorNearbyByCompleteLinkage,
+  computeMicroMaskForAntenas,
   haversineDistanceKm,
   type ColocatedSiteIndex,
 } from '../utils/geo';
@@ -40,6 +41,7 @@ import {
   BIT_N28,
   BIT_N28_PLUS,
   MICRO_ALLOWED_BAND_MASKS,
+  MICRO_CONFIRMABLE_B3_G9_MASK,
   RF_BAND_BITS_MASK,
   buildSelectedRfBandsMask,
   compareBandLabels,
@@ -52,7 +54,10 @@ import {
   hydrateAntennaRecordBands,
   isCartel5gAntenna,
   isCartel5gBandMask,
+  isComunidadDeMadridProvince,
   isMicroAntenna,
+  isMicroB3G9CandidateAntenna,
+  isMicroB3G9CandidateBandMask,
   isMicroBandMask,
   isNormalizedBandsArray,
   matchesAntennaBandsFilter,
@@ -93,11 +98,13 @@ export {
   CANONICAL_COMUNIDAD_PROVINCES,
   CANONICAL_PROVINCE_ALIASES,
   MICRO_ALLOWED_BAND_MASKS,
+  MICRO_CONFIRMABLE_B3_G9_MASK,
   buildSelectedRfBandsMask,
   compareBandLabels,
   compareFrequencyRanges,
   computeAntennaRfBandMask,
   computeAntennaRfBandMaskRaw,
+  computeMicroMaskForAntenas,
   computeNextActiveOperators,
   getCanonicalProvincesByComunidad,
   getCanonicalSpanishProvince,
@@ -105,7 +112,10 @@ export {
   inferOperatorKeyFromAntennaId,
   isCartel5gAntenna,
   isCartel5gBandMask,
+  isComunidadDeMadridProvince,
   isMicroAntenna,
+  isMicroB3G9CandidateAntenna,
+  isMicroB3G9CandidateBandMask,
   isMicroBandMask,
   isXferaLegalEntity,
   matchesAntennaBandsFilter,
@@ -166,6 +176,8 @@ export interface DerivedAntenasStructures {
   cartel5gMask: Uint8Array;
   /** Bandera O(1) alineada con dataset.antenas indicando antenas "Micro" calculadas tras fusión misma operadora (1 = sí, 0 = no) */
   microMask: Uint8Array;
+  /** Conjunto O(1) de IDs de estaciones clasificadas como "Micro" (intrínsecas y "B3+G9" confirmadas por proximidad) */
+  microIds: ReadonlySet<string>;
   /** Máscara de 11 bits de bandas RF por ID de antena (solo antenas con bandas 100 % canónicas) para consumo O(1) en bandCard.ts */
   bandCodeMasksById: ReadonlyMap<string, number>;
   /** Índice espacial perezoso de componentes `< 15 m` para agrupación O(N) en AntenasMap */
@@ -1915,6 +1927,7 @@ const COLOCATED_SITE_INDEX_BY_ANTENAS = new WeakMap<
 function getOrBuildColocatedSiteIndex(
   antenas: readonly AntennaRecord[],
   assumeSubsetDefensiveFusionFree = false,
+  precomputedMicroMask?: Uint8Array,
 ): ColocatedSiteIndex {
   const cached = COLOCATED_SITE_INDEX_BY_ANTENAS.get(antenas);
   if (cached) {
@@ -1923,8 +1936,15 @@ function getOrBuildColocatedSiteIndex(
   const built = buildColocatedSiteIndex(
     antenas,
     MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
-    assumeSubsetDefensiveFusionFree
-      ? { assumeSubsetDefensiveFusionFree: true }
+    assumeSubsetDefensiveFusionFree || precomputedMicroMask !== undefined
+      ? {
+          ...(assumeSubsetDefensiveFusionFree
+            ? { assumeSubsetDefensiveFusionFree: true }
+            : {}),
+          ...(precomputedMicroMask !== undefined
+            ? { precomputedMicroMask }
+            : {}),
+        }
       : undefined,
   );
   COLOCATED_SITE_INDEX_BY_ANTENAS.set(antenas, built);
@@ -2034,8 +2054,8 @@ export function buildDerivedAntenasStructures(
     { sumLat: number; sumLon: number; count: number; byOp: Partial<Record<OperatorKey, number>> }
   >();
   const bandCodeMasks = new Uint16Array(antenas.length);
+  const rawBandMasks = new Uint16Array(antenas.length);
   const cartel5gMask = new Uint8Array(antenas.length);
-  const microMask = new Uint8Array(antenas.length);
   const bandCodeMasksById = new Map<string, number>();
   const bandBitCounts = new Uint32Array(ALL_RF_BAND_CODES.length);
   let n28FilterCount = 0;
@@ -2071,11 +2091,10 @@ export function buildDerivedAntenasStructures(
 
     const antMaskRaw = computeAntennaRfBandMaskRaw(ant);
     const antMask = antMaskRaw & RF_BAND_BITS_MASK;
+    rawBandMasks[i] = antMaskRaw;
     bandCodeMasks[i] = antMask;
     if (isCartel5gAntenna(ant, antMaskRaw)) {
       cartel5gMask[i] = 1;
-    } else if (isMicroAntenna(ant, antMaskRaw)) {
-      microMask[i] = 1;
     }
     if ((antMaskRaw & BIT_HAS_ANY_UNKNOWN_BAND) === 0) {
       bandCodeMasksById.set(ant.id, antMask);
@@ -2115,6 +2134,18 @@ export function buildDerivedAntenasStructures(
         }
         munsInProv.set(ant.mun, (munsInProv.get(ant.mun) ?? 0) + 1);
       }
+    }
+  }
+
+  const microMask = computeMicroMaskForAntenas(
+    antenas,
+    MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+    rawBandMasks,
+  );
+  const microIds = new Set<string>();
+  for (let i = 0; i < antenas.length; i++) {
+    if (microMask[i] === 1) {
+      microIds.add(antenas[i].id);
     }
   }
 
@@ -2257,12 +2288,14 @@ export function buildDerivedAntenasStructures(
     bandCodeMasks,
     cartel5gMask,
     microMask,
+    microIds,
     bandCodeMasksById,
     get colocatedSiteIndex(): ColocatedSiteIndex {
       if (cachedColocatedSiteIndex === null) {
         cachedColocatedSiteIndex = getOrBuildColocatedSiteIndex(
           antenas,
           assumeSubsetDefensiveFusionFree,
+          microMask,
         );
       }
       return cachedColocatedSiteIndex;
@@ -3168,7 +3201,9 @@ export function filterAntenas({
   const microMask =
     derived.microMask && derived.microMask.length === antenas.length
       ? derived.microMask
-      : null;
+      : applySmallCellFilter
+        ? computeMicroMaskForAntenas(antenas)
+        : null;
   const searchIndex = matchers.length > 0 ? derived.searchIndex : null;
 
   const result: AntennaRecord[] = [];
@@ -3524,7 +3559,9 @@ export function computeMapFilterFacetCounts({
   const microMask =
     derived.microMask && derived.microMask.length === antenas.length
       ? derived.microMask
-      : null;
+      : applySmallCellFilter
+        ? computeMicroMaskForAntenas(antenas)
+        : null;
 
   const needAntMask = selectedBandsMask !== 0 || bandBitCounts !== null;
   const searchIndex = matchers.length > 0 ? derived.searchIndex : null;

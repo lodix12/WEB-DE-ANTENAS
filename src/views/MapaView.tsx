@@ -335,7 +335,9 @@ export function MapaView() {
         setOnlyNovedades(false);
       }
       const foundIsCartel5g = isCartel5gAntenna(found);
-      const foundIsMicro = !foundIsCartel5g && isMicroAntenna(found);
+      const foundIsMicro =
+        !foundIsCartel5g &&
+        (derived.microIds.has(found.id) || isMicroAntenna(found));
       const { nextCarteles5gMode, nextMicrosMode } =
         relaxSmallCellModesForAntenna(
           carteles5gMode,
@@ -366,7 +368,7 @@ export function MapaView() {
       if (searchQuery.trim().length > 0) {
         setSearchQuery('');
       }
-      focusAntennaOnMap(found);
+      focusAntennaOnMap(found, foundIsMicro);
     } else if (hasCoords) {
       appliedGidRef.current = targetKey;
       triggerFlyTo(targetLat, targetLon, 16);
@@ -566,7 +568,9 @@ export function MapaView() {
           setOnlyNovedades(false);
         }
         const antennaIsCartel5g = isCartel5gAntenna(antenna);
-        const antennaIsMicro = !antennaIsCartel5g && isMicroAntenna(antenna);
+        const antennaIsMicro =
+          !antennaIsCartel5g &&
+          (derived?.microIds.has(antenna.id) ?? isMicroAntenna(antenna));
         const { nextCarteles5gMode, nextMicrosMode } =
           relaxSmallCellModesForAntenna(
             carteles5gMode,
@@ -603,6 +607,7 @@ export function MapaView() {
       triggerFlyTo(antenna.lat, antenna.lon, 16);
     },
     [
+      derived,
       filteredAntenas,
       activeOperators,
       toggleOperator,
@@ -902,7 +907,7 @@ export function MapaView() {
               if (onlyNovedades && !antennaMatchesActiveNovedades(found)) {
                 setOnlyNovedades(false);
               }
-              focusAntennaOnMap(found);
+              focusAntennaOnMap(found, derived?.microIds.has(found.id));
             }}
             rmrDeclaredById={rmrDeclaredRealAntennasById}
             highlightRmrDeclared={highlightRedesMuyRuralesDeclared}
@@ -920,7 +925,7 @@ export function MapaView() {
               if (onlyNovedades && !antennaMatchesActiveNovedades(found)) {
                 setOnlyNovedades(false);
               }
-              focusAntennaOnMap(found);
+              focusAntennaOnMap(found, derived?.microIds.has(found.id));
             }}
           />
         )}

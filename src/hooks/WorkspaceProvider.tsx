@@ -558,7 +558,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const focusAntennaOnMap = useCallback(
-    (ant: AntennaRecord) => {
+    (ant: AntennaRecord, isMicroOverride?: boolean) => {
       setActiveOperators((prev) =>
         prev.includes(ant.op)
           ? prev
@@ -584,7 +584,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setExcludeBands(false);
       }
       const targetIsCartel5g = isCartel5gAntenna(ant);
-      const targetIsMicro = !targetIsCartel5g && isMicroAntenna(ant);
+      const targetIsMicro =
+        !targetIsCartel5g && (isMicroOverride ?? isMicroAntenna(ant));
       const { nextCarteles5gMode, nextMicrosMode } =
         relaxSmallCellModesForAntenna(
           carteles5gMode,

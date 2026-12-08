@@ -88,6 +88,8 @@ MICRO_BAND_MASKS: frozenset[int] = frozenset(
         BIT_B7 | BIT_G9,
     }
 )
+MICRO_CONFIRMABLE_B3_G9_MASK = BIT_B3 | BIT_G9
+MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS = 18.0
 
 FREQ_NUM_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)?", re.ASCII)
 GHZ_UNIT_RE = re.compile(r"ghz", re.IGNORECASE)
@@ -814,15 +816,52 @@ def is_micro_band_mask(raw_mask: int) -> bool:
     return canonical in MICRO_BAND_MASKS
 
 
+def is_comunidad_de_madrid_province(prov: Any) -> bool:
+    """Indica si el nombre de provincia pertenece a la Comunidad de Madrid."""
+    if not isinstance(prov, str) or not prov.strip():
+        return False
+    norm = " ".join(strip_accents_sort_key(prov).split())
+    return norm in ("MADRID", "COMUNIDAD DE MADRID")
+
+
+def is_micro_b3_g9_candidate_band_mask(raw_mask: int) -> bool:
+    """
+    Indica si una máscara RF cruda corresponde exclusivamente a `"B3+G9"`
+    (sola o combinada únicamente con 1900–1920 MHz, sin bandas desconocidas externas).
+    """
+    normalized = raw_mask & RF_BAND_RAW_BITS_MASK
+    if (normalized & BIT_HAS_UNKNOWN_BAND) != 0:
+        return False
+    return (normalized & RF_BAND_BITS_MASK) == MICRO_CONFIRMABLE_B3_G9_MASK
+
+
+def is_micro_b3_g9_candidate_antenna(
+    ant: dict[str, Any],
+    precomputed_raw_mask: int | None = None,
+) -> bool:
+    """Indica si una estación no-DIGI es candidata `"B3+G9"` confirmable como Micro."""
+    if not isinstance(ant, dict):
+        return False
+    if resolve_canonical_operator_key(ant) == "digi":
+        return False
+    raw_mask = (
+        compute_antenna_rf_band_mask_raw(ant)
+        if precomputed_raw_mask is None
+        else precomputed_raw_mask
+    )
+    return is_micro_b3_g9_candidate_band_mask(raw_mask)
+
+
 def is_micro_antenna(
     ant: dict[str, Any],
     precomputed_raw_mask: int | None = None,
 ) -> bool:
     """
-    Determina si una estación (tras fusión de misma operadora) pertenece a la categoría "Micro".
+    Determina si una estación (tras fusión de misma operadora) pertenece intrínsecamente a "Micro".
     Excluye DIGI y Carteles 5G de Movistar, incluye estaciones ya escaneadas con
     `concesiones: []` (sin incluir pendientes `concesiones is None` ni v1 sin `concesiones`),
-    y delega en `is_micro_band_mask` cuando existen bits RF.
+    y cuando existen bits RF exige `is_micro_band_mask` o bien `"G9"` exclusivo en la
+    Comunidad de Madrid.
     """
     if not isinstance(ant, dict):
         return False
@@ -847,7 +886,120 @@ def is_micro_antenna(
             and not ant.get("frecuencias")
             and not ant.get("bandas")
         )
-    return is_micro_band_mask(normalized)
+    if is_micro_band_mask(normalized):
+        return True
+    return (
+        (normalized & BIT_HAS_UNKNOWN_BAND) == 0
+        and (normalized & RF_BAND_BITS_MASK) == BIT_G9
+        and is_comunidad_de_madrid_province(ant.get("prov"))
+    )
+
+
+def compute_micro_mask_for_antenas(
+    antenas: list[dict[str, Any]],
+    max_distance_meters: float = MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+) -> list[bool]:
+    """
+    Espejo exacto de `computeMicroMaskForAntenas` en `src/utils/geo.ts`:
+    - Marca todas las Micros intrínsecas (14 máscaras, 1900–1920 MHz, `concesiones: []` no-DIGI
+      y `"G9"` en la Comunidad de Madrid).
+    - Confirma como Micro cualquier candidata `"B3+G9"` no-DIGI que tenga al menos una Micro
+      intrínseca de otra operadora a `< max_distance_meters` (`18 m` por defecto).
+    """
+    n = len(antenas)
+    result = [False] * n
+    if n == 0:
+        return result
+
+    intrinsic_indices: list[int] = []
+    b3_g9_candidates: list[int] = []
+
+    for i, ant in enumerate(antenas):
+        if not isinstance(ant, dict):
+            continue
+        raw_mask = compute_antenna_rf_band_mask_raw(ant)
+        if is_cartel_5g_antenna(ant, raw_mask):
+            continue
+        if is_micro_antenna(ant, raw_mask):
+            result[i] = True
+            intrinsic_indices.append(i)
+        elif is_micro_b3_g9_candidate_antenna(ant, raw_mask):
+            b3_g9_candidates.append(i)
+
+    if not b3_g9_candidates or not intrinsic_indices or max_distance_meters <= 0:
+        return result
+
+    cell_deg = max(0.0006, max_distance_meters / 111320.0 / 0.65)
+    max_distance_km = max_distance_meters / 1000.0
+    max_lat_diff_deg = (max_distance_meters / 110_500.0) * 1.05
+    grid: dict[tuple[int, int], list[tuple[int, str, float, float]]] = {}
+
+    for idx in intrinsic_indices:
+        rec = antenas[idx]
+        raw_lat = rec.get("lat")
+        raw_lon = rec.get("lon")
+        if (
+            raw_lat is None
+            or raw_lon is None
+            or isinstance(raw_lat, bool)
+            or isinstance(raw_lon, bool)
+        ):
+            continue
+        try:
+            lat = float(raw_lat)
+            lon = float(raw_lon)
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(lat) and math.isfinite(lon)):
+            continue
+        op = resolve_canonical_operator_key(rec) or str(rec.get("op") or "")
+        row = math.floor((lat + 90.0) / cell_deg)
+        col = math.floor((lon + 180.0) / cell_deg)
+        grid.setdefault((row, col), []).append((idx, op, lat, lon))
+
+    if not grid:
+        return result
+
+    for cand_idx in b3_g9_candidates:
+        cand = antenas[cand_idx]
+        raw_lat = cand.get("lat")
+        raw_lon = cand.get("lon")
+        if (
+            raw_lat is None
+            or raw_lon is None
+            or isinstance(raw_lat, bool)
+            or isinstance(raw_lon, bool)
+        ):
+            continue
+        try:
+            lat = float(raw_lat)
+            lon = float(raw_lon)
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(lat) and math.isfinite(lon)):
+            continue
+        cand_op = resolve_canonical_operator_key(cand) or str(cand.get("op") or "")
+        row = math.floor((lat + 90.0) / cell_deg)
+        col = math.floor((lon + 180.0) / cell_deg)
+        confirmed = False
+        for d_row in (-1, 0, 1):
+            for d_col in (-1, 0, 1):
+                for _m_idx, m_op, m_lat, m_lon in grid.get((row + d_row, col + d_col), ()):
+                    if m_op == cand_op:
+                        continue
+                    if abs(lat - m_lat) > max_lat_diff_deg:
+                        continue
+                    if haversine_distance_km(lat, lon, m_lat, m_lon) < max_distance_km:
+                        confirmed = True
+                        break
+                if confirmed:
+                    break
+            if confirmed:
+                break
+        if confirmed:
+            result[cand_idx] = True
+
+    return result
 
 
 def compute_antenna_unico_5g_mask(ant: dict[str, Any]) -> int:

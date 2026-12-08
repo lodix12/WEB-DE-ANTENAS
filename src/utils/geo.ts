@@ -16,7 +16,9 @@ import {
   hydrateAntennaRecordBands,
   isCartel5gAntenna,
   isMicroAntenna,
+  isMicroB3G9CandidateAntenna,
   partitionExactCoordSameOperatorGroup,
+  resolveCanonicalOperatorKey,
 } from './rfBands';
 
 const EARTH_RADIUS_KM = 6371.0088;
@@ -215,6 +217,7 @@ export interface ColocatedSiteIndex {
   readonly fullSites: readonly MapSiteEntry[];
   readonly baseValidCount: number;
   readonly indexByRecord: ReadonlyMap<AntennaRecord, number>;
+  readonly isMicroByBaseIdx: Uint8Array;
   readonly multiCompIdByBaseIdx: Int32Array;
   readonly singleSiteByBaseIdx: readonly (MapSiteEntry | undefined)[];
   readonly multiCompCount: number;
@@ -332,6 +335,130 @@ function clusterConnectedIndicesByDistance(
   return Array.from(groupsByRoot.values());
 }
 
+/**
+ * Calcula la máscara efectiva de antenas "Micro" (`Uint8Array` alineada con `records`, 1 = Micro, 0 = no):
+ * 1. Marca las Micros intrínsecas (`!isCartel5gAntenna && isMicroAntenna`, que incluye las 14
+ *    máscaras canónicas, 1900–1920 MHz, `concesiones: []` no-DIGI y `"G9"` en la Comunidad de Madrid).
+ * 2. Confirma como Micro cualquier estación candidata `"B3+G9"` (`isMicroB3G9CandidateAntenna`, no-DIGI)
+ *    que tenga al menos una Micro intrínseca de otra operadora dentro del rango de fusión de círculos
+ *    (`< maxDistanceMeters`, `18 m` por defecto).
+ */
+export function computeMicroMaskForAntenas(
+  records: readonly AntennaRecord[],
+  maxDistanceMeters = MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+  precomputedRawMasks?: Uint16Array | readonly number[],
+): Uint8Array {
+  const n = records.length;
+  const microMask = new Uint8Array(n);
+  if (n === 0) {
+    return microMask;
+  }
+
+  const hasPrecomputedRawMasks =
+    precomputedRawMasks !== undefined && precomputedRawMasks.length === n;
+  const intrinsicMicroIndices: number[] = [];
+  const b3g9CandidateIndices: number[] = [];
+
+  for (let i = 0; i < n; i++) {
+    const rec = records[i];
+    const rawMask = hasPrecomputedRawMasks
+      ? precomputedRawMasks[i]
+      : computeAntennaRfBandMaskRaw(rec);
+    if (isCartel5gAntenna(rec, rawMask)) {
+      continue;
+    }
+    if (isMicroAntenna(rec, rawMask)) {
+      microMask[i] = 1;
+      intrinsicMicroIndices.push(i);
+    } else if (isMicroB3G9CandidateAntenna(rec, rawMask)) {
+      b3g9CandidateIndices.push(i);
+    }
+  }
+
+  if (
+    b3g9CandidateIndices.length === 0 ||
+    intrinsicMicroIndices.length === 0 ||
+    maxDistanceMeters <= 0
+  ) {
+    return microMask;
+  }
+
+  const cellDeg = computeSafeSpatialCellDeg(maxDistanceMeters);
+  const maxDistanceKm = maxDistanceMeters / 1000;
+  const maxLatDiffDeg = (maxDistanceMeters / 110_500) * 1.05;
+  const grid = new Map<number, number[]>();
+  const opByIdx = new Map<number, OperatorKey | ''>();
+
+  for (let k = 0; k < intrinsicMicroIndices.length; k++) {
+    const idx = intrinsicMicroIndices[k];
+    const rec = records[idx];
+    if (!Number.isFinite(rec.lat) || !Number.isFinite(rec.lon)) {
+      continue;
+    }
+    opByIdx.set(idx, resolveCanonicalOperatorKey(rec) || rec.op);
+    const row = Math.floor((rec.lat + 90) / cellDeg);
+    const col = Math.floor((rec.lon + 180) / cellDeg);
+    const key = row * GRID_COL_STRIDE + col;
+    const bucket = grid.get(key);
+    if (bucket) {
+      bucket.push(idx);
+    } else {
+      grid.set(key, [idx]);
+    }
+  }
+
+  if (grid.size === 0) {
+    return microMask;
+  }
+
+  for (let c = 0; c < b3g9CandidateIndices.length; c++) {
+    const candIdx = b3g9CandidateIndices[c];
+    const cand = records[candIdx];
+    if (!Number.isFinite(cand.lat) || !Number.isFinite(cand.lon)) {
+      continue;
+    }
+    const candOp = resolveCanonicalOperatorKey(cand) || cand.op;
+    const row = Math.floor((cand.lat + 90) / cellDeg);
+    const col = Math.floor((cand.lon + 180) / cellDeg);
+    let confirmed = false;
+
+    for (let dRow = -1; dRow <= 1 && !confirmed; dRow++) {
+      const neighborRowBase = (row + dRow) * GRID_COL_STRIDE;
+      for (let dCol = -1; dCol <= 1 && !confirmed; dCol++) {
+        const bucket = grid.get(neighborRowBase + (col + dCol));
+        if (!bucket) continue;
+        for (let b = 0; b < bucket.length; b++) {
+          const microIdx = bucket[b];
+          if (opByIdx.get(microIdx) === candOp) {
+            continue;
+          }
+          const microRec = records[microIdx];
+          if (Math.abs(cand.lat - microRec.lat) > maxLatDiffDeg) {
+            continue;
+          }
+          if (
+            haversineDistanceKm(
+              cand.lat,
+              cand.lon,
+              microRec.lat,
+              microRec.lon,
+            ) < maxDistanceKm
+          ) {
+            confirmed = true;
+            break;
+          }
+        }
+      }
+    }
+
+    if (confirmed) {
+      microMask[candIdx] = 1;
+    }
+  }
+
+  return microMask;
+}
+
 interface CandidateMultiOpEdge {
   u: number;
   v: number;
@@ -350,6 +477,7 @@ interface CandidateMultiOpEdge {
 function clusterMultiOperatorSitesByCompleteLinkage(
   records: AntennaRecord[],
   maxDistanceMeters: number,
+  precomputedMicroMask?: Uint8Array,
 ): number[][] {
   const n = records.length;
   if (n === 0) return [];
@@ -365,16 +493,24 @@ function clusterMultiOperatorSitesByCompleteLinkage(
   // 2. "Micros": solo pueden agruparse entre sí con Micros de otras operadoras (nunca con Macros).
   // 3. Antenas normales (Macros): solo pueden agruparse entre sí con Macros de otras operadoras.
   const isCartel5g = new Uint8Array(n);
-  const isMicro = new Uint8Array(n);
+  const rawMasks =
+    precomputedMicroMask && precomputedMicroMask.length === n
+      ? undefined
+      : new Uint16Array(n);
   for (let i = 0; i < n; i++) {
     const rec = records[i];
     const rawMask = computeAntennaRfBandMaskRaw(rec);
+    if (rawMasks) {
+      rawMasks[i] = rawMask;
+    }
     if (isCartel5gAntenna(rec, rawMask)) {
       isCartel5g[i] = 1;
-    } else if (isMicroAntenna(rec, rawMask)) {
-      isMicro[i] = 1;
     }
   }
+  const isMicro =
+    precomputedMicroMask && precomputedMicroMask.length === n
+      ? precomputedMicroMask
+      : computeMicroMaskForAntenas(records, maxDistanceMeters, rawMasks);
 
   const edges: CandidateMultiOpEdge[] = [];
 
@@ -1098,10 +1234,11 @@ function fuseExactCoordSameOperatorGroup(group: AntennaRecord[]): AntennaRecord 
 function buildSingleMapSite(
   ant: AntennaRecord,
   memberIds?: string[],
+  isMicroOverride?: boolean,
 ): MapSiteEntry {
   const rawMask = computeAntennaRfBandMaskRaw(ant);
   const cartel5g = isCartel5gAntenna(ant, rawMask);
-  const micro = !cartel5g && isMicroAntenna(ant, rawMask);
+  const micro = !cartel5g && (isMicroOverride ?? isMicroAntenna(ant, rawMask));
   return {
     siteId: ant.id,
     lat: ant.lat,
@@ -1134,6 +1271,7 @@ function sortSiteMembersCanonical(members: AntennaRecord[]): void {
 function buildMultiMapSite(
   members: AntennaRecord[],
   extraMergedIdsByPrimaryId: Map<string, string[]> | null,
+  isMicroOverride?: boolean,
 ): MapSiteEntry {
   sortSiteMembersCanonical(members);
 
@@ -1161,7 +1299,7 @@ function buildMultiMapSite(
   }
 
   const primary = members[0];
-  const micro = isMicroAntenna(primary);
+  const micro = isMicroOverride ?? isMicroAntenna(primary);
   return {
     siteId: `site:${members.map((m) => m.id).join('||')}`,
     lat: sumLat / members.length,
@@ -1377,9 +1515,14 @@ function groupColocatedAntennasForMapUnindexed(
   }
 
   // 2. Agrupación multi-operador a < maxDistanceMeters (18 m por defecto) con enlace completo y máximo 1 estación por operadora.
+  const microMask = computeMicroMaskForAntenas(
+    normalizedRecords,
+    maxDistanceMeters,
+  );
   const components = clusterMultiOperatorSitesByCompleteLinkage(
     normalizedRecords,
     maxDistanceMeters,
+    microMask,
   );
   const sites: MapSiteEntry[] = [];
 
@@ -1387,9 +1530,10 @@ function groupColocatedAntennasForMapUnindexed(
     const compIndices = components[c];
 
     if (compIndices.length === 1) {
-      const ant = normalizedRecords[compIndices[0]];
+      const idx = compIndices[0];
+      const ant = normalizedRecords[idx];
       const memberIds = extraMergedIdsByPrimaryId?.get(ant.id);
-      sites.push(buildSingleMapSite(ant, memberIds));
+      sites.push(buildSingleMapSite(ant, memberIds, microMask[idx] === 1));
       continue;
     }
 
@@ -1405,7 +1549,13 @@ function groupColocatedAntennasForMapUnindexed(
     }
 
     if (operators.length >= 2) {
-      sites.push(buildMultiMapSite(members, extraMergedIdsByPrimaryId));
+      sites.push(
+        buildMultiMapSite(
+          members,
+          extraMergedIdsByPrimaryId,
+          microMask[compIndices[0]] === 1,
+        ),
+      );
     } else if (operators[0] === 'vodafone') {
       const fused = fuseVodafoneGroup(members);
       const memberIds: string[] = [];
@@ -1420,9 +1570,10 @@ function groupColocatedAntennasForMapUnindexed(
       sites.push(buildSingleMapSite(fused, memberIds));
     } else {
       for (let k = 0; k < compIndices.length; k++) {
-        const ant = normalizedRecords[compIndices[k]];
+        const idx = compIndices[k];
+        const ant = normalizedRecords[idx];
         const memberIds = extraMergedIdsByPrimaryId?.get(ant.id);
-        sites.push(buildSingleMapSite(ant, memberIds));
+        sites.push(buildSingleMapSite(ant, memberIds, microMask[idx] === 1));
       }
     }
   }
@@ -1437,6 +1588,7 @@ function groupColocatedAntennasForMapUnindexed(
  */
 export interface BuildColocatedSiteIndexOptions {
   assumeSubsetDefensiveFusionFree?: boolean;
+  precomputedMicroMask?: Uint8Array;
 }
 
 export function buildColocatedSiteIndex(
@@ -1558,6 +1710,7 @@ export function buildColocatedSiteIndex(
       fullSites,
       baseValidCount,
       indexByRecord,
+      isMicroByBaseIdx: new Uint8Array(0),
       multiCompIdByBaseIdx: new Int32Array(0),
       singleSiteByBaseIdx: [],
       multiCompCount: 0,
@@ -1573,10 +1726,23 @@ export function buildColocatedSiteIndex(
     baseValidCount,
   );
 
+  const canReusePrecomputedMicroMask =
+    options?.precomputedMicroMask !== undefined &&
+    options.precomputedMicroMask.length === antenas.length &&
+    baseValidCount === antenas.length &&
+    maxDistanceMeters === MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS;
+  const isMicro = canReusePrecomputedMicroMask
+    ? options.precomputedMicroMask!
+    : computeMicroMaskForAntenas(baseValid, maxDistanceMeters);
+
   if (baseValidCount <= 1 || maxDistanceMeters <= 0) {
     const fullSites: MapSiteEntry[] = new Array<MapSiteEntry>(baseValidCount);
     for (let i = 0; i < baseValidCount; i++) {
-      const site = buildSingleMapSite(baseValid[i]);
+      const site = buildSingleMapSite(
+        baseValid[i],
+        undefined,
+        isMicro[i] === 1,
+      );
       singleSiteByBaseIdx[i] = site;
       fullSites[i] = site;
     }
@@ -1587,6 +1753,7 @@ export function buildColocatedSiteIndex(
       fullSites,
       baseValidCount,
       indexByRecord,
+      isMicroByBaseIdx: isMicro,
       multiCompIdByBaseIdx,
       singleSiteByBaseIdx,
       multiCompCount: 0,
@@ -1633,16 +1800,13 @@ export function buildColocatedSiteIndex(
 
   // Construimos componentes conectados exclusivamente por aristas inter-operador < maxDistanceMeters
   // dentro de la misma clase (Micro <-> Micro o Macro <-> Macro; Carteles 5G siempre aislados).
-  const isMicro = new Uint8Array(baseValidCount);
   const grid = new Map<number, number[]>();
   for (let i = 0; i < baseValidCount; i++) {
     const rec = baseValid[i];
-    const rawMask = computeAntennaRfBandMaskRaw(rec);
-    if (isCartel5gAntenna(rec, rawMask)) {
+    if (isCartel5gAntenna(rec)) {
       continue;
     }
-    const recIsMicro = isMicroAntenna(rec, rawMask) ? 1 : 0;
-    isMicro[i] = recIsMicro;
+    const recIsMicro = isMicro[i];
     const row = Math.floor((rec.lat + 90) / cellDeg);
     const col = Math.floor((rec.lon + 180) / cellDeg);
 
@@ -1699,7 +1863,11 @@ export function buildColocatedSiteIndex(
   for (const membersIdx of membersByRoot.values()) {
     if (membersIdx.length === 1) {
       const idx = membersIdx[0];
-      const site = buildSingleMapSite(baseValid[idx]);
+      const site = buildSingleMapSite(
+        baseValid[idx],
+        undefined,
+        isMicro[idx] === 1,
+      );
       singleSiteByBaseIdx[idx] = site;
       fullSitesAtAnchor[idx] = site;
     } else {
@@ -1722,8 +1890,11 @@ export function buildColocatedSiteIndex(
     multiCompSizes[mcid] = compLen;
 
     const localRecs = new Array<AntennaRecord>(compLen);
+    const localMicroMask = new Uint8Array(compLen);
     for (let k = 0; k < compLen; k++) {
-      localRecs[k] = baseValid[membersIdx[k]];
+      const bIdx = membersIdx[k];
+      localRecs[k] = baseValid[bIdx];
+      localMicroMask[k] = isMicro[bIdx];
     }
 
     let isDistinctOpClique = true;
@@ -1745,16 +1916,25 @@ export function buildColocatedSiteIndex(
 
     if (isDistinctOpClique) {
       multiCompIsDistinctOpClique[mcid] = 1;
-      const site = buildMultiMapSite(localRecs.slice(), null);
+      const site = buildMultiMapSite(
+        localRecs.slice(),
+        null,
+        localMicroMask[0] === 1,
+      );
       multiCompFullSite[mcid] = site;
       fullSitesAtAnchor[membersIdx[0]] = site;
     } else {
       const localClusters = clusterMultiOperatorSitesByCompleteLinkage(
         localRecs,
         maxDistanceMeters,
+        localMicroMask,
       );
       if (localClusters.length === 1) {
-        const site = buildMultiMapSite(localRecs.slice(), null);
+        const site = buildMultiMapSite(
+          localRecs.slice(),
+          null,
+          localMicroMask[0] === 1,
+        );
         multiCompFullSite[mcid] = hasAllUniqueIds(localRecs) ? site : null;
         fullSitesAtAnchor[membersIdx[0]] = site;
       } else {
@@ -1765,6 +1945,8 @@ export function buildColocatedSiteIndex(
           if (lc.length === 1) {
             fullSitesAtAnchor[anchorBaseIdx] = buildSingleMapSite(
               localRecs[lc[0]],
+              undefined,
+              localMicroMask[lc[0]] === 1,
             );
           } else {
             const clusterMembers = new Array<AntennaRecord>(lc.length);
@@ -1774,6 +1956,7 @@ export function buildColocatedSiteIndex(
             fullSitesAtAnchor[anchorBaseIdx] = buildMultiMapSite(
               clusterMembers,
               null,
+              localMicroMask[lc[0]] === 1,
             );
           }
         }
@@ -1796,6 +1979,7 @@ export function buildColocatedSiteIndex(
     fullSites,
     baseValidCount,
     indexByRecord,
+    isMicroByBaseIdx: isMicro,
     multiCompIdByBaseIdx,
     singleSiteByBaseIdx,
     multiCompCount,
@@ -1852,6 +2036,7 @@ export function groupColocatedAntennasForMap(
     const {
       baseValidCount,
       indexByRecord,
+      isMicroByBaseIdx,
       multiCompIdByBaseIdx,
       singleSiteByBaseIdx,
       multiCompCount,
@@ -1954,23 +2139,36 @@ export function groupColocatedAntennasForMap(
             for (let k = 0; k < activeLen; k++) {
               members[k] = valid[subIndices[k]];
             }
-            siteAtAnchor[subIndices[0]] = buildMultiMapSite(members, null);
+            const firstBaseIdx = indexByRecord.get(members[0])!;
+            siteAtAnchor[subIndices[0]] = buildMultiMapSite(
+              members,
+              null,
+              isMicroByBaseIdx[firstBaseIdx] === 1,
+            );
             continue;
           }
 
           const localRecs = new Array<AntennaRecord>(activeLen);
+          const localMicroMask = new Uint8Array(activeLen);
           for (let k = 0; k < activeLen; k++) {
-            localRecs[k] = valid[subIndices[k]];
+            const rec = valid[subIndices[k]];
+            localRecs[k] = rec;
+            localMicroMask[k] = isMicroByBaseIdx[indexByRecord.get(rec)!];
           }
           const localClusters = clusterMultiOperatorSitesByCompleteLinkage(
             localRecs,
             maxDistanceMeters,
+            localMicroMask,
           );
           for (let c = 0; c < localClusters.length; c++) {
             const lc = localClusters[c];
             const anchorSubIdx = subIndices[lc[0]];
             if (lc.length === 1) {
-              siteAtAnchor[anchorSubIdx] = buildSingleMapSite(localRecs[lc[0]]);
+              siteAtAnchor[anchorSubIdx] = buildSingleMapSite(
+                localRecs[lc[0]],
+                undefined,
+                localMicroMask[lc[0]] === 1,
+              );
             } else {
               const clusterMembers = new Array<AntennaRecord>(lc.length);
               for (let k = 0; k < lc.length; k++) {
@@ -1979,6 +2177,7 @@ export function groupColocatedAntennasForMap(
               siteAtAnchor[anchorSubIdx] = buildMultiMapSite(
                 clusterMembers,
                 null,
+                localMicroMask[lc[0]] === 1,
               );
             }
           }
@@ -1991,7 +2190,14 @@ export function groupColocatedAntennasForMap(
         if (site !== undefined) {
           sites.push(site);
         } else if (handledSubIdx[i] === 0) {
-          sites.push(buildSingleMapSite(valid[i]));
+          const baseIdx = indexByRecord.get(valid[i])!;
+          sites.push(
+            buildSingleMapSite(
+              valid[i],
+              undefined,
+              isMicroByBaseIdx[baseIdx] === 1,
+            ),
+          );
         }
       }
       return sites;

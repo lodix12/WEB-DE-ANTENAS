@@ -594,6 +594,35 @@ def is_micro_band_mask(raw_mask: int) -> bool:
     return canonical in MICRO_BAND_MASKS
 
 
+MICRO_CONFIRMABLE_B3_G9_MASK = BIT_B3 | BIT_G9
+
+
+def is_comunidad_de_madrid_province(prov: Any) -> bool:
+    if not isinstance(prov, str) or not prov.strip():
+        return False
+    norm = " ".join(strip_accents_sort_key(prov).split())
+    return norm in ("MADRID", "COMUNIDAD DE MADRID")
+
+
+def is_micro_b3_g9_candidate_antenna(
+    antenna: dict[str, Any],
+    precomputed_raw_mask: int | None = None,
+) -> bool:
+    if not isinstance(antenna, dict):
+        return False
+    if resolve_canonical_operator_key(antenna) == "digi":
+        return False
+    raw_mask = (
+        compute_antenna_rf_band_mask_raw(antenna)
+        if precomputed_raw_mask is None
+        else precomputed_raw_mask
+    )
+    normalized = raw_mask & RF_BAND_RAW_BITS_MASK
+    if (normalized & BIT_HAS_UNKNOWN_BAND) != 0:
+        return False
+    return (normalized & RF_BAND_BITS_MASK) == MICRO_CONFIRMABLE_B3_G9_MASK
+
+
 def is_micro_antenna(
     antenna: dict[str, Any],
     precomputed_raw_mask: int | None = None,
@@ -622,7 +651,13 @@ def is_micro_antenna(
             and not antenna.get("frecuencias")
             and not antenna.get("bandas")
         )
-    return is_micro_band_mask(normalized)
+    if is_micro_band_mask(normalized):
+        return True
+    return (
+        (normalized & BIT_HAS_UNKNOWN_BAND) == 0
+        and (normalized & RF_BAND_BITS_MASK) == BIT_G9
+        and is_comunidad_de_madrid_province(antenna.get("prov"))
+    )
 
 
 def matches_small_cell_modes(
@@ -1021,6 +1056,7 @@ class FixtureCatalog:
         self.cartel_indices: set[int] = set()
         self.micro_indices: set[int] = set()
 
+        b3_g9_candidates: list[int] = []
         for idx, ant in enumerate(self.antenas):
             self.by_id[ant["id"]] = idx
             self.by_gid.setdefault(ant["gid"], []).append(idx)
@@ -1034,6 +1070,53 @@ class FixtureCatalog:
                 self.cartel_indices.add(idx)
             elif is_micro_antenna(ant, raw_mask):
                 self.micro_indices.add(idx)
+            elif is_micro_b3_g9_candidate_antenna(ant, raw_mask):
+                b3_g9_candidates.append(idx)
+
+        if b3_g9_candidates and self.micro_indices:
+            cell_deg = max(0.0006, 18.0 / 111320.0 / 0.65)
+            max_lat_diff_deg = (18.0 / 110_500.0) * 1.05
+            micro_grid: dict[tuple[int, int], list[tuple[str, float, float]]] = {}
+            for m_idx in self.micro_indices:
+                m_ant = self.antenas[m_idx]
+                m_lat = m_ant.get("lat")
+                m_lon = m_ant.get("lon")
+                if not isinstance(m_lat, (int, float)) or not isinstance(m_lon, (int, float)):
+                    continue
+                if not (math.isfinite(m_lat) and math.isfinite(m_lon)):
+                    continue
+                m_op = resolve_canonical_operator_key(m_ant) or str(m_ant.get("op") or "")
+                row = math.floor((m_lat + 90.0) / cell_deg)
+                col = math.floor((m_lon + 180.0) / cell_deg)
+                micro_grid.setdefault((row, col), []).append((m_op, float(m_lat), float(m_lon)))
+            for c_idx in b3_g9_candidates:
+                c_ant = self.antenas[c_idx]
+                c_lat = c_ant.get("lat")
+                c_lon = c_ant.get("lon")
+                if not isinstance(c_lat, (int, float)) or not isinstance(c_lon, (int, float)):
+                    continue
+                if not (math.isfinite(c_lat) and math.isfinite(c_lon)):
+                    continue
+                c_op = resolve_canonical_operator_key(c_ant) or str(c_ant.get("op") or "")
+                row = math.floor((c_lat + 90.0) / cell_deg)
+                col = math.floor((c_lon + 180.0) / cell_deg)
+                confirmed = False
+                for dr in (-1, 0, 1):
+                    for dc in (-1, 0, 1):
+                        for m_op, m_lat, m_lon in micro_grid.get((row + dr, col + dc), ()):
+                            if m_op == c_op:
+                                continue
+                            if abs(c_lat - m_lat) > max_lat_diff_deg:
+                                continue
+                            if haversine_m(float(c_lat), float(c_lon), m_lat, m_lon) < 18.0:
+                                confirmed = True
+                                break
+                        if confirmed:
+                            break
+                    if confirmed:
+                        break
+                if confirmed:
+                    self.micro_indices.add(c_idx)
 
         self.site_members_by_idx = _cluster_multi_op_18m(
             self.antenas,
