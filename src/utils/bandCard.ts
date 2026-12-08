@@ -64,6 +64,7 @@ export const BAND_SEPARATOR_DOT_RADIUS = 2.2;
 export const BAND_SEPARATOR_GAP_PX = 14;
 export const BAND_N78_PLUS_BG_COLOR = '#FFFF00';
 export const BAND_NOVEDAD_BG_COLOR = '#BBF7D0';
+export const BAND_CARD_BORDER_COLOR = '#0F172A';
 export const MICRO_BAND_CARD_BORDER_COLOR = '#0F172A';
 export const MICRO_BAND_CARD_BORDER_WIDTH_PX = 6.0;
 
@@ -1031,7 +1032,7 @@ export function renderBandCardSprite(
   ctx.lineWidth = isMicro ? MICRO_BAND_CARD_BORDER_WIDTH_PX : 1.5;
   ctx.strokeStyle = isMicro
     ? MICRO_BAND_CARD_BORDER_COLOR
-    : 'rgba(15, 23, 42, 0.14)';
+    : BAND_CARD_BORDER_COLOR;
   ctx.stroke();
 
   ctx.font = BAND_CARD_FONT;

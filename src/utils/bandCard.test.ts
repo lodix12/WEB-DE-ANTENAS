@@ -3,6 +3,7 @@ import { computeAntennaRfBandMask } from '../hooks/useAntenasData';
 import { OPERATOR_META, type AntennaRecord } from '../types/antena';
 import {
   ALL_BAND_CODES_ASC,
+  BAND_CARD_BORDER_COLOR,
   BAND_CARD_KEY_PREFIX,
   BAND_CARD_OPERATOR_ORDER,
   BAND_CARD_PIXEL_RATIO,
@@ -1153,10 +1154,11 @@ describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteC
       });
     }
 
-    // Subtle crisp border without shadow bleed
+    // Crisp dark black border without shadow bleed
+    expect(BAND_CARD_BORDER_COLOR).toBe('#0F172A');
     expect(env.strokes).toEqual([
       {
-        strokeStyle: 'rgba(15, 23, 42, 0.14)',
+        strokeStyle: BAND_CARD_BORDER_COLOR,
         lineWidth: 1.5,
         shadowBlur: 0,
       },

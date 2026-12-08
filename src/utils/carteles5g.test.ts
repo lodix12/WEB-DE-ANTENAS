@@ -915,4 +915,35 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
     const innerBlueSidePx = sw - ctxState.lineWidth;
     expect(innerBlueSidePx).toBeGreaterThan(15);
   });
+
+  it('ajusta el icon-offset de LAYER_UNCLUSTERED_BANDS para acercar la tarjeta de bandas al cuadrado de Carteles 5G', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const mapSource = readFileSync(
+      new URL('../components/map/AntenasMap.tsx', import.meta.url),
+      'utf-8',
+    );
+
+    const bandLayerMatch = mapSource.match(
+      /map\.addLayer\(\{\s*id:\s*LAYER_UNCLUSTERED_BANDS,[\s\S]*?\}\);/,
+    );
+    expect(bandLayerMatch).not.toBeNull();
+    const bandLayerBlock = bandLayerMatch![0];
+
+    expect(bandLayerBlock).toContain("['==', ['get', 'isCartel5g'], true]");
+    expect(bandLayerBlock).toMatch(
+      /5,\s*\[\s*'case',\s*\['==',\s*\['get',\s*'isCartel5g'\],\s*true\],\s*\['literal',\s*\[0,\s*3\.2\]\],\s*\['literal',\s*\[0,\s*7\]\],\s*\]/,
+    );
+    expect(bandLayerBlock).toMatch(
+      /11,\s*\[\s*'case',\s*\['==',\s*\['get',\s*'isCartel5g'\],\s*true\],\s*\['literal',\s*\[0,\s*5\]\],\s*\['literal',\s*\[0,\s*10\.5\]\],\s*\]/,
+    );
+    expect(bandLayerBlock).toMatch(
+      /14,\s*\[\s*'case',\s*\['==',\s*\['get',\s*'isCartel5g'\],\s*true\],\s*\['literal',\s*\[0,\s*6\.5\]\],\s*\['literal',\s*\[0,\s*13\.5\]\],\s*\]/,
+    );
+    expect(bandLayerBlock).toMatch(
+      /17,\s*\[\s*'case',\s*\['==',\s*\['get',\s*'isCartel5g'\],\s*true\],\s*\['literal',\s*\[0,\s*8\.5\]\],\s*\['literal',\s*\[0,\s*17\]\],\s*\]/,
+    );
+  });
 });

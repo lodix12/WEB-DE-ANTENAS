@@ -1696,9 +1696,9 @@ describe('Micros — F9 carteles de bandas (bandcard-micro:, 1900, vacío, borde
       expect(microSprite).not.toBeNull();
       expect(microSprite).not.toBe(normalSprite);
       expect(strokes).toHaveLength(2);
-      // Normal: lineWidth 1.5, marginX 8 (total +16), marginTop 4 + marginBottom 10 (total +14)
+      // Normal: lineWidth 1.5, stroke #0F172A, marginX 8 (total +16), marginTop 4 + marginBottom 10 (total +14)
       expect(strokes[0].lineWidth).toBe(1.5);
-      expect(strokes[0].strokeStyle).toBe('rgba(15, 23, 42, 0.14)');
+      expect(strokes[0].strokeStyle).toBe('#0F172A');
       // Micro: lineWidth 6.0, stroke #0F172A, marginX 10 (total +20 => +4px vs normal), marginTop 8 + marginBottom 10 (total +18 => +4px vs normal)
       expect(strokes[1].lineWidth).toBe(6.0);
       expect(strokes[1].lineWidth).toBe(MICRO_BAND_CARD_BORDER_WIDTH_PX);
