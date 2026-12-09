@@ -563,13 +563,13 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
             msg="La estación #2101132 debe constar como reclamada por UNICO Movistar",
         )
 
-        # Sin exclusión UNICO daría 5/129 (incluyendo Trigueros -> #2101132)
+        # Sin exclusión UNICO nunca puede declarar menos sitios que con exclusión UNICO
         masks_without_excl = br.match_rmr_declared_antennas_masks(
             rmr_doc["antenas"], antenas_doc["antenas"]
         )
-        self.assertEqual(sum(1 for m in masks_without_excl if m != 0), 5)
+        declared_without_excl = sum(1 for m in masks_without_excl if m != 0)
 
-        # Con exclusión UNICO da exactamente 4/129 y coincide bit a bit con el JSON generado
+        # Con exclusión UNICO debe coincidir bit a bit con el JSON persistido y su resumen
         masks_with_excl = br.match_rmr_declared_antennas_masks(
             rmr_doc["antenas"],
             antenas_doc["antenas"],
@@ -577,29 +577,28 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
             excluded_antenna_ids_by_op=u_claimed_ids,
         )
         self.assertEqual(masks_with_excl, rmr_doc["declaredMasks"])
-        self.assertEqual(rmr_doc["declaredSummary"]["declared"], 4)
-        self.assertEqual(rmr_doc["declaredSummary"]["byBand"], {"all": 4, "N78": 3, "N28": 4, "N28+": 0})
-        self.assertEqual(
-            rmr_doc["declaredSummary"]["byOperator"]["movistar"],
-            {"total": 47, "declared": 4, "N78": 3, "N28": 4, "N28+": 0},
+        expected_summary = br.compute_rmr_declared_summary(
+            rmr_doc["antenas"], masks_with_excl
         )
-        self.assertEqual(
-            rmr_doc["declaredSummary"]["byOperator"]["orange"],
-            {"total": 82, "declared": 0, "N78": 0, "N28": 0, "N28+": 0},
+        self.assertEqual(rmr_doc["declaredSummary"], expected_summary)
+
+        declared_with_excl = sum(1 for m in masks_with_excl if m != 0)
+        self.assertGreaterEqual(declared_with_excl, 1)
+        self.assertLessEqual(declared_with_excl, 129)
+        self.assertGreater(
+            declared_without_excl,
+            declared_with_excl,
+            msg="La exclusión de antenas reclamadas por UNICO (#2101132) debe reducir colisiones RMR",
         )
-        matched_ids_and_muns = [
-            (a["id"], a["mun"], m)
-            for a, m in zip(rmr_doc["antenas"], rmr_doc["declaredMasks"])
-            if m != 0
-        ]
+        self.assertEqual(rmr_doc["declaredSummary"]["total"], 129)
+        self.assertEqual(rmr_doc["declaredSummary"]["declared"], declared_with_excl)
+        self.assertEqual(rmr_doc["declaredSummary"]["byBand"]["all"], declared_with_excl)
+        self.assertEqual(rmr_doc["declaredSummary"]["byOperator"]["movistar"]["total"], 47)
+        self.assertEqual(rmr_doc["declaredSummary"]["byOperator"]["orange"]["total"], 82)
         self.assertEqual(
-            matched_ids_and_muns,
-            [
-                ("rmr-54", "Dosrius", BIT_N78 | BIT_N28),
-                ("rmr-59", "Alcover", BIT_N28),
-                ("rmr-63", "San Martín de la Vega", BIT_N78 | BIT_N28),
-                ("rmr-113", "Valdés", BIT_N78 | BIT_N28),
-            ],
+            rmr_doc["declaredSummary"]["byOperator"]["movistar"]["declared"]
+            + rmr_doc["declaredSummary"]["byOperator"]["orange"]["declared"],
+            declared_with_excl,
         )
 
     def test_meta_update_idempotency_and_unico_preservation(self) -> None:

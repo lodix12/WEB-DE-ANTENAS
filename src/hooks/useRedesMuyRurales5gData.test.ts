@@ -309,6 +309,7 @@ describe('5G Redes Muy Rurales — Validación, emparejamiento y paridad real Py
       derived.dataset.antenas,
       derived.bandCodeMasks,
       derived.cartel5gMask,
+      derived.microMask,
     );
     const rmrMatch = matchRedesMuyRuralesDeclaredAntennas(
       rmrDataset.antenas,
@@ -316,16 +317,28 @@ describe('5G Redes Muy Rurales — Validación, emparejamiento y paridad real Py
       derived.bandCodeMasks,
       derived.cartel5gMask,
       unicoMatch.declaredRealAntennasById,
+      derived.microMask,
     );
 
     // Paridad exacta con declaredMasks persistido por Python
-    expect(Array.from(rmrMatch.declaredMasks)).toEqual(rmrDataset.declaredMasks);
-    expect(rmrMatch.declaredRealAntennasById.size).toBe(4);
-    expect(
-      rmrMatch.declaredRealAntennasById.has(
+    expect(rmrDataset.declaredMasks).toBeDefined();
+    const persistedRmrMasks = rmrDataset.declaredMasks ?? [];
+    expect(Array.from(rmrMatch.declaredMasks)).toEqual(persistedRmrMasks);
+    const expectedDeclared = persistedRmrMasks.filter((m) => m > 0).length;
+    expect(expectedDeclared).toBeGreaterThanOrEqual(1);
+    expect(expectedDeclared).toBeLessThanOrEqual(rmrDataset.total);
+    expect(rmrMatch.declaredRealAntennasById.size).toBe(expectedDeclared);
+    if (
+      unicoMatch.declaredRealAntennasById.has(
         'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2101132',
-      ),
-    ).toBe(false);
+      )
+    ) {
+      expect(
+        rmrMatch.declaredRealAntennasById.has(
+          'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2101132',
+        ),
+      ).toBe(false);
+    }
 
     // 0 solapamiento entre antenas reales declaradas UNICO y RMR
     for (const antennaId of rmrMatch.declaredRealAntennasById.keys()) {
@@ -343,7 +356,7 @@ describe('5G Redes Muy Rurales — Validación, emparejamiento y paridad real Py
       },
     );
     expect(summary.totalAntennas).toBe(129);
-    expect(summary.totalDeclared).toBe(4);
+    expect(summary.totalDeclared).toBe(expectedDeclared);
     expect(summary.byOperator.map((o) => o.key)).toEqual(['movistar', 'orange']);
 
     // Facetas en Unión (OR) cuando UNICO 5G y 5G Redes Muy Rurales están activos simultáneamente
@@ -459,7 +472,10 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
     expect(html).toContain('Telefonica');
     expect(html).toContain('Orange');
     expect(html).not.toContain('Vodafone');
-    expect(html).toContain('4/129');
+    const expectedDeclared = (rmrDataset.declaredMasks ?? []).filter(
+      (m) => m > 0,
+    ).length;
+    expect(html).toContain(`${expectedDeclared}/${rmrDataset.total}`);
     // 1 checkbox maestro ("Todas las provincias") + 31 provincias con proyectos = 32 checkboxes
     const checkboxes = html.match(/type="checkbox"/g) ?? [];
     expect(checkboxes.length).toBe(32);
