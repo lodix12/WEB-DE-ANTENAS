@@ -8,7 +8,10 @@
   --map-surface-subtle: rgba(248, 250, 252, 0.85);
   --map-border: rgba(15, 23, 42, 0.12);
   --map-border-strong: rgba(15, 23, 42, 0.22);
-  --map-card-border: #334155;
+  --map-card-border: #14b8a6;
+  --map-card-glow: rgba(20, 184, 166, 0.5);
+  --map-card-glow-soft: rgba(45, 212, 191, 0.28);
+  --map-card-glow-inset: rgba(45, 212, 191, 0.14);
   --map-text: #0f172a;
   --map-text-muted: #475569;
   --map-text-subtle: #64748b;
@@ -68,7 +71,10 @@
   --map-surface-subtle: rgba(30, 41, 59, 0.82);
   --map-border: rgba(148, 163, 184, 0.24);
   --map-border-strong: rgba(148, 163, 184, 0.38);
-  --map-card-border: #cbd5e1;
+  --map-card-border: #2dd4bf;
+  --map-card-glow: rgba(45, 212, 191, 0.7);
+  --map-card-glow-soft: rgba(45, 212, 191, 0.38);
+  --map-card-glow-inset: rgba(45, 212, 191, 0.2);
   --map-text: #f8fafc;
   --map-text-muted: #cbd5e1;
   --map-text-subtle: #94a3b8;
@@ -562,13 +568,7 @@
   flex-shrink: 0;
 }
 
-/* Divisor, selector de nivel de clustering e interruptores en el desplegable de mapa */
-
-.map-style-popover-divider {
-  height: 1px;
-  background: var(--map-border);
-  margin: 4px 4px 3px;
-}
+/* Selector de nivel de clustering e interruptores en el desplegable de mapa */
 
 .map-clustering-control {
   gap: 8px;
@@ -676,6 +676,11 @@
   border: 1.5px solid var(--map-card-border);
   border-radius: 9px;
   background: var(--map-surface-subtle);
+  /* Efecto neón azul verdoso: halo exterior nítido + resplandor difuso + brillo interior */
+  box-shadow:
+    0 0 2px var(--map-card-glow),
+    0 0 7px var(--map-card-glow-soft),
+    inset 0 0 6px var(--map-card-glow-inset);
 }
 
 .map-layer-group-header {

@@ -467,10 +467,6 @@ export function MapOverlays({
                 </div>
 
                 <div
-                  className="map-style-popover-divider"
-                  role="separator"
-                />
-                <div
                   id="map-clustering-level-control"
                   className="map-layer-group-card map-clustering-control map-clustering-card"
                   data-clustering-level={currentClusteringOption.id}
@@ -785,42 +781,36 @@ export function MapOverlays({
                 </div>
 
                 {onToggleLock3dPitch && (
-                  <>
-                    <div
-                      className="map-style-popover-divider"
-                      role="separator"
-                    />
-                    <button
-                      id="map-lock-3d-option"
-                      type="button"
-                      role="switch"
-                      aria-checked={lock3dPitch}
-                      className={`map-lock-3d-option${lock3dPitch ? ' is-locked' : ''}`}
-                      onClick={() => onToggleLock3dPitch()}
+                  <button
+                    id="map-lock-3d-option"
+                    type="button"
+                    role="switch"
+                    aria-checked={lock3dPitch}
+                    className={`map-lock-3d-option${lock3dPitch ? ' is-locked' : ''}`}
+                    onClick={() => onToggleLock3dPitch()}
+                  >
+                    <span className="map-lock-3d-icon" aria-hidden="true">
+                      {lock3dPitch ? (
+                        <Lock size={14} strokeWidth={2.2} />
+                      ) : (
+                        <LockOpen size={14} strokeWidth={2.2} />
+                      )}
+                    </span>
+                    <span className="map-style-option-body">
+                      <span className="map-style-option-title">
+                        Bloquear vista 3D / vertical
+                      </span>
+                      <span className="map-style-option-desc">
+                        Mantener plano cenital 2D (0°)
+                      </span>
+                    </span>
+                    <span
+                      className={`map-lock-3d-switch${lock3dPitch ? ' is-on' : ''}`}
+                      aria-hidden="true"
                     >
-                      <span className="map-lock-3d-icon" aria-hidden="true">
-                        {lock3dPitch ? (
-                          <Lock size={14} strokeWidth={2.2} />
-                        ) : (
-                          <LockOpen size={14} strokeWidth={2.2} />
-                        )}
-                      </span>
-                      <span className="map-style-option-body">
-                        <span className="map-style-option-title">
-                          Bloquear vista 3D / vertical
-                        </span>
-                        <span className="map-style-option-desc">
-                          Mantener plano cenital 2D (0°)
-                        </span>
-                      </span>
-                      <span
-                        className={`map-lock-3d-switch${lock3dPitch ? ' is-on' : ''}`}
-                        aria-hidden="true"
-                      >
-                        <span className="map-lock-3d-switch-thumb" />
-                      </span>
-                    </button>
-                  </>
+                      <span className="map-lock-3d-switch-thumb" />
+                    </span>
+                  </button>
                 )}
               </div>
             )}

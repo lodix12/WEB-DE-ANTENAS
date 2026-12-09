@@ -9741,7 +9741,7 @@ describe('Mapa — Selector de 4 niveles de clustering (Máximo por defecto) y c
 
     // Capas cartográficas: mantiene los nombres ({option.label}) y elimina sus descripciones ({option.description})
     const styleOptionsBlockMatch = mapOverlaysRawSource.match(
-      /className="map-style-options-list"[\s\S]*?<div\s+className="map-style-popover-divider"/,
+      /className="map-style-options-list"[\s\S]*?id="map-clustering-level-control"/,
     );
     expect(styleOptionsBlockMatch).not.toBeNull();
     const styleOptionsBlock = styleOptionsBlockMatch?.[0] ?? '';
@@ -10602,7 +10602,7 @@ describe('Mapa — Capa oficial de transporte público en Google Maps (Metro, Me
     );
 
     const styleOptionsBlockMatch = mapOverlaysRawSource.match(
-      /className="map-style-options-list"[\s\S]*?<div\s+className="map-style-popover-divider"/,
+      /className="map-style-options-list"[\s\S]*?id="map-clustering-level-control"/,
     );
     expect(styleOptionsBlockMatch).not.toBeNull();
     const styleOptionsBlock = styleOptionsBlockMatch?.[0] ?? '';
@@ -15299,8 +15299,8 @@ describe('Mapa — FilterPanel: resaltado visual de tarjetas de bandas igualado 
   });
 });
 
-describe('Mapa — Capas cartográficas: tarjeta de clustering, bordes de alto contraste y separación compacta entre tarjetas', () => {
-  it('envuelve el selector de clustering en .map-layer-group-card, elimina divisores entre tarjetas y aplica bordes de alto contraste en modo claro y oscuro', async () => {
+describe('Mapa — Capas cartográficas: tarjeta de clustering, bordes neón azul verdoso y separación compacta sin divisores', () => {
+  it('envuelve el selector de clustering en .map-layer-group-card, elimina todos los divisores del desplegable y aplica bordes neón azul verdoso en modo claro y oscuro', async () => {
     const fsSpecifier = 'node:fs';
     const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
       readFileSync: (path: URL, encoding: string) => string;
@@ -15341,19 +15341,24 @@ describe('Mapa — Capas cartográficas: tarjeta de clustering, bordes de alto c
     const cardsBlock = mapOverlaysSource.slice(idxClustering, idxMicros);
     expect(cardsBlock).not.toContain('map-style-popover-divider');
 
-    // Se mantiene el divisor exterior antes de "Bloquear vista 3D / vertical"
+    // Sin divisores entre el tipo de mapa y el clustering ni entre MICROS y "Bloquear vista 3D / vertical"
     const afterMicrosBlock = mapOverlaysSource.slice(idxMicros, idxLock3d);
-    expect(afterMicrosBlock).toContain('map-style-popover-divider');
+    expect(afterMicrosBlock).not.toContain('map-style-popover-divider');
+    expect(mapOverlaysSource).not.toContain('map-style-popover-divider');
+    expect(mapCssSource).not.toContain('.map-style-popover-divider');
 
-    // Bordes de alto contraste en modo claro y modo oscuro aplicados a todas las tarjetas
+    // Bordes azul verdoso con efecto neón en modo claro y modo oscuro aplicados a todas las tarjetas
     expect(mapCssSource).toMatch(
-      /\.antenas-map-root\s*\{[^}]*--map-card-border:\s*#334155;/s,
+      /\.antenas-map-root\s*\{[^}]*--map-card-border:\s*#14b8a6;/s,
     );
     expect(mapCssSource).toMatch(
-      /\[data-theme='dark'\]\s+\.antenas-map-root\s*\{[^}]*--map-card-border:\s*#cbd5e1;/s,
+      /\[data-theme='dark'\]\s+\.antenas-map-root\s*\{[^}]*--map-card-border:\s*#2dd4bf;/s,
     );
     expect(mapCssSource).toMatch(
       /\.map-layer-group-card\s*\{[^}]*border:\s*1\.5px\s+solid\s+var\(--map-card-border\);/s,
+    );
+    expect(mapCssSource).toMatch(
+      /\.map-layer-group-card\s*\{[^}]*box-shadow:[^}]*var\(--map-card-glow\)[^}]*inset[^}]*var\(--map-card-glow-inset\)/s,
     );
     expect(mapCssSource).toMatch(
       /\.map-clustering-segmented\s*\{[^}]*background:\s*var\(--map-surface\);[^}]*border:\s*1px\s+solid\s+var\(--map-border-strong\);/s,
