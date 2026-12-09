@@ -2578,6 +2578,114 @@ body::-webkit-scrollbar {
   color: #ffffff;
 }
 
+/* Menú de secciones: tarjetas con borde neón azul verdoso (3 px, el doble que en Capas cartográficas)
+   y botón de cierre en neón rojo. La insignia de versión no se modifica. */
+
+.sections-drawer {
+  --sections-neon-border: #14b8a6;
+  --sections-neon-glow: rgba(20, 184, 166, 0.5);
+  --sections-neon-glow-soft: rgba(45, 212, 191, 0.28);
+  --sections-neon-glow-inset: rgba(45, 212, 191, 0.14);
+  --sections-neon-red-border: #ef4444;
+  --sections-neon-red-text: #dc2626;
+  --sections-neon-red-glow: rgba(239, 68, 68, 0.6);
+  --sections-neon-red-glow-soft: rgba(239, 68, 68, 0.32);
+  --sections-neon-red-glow-inset: rgba(239, 68, 68, 0.18);
+}
+
+[data-theme='dark'] .sections-drawer {
+  --sections-neon-border: #2dd4bf;
+  --sections-neon-glow: rgba(45, 212, 191, 0.7);
+  --sections-neon-glow-soft: rgba(45, 212, 191, 0.38);
+  --sections-neon-glow-inset: rgba(45, 212, 191, 0.2);
+  --sections-neon-red-border: #f87171;
+  --sections-neon-red-text: #fca5a5;
+  --sections-neon-red-glow: rgba(248, 113, 113, 0.78);
+  --sections-neon-red-glow-soft: rgba(248, 113, 113, 0.42);
+  --sections-neon-red-glow-inset: rgba(248, 113, 113, 0.22);
+}
+
+.sections-drawer .sections-nav-item,
+.sections-drawer .sections-theme-toggle,
+.sections-drawer .sections-dataset-badge {
+  border: 3px solid var(--sections-neon-border);
+  box-shadow:
+    0 0 3px var(--sections-neon-glow),
+    0 0 10px var(--sections-neon-glow-soft),
+    inset 0 0 8px var(--sections-neon-glow-inset);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+/* Compensa los 2 px extra de borde para mantener el tamaño exterior de cada tarjeta */
+.sections-drawer .sections-nav-item,
+.sections-drawer .sections-theme-toggle,
+.sections-drawer .sections-dataset-badge {
+  padding: 8px 10px;
+}
+
+.sections-drawer .sections-theme-toggle.sections-appearance-toggle {
+  padding: 8px 9px;
+}
+
+.sections-drawer .sections-nav-item:hover,
+.sections-drawer .sections-theme-toggle:hover,
+.sections-drawer .sections-nav-item.active,
+.sections-drawer .sections-nav-item[data-status='active'] {
+  border-color: var(--sections-neon-border);
+  box-shadow:
+    0 0 4px var(--sections-neon-glow),
+    0 0 14px var(--sections-neon-glow-soft),
+    inset 0 0 10px var(--sections-neon-glow-inset);
+}
+
+.sections-drawer .sections-close-row .filter-close-btn {
+  border: 3px solid var(--sections-neon-red-border);
+  background: rgba(239, 68, 68, 0.1);
+  color: var(--sections-neon-red-text);
+  box-shadow:
+    0 0 3px var(--sections-neon-red-glow),
+    0 0 10px var(--sections-neon-red-glow-soft),
+    inset 0 0 8px var(--sections-neon-red-glow-inset);
+}
+
+.sections-drawer .sections-close-row .filter-close-btn svg {
+  filter: drop-shadow(0 0 2px var(--sections-neon-red-glow))
+    drop-shadow(0 0 5px var(--sections-neon-red-glow-soft));
+}
+
+.sections-drawer .sections-close-row .filter-close-btn:hover {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: var(--sections-neon-red-border);
+  color: #ffffff;
+  box-shadow:
+    0 0 5px var(--sections-neon-red-glow),
+    0 0 16px var(--sections-neon-red-glow-soft),
+    inset 0 0 12px var(--sections-neon-red-glow-soft);
+}
+
+.sections-drawer .sections-close-row .filter-close-btn:hover svg {
+  filter: drop-shadow(0 0 2px var(--sections-neon-red-border))
+    drop-shadow(0 0 6px var(--sections-neon-red-glow));
+}
+
+.sections-drawer .sections-close-row .filter-close-btn:focus-visible {
+  border-color: var(--sections-neon-red-border);
+  box-shadow:
+    0 0 0 3px rgba(239, 68, 68, 0.22),
+    0 0 10px var(--sections-neon-red-glow-soft),
+    inset 0 0 8px var(--sections-neon-red-glow-inset);
+}
+
+@media (max-width: 355px) {
+  .sections-drawer .sections-theme-toggle.sections-appearance-toggle {
+    padding: 7px 7px;
+  }
+}
+
 /* Declaración UNICO 5G compacto junto a "Exclusivamente" en FilterPanel */
 
 .bands-exclusive-row.unico-filter-compact {

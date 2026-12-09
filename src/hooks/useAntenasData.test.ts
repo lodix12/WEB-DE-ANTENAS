@@ -15366,3 +15366,44 @@ describe('Mapa — Capas cartográficas: tarjeta de clustering, bordes neón azu
   });
 });
 
+
+describe('Menú de secciones — tarjetas y botón de cierre con bordes neón de 3 px', () => {
+  it('aplica borde neón azul verdoso de 3 px a navegación, apariencia y estado del censo, neón rojo al cierre y no toca la insignia de versión', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const indexCss = readFileSync(
+      new URL('../styles/index.css', import.meta.url),
+      'utf-8',
+    );
+
+    // Variables neón en modo claro y oscuro
+    expect(indexCss).toMatch(
+      /\.sections-drawer\s*\{[^}]*--sections-neon-border:\s*#14b8a6;[^}]*--sections-neon-red-border:\s*#ef4444;/s,
+    );
+    expect(indexCss).toMatch(
+      /\[data-theme='dark'\]\s+\.sections-drawer\s*\{[^}]*--sections-neon-border:\s*#2dd4bf;[^}]*--sections-neon-red-border:\s*#f87171;/s,
+    );
+
+    // Tarjetas: navegación, apariencia/instalar app y estado del censo con borde 3 px y resplandor
+    expect(indexCss).toMatch(
+      /\.sections-drawer \.sections-nav-item,\s*\.sections-drawer \.sections-theme-toggle,\s*\.sections-drawer \.sections-dataset-badge\s*\{[^}]*border:\s*3px\s+solid\s+var\(--sections-neon-border\);[^}]*box-shadow:[^}]*var\(--sections-neon-glow\)[^}]*inset[^}]*var\(--sections-neon-glow-inset\)/s,
+    );
+
+    // Botón de cierre del menú en neón rojo con borde de 3 px e icono luminoso
+    expect(indexCss).toMatch(
+      /\.sections-drawer \.sections-close-row \.filter-close-btn\s*\{[^}]*border:\s*3px\s+solid\s+var\(--sections-neon-red-border\);[^}]*box-shadow:[^}]*var\(--sections-neon-red-glow\)/s,
+    );
+    expect(indexCss).toMatch(
+      /\.sections-drawer \.sections-close-row \.filter-close-btn svg\s*\{[^}]*filter:\s*drop-shadow/s,
+    );
+
+    // El botón de cierre de FilterPanel conserva su estilo base y la insignia de versión no recibe neón
+    expect(indexCss).toMatch(
+      /\.filter-close-btn\s*\{[^}]*border:\s*1px\s+solid\s+rgba\(220,\s*38,\s*38,\s*0\.38\);/s,
+    );
+    expect(indexCss).not.toMatch(/sections-version[^{]*\{[^}]*--sections-neon/s);
+    expect(indexCss).not.toMatch(/\.sections-version-badge\s*\{[^}]*sections-neon/s);
+  });
+});
