@@ -15298,3 +15298,66 @@ describe('Mapa — FilterPanel: resaltado visual de tarjetas de bandas igualado 
     );
   });
 });
+
+describe('Mapa — Capas cartográficas: tarjeta de clustering, bordes de alto contraste y separación compacta entre tarjetas', () => {
+  it('envuelve el selector de clustering en .map-layer-group-card, elimina divisores entre tarjetas y aplica bordes de alto contraste en modo claro y oscuro', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const [mapOverlaysSource, mapCssSource] = [
+      readFileSync(
+        new URL('../components/map/MapOverlays.tsx', import.meta.url),
+        'utf-8',
+      ),
+      readFileSync(new URL('../styles/map.css', import.meta.url), 'utf-8'),
+    ];
+
+    const idxClustering = mapOverlaysSource.indexOf(
+      'id="map-clustering-level-control"',
+    );
+    const idxUnico = mapOverlaysSource.indexOf('id="map-unico-5g-section"');
+    const idxRmr = mapOverlaysSource.indexOf('id="map-rmr-5g-section"');
+    const idxCarteles = mapOverlaysSource.indexOf(
+      'id="map-carteles-5g-control"',
+    );
+    const idxMicros = mapOverlaysSource.indexOf('id="map-micros-control"');
+    const idxLock3d = mapOverlaysSource.indexOf('id="map-lock-3d-option"');
+
+    expect(idxClustering).toBeGreaterThan(-1);
+    expect(idxUnico).toBeGreaterThan(idxClustering);
+    expect(idxRmr).toBeGreaterThan(idxUnico);
+    expect(idxCarteles).toBeGreaterThan(idxRmr);
+    expect(idxMicros).toBeGreaterThan(idxCarteles);
+    expect(idxLock3d).toBeGreaterThan(idxMicros);
+
+    // Clustering dentro de su propia tarjeta .map-layer-group-card como el resto de bloques
+    const clusteringBlock = mapOverlaysSource.slice(idxClustering, idxUnico);
+    expect(clusteringBlock).toContain(
+      'className="map-layer-group-card map-clustering-control map-clustering-card"',
+    );
+
+    // Sin divisores intermedios entre las 5 tarjetas para reducir ~80% el hueco (de 14px a 3px)
+    const cardsBlock = mapOverlaysSource.slice(idxClustering, idxMicros);
+    expect(cardsBlock).not.toContain('map-style-popover-divider');
+
+    // Se mantiene el divisor exterior antes de "Bloquear vista 3D / vertical"
+    const afterMicrosBlock = mapOverlaysSource.slice(idxMicros, idxLock3d);
+    expect(afterMicrosBlock).toContain('map-style-popover-divider');
+
+    // Bordes de alto contraste en modo claro y modo oscuro aplicados a todas las tarjetas
+    expect(mapCssSource).toMatch(
+      /\.antenas-map-root\s*\{[^}]*--map-card-border:\s*#334155;/s,
+    );
+    expect(mapCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.antenas-map-root\s*\{[^}]*--map-card-border:\s*#cbd5e1;/s,
+    );
+    expect(mapCssSource).toMatch(
+      /\.map-layer-group-card\s*\{[^}]*border:\s*1\.5px\s+solid\s+var\(--map-card-border\);/s,
+    );
+    expect(mapCssSource).toMatch(
+      /\.map-clustering-segmented\s*\{[^}]*background:\s*var\(--map-surface\);[^}]*border:\s*1px\s+solid\s+var\(--map-border-strong\);/s,
+    );
+  });
+});
+
