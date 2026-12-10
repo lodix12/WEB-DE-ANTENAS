@@ -10913,7 +10913,7 @@ describe('Eliminación de Datos y Estadísticas y botón X rojo abajo en menú d
     expect(indexCssSource).not.toContain('.stacked-bar');
     expect(indexCssSource).not.toContain('.two-col-editorial');
     expect(indexCssSource).toMatch(
-      /\.sections-close-row\s*\{[^}]*margin-top:\s*10px;[^}]*display:\s*flex;[^}]*justify-content:\s*flex-end;/s,
+      /\.sections-close-row\s*\{[^}]*margin-top:\s*10px;[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1fr\s+auto\s+1fr;/s,
     );
     expect(indexCssSource).toMatch(
       /\.filter-close-btn\s*\{[^}]*color:\s*#dc2626;/s,
@@ -15268,7 +15268,10 @@ describe('Menú de secciones — Sin cabecera superior ni separadores, espaciado
       /html\[data-view-mode='desktop'\]\s+\.sections-close-row\s+\.filter-close-btn\s*\{[^}]*width:\s*51px;[^}]*min-height:\s*51px;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.sections-version-footer\s*\{[^}]*margin-top:\s*auto;[^}]*text-align:\s*center;/s,
+      /\.sections-version-footer\s*\{[^}]*margin-top:\s*0;[^}]*text-align:\s*center;[^}]*grid-column:\s*2;[^}]*grid-row:\s*1;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.sections-close-row\s+\.filter-close-btn\s*\{[^}]*grid-column:\s*3;[^}]*grid-row:\s*1;[^}]*justify-self:\s*end;/s,
     );
   });
 });
@@ -15386,9 +15389,9 @@ describe('Menú de secciones — tarjetas y botón de cierre con bordes neón de
       /\[data-theme='dark'\]\s+\.sections-drawer\s*\{[^}]*--sections-neon-border:\s*#2dd4bf;[^}]*--sections-neon-red-border:\s*#f87171;/s,
     );
 
-    // Tarjetas: navegación, apariencia/instalar app y estado del censo con borde 3 px y resplandor
+    // Tarjetas: navegación, apariencia/instalar app y estado del censo con borde 2,4 px (20 % más fino que el botón de cierre) y resplandor
     expect(indexCss).toMatch(
-      /\.sections-drawer \.sections-nav-item,\s*\.sections-drawer \.sections-theme-toggle,\s*\.sections-drawer \.sections-dataset-badge\s*\{[^}]*border:\s*3px\s+solid\s+var\(--sections-neon-border\);[^}]*box-shadow:[^}]*var\(--sections-neon-glow\)[^}]*inset[^}]*var\(--sections-neon-glow-inset\)/s,
+      /\.sections-drawer \.sections-nav-item,\s*\.sections-drawer \.sections-theme-toggle,\s*\.sections-drawer \.sections-dataset-badge\s*\{[^}]*border:\s*2\.4px\s+solid\s+var\(--sections-neon-border\);[^}]*box-shadow:[^}]*var\(--sections-neon-glow\)[^}]*inset[^}]*var\(--sections-neon-glow-inset\)/s,
     );
 
     // Botón de cierre del menú en neón rojo con borde de 3 px e icono luminoso

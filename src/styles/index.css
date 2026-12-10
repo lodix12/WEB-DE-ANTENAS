@@ -259,23 +259,28 @@ body::-webkit-scrollbar {
 
 .sections-close-row {
   margin-top: 10px;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: flex-end;
 }
 
 .sections-close-row .filter-close-btn {
   width: 51px;
   min-height: 51px;
   border-radius: var(--radius-md);
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
 }
 
+/* La insignia de versión comparte fila con el botón de cierre, centrada en el cajón */
 .sections-version-footer {
-  margin-top: auto;
-  padding-top: 10px;
+  margin-top: 0;
   text-align: center;
   display: flex;
   justify-content: center;
+  grid-column: 2;
+  grid-row: 1;
 }
 
 .sections-version-badge {
@@ -2608,7 +2613,7 @@ body::-webkit-scrollbar {
 .sections-drawer .sections-nav-item,
 .sections-drawer .sections-theme-toggle,
 .sections-drawer .sections-dataset-badge {
-  border: 3px solid var(--sections-neon-border);
+  border: 2.4px solid var(--sections-neon-border);
   box-shadow:
     0 0 3px var(--sections-neon-glow),
     0 0 10px var(--sections-neon-glow-soft),
@@ -2620,15 +2625,15 @@ body::-webkit-scrollbar {
     box-shadow 0.15s ease;
 }
 
-/* Compensa los 2 px extra de borde para mantener el tamaño exterior de cada tarjeta */
+/* Compensa los 1,4 px extra de borde para mantener el tamaño exterior de cada tarjeta */
 .sections-drawer .sections-nav-item,
 .sections-drawer .sections-theme-toggle,
 .sections-drawer .sections-dataset-badge {
-  padding: 8px 10px;
+  padding: 8.6px 10.6px;
 }
 
 .sections-drawer .sections-theme-toggle.sections-appearance-toggle {
-  padding: 8px 9px;
+  padding: 8.6px 9.6px;
 }
 
 .sections-drawer .sections-nav-item:hover,
@@ -2646,7 +2651,7 @@ body::-webkit-scrollbar {
    más grandes, nombre en mayúsculas e icono a color propio de cada sección. */
 .sections-drawer .sections-nav-item {
   gap: 10px;
-  padding: 10.5px 8px;
+  padding: 11.1px 8.6px;
 }
 
 .sections-drawer .sections-nav-item .sections-nav-icon {
@@ -2822,7 +2827,7 @@ body::-webkit-scrollbar {
 
 @media (max-width: 355px) {
   .sections-drawer .sections-theme-toggle.sections-appearance-toggle {
-    padding: 7px 7px;
+    padding: 7.6px 7.6px;
   }
 }
 

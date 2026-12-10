@@ -525,14 +525,14 @@ export function AppHeader() {
               >
                 <X size={24} strokeWidth={2.25} aria-hidden="true" />
               </button>
+
+              <div className="sections-version-footer">
+                <span className="sections-version-badge">
+                  <span className="sections-version-text">Versión 1.1.5</span>
+                </span>
+              </div>
             </div>
           </section>
-
-          <div className="sections-version-footer">
-            <span className="sections-version-badge">
-              <span className="sections-version-text">Versión 1.1.5</span>
-            </span>
-          </div>
         </div>
       </aside>
     </>
