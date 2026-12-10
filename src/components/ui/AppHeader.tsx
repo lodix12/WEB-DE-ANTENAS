@@ -15,7 +15,7 @@ import {
   TreeDeciduous,
   X,
 } from 'lucide-react';
-import { PrtrIcon } from '../map/MapLayerIcons';
+import { EuFlagIcon, PrtrIcon } from '../map/MapLayerIcons';
 import {
   computeLatestScanRowsTotal,
   useDatasetMeta,
@@ -189,7 +189,7 @@ export function AppHeader() {
                 onClick={() => setSectionsMenuOpen(false)}
               >
                 <span className="sections-nav-icon" aria-hidden="true">
-                  <MapIcon size={17} />
+                  <MapIcon size={22} />
                 </span>
                 <span className="sections-nav-copy">
                   <span className="sections-nav-title">Mapa Interactivo</span>
@@ -206,7 +206,7 @@ export function AppHeader() {
                 onClick={() => setSectionsMenuOpen(false)}
               >
                 <span className="sections-nav-icon" aria-hidden="true">
-                  <Sparkles size={17} />
+                  <Sparkles size={22} />
                 </span>
                 <span className="sections-nav-copy">
                   <span className="sections-nav-title-row">
@@ -233,7 +233,7 @@ export function AppHeader() {
                 onClick={() => setSectionsMenuOpen(false)}
               >
                 <span className="sections-nav-icon" aria-hidden="true">
-                  <Trash2 size={17} />
+                  <Trash2 size={22} />
                 </span>
                 <span className="sections-nav-copy">
                   <span className="sections-nav-title-row">
@@ -260,11 +260,14 @@ export function AppHeader() {
                 onClick={() => setSectionsMenuOpen(false)}
               >
                 <span className="sections-nav-icon" aria-hidden="true">
-                  <RadioTower size={17} />
+                  <RadioTower size={22} />
                 </span>
                 <span className="sections-nav-copy">
                   <span className="sections-nav-title-row">
-                    <span className="sections-nav-title">UNICO 5G</span>
+                    <span className="sections-nav-title-with-icon">
+                      <span className="sections-nav-title">UNICO 5G</span>
+                      <EuFlagIcon className="sections-nav-eu-flag" />
+                    </span>
                     {unicoCount > 0 && (
                       <span
                         className="nav-tab-badge mono"
@@ -287,7 +290,7 @@ export function AppHeader() {
                 onClick={() => setSectionsMenuOpen(false)}
               >
                 <span className="sections-nav-icon" aria-hidden="true">
-                  <TreeDeciduous size={17} />
+                  <TreeDeciduous size={22} />
                 </span>
                 <span className="sections-nav-copy">
                   <span className="sections-nav-title-row">
@@ -319,7 +322,7 @@ export function AppHeader() {
                 onClick={() => setSectionsMenuOpen(false)}
               >
                 <span className="sections-nav-icon" aria-hidden="true">
-                  <BarChart3 size={17} />
+                  <BarChart3 size={22} />
                 </span>
                 <span className="sections-nav-copy">
                   <span className="sections-nav-title-row">
