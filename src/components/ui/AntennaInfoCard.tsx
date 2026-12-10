@@ -7,11 +7,14 @@ import {
   type CSSProperties,
 } from 'react';
 import {
+  Camera,
   Check,
   Compass,
   Copy,
+  ExternalLink,
   LocateFixed,
   Map as MapIcon,
+  MapPin,
   Share2,
   X,
 } from 'lucide-react';
@@ -340,6 +343,13 @@ function AntennaInfoCardContent({
     viewModel.siteMemberIds,
   ]);
 
+  const hasAntenasMovilesCard = Boolean(
+    viewModel.antenasMovilesBetaUrl || viewModel.antenasMovilesMapUrl,
+  );
+  const hasBothAntenasMovilesLinks = Boolean(
+    viewModel.antenasMovilesBetaUrl && viewModel.antenasMovilesMapUrl,
+  );
+
   return (
     <aside
       ref={cardRef}
@@ -402,6 +412,54 @@ function AntennaInfoCardContent({
       )}
 
       <div className="antenna-card-scroll">
+        {hasAntenasMovilesCard && (
+          <div
+            className="antenna-card-external-card"
+            data-testid="antenasmoviles-card"
+          >
+            <div className="antenna-card-external-header">
+              <span className="antenna-card-external-title">
+                AntenasMóviles.es
+              </span>
+              <span className="antenna-card-external-hint">
+                <span>Enlace externo</span>
+                <ExternalLink size={11} aria-hidden="true" />
+              </span>
+            </div>
+            <div
+              className={`antenna-card-external-actions${hasBothAntenasMovilesLinks ? '' : ' is-single'}`}
+            >
+              {viewModel.antenasMovilesBetaUrl && (
+                <a
+                  href={viewModel.antenasMovilesBetaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="antenna-card-external-btn antenna-card-external-btn-primary"
+                  data-testid="action-antenasmoviles-beta"
+                  data-site-code={viewModel.antenasMovilesSiteCode}
+                  title={`Abrir ficha y fotos de la estación ${viewModel.antenasMovilesSiteCode} en beta.antenasmoviles.es`}
+                >
+                  <Camera size={14} aria-hidden="true" />
+                  <span>Ficha y fotos (Beta)</span>
+                </a>
+              )}
+              {viewModel.antenasMovilesMapUrl && (
+                <a
+                  href={viewModel.antenasMovilesMapUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="antenna-card-external-btn antenna-card-external-btn-secondary"
+                  data-testid="action-antenasmoviles-map"
+                  title="Centrar esta ubicación en el mapa estable de antenasmoviles.es"
+                >
+                  <MapPin size={14} aria-hidden="true" />
+                  <span>Mapa estable</span>
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+
         {sectionEntries.map(({ section, sectionDomId }, sectionIdx) => {
           const isCoordsCopied = Boolean(copiedCoordsById[section.antenna.id]);
           const hasSubsidyBadge = Boolean(

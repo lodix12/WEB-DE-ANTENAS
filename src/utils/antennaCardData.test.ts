@@ -17,15 +17,20 @@ import {
   formatFrequencyDisplay,
   formatSpanishDateDDMMYYYY,
   formatStationAddress,
+  getAntenasMovilesBetaUrl,
+  getAntenasMovilesMapUrl,
   getAntennaShareUrl,
   getFrequencySortMhz,
   getGoogleMapsPinUrl,
   getStreetViewUrl,
+  isCollisionProneAntenasMovilesCode,
   isMmWave26GhzRange,
   normalizeBandCode,
   normalizeFrequencyRange,
+  selectAntenasMovilesSiteCode,
   SHARED_SITE_OPERATOR_ORDER,
   sortSharedSiteMembers,
+  type OperatorSectionViewModel,
 } from './antennaCardData';
 
 function makeAntenna(overrides: Partial<AntennaRecord> = {}): AntennaRecord {
@@ -1417,5 +1422,337 @@ describe('antennaCardData — regresiones y casos límite (Ronda 3)', () => {
     expect(byFreq.get('935.10 - 949.90')!.declarations[0].sortTimestamp).toBe(
       '2026-12-04T10:00:00.000Z',
     );
+  });
+});
+
+function makeSectionWithCodes(
+  gids: readonly string[],
+  op: AntennaRecord['op'] = 'movistar',
+): OperatorSectionViewModel {
+  const antenna = makeAntenna({
+    op,
+    gid: gids[0] ?? '',
+    mergedGids: gids.length > 0 ? [...gids] : undefined,
+  });
+  return {
+    antenna,
+    operatorKey: op,
+    displayName: op.toUpperCase(),
+    brandColor: '#0066CC',
+    brandColorMuted: '#004E9E',
+    isCartel5g: false,
+    isMicro: false,
+    formattedAddress: 'CL MAYOR, 1 · MADRID (MADRID)',
+    formattedCoords: '40.416775, -3.703790',
+    antennaCodes: gids.map((gid) => ({
+      gid,
+      mineturUrl: getDetalleEstacionUrl({ gid }),
+    })),
+    concesionesState: 'empty',
+    frequencyRows: [],
+    unicoMatch: null,
+    rmrMatch: null,
+  };
+}
+
+describe('antennaCardData — enlaces externos de AntenasMóviles.es', () => {
+  it('isCollisionProneAntenasMovilesCode detecta códigos numéricos con cero inicial o <= 5 dígitos y descarta alfanuméricos', () => {
+    // Alfanuméricos nunca colisionan (incluso con ceros iniciales o cortos)
+    expect(isCollisionProneAntenasMovilesCode('MADR0406A')).toBe(false);
+    expect(isCollisionProneAntenasMovilesCode('GALR0403B')).toBe(false);
+    expect(isCollisionProneAntenasMovilesCode('000013A')).toBe(false);
+    expect(isCollisionProneAntenasMovilesCode('A1')).toBe(false);
+    expect(isCollisionProneAntenasMovilesCode('  madr01  ')).toBe(false);
+
+    // Puramente numéricos con cero inicial o <= 5 dígitos sí colisionan
+    expect(isCollisionProneAntenasMovilesCode('000013')).toBe(true);
+    expect(isCollisionProneAntenasMovilesCode('0144693')).toBe(true);
+    expect(isCollisionProneAntenasMovilesCode('000000')).toBe(true);
+    expect(isCollisionProneAntenasMovilesCode('0')).toBe(true);
+    expect(isCollisionProneAntenasMovilesCode('13')).toBe(true);
+    expect(isCollisionProneAntenasMovilesCode('1')).toBe(true);
+    expect(isCollisionProneAntenasMovilesCode('12345')).toBe(true);
+    expect(isCollisionProneAntenasMovilesCode('93693')).toBe(true);
+    expect(isCollisionProneAntenasMovilesCode('  0144693  ')).toBe(true);
+    expect(isCollisionProneAntenasMovilesCode('  40440  ')).toBe(true);
+
+    // Numéricos >= 6 dígitos sin cero inicial NO colisionan
+    expect(isCollisionProneAntenasMovilesCode('144693')).toBe(false);
+    expect(isCollisionProneAntenasMovilesCode('214722')).toBe(false);
+    expect(isCollisionProneAntenasMovilesCode('2805866')).toBe(false);
+    expect(isCollisionProneAntenasMovilesCode('  1500555  ')).toBe(false);
+
+    // Otros formatos / vacíos / runtime no-string
+    expect(isCollisionProneAntenasMovilesCode('123-45')).toBe(false);
+    expect(isCollisionProneAntenasMovilesCode('')).toBe(false);
+    expect(isCollisionProneAntenasMovilesCode('   ')).toBe(false);
+    expect(
+      isCollisionProneAntenasMovilesCode(undefined as unknown as string),
+    ).toBe(false);
+  });
+
+  it('getAntenasMovilesBetaUrl codifica el parámetro sitio y devuelve vacío si no hay código', () => {
+    expect(getAntenasMovilesBetaUrl('2805866')).toBe(
+      'https://beta.antenasmoviles.es/?sitio=2805866',
+    );
+    expect(getAntenasMovilesBetaUrl('MADR0406A')).toBe(
+      'https://beta.antenasmoviles.es/?sitio=MADR0406A',
+    );
+    expect(getAntenasMovilesBetaUrl('000013')).toBe(
+      'https://beta.antenasmoviles.es/?sitio=000013',
+    );
+    expect(getAntenasMovilesBetaUrl('  MADR 0406A/1  ')).toBe(
+      'https://beta.antenasmoviles.es/?sitio=MADR%200406A%2F1',
+    );
+    expect(getAntenasMovilesBetaUrl('')).toBe('');
+    expect(getAntenasMovilesBetaUrl('   ')).toBe('');
+    expect(getAntenasMovilesBetaUrl(undefined as unknown as string)).toBe('');
+  });
+
+  it('getAntenasMovilesMapUrl construye la URL estable #19/lat/lon y valida coordenadas finitas', () => {
+    expect(getAntenasMovilesMapUrl(40.416775, -3.70379)).toBe(
+      'https://antenasmoviles.es/#19/40.416775/-3.70379',
+    );
+    expect(getAntenasMovilesMapUrl(0, 0)).toBe(
+      'https://antenasmoviles.es/#19/0/0',
+    );
+    expect(getAntenasMovilesMapUrl(Number.NaN, -3.70379)).toBe('');
+    expect(getAntenasMovilesMapUrl(40.416775, Number.POSITIVE_INFINITY)).toBe(
+      '',
+    );
+    expect(getAntenasMovilesMapUrl(Number.NEGATIVE_INFINITY, -3.70379)).toBe(
+      '',
+    );
+  });
+
+  it('selectAntenasMovilesSiteCode aplica prioridad exacta entre gid principal, mergedGids y secciones co-localizadas', () => {
+    // 1. Preserva primaryAntenna.gid si es inequívoco (numérico >= 6 sin cero inicial o alfanumérico),
+    // incluso aunque otra operadora co-localizada tenga un código alfanumérico
+    expect(
+      selectAntenasMovilesSiteCode({ gid: '2805866' }, [
+        makeSectionWithCodes(['2805866'], 'movistar'),
+        makeSectionWithCodes(['MADR0406A'], 'orange'),
+      ]),
+    ).toBe('2805866');
+    expect(
+      selectAntenasMovilesSiteCode({ gid: '  MADR0406A  ' }, [
+        makeSectionWithCodes(['2805866'], 'movistar'),
+        makeSectionWithCodes(['MADR0406A'], 'orange'),
+      ]),
+    ).toBe('MADR0406A');
+
+    // 2. Prefiere el código gemelo inequívoco en mergedGids de la misma operadora antes que otras secciones
+    expect(
+      selectAntenasMovilesSiteCode(
+        { gid: '0144693', mergedGids: ['0144693', '144693'] },
+        [
+          makeSectionWithCodes(['0144693', '144693'], 'movistar'),
+          makeSectionWithCodes(['MADR0406A'], 'orange'),
+        ],
+      ),
+    ).toBe('144693');
+
+    // 3. Si primaryAntenna.gid colisiona ("000013" o "13"), prioriza alfanumérico co-localizado (Pasada 1)
+    // incluso si aparece en una sección posterior a un numérico inequívoco
+    expect(
+      selectAntenasMovilesSiteCode({ gid: '000013' }, [
+        makeSectionWithCodes(['000013'], 'movistar'),
+        makeSectionWithCodes(['2805866'], 'digi'),
+        makeSectionWithCodes(['MADR0406A'], 'orange'),
+      ]),
+    ).toBe('MADR0406A');
+
+    // 4. Si no hay alfanumérico co-localizado, cae a numérico inequívoco co-localizado (Pasada 2)
+    expect(
+      selectAntenasMovilesSiteCode({ gid: '13' }, [
+        makeSectionWithCodes(['2805866'], 'movistar'),
+        makeSectionWithCodes(['13'], 'vodafone'),
+      ]),
+    ).toBe('2805866');
+
+    // 5. Si todos los códigos disponibles son propensos a colisión, conserva primaryAntenna.gid
+    expect(
+      selectAntenasMovilesSiteCode({ gid: '000013' }, [
+        makeSectionWithCodes(['000013'], 'movistar'),
+        makeSectionWithCodes(['93693'], 'vodafone'),
+      ]),
+    ).toBe('000013');
+    expect(
+      selectAntenasMovilesSiteCode({ gid: '000013' }, [
+        makeSectionWithCodes(['000013'], 'movistar'),
+      ]),
+    ).toBe('000013');
+
+    // 6. primaryAntenna.gid vacío/espacios/undefined: cae al mejor código co-localizado o ""
+    expect(
+      selectAntenasMovilesSiteCode({ gid: '   ' }, [
+        makeSectionWithCodes([''], 'movistar'),
+        makeSectionWithCodes(['MADR0406A'], 'orange'),
+      ]),
+    ).toBe('MADR0406A');
+    expect(
+      selectAntenasMovilesSiteCode({ gid: '' }, [
+        makeSectionWithCodes(['2805866'], 'movistar'),
+      ]),
+    ).toBe('2805866');
+    expect(
+      selectAntenasMovilesSiteCode({ gid: '' }, [
+        makeSectionWithCodes(['000013'], 'movistar'),
+      ]),
+    ).toBe('000013');
+    expect(
+      selectAntenasMovilesSiteCode(
+        { gid: undefined as unknown as string },
+        [makeSectionWithCodes(['   '], 'movistar')],
+      ),
+    ).toBe('');
+    expect(selectAntenasMovilesSiteCode({ gid: '' }, [])).toBe('');
+  });
+
+  it('buildAntennaCardViewModel integra antenasMovilesSiteCode, antenasMovilesBetaUrl y antenasMovilesMapUrl con coordenadas del emplazamiento', () => {
+    // Caso A: primary inequívoco co-localizado con alfanumérico (preserva primary y usa centroide del sitio)
+    const movUnambiguous = makeAntenna({
+      op: 'movistar',
+      gid: '2805866',
+      lat: 40.41677,
+      lon: -3.70379,
+    });
+    const orangeShared = makeAntenna({
+      op: 'orange',
+      gid: 'MADR0406A',
+      lat: 40.41679,
+      lon: -3.70381,
+    });
+    const sharedAll = [movUnambiguous, orangeShared];
+    const sharedIndex = buildColocatedSiteIndex(
+      sharedAll,
+      MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+    );
+
+    const vmUnambiguous = buildAntennaCardViewModel({
+      antenna: movUnambiguous,
+      allAntenas: sharedAll,
+      colocatedSiteIndex: sharedIndex,
+    });
+    expect(vmUnambiguous.antenasMovilesSiteCode).toBe('2805866');
+    expect(vmUnambiguous.antenasMovilesBetaUrl).toBe(
+      'https://beta.antenasmoviles.es/?sitio=2805866',
+    );
+    expect(vmUnambiguous.antenasMovilesMapUrl).toBe(
+      `https://antenasmoviles.es/#19/${vmUnambiguous.siteLat}/${vmUnambiguous.siteLon}`,
+    );
+
+    // Caso B: mergedGids en misma operadora ("0144693" -> "144693") gana incluso con Orange co-localizada
+    const movMergedTwin = makeAntenna({
+      op: 'movistar',
+      gid: '0144693',
+      mergedGids: ['0144693', '144693'],
+      lat: 40.416775,
+      lon: -3.70379,
+    });
+    const orangeWithTwin = makeAntenna({
+      op: 'orange',
+      gid: 'MADR0406A',
+      lat: 40.416775,
+      lon: -3.70379,
+    });
+    const vmTwin = buildAntennaCardViewModel({
+      antenna: movMergedTwin,
+      allAntenas: [movMergedTwin, orangeWithTwin],
+    });
+    expect(vmTwin.antenasMovilesSiteCode).toBe('144693');
+    expect(vmTwin.antenasMovilesBetaUrl).toBe(
+      'https://beta.antenasmoviles.es/?sitio=144693',
+    );
+
+    // Caso C: Movistar "000013" + DIGI "2805866" + Orange "MADR0406A" -> elige "MADR0406A"
+    const movLeadingZero = makeAntenna({
+      op: 'movistar',
+      gid: '000013',
+      lat: 40.416775,
+      lon: -3.70379,
+    });
+    const digiNumeric = makeAntenna({
+      op: 'digi',
+      gid: '2805866',
+      lat: 40.416775,
+      lon: -3.70379,
+    });
+    const vmFallbackAlpha = buildAntennaCardViewModel({
+      antenna: movLeadingZero,
+      allAntenas: [movLeadingZero, digiNumeric, orangeWithTwin],
+    });
+    expect(vmFallbackAlpha.antenasMovilesSiteCode).toBe('MADR0406A');
+    expect(vmFallbackAlpha.antenasMovilesBetaUrl).toBe(
+      'https://beta.antenasmoviles.es/?sitio=MADR0406A',
+    );
+
+    // Caso D: Vodafone "13" + DIGI "2805866" (sin alfanumérico) -> cae a "2805866"
+    const vodaShort = makeAntenna({
+      op: 'vodafone',
+      gid: '13',
+      lat: 40.416775,
+      lon: -3.70379,
+    });
+    const vmFallbackNum = buildAntennaCardViewModel({
+      antenna: vodaShort,
+      allAntenas: [vodaShort, digiNumeric],
+    });
+    expect(vmFallbackNum.antenasMovilesSiteCode).toBe('2805866');
+    expect(vmFallbackNum.antenasMovilesBetaUrl).toBe(
+      'https://beta.antenasmoviles.es/?sitio=2805866',
+    );
+
+    // Caso E: estación solitaria "000013" conserva su propio código
+    const vmSoloCollision = buildAntennaCardViewModel({
+      antenna: movLeadingZero,
+    });
+    expect(vmSoloCollision.antenasMovilesSiteCode).toBe('000013');
+    expect(vmSoloCollision.antenasMovilesBetaUrl).toBe(
+      'https://beta.antenasmoviles.es/?sitio=000013',
+    );
+    expect(vmSoloCollision.antenasMovilesMapUrl).toBe(
+      'https://antenasmoviles.es/#19/40.416775/-3.70379',
+    );
+
+    // Caso F: primaryAntenna.gid vacío -> cae a co-localizada o devuelve "" (manteniendo URL del mapa)
+    const movEmptyGid = makeAntenna({
+      op: 'movistar',
+      gid: '',
+      id: 'TELEFONICA - EMPTY',
+      lat: 40.416775,
+      lon: -3.70379,
+    });
+    const vmEmptyShared = buildAntennaCardViewModel({
+      antenna: movEmptyGid,
+      allAntenas: [movEmptyGid, orangeWithTwin],
+    });
+    expect(vmEmptyShared.antenasMovilesSiteCode).toBe('MADR0406A');
+    expect(vmEmptyShared.antenasMovilesBetaUrl).toBe(
+      'https://beta.antenasmoviles.es/?sitio=MADR0406A',
+    );
+
+    const vmEmptySolo = buildAntennaCardViewModel({
+      antenna: movEmptyGid,
+    });
+    expect(vmEmptySolo.antenasMovilesSiteCode).toBe('');
+    expect(vmEmptySolo.antenasMovilesBetaUrl).toBe('');
+    expect(vmEmptySolo.antenasMovilesMapUrl).toBe(
+      'https://antenasmoviles.es/#19/40.416775/-3.70379',
+    );
+
+    // Caso G: coordenadas no finitas vacían antenasMovilesMapUrl sin perder antenasMovilesBetaUrl
+    const nanCoords = makeAntenna({
+      op: 'movistar',
+      gid: '2805866',
+      lat: Number.NaN,
+      lon: Number.POSITIVE_INFINITY,
+    });
+    const vmNanCoords = buildAntennaCardViewModel({ antenna: nanCoords });
+    expect(vmNanCoords.antenasMovilesSiteCode).toBe('2805866');
+    expect(vmNanCoords.antenasMovilesBetaUrl).toBe(
+      'https://beta.antenasmoviles.es/?sitio=2805866',
+    );
+    expect(vmNanCoords.antenasMovilesMapUrl).toBe('');
   });
 });

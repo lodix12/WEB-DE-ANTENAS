@@ -12,7 +12,7 @@ import math
 import re
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from playwright.sync_api import BrowserContext, Locator, Page, Route, expect
 
@@ -647,8 +647,11 @@ def assert_mobile_topbar_hidden_and_content_top(page: Page, card_locator: Locato
     expect(card_locator.locator(".antenna-card-topbar")).not_to_be_visible()
     expect(page.get_by_test_id("antenna-card-close")).not_to_be_visible()
     jump_nav = card_locator.get_by_test_id("antenna-card-operator-jump")
+    antenasmoviles_card = card_locator.get_by_test_id("antenasmoviles-card")
     if jump_nav.count() > 0 and jump_nav.first.is_visible():
         top_box = jump_nav.first.bounding_box()
+    elif antenasmoviles_card.count() > 0 and antenasmoviles_card.first.is_visible():
+        top_box = antenasmoviles_card.first.bounding_box()
     else:
         top_box = card_locator.get_by_test_id("operator-name").first.bounding_box()
     assert top_box is not None and top_box["y"] <= 36, (
@@ -787,6 +790,103 @@ def assert_actions_below_last_section(
     assert actions_box["y"] >= last_sec_box["y"] + last_sec_box["height"] - 8, (
         f"Bottom action bar must appear below final operator section: last={last_sec_box}, actions={actions_box}"
     )
+
+
+def parse_antenasmoviles_map_coords(url: str) -> tuple[float, float]:
+    """Parse coordinates from https://antenasmoviles.es/#19/<lat>/<lon>."""
+    parsed = urlparse(url)
+    assert parsed.scheme == "https" and parsed.netloc == "antenasmoviles.es", (
+        f"Unexpected AntenasMóviles stable map origin: {url!r}"
+    )
+    assert parsed.path in ("", "/"), f"Unexpected AntenasMóviles stable map path: {url!r}"
+    match = re.fullmatch(r"19/(-?\d+(?:\.\d+)?)/(-?\d+(?:\.\d+)?)", parsed.fragment or "")
+    assert match is not None, (
+        f"Expected #19/<lat>/<lon> fragment in AntenasMóviles map URL, got {url!r}"
+    )
+    return float(match.group(1)), float(match.group(2))
+
+
+def assert_antenasmoviles_card_above_first_section(card: Locator) -> Locator:
+    """Assert antenasmoviles-card is visible and placed above the first operator-section in DOM and layout."""
+    ext_card = card.get_by_test_id("antenasmoviles-card")
+    first_sec = card.get_by_test_id("operator-section").first
+    expect(ext_card).to_be_visible()
+    expect(first_sec).to_be_visible()
+
+    is_preceding = card.evaluate(
+        """root => {
+            const ext = root.querySelector('[data-testid="antenasmoviles-card"]');
+            const firstSec = root.querySelector('[data-testid="operator-section"]');
+            if (!ext || !firstSec) return false;
+            return Boolean(ext.compareDocumentPosition(firstSec) & Node.DOCUMENT_POSITION_FOLLOWING);
+        }"""
+    )
+    assert is_preceding, "antenasmoviles-card must precede first operator-section in DOM document order"
+
+    ext_box = ext_card.bounding_box()
+    first_sec_box = first_sec.bounding_box()
+    assert ext_box is not None and first_sec_box is not None, (
+        f"Missing bounding boxes for antenasmoviles-card ({ext_box}) or first operator-section ({first_sec_box})"
+    )
+    assert ext_box["y"] < first_sec_box["y"], (
+        f"antenasmoviles-card must render visually above first operator-section: "
+        f"ext={ext_box}, first_sec={first_sec_box}"
+    )
+    assert ext_box["y"] + ext_box["height"] <= first_sec_box["y"] + 4, (
+        f"antenasmoviles-card overlaps first operator-section: ext={ext_box}, first_sec={first_sec_box}"
+    )
+    return ext_card
+
+
+def assert_antenasmoviles_links_valid(card: Locator, expected: ExpectedCard) -> Locator:
+    """Assert AntenasMóviles.es header, Beta deep-link, and stable map link contracts."""
+    ext_card = assert_antenasmoviles_card_above_first_section(card)
+    card_text = normalize_ws(ext_card.inner_text())
+    assert "AntenasMóviles.es" in card_text, f"Missing 'AntenasMóviles.es' title in {card_text!r}"
+    assert "Enlace externo" in card_text, f"Missing 'Enlace externo' hint in {card_text!r}"
+
+    beta_link = ext_card.get_by_test_id("action-antenasmoviles-beta")
+    expect(beta_link).to_be_visible()
+    expect(beta_link).to_have_attribute("target", "_blank")
+    expect(beta_link).to_have_attribute("rel", "noopener noreferrer")
+
+    site_code_raw = beta_link.get_attribute("data-site-code")
+    assert site_code_raw is not None and site_code_raw.strip() != "", (
+        f"Expected non-empty data-site-code on action-antenasmoviles-beta, got {site_code_raw!r}"
+    )
+    site_code = site_code_raw.strip()
+    assert site_code == site_code_raw, f"data-site-code must be trimmed, got {site_code_raw!r}"
+    valid_site_codes = {
+        code.strip()
+        for sec in expected.sections
+        for code, _ in sec.antenna_codes
+        if code.strip()
+    }
+    if expected.primary_gid.strip():
+        valid_site_codes.add(expected.primary_gid.strip())
+    assert site_code in valid_site_codes, (
+        f"data-site-code {site_code!r} not in station/site codes {sorted(valid_site_codes)!r}"
+    )
+
+    encoded_code = quote(site_code, safe="-_.!~*'()")
+    beta_href = beta_link.get_attribute("href") or ""
+    expected_beta_href = f"https://beta.antenasmoviles.es/?sitio={encoded_code}"
+    assert beta_href == expected_beta_href, (
+        f"Unexpected Beta deep-link href: expected {expected_beta_href!r}, got {beta_href!r}"
+    )
+
+    map_link = ext_card.get_by_test_id("action-antenasmoviles-map")
+    expect(map_link).to_be_visible()
+    expect(map_link).to_have_attribute("target", "_blank")
+    expect(map_link).to_have_attribute("rel", "noopener noreferrer")
+
+    map_href = map_link.get_attribute("href") or ""
+    lat, lon = parse_antenasmoviles_map_coords(map_href)
+    assert abs(lat - expected.site_lat) < 1e-5 and abs(lon - expected.site_lon) < 1e-5, (
+        f"AntenasMóviles map coords ({lat}, {lon}) mismatch expected site "
+        f"({expected.site_lat}, {expected.site_lon}) in {map_href!r}"
+    )
+    return ext_card
 
 
 # ---------------------------------------------------------------------------

@@ -17,6 +17,7 @@ from tests.e2e.fixtures import FixtureCatalog, deep_link_hash
 from tests.e2e.helpers import (
     assert_actions_below_last_section,
     assert_amber_maps_color,
+    assert_antenasmoviles_links_valid,
     assert_black_pill_color,
     assert_copy_coords_tight_left,
     assert_desktop_topbar_visible,
@@ -1146,6 +1147,60 @@ def test_t1_f12_zero_horizontal_page_overflow_desktop_and_mobile(
     assert_no_horizontal_overflow(desktop_page, d_card)
     m_card = open_station(mobile_page, fixture_catalog.single_movistar)
     assert_no_horizontal_overflow(mobile_page, m_card)
+
+
+# ===========================================================================
+# AntenasMóviles.es External-Links Mini-Block (3 tests)
+# ===========================================================================
+
+def test_t1_antenasmoviles_card_desktop_position_links_and_layout(
+    desktop_page: Page,
+    fixture_catalog: FixtureCatalog,
+) -> None:
+    for expected in (
+        fixture_catalog.single_movistar,
+        fixture_catalog.single_orange,
+        fixture_catalog.shared_4op,
+    ):
+        card = open_station(desktop_page, expected)
+        assert_antenasmoviles_links_valid(card, expected)
+        assert_no_horizontal_overflow(desktop_page, card)
+        assert_hidden_vertical_scrollbars(card)
+
+
+def test_t1_antenasmoviles_card_mobile_single_and_multi_op_layout(
+    mobile_page: Page,
+    fixture_catalog: FixtureCatalog,
+) -> None:
+    for expected in (fixture_catalog.single_movistar, fixture_catalog.shared_4op):
+        card = open_station(mobile_page, expected)
+        assert_mobile_topbar_hidden_and_content_top(mobile_page, card)
+        assert_antenasmoviles_links_valid(card, expected)
+        assert_no_horizontal_overflow(mobile_page, card)
+        assert_hidden_vertical_scrollbars(card)
+
+
+def test_t1_antenasmoviles_card_narrow_mobile_360px_no_overflow(
+    fresh_context_factory: Callable[..., Page],
+    fixture_catalog: FixtureCatalog,
+) -> None:
+    page = fresh_context_factory(viewport={"width": 360, "height": 800}, is_mobile=True)
+    for expected in (fixture_catalog.single_movistar, fixture_catalog.shared_4op):
+        card = open_station(page, expected)
+        assert_mobile_topbar_hidden_and_content_top(page, card)
+        ext_card = assert_antenasmoviles_links_valid(card, expected)
+        for testid in ("action-antenasmoviles-beta", "action-antenasmoviles-map"):
+            link = ext_card.get_by_test_id(testid)
+            box = link.bounding_box()
+            assert box is not None, f"Missing bounding box for {testid} at 360px"
+            assert box["width"] >= 60 and box["height"] >= 32, (
+                f"{testid} tap target too small at 360px: {box}"
+            )
+            assert box["x"] >= -1 and box["x"] + box["width"] <= 361, (
+                f"{testid} clipped horizontally at 360px: {box}"
+            )
+        assert_no_horizontal_overflow(page, card)
+        assert_hidden_vertical_scrollbars(card)
 
 
 # ===========================================================================

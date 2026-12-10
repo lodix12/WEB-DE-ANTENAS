@@ -3731,6 +3731,145 @@ body::-webkit-scrollbar {
   height: 0;
 }
 
+/* Mini-bloque de enlaces externos a AntenasMóviles.es (inicio de la ficha) */
+.antenna-card-external-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  min-width: 0;
+}
+
+.antenna-card-external-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.antenna-card-external-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  color: var(--text-primary);
+  min-width: 0;
+}
+
+.antenna-card-external-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.antenna-card-external-hint > svg {
+  flex-shrink: 0;
+}
+
+.antenna-card-external-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.antenna-card-external-actions.is-single {
+  grid-template-columns: 1fr;
+}
+
+.antenna-card-external-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  overflow-wrap: break-word;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease,
+    transform 0.08s ease;
+}
+
+.antenna-card-external-btn:hover {
+  text-decoration: none;
+}
+
+.antenna-card-external-btn:active {
+  transform: translateY(0.5px);
+}
+
+.antenna-card-external-btn:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.antenna-card-external-btn > svg {
+  flex-shrink: 0;
+}
+
+.antenna-card-external-btn > span {
+  min-width: 0;
+}
+
+.antenna-card-external-btn-primary {
+  background: rgba(2, 132, 199, 0.12);
+  border-color: rgba(2, 132, 199, 0.34);
+  color: #075985;
+}
+
+.antenna-card-external-btn-primary:hover {
+  background: rgba(2, 132, 199, 0.2);
+  border-color: rgba(2, 132, 199, 0.56);
+  color: #0c4a6e;
+}
+
+[data-theme='dark'] .antenna-card-external-btn-primary {
+  background: rgba(14, 165, 233, 0.16);
+  border-color: rgba(56, 189, 248, 0.36);
+  color: #7dd3fc;
+}
+
+[data-theme='dark'] .antenna-card-external-btn-primary:hover {
+  background: rgba(14, 165, 233, 0.26);
+  border-color: rgba(56, 189, 248, 0.58);
+  color: #bae6fd;
+}
+
+.antenna-card-external-btn-secondary {
+  background: var(--bg-surface);
+  border-color: var(--border-default);
+  color: var(--text-primary);
+}
+
+.antenna-card-external-btn-secondary:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
 /* Sección individual por operadora (apilamiento vertical en emplazamientos < 18 m) */
 .antenna-card-section {
   --antenna-op-color: #64748b;
@@ -6363,6 +6502,21 @@ body::-webkit-scrollbar {
       padding-right: calc(12px + env(safe-area-inset-right, 0px));
     }
 
+    .antenna-card-external-card {
+      padding: 8px 10px;
+      gap: 7px;
+    }
+
+    .antenna-card-external-actions {
+      gap: 6px;
+    }
+
+    .antenna-card-external-btn {
+      padding: 7px 6px;
+      gap: 5px;
+      font-size: 11.5px;
+    }
+
     .antenna-card-freq-header,
     .antenna-card-freq-row {
       grid-template-columns: minmax(86px, auto) minmax(0, 1fr);
@@ -7014,6 +7168,21 @@ html[data-view-mode='mobile'] .novedades-corner-key-popover {
     padding-right: calc(12px + env(safe-area-inset-right, 0px));
   }
 
+  html[data-view-mode='mobile'] .antenna-card-external-card {
+    padding: 8px 10px;
+    gap: 7px;
+  }
+
+  html[data-view-mode='mobile'] .antenna-card-external-actions {
+    gap: 6px;
+  }
+
+  html[data-view-mode='mobile'] .antenna-card-external-btn {
+    padding: 7px 6px;
+    gap: 5px;
+    font-size: 11.5px;
+  }
+
   html[data-view-mode='mobile'] .antenna-card-freq-header,
   html[data-view-mode='mobile'] .antenna-card-freq-row {
     grid-template-columns: minmax(86px, auto) minmax(0, 1fr);
@@ -7305,6 +7474,21 @@ html[data-view-mode='desktop'] .antenna-card .antenna-card-operator-jump {
 html[data-view-mode='desktop'] .antenna-card .antenna-card-scroll,
 html[data-view-mode='desktop'] .antenna-card .antenna-card-operator-jump + .antenna-card-scroll {
   padding: 16px 16px 20px;
+}
+
+html[data-view-mode='desktop'] .antenna-card-external-card {
+  padding: 10px 12px;
+  gap: 8px;
+}
+
+html[data-view-mode='desktop'] .antenna-card-external-actions {
+  gap: 8px;
+}
+
+html[data-view-mode='desktop'] .antenna-card-external-btn {
+  padding: 7px 10px;
+  gap: 6px;
+  font-size: 12px;
 }
 
 html[data-view-mode='desktop'] .antenna-card-operator-name {

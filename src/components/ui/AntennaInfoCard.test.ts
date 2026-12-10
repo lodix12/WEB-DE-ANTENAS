@@ -1074,5 +1074,196 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
     expect(cartelHtml).toContain('>Cartel 5G<');
     expect(cartelHtml).not.toContain('data-testid="micro-badge"');
   });
+
+  it('renderiza el mini-bloque de AntenasMóviles.es antes de la primera sección de operadora con ambos enlaces seguros y sin imágenes ni OpenStreetMap', () => {
+    const station = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2805866',
+      gid: '2805866',
+      op: 'movistar',
+      lat: 40.416775,
+      lon: -3.70379,
+      concesiones: [{ ref: 'MM-2400111', freq: '1805.00 - 1825.00' }],
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: station,
+        allAntenas: [station],
+        onClose: () => {},
+      }),
+    );
+
+    const scrollStart = html.indexOf('class="antenna-card-scroll"');
+    const externalCardStart = html.indexOf('data-testid="antenasmoviles-card"');
+    const firstOperatorSection = html.indexOf('data-testid="operator-section"');
+    const actionsStart = html.indexOf('data-testid="antenna-card-actions"');
+
+    expect(scrollStart).toBeGreaterThan(-1);
+    expect(externalCardStart).toBeGreaterThan(scrollStart);
+    expect(firstOperatorSection).toBeGreaterThan(externalCardStart);
+    expect(actionsStart).toBeGreaterThan(firstOperatorSection);
+
+    const cardSlice = html.slice(externalCardStart, firstOperatorSection);
+    expect(cardSlice).toContain('>AntenasMóviles.es<');
+    expect(cardSlice).toContain('>Enlace externo<');
+    expect(cardSlice).toContain('class="antenna-card-external-actions"');
+    expect(cardSlice).not.toContain('antenna-card-external-actions is-single');
+
+    expect(cardSlice).toMatch(
+      /<a[^>]*href="https:\/\/beta\.antenasmoviles\.es\/\?sitio=2805866"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*class="antenna-card-external-btn antenna-card-external-btn-primary"[^>]*data-testid="action-antenasmoviles-beta"[^>]*data-site-code="2805866"[^>]*title="Abrir ficha y fotos de la estación 2805866 en beta\.antenasmoviles\.es"[^>]*><svg\b[\s\S]*?<\/svg><span>Ficha y fotos \(Beta\)<\/span><\/a>/,
+    );
+    expect(cardSlice).toMatch(
+      /<a[^>]*href="https:\/\/antenasmoviles\.es\/#19\/40\.416775\/-3\.70379"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*class="antenna-card-external-btn antenna-card-external-btn-secondary"[^>]*data-testid="action-antenasmoviles-map"[^>]*title="Centrar esta ubicación en el mapa estable de antenasmoviles\.es"[^>]*><svg\b[\s\S]*?<\/svg><span>Mapa estable<\/span><\/a>/,
+    );
+
+    // Cero etiquetas <img> y cero referencias a OpenStreetMap
+    expect(html).not.toContain('<img');
+    expect(html).not.toMatch(/openstreetmap/i);
+  });
+
+  it('elige el código alfanumérico sin colisiones (MADR0406A) en emplazamientos compartidos con código Movistar propenso a colisión (000013)', () => {
+    const movistarCollisionProne = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 000013',
+      gid: '000013',
+      op: 'movistar',
+      lat: 40.4205,
+      lon: -3.7055,
+      concesiones: [{ ref: 'MM-2400013', freq: '791.00 - 801.00' }],
+    });
+    const orangeAlphanumeric = makeAntenna({
+      id: 'ORANGE ESPAGNE, S.A.U. - MADR0406A',
+      gid: 'MADR0406A',
+      op: 'orange',
+      lat: 40.4205,
+      lon: -3.7055,
+      concesiones: [
+        { ref: 'OR-2400405', freq: '801.00 - 811.00' },
+        { ref: 'OR-2400406', freq: '1825.00 - 1845.00' },
+      ],
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: movistarCollisionProne,
+        allAntenas: [movistarCollisionProne, orangeAlphanumeric],
+        onClose: () => {},
+      }),
+    );
+
+    const externalCardStart = html.indexOf('data-testid="antenasmoviles-card"');
+    const firstOperatorSection = html.indexOf('data-testid="operator-section"');
+    expect(externalCardStart).toBeGreaterThan(-1);
+    expect(firstOperatorSection).toBeGreaterThan(externalCardStart);
+    expect(
+      (html.match(/data-testid="operator-section"/g) ?? []).length,
+    ).toBe(2);
+
+    expect(html).toContain(
+      'href="https://beta.antenasmoviles.es/?sitio=MADR0406A"',
+    );
+    expect(html).toContain('data-site-code="MADR0406A"');
+    expect(html).toContain(
+      'title="Abrir ficha y fotos de la estación MADR0406A en beta.antenasmoviles.es"',
+    );
+    expect(html).toContain(
+      'href="https://antenasmoviles.es/#19/40.4205/-3.7055"',
+    );
+    expect(html).not.toContain('?sitio=000013');
+    expect(html).not.toContain('<img');
+    expect(html).not.toMatch(/openstreetmap/i);
+  });
+
+  it('renderiza el mini-bloque de AntenasMóviles.es en Micro-antenas y usa modo de un solo botón (is-single) cuando falta gid', () => {
+    // 1. Micro-antena individual con gid válido: muestra ambos enlaces y la insignia Micro
+    const microStation = makeAntenna({
+      id: 'ORANGE ESPAGNE, S.A.U. - 2890123',
+      gid: '2890123',
+      op: 'orange',
+      lat: 40.4312,
+      lon: -3.6914,
+      concesiones: [{ ref: 'OR-2600123', freq: '2640.00 - 2660.00' }],
+    });
+
+    const microHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: microStation,
+        allAntenas: [microStation],
+        onClose: () => {},
+      }),
+    );
+
+    const microExternalIdx = microHtml.indexOf(
+      'data-testid="antenasmoviles-card"',
+    );
+    const microSectionIdx = microHtml.indexOf('data-testid="operator-section"');
+    expect(microExternalIdx).toBeGreaterThan(-1);
+    expect(microSectionIdx).toBeGreaterThan(microExternalIdx);
+    expect(microHtml).toContain('data-testid="micro-badge"');
+    expect(microHtml).toContain('data-testid="action-antenasmoviles-beta"');
+    expect(microHtml).toContain(
+      'href="https://beta.antenasmoviles.es/?sitio=2890123"',
+    );
+    expect(microHtml).toContain('data-site-code="2890123"');
+    expect(microHtml).toContain('data-testid="action-antenasmoviles-map"');
+    expect(microHtml).toContain(
+      'href="https://antenasmoviles.es/#19/40.4312/-3.6914"',
+    );
+    expect(microHtml).not.toContain('antenna-card-external-actions is-single');
+    expect(microHtml).not.toContain('<img');
+    expect(microHtml).not.toMatch(/openstreetmap/i);
+
+    // 2. Estación sin gid pero con coordenadas válidas: solo "Mapa estable" en contenedor .is-single
+    const missingGidStation = makeAntenna({
+      id: 'VODAFONE ESPAÑA, S.A.U. - sin-gid',
+      gid: '',
+      op: 'vodafone',
+      lat: 41.3874,
+      lon: 2.1686,
+      concesiones: [{ ref: 'VF-2500001', freq: '1855.00 - 1875.00' }],
+    });
+
+    const singleLinkHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: missingGidStation,
+        allAntenas: [missingGidStation],
+        onClose: () => {},
+      }),
+    );
+
+    expect(singleLinkHtml).toContain('data-testid="antenasmoviles-card"');
+    expect(singleLinkHtml).toContain(
+      'class="antenna-card-external-actions is-single"',
+    );
+    expect(singleLinkHtml).not.toContain(
+      'data-testid="action-antenasmoviles-beta"',
+    );
+    expect(singleLinkHtml).toContain('data-testid="action-antenasmoviles-map"');
+    expect(singleLinkHtml).toContain(
+      'href="https://antenasmoviles.es/#19/41.3874/2.1686"',
+    );
+    expect(singleLinkHtml).toContain('>Mapa estable<');
+    expect(singleLinkHtml).not.toContain('<img');
+    expect(singleLinkHtml).not.toMatch(/openstreetmap/i);
+
+    // 3. Sin gid ni coordenadas finitas: el mini-bloque se oculta por completo
+    const noLinksStation = makeAntenna({
+      id: 'OTRO OPERADOR - sin-enlaces',
+      gid: '',
+      op: 'otros',
+      lat: Number.NaN,
+      lon: Number.NaN,
+    });
+    const noLinksHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: noLinksStation,
+        allAntenas: [noLinksStation],
+        onClose: () => {},
+      }),
+    );
+    expect(noLinksHtml).not.toContain('data-testid="antenasmoviles-card"');
+    expect(noLinksHtml).not.toContain('<img');
+    expect(noLinksHtml).not.toMatch(/openstreetmap/i);
+  });
 });
+
 

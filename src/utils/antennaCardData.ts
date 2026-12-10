@@ -106,6 +106,9 @@ export interface AntennaCardViewModel {
   googleMapsUrl: string;
   streetViewUrl: string;
   shareUrl: string;
+  antenasMovilesSiteCode: string;
+  antenasMovilesBetaUrl: string;
+  antenasMovilesMapUrl: string;
 }
 
 export interface BuildAntennaCardViewModelParams {
@@ -547,6 +550,112 @@ export function getStreetViewUrl(lat: number, lon: number): string {
     return '';
   }
   return `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}`;
+}
+
+const ASCII_LETTER_RE = /[A-Za-z]/;
+const DIGITS_ONLY_RE = /^\d+$/;
+
+/**
+ * Determina si un código de estación es propenso a colisiones por eliminación de ceros
+ * a la izquierda en `beta.antenasmoviles.es` (códigos puramente numéricos que comienzan
+ * por `'0'` o tienen 5 o menos dígitos).
+ */
+export function isCollisionProneAntenasMovilesCode(gid: string): boolean {
+  if (typeof gid !== 'string') {
+    return false;
+  }
+  const trimmed = gid.trim();
+  if (!trimmed || ASCII_LETTER_RE.test(trimmed)) {
+    return false;
+  }
+  if (DIGITS_ONLY_RE.test(trimmed)) {
+    return trimmed.startsWith('0') || trimmed.length <= 5;
+  }
+  return false;
+}
+
+/**
+ * Selecciona el código de estación óptimo para enlazar en `beta.antenasmoviles.es`,
+ * preservando `primaryAntenna.gid` cuando no es ambiguo y evitando colisiones numéricas
+ * mediante `mergedGids` o códigos co-localizados en el mismo emplazamiento.
+ */
+export function selectAntenasMovilesSiteCode(
+  primaryAntenna: Pick<AntennaRecord, 'gid' | 'mergedGids'>,
+  sections: readonly OperatorSectionViewModel[],
+): string {
+  const primaryGid =
+    typeof primaryAntenna.gid === 'string' ? primaryAntenna.gid.trim() : '';
+
+  if (primaryGid && !isCollisionProneAntenasMovilesCode(primaryGid)) {
+    return primaryGid;
+  }
+
+  if (Array.isArray(primaryAntenna.mergedGids)) {
+    for (let i = 0; i < primaryAntenna.mergedGids.length; i++) {
+      const rawCode = primaryAntenna.mergedGids[i];
+      const code = typeof rawCode === 'string' ? rawCode.trim() : '';
+      if (code && !isCollisionProneAntenasMovilesCode(code)) {
+        return code;
+      }
+    }
+  }
+
+  for (let i = 0; i < sections.length; i++) {
+    const codes = sections[i].antennaCodes;
+    for (let j = 0; j < codes.length; j++) {
+      const rawCode = codes[j]?.gid;
+      const code = typeof rawCode === 'string' ? rawCode.trim() : '';
+      if (code && ASCII_LETTER_RE.test(code)) {
+        return code;
+      }
+    }
+  }
+
+  for (let i = 0; i < sections.length; i++) {
+    const codes = sections[i].antennaCodes;
+    for (let j = 0; j < codes.length; j++) {
+      const rawCode = codes[j]?.gid;
+      const code = typeof rawCode === 'string' ? rawCode.trim() : '';
+      if (code && !isCollisionProneAntenasMovilesCode(code)) {
+        return code;
+      }
+    }
+  }
+
+  if (primaryGid) {
+    return primaryGid;
+  }
+
+  for (let i = 0; i < sections.length; i++) {
+    const codes = sections[i].antennaCodes;
+    for (let j = 0; j < codes.length; j++) {
+      const rawCode = codes[j]?.gid;
+      const code = typeof rawCode === 'string' ? rawCode.trim() : '';
+      if (code) {
+        return code;
+      }
+    }
+  }
+
+  return '';
+}
+
+export function getAntenasMovilesBetaUrl(siteCode: string): string {
+  if (typeof siteCode !== 'string') {
+    return '';
+  }
+  const trimmed = siteCode.trim();
+  if (!trimmed) {
+    return '';
+  }
+  return `https://beta.antenasmoviles.es/?sitio=${encodeURIComponent(trimmed)}`;
+}
+
+export function getAntenasMovilesMapUrl(lat: number, lon: number): string {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+    return '';
+  }
+  return `https://antenasmoviles.es/#19/${lat}/${lon}`;
 }
 
 export function getAntennaShareUrl(
@@ -1459,6 +1568,8 @@ export function buildAntennaCardViewModel(
     );
   }
 
+  const antenasMovilesSiteCode = selectAntenasMovilesSiteCode(antenna, sections);
+
   return {
     primaryAntenna: antenna,
     siteMemberIds: site.memberIds,
@@ -1468,5 +1579,8 @@ export function buildAntennaCardViewModel(
     googleMapsUrl: getGoogleMapsPinUrl(site.lat, site.lon),
     streetViewUrl: getStreetViewUrl(site.lat, site.lon),
     shareUrl: getAntennaShareUrl(antenna, baseHref),
+    antenasMovilesSiteCode,
+    antenasMovilesBetaUrl: getAntenasMovilesBetaUrl(antenasMovilesSiteCode),
+    antenasMovilesMapUrl: getAntenasMovilesMapUrl(site.lat, site.lon),
   };
 }
