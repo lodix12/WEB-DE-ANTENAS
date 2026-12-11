@@ -278,6 +278,28 @@ const RF_BAND_CACHE_SIZE = 1 << ALL_RF_BAND_CODES.length;
 const BIT_UNMATCHABLE_BAND = 1 << 14;
 
 /**
+ * Opción virtual del filtro de bandas del mapa: antenas de Movistar con N78 que comparten
+ * emplazamiento multioperador (`< 18 m`) con DIGI (las que la tarjeta de bandas muestra como "N78+").
+ * No es una banda RF propia, por lo que no forma parte de `ALL_RF_BAND_CODES` ni de las máscaras de 11 bits.
+ */
+export const N78_PLUS_FILTER_BAND = 'N78+';
+/** Bit virtual (fuera de las máscaras `Uint16Array`) que marca la opción "N78+" del filtro de bandas */
+export const BIT_N78_PLUS_FILTER = 1 << 16;
+
+/**
+ * Añade el bit virtual "N78+" a la máscara RF de una antena cuando la antena es una N78+
+ * (Movistar con N78 en emplazamiento compartido con DIGI) y la máscara evaluada contiene N78.
+ */
+export function applyN78PlusFilterBit(
+  antMask: number,
+  isN78PlusAntenna: boolean | undefined,
+): number {
+  return isN78PlusAntenna === true && (antMask & BIT_N78) !== 0
+    ? antMask | BIT_N78_PLUS_FILTER
+    : antMask;
+}
+
+/**
  * Los 14 conjuntos canónicos exclusivos de bandas permitidos para la categoría "Micro"
  * (solos o combinados únicamente con frecuencias sin reconocer de 1900–1920 MHz).
  */
@@ -1007,6 +1029,10 @@ export function buildSelectedRfBandsMask(bands: readonly string[]): number {
   for (let i = 0; i < bands.length; i++) {
     const trimmed = bands[i].trim();
     if (!trimmed) continue;
+    if (trimmed.toUpperCase() === N78_PLUS_FILTER_BAND) {
+      mask |= BIT_N78_PLUS_FILTER;
+      continue;
+    }
     const bit = classifyFrequencyRangeBits(trimmed) & RF_BAND_BITS_MASK;
     mask |= bit !== 0 ? bit : BIT_UNMATCHABLE_BAND;
   }
@@ -1028,29 +1054,51 @@ export function matchesRfBandMask(
   const hasN28Filter = (selectedMask & BIT_N28) !== 0;
   let positiveMatch: boolean;
   if (!exclusiveBands) {
+    // "N78" sigue incluyendo las N78+ (tienen el bit N78); "N78+" solo casa con el bit virtual
     const effectiveSelectedMask = hasN28Filter
       ? selectedMask | BIT_N28_PLUS
       : selectedMask;
     positiveMatch = (antMask & effectiveSelectedMask) !== 0;
-  } else if (!hasN28Filter) {
-    positiveMatch = antMask === selectedMask;
+  } else if ((selectedMask & BIT_N78_PLUS_FILTER) !== 0) {
+    // En "Exclusivamente" con N78+ marcado (solo o junto a N78), la N78+ satisface ambos
+    positiveMatch =
+      (antMask & BIT_N78_PLUS_FILTER) !== 0 &&
+      matchesExclusiveRfBandMask(
+        antMask & ~BIT_N78_PLUS_FILTER,
+        (selectedMask & ~BIT_N78_PLUS_FILTER) | BIT_N78,
+        hasN28Filter,
+      );
   } else {
-    const hasN28PlusFilter = (selectedMask & BIT_N28_PLUS) !== 0;
-    if (!hasN28PlusFilter) {
-      // En modo "Exclusivamente" con N28 marcado (sin N28+ aparte), N28+ satisface N28
-      const normalizedAntMask =
-        (antMask & BIT_N28_PLUS) !== 0
-          ? (antMask & ~BIT_N28_PLUS) | BIT_N28
-          : antMask;
-      positiveMatch = normalizedAntMask === selectedMask;
-    } else {
-      // Con N28 y N28+ marcados juntos en "Exclusivamente", N28+ satisface ambos
-      positiveMatch =
-        (antMask & BIT_N28_PLUS) !== 0 &&
-        (antMask | BIT_N28) === selectedMask;
-    }
+    positiveMatch = matchesExclusiveRfBandMask(
+      antMask & ~BIT_N78_PLUS_FILTER,
+      selectedMask,
+      hasN28Filter,
+    );
   }
   return excludeBands ? !positiveMatch : positiveMatch;
+}
+
+function matchesExclusiveRfBandMask(
+  antMask: number,
+  selectedMask: number,
+  hasN28Filter: boolean,
+): boolean {
+  if (!hasN28Filter) {
+    return antMask === selectedMask;
+  }
+  const hasN28PlusFilter = (selectedMask & BIT_N28_PLUS) !== 0;
+  if (!hasN28PlusFilter) {
+    // En modo "Exclusivamente" con N28 marcado (sin N28+ aparte), N28+ satisface N28
+    const normalizedAntMask =
+      (antMask & BIT_N28_PLUS) !== 0
+        ? (antMask & ~BIT_N28_PLUS) | BIT_N28
+        : antMask;
+    return normalizedAntMask === selectedMask;
+  }
+  // Con N28 y N28+ marcados juntos en "Exclusivamente", N28+ satisface ambos
+  return (
+    (antMask & BIT_N28_PLUS) !== 0 && (antMask | BIT_N28) === selectedMask
+  );
 }
 
 export type AntennaBandsFilterTarget =
@@ -1065,12 +1113,15 @@ export type AntennaBandsFilterTarget =
  * - Modo exclusión (`excludeBands = true`): niega la coincidencia anterior (oculta antenas con alguna de las bandas
  *   seleccionadas si `exclusiveBands = false`, o únicamente las de ese conjunto exacto si `exclusiveBands = true`);
  *   las antenas sin bandas RF registradas permanecen ocultas siempre que haya alguna banda seleccionada.
+ * - `isN78PlusAntenna` indica si la antena es una "N78+" (Movistar con N78 compartiendo emplazamiento con DIGI)
+ *   para evaluar la opción virtual `"N78+"` del filtro.
  */
 export function matchesAntennaBandsFilter(
   antOrBands: AntennaBandsFilterTarget,
   selectedBands: readonly string[],
   exclusiveBands: boolean,
   excludeBands = false,
+  isN78PlusAntenna = false,
 ): boolean {
   const selectedMask = buildSelectedRfBandsMask(selectedBands);
   if (selectedMask === 0) {
@@ -1083,7 +1134,10 @@ export function matchesAntennaBandsFilter(
     if (antOrBands.length === 0) {
       return false;
     }
-    const antMask = computeAntennaRfBandMask({ bandas: antOrBands });
+    const antMask = applyN78PlusFilterBit(
+      computeAntennaRfBandMask({ bandas: antOrBands }),
+      isN78PlusAntenna,
+    );
     return matchesRfBandMask(
       antMask,
       selectedMask,
@@ -1095,7 +1149,10 @@ export function matchesAntennaBandsFilter(
     AntennaRecord,
     'bandas' | 'frecuencias' | 'concesiones'
   >;
-  const antMask = computeAntennaRfBandMask(target);
+  const antMask = applyN78PlusFilterBit(
+    computeAntennaRfBandMask(target),
+    isN78PlusAntenna,
+  );
   return matchesRfBandMask(antMask, selectedMask, exclusiveBands, excludeBands);
 }
 

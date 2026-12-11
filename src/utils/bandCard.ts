@@ -611,6 +611,7 @@ export function buildSiteBandCardRows(
   site: Pick<MapSiteEntry, 'members'> & Partial<Pick<MapSiteEntry, 'memberIds'>>,
   bandCodeMasksById?: ReadonlyMap<string, number>,
   novedadBandMasksById?: ReadonlyMap<string, number>,
+  n78PlusAntennaIds?: ReadonlySet<string>,
 ): BandCardRow[] {
   const members = site.members;
   let hasMovistar = false;
@@ -633,6 +634,14 @@ export function buildSiteBandCardRows(
     }
   }
   const hasMovistarAndDigi = hasMovistar && hasDigi;
+  // "N78+" también se mantiene cuando la antena de DIGI del emplazamiento queda oculta por otros filtros
+  // (p. ej. filtrando solo "N78+" u operadora Movistar): se resuelve sobre el dataset completo.
+  const hasN78PlusLookup =
+    n78PlusAntennaIds !== undefined && n78PlusAntennaIds.size > 0;
+  const isN78PlusMovistarMember = (member: AntennaRecord): boolean =>
+    member.op === 'movistar' &&
+    (hasMovistarAndDigi ||
+      (hasN78PlusLookup && n78PlusAntennaIds!.has(member.id)));
   const canUseMaskLookup =
     bandCodeMasksById !== undefined &&
     (site.memberIds === undefined || site.memberIds.length === members.length);
@@ -655,8 +664,7 @@ export function buildSiteBandCardRows(
           continue;
         }
         displayedMask = masked;
-        text =
-          hasMovistarAndDigi && member.op === 'movistar'
+        text = isN78PlusMovistarMember(member)
             ? BAND_MASK_N78_PLUS_TEXT_TABLE[masked]
             : BAND_MASK_TEXT_TABLE[masked];
       } else {
@@ -668,10 +676,9 @@ export function buildSiteBandCardRows(
         if (codes.length === 0) {
           continue;
         }
-        const displayCodes =
-          hasMovistarAndDigi && member.op === 'movistar'
-            ? codes.map((code) => (code === 'N78' ? 'N78+' : code))
-            : codes;
+        const displayCodes = isN78PlusMovistarMember(member)
+          ? codes.map((code) => (code === 'N78' ? 'N78+' : code))
+          : codes;
         if (hasNovedadLookup) {
           displayedMask = computeDisplayedTokensMask(displayCodes);
         }
@@ -713,14 +720,24 @@ export function buildSiteBandCardRows(
         frecuencias: string[];
         concesiones: Partial<ConcesionBanda>[];
         novedadMask: number;
+        isN78Plus: boolean;
       }
     >();
     for (let i = 0; i < members.length; i++) {
       const member = members[i];
       let acc = groupedByOp.get(member.op);
       if (!acc) {
-        acc = { bandas: [], frecuencias: [], concesiones: [], novedadMask: 0 };
+        acc = {
+          bandas: [],
+          frecuencias: [],
+          concesiones: [],
+          novedadMask: 0,
+          isN78Plus: false,
+        };
         groupedByOp.set(member.op, acc);
+      }
+      if (isN78PlusMovistarMember(member)) {
+        acc.isN78Plus = true;
       }
       if (hasNovedadLookup && novedadBandMasksById) {
         acc.novedadMask |=
@@ -753,7 +770,7 @@ export function buildSiteBandCardRows(
         continue;
       }
       const displayCodes =
-        hasMovistarAndDigi && op === 'movistar'
+        combined.isN78Plus
           ? codes.map((code) => (code === 'N78' ? 'N78+' : code))
           : codes;
       const effectiveNovedadMask =
@@ -787,11 +804,13 @@ export function buildSiteBandCardKey(
     Partial<Pick<MapSiteEntry, 'memberIds' | 'isMicro'>>,
   bandCodeMasksById?: ReadonlyMap<string, number>,
   novedadBandMasksById?: ReadonlyMap<string, number>,
+  n78PlusAntennaIds?: ReadonlySet<string>,
 ): string {
   const rows = buildSiteBandCardRows(
     site,
     bandCodeMasksById,
     novedadBandMasksById,
+    n78PlusAntennaIds,
   );
   if (rows.length === 0) {
     return '';
@@ -885,7 +904,7 @@ function resolveTokenHighlightBgColor(
   return null;
 }
 
-function computeNovedadPillVerticalBounds(
+function computeHighlightPillVerticalBounds(
   ctx: CanvasRenderingContext2D,
   token: string,
   rowY: number,
@@ -1049,13 +1068,13 @@ export function renderBandCardSprite(
     for (let t = 0; t < tokens.length; t++) {
       const pillBgColor = tokenPillBgColors[t];
       if (pillBgColor !== null) {
-        const pillVert =
-          pillBgColor === BAND_NOVEDAD_BG_COLOR
-            ? computeNovedadPillVerticalBounds(ctx, tokens[t], rowY)
-            : {
-                y: rowY - HIGHLIGHT_PILL_HEIGHT / 2,
-                height: HIGHLIGHT_PILL_HEIGHT,
-              };
+        // Tanto la pastilla verde menta (novedad) como la amarilla (N78+) se centran sobre el glifo real
+        // para sobresalir exactamente igual por arriba que por debajo de la banda.
+        const pillVert = computeHighlightPillVerticalBounds(
+          ctx,
+          tokens[t],
+          rowY,
+        );
         traceRoundedRectPath(
           ctx,
           cursorX,

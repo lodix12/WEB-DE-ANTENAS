@@ -639,7 +639,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [cemeteryMode]);
 
   const focusAntennaOnMap = useCallback(
-    (ant: AntennaRecord, isMicroOverride?: boolean) => {
+    (
+      ant: AntennaRecord,
+      isMicroOverride?: boolean,
+      isN78PlusOverride?: boolean,
+    ) => {
       setActiveOperators((prev) =>
         prev.includes(ant.op)
           ? prev
@@ -658,6 +662,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           selectedBands,
           exclusiveBands,
           excludeBands,
+          isN78PlusOverride === true,
         )
       ) {
         setSelectedBands([]);

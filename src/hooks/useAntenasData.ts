@@ -40,9 +40,13 @@ import {
   BIT_N258,
   BIT_N28,
   BIT_N28_PLUS,
+  BIT_N78,
+  BIT_N78_PLUS_FILTER,
   MICRO_ALLOWED_BAND_MASKS,
   MICRO_CONFIRMABLE_B3_G9_MASK,
+  N78_PLUS_FILTER_BAND,
   RF_BAND_BITS_MASK,
+  applyN78PlusFilterBit,
   buildSelectedRfBandsMask,
   compareBandLabels,
   compareFrequencyRanges,
@@ -99,6 +103,8 @@ export {
   CANONICAL_PROVINCE_ALIASES,
   MICRO_ALLOWED_BAND_MASKS,
   MICRO_CONFIRMABLE_B3_G9_MASK,
+  N78_PLUS_FILTER_BAND,
+  applyN78PlusFilterBit,
   buildSelectedRfBandsMask,
   compareBandLabels,
   compareFrequencyRanges,
@@ -1919,6 +1925,107 @@ export function bandCodeToDomId(band: string): string {
     .replace(/\s+/g, '-')}`;
 }
 
+const N78_PLUS_IDS_BY_ANTENAS = new WeakMap<
+  readonly AntennaRecord[],
+  ReadonlySet<string>
+>();
+const EMPTY_N78_PLUS_IDS: ReadonlySet<string> = new Set<string>();
+
+/**
+ * IDs de las antenas "N78+": antenas de Movistar con N78 que comparten emplazamiento multioperador
+ * (`< 18 m`) con DIGI en el dataset completo (sin filtros). Es la misma condición con la que la tarjeta
+ * de bandas del mapa muestra "N78+" en amarillo. Se cachea por array de antenas.
+ */
+export function getN78PlusAntennaIds(
+  derived:
+    | (Pick<DerivedAntenasStructures, 'dataset'> &
+        Partial<
+          Pick<DerivedAntenasStructures, 'colocatedSiteIndex' | 'bandCodeMasksById'>
+        >)
+    | null
+    | undefined,
+): ReadonlySet<string> {
+  const antenas = derived?.dataset?.antenas;
+  if (!derived || !antenas || antenas.length === 0) {
+    return EMPTY_N78_PLUS_IDS;
+  }
+  const cached = N78_PLUS_IDS_BY_ANTENAS.get(antenas);
+  if (cached) {
+    return cached;
+  }
+
+  let hasMovistar = false;
+  let hasDigi = false;
+  for (let i = 0; i < antenas.length && !(hasMovistar && hasDigi); i++) {
+    const op = antenas[i].op;
+    if (op === 'digi') {
+      hasDigi = true;
+    } else if (op === 'movistar') {
+      hasMovistar = true;
+    }
+  }
+  if (!hasMovistar || !hasDigi) {
+    N78_PLUS_IDS_BY_ANTENAS.set(antenas, EMPTY_N78_PLUS_IDS);
+    return EMPTY_N78_PLUS_IDS;
+  }
+
+  const siteIndex =
+    derived.colocatedSiteIndex ?? getOrBuildColocatedSiteIndex(antenas);
+  const masksById = derived.bandCodeMasksById;
+  const ids = new Set<string>();
+  const sites = siteIndex.fullSites;
+  for (let s = 0; s < sites.length; s++) {
+    const site = sites[s];
+    if (!site.isMultiOperator) continue;
+    const members = site.members;
+    let siteHasDigi = false;
+    let siteHasMovistar = false;
+    for (let m = 0; m < members.length; m++) {
+      if (members[m].op === 'digi') siteHasDigi = true;
+      else if (members[m].op === 'movistar') siteHasMovistar = true;
+    }
+    if (!siteHasDigi || !siteHasMovistar) continue;
+    for (let m = 0; m < members.length; m++) {
+      const member = members[m];
+      if (member.op !== 'movistar') continue;
+      const mask =
+        masksById?.get(member.id) ?? computeAntennaRfBandMask(member);
+      if ((mask & BIT_N78) !== 0) {
+        ids.add(member.id);
+      }
+    }
+  }
+
+  const result: ReadonlySet<string> = ids.size > 0 ? ids : EMPTY_N78_PLUS_IDS;
+  N78_PLUS_IDS_BY_ANTENAS.set(antenas, result);
+  return result;
+}
+
+/** Inserta la opción virtual "N78+" justo después de "N78" en la lista de bandas del filtro del mapa */
+export function withN78PlusBandOption(
+  bands: readonly BandOption[],
+  n78PlusCount: number,
+): BandOption[] {
+  if (bands.length === 0) {
+    return [];
+  }
+  const result: BandOption[] = [];
+  let inserted = false;
+  for (let i = 0; i < bands.length; i++) {
+    const item = bands[i];
+    if (item.band === N78_PLUS_FILTER_BAND) continue;
+    result.push(item);
+    if (item.band === 'N78') {
+      result.push({ band: N78_PLUS_FILTER_BAND, count: n78PlusCount });
+      inserted = true;
+    }
+  }
+  if (!inserted) {
+    result.push({ band: N78_PLUS_FILTER_BAND, count: n78PlusCount });
+  }
+  return result;
+}
+
 const COLOCATED_SITE_INDEX_BY_ANTENAS = new WeakMap<
   readonly AntennaRecord[],
   ColocatedSiteIndex
@@ -3205,6 +3312,10 @@ export function filterAntenas({
         ? computeMicroMaskForAntenas(antenas)
         : null;
   const searchIndex = matchers.length > 0 ? derived.searchIndex : null;
+  const n78PlusIds =
+    (selectedBandsMask & BIT_N78_PLUS_FILTER) !== 0
+      ? getN78PlusAntennaIds(derived)
+      : null;
 
   const result: AntennaRecord[] = [];
   for (let i = 0; i < antenas.length; i++) {
@@ -3236,12 +3347,16 @@ export function filterAntenas({
     }
     if (selectedMunicipality && ant.mun !== selectedMunicipality) continue;
     if (selectedBandsMask !== 0) {
-      const antMask =
+      const rawAntMask =
         applyNovedadesFilter && novedadBandMaskById
           ? (novedadBandMaskById.get(ant.id) ?? 0)
           : bandCodeMasks !== null
             ? bandCodeMasks[i]
             : computeAntennaRfBandMask(ant);
+      const antMask =
+        n78PlusIds !== null
+          ? applyN78PlusFilterBit(rawAntMask, n78PlusIds.has(ant.id))
+          : rawAntMask;
       if (
         !matchesRfBandMask(
           antMask,
@@ -3366,6 +3481,11 @@ export interface MapFilterFacetCounts {
   operatorCounts: Record<OperatorKey, number>;
   /** Conteo de antenas por banda RF según los demás filtros elegidos */
   availableBands: BandOption[];
+  /**
+   * Conteo de antenas "N78+" (Movistar con N78 en emplazamiento compartido con DIGI) según los demás
+   * filtros elegidos, para la opción virtual "N78+" del filtro de bandas del mapa.
+   */
+  n78PlusCount: number;
   /** Conteo de antenas por comunidad autónoma según los demás filtros elegidos */
   comunidadCounts: Map<string, number>;
   /** Conteo de antenas por provincia según los demás filtros elegidos */
@@ -3413,6 +3533,7 @@ export function computeMapFilterFacetCounts({
     return {
       operatorCounts: emptyOperatorCounts,
       availableBands: [],
+      n78PlusCount: 0,
       comunidadCounts: new Map<string, number>(),
       provinceCounts: new Map<string, number>(),
     };
@@ -3420,6 +3541,9 @@ export function computeMapFilterFacetCounts({
 
   const { antenas } = derived.dataset;
   const hasAnyBands = derived.availableBands.length > 0;
+  const n78PlusIds = hasAnyBands ? getN78PlusAntennaIds(derived) : null;
+  const hasN78PlusIds = n78PlusIds !== null && n78PlusIds.size > 0;
+  const totalN78PlusCount = n78PlusIds !== null ? n78PlusIds.size : 0;
 
   const allOpsSelected =
     activeOperators.length === OPERATOR_ORDER.length &&
@@ -3517,6 +3641,7 @@ export function computeMapFilterFacetCounts({
     return {
       operatorCounts: derived.operatorCounts,
       availableBands: derived.availableBands,
+      n78PlusCount: totalN78PlusCount,
       comunidadCounts: buildStaticComunidadCounts(),
       provinceCounts: buildStaticProvinceCounts(),
     };
@@ -3528,6 +3653,7 @@ export function computeMapFilterFacetCounts({
       availableBands: hasAnyBands
         ? ALL_RF_BAND_CODES.map((code) => ({ band: code, count: 0 }))
         : [],
+      n78PlusCount: 0,
       comunidadCounts: new Map<string, number>(),
       provinceCounts: new Map<string, number>(),
     };
@@ -3541,6 +3667,7 @@ export function computeMapFilterFacetCounts({
       ? new Uint32Array(ALL_RF_BAND_CODES.length)
       : null;
   let n28FilterCount = 0;
+  let n78PlusFilterCount = 0;
   const comunidadCounts = hasNonTerritorialFilters
     ? new Map<string, number>()
     : buildStaticComunidadCounts();
@@ -3638,6 +3765,9 @@ export function computeMapFilterFacetCounts({
           : bandCodeMasks !== null
             ? bandCodeMasks[i]
             : computeAntennaRfBandMask(ant);
+      if (hasN78PlusIds) {
+        antMask = applyN78PlusFilterBit(antMask, n78PlusIds.has(ant.id));
+      }
       if (selectedBandsMask !== 0) {
         matchesBands = matchesRfBandMask(
           antMask,
@@ -3661,7 +3791,10 @@ export function computeMapFilterFacetCounts({
       if ((antMask & (BIT_N28 | BIT_N28_PLUS)) !== 0) {
         n28FilterCount += 1;
       }
-      let bits = antMask;
+      if ((antMask & BIT_N78_PLUS_FILTER) !== 0) {
+        n78PlusFilterCount += 1;
+      }
+      let bits = antMask & RF_BAND_BITS_MASK;
       while (bits !== 0) {
         const bitIndex = 31 - Math.clz32(bits & -bits);
         bandBitCounts[bitIndex] += 1;
@@ -3689,10 +3822,16 @@ export function computeMapFilterFacetCounts({
           count: code === 'N28' ? n28FilterCount : bandBitCounts[idx],
         }))
       : derived.availableBands;
+  const n78PlusCount = !hasAnyBands
+    ? 0
+    : bandBitCounts !== null
+      ? n78PlusFilterCount
+      : totalN78PlusCount;
 
   return {
     operatorCounts,
     availableBands,
+    n78PlusCount,
     comunidadCounts,
     provinceCounts,
   };

@@ -1594,6 +1594,7 @@ export function AntenasMap(props: AntenasMapProps) {
     onTogglePermanentHighlight,
     onClearHighlightedAntenna,
     bandCodeMasksById,
+    n78PlusAntennaIds,
     novedadBandMasksById,
     colocatedSiteIndex,
     isUnicoDeclaredPending = false,
@@ -1973,6 +1974,7 @@ export function AntenasMap(props: AntenasMapProps) {
         cemeteryMode && site.isMicro ? { ...site, isMicro: false } : site,
         bandCodeMasksById,
         novedadBandMasksById,
+        n78PlusAntennaIds,
       );
     }
     return keys;
@@ -1981,6 +1983,7 @@ export function AntenasMap(props: AntenasMapProps) {
     effectiveShowBandsOnMap,
     bandCodeMasksById,
     novedadBandMasksById,
+    n78PlusAntennaIds,
     cemeteryMode,
   ]);
 

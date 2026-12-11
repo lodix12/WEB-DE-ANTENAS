@@ -11,6 +11,7 @@ import { AntennaInfoCard } from '../components/ui/AntennaInfoCard';
 import { FilterPanel } from '../components/ui/FilterPanel';
 import {
   getComunidadAutonomaByProvince,
+  getN78PlusAntennaIds,
   inferOperatorKeyFromAntennaId,
   matchesAntennaBandsFilter,
   resolveLiveSelectedAntenna,
@@ -37,6 +38,7 @@ import {
   type NovedadesDateRange,
 } from '../utils/novedadesMapFilter';
 import {
+  applyN78PlusFilterBit,
   buildSelectedRfBandsMask,
   isCartel5gAntenna,
   isMicroAntenna,
@@ -206,6 +208,15 @@ export function MapaView() {
     [cemeteryMode, eliminacionesDataset, derived],
   );
   const effectiveDerived = cemeteryMode ? cemeteryDerived : derived;
+  // IDs "N78+" (Movistar con N78 en emplazamiento compartido con DIGI) del dataset activo y del efectivo
+  const n78PlusAntennaIds = useMemo(
+    () => getN78PlusAntennaIds(derived),
+    [derived],
+  );
+  const effectiveN78PlusAntennaIds = useMemo(
+    () => getN78PlusAntennaIds(effectiveDerived),
+    [effectiveDerived],
+  );
 
   const isNovedadesPendingLoad =
     novedadesEnabled && !novedadesDataset && !isNovedadesError;
@@ -269,8 +280,10 @@ export function MapaView() {
       }
       if (selectedBands.length === 0) return true;
       const selectedMask = buildSelectedRfBandsMask(selectedBands);
-      const novMask =
-        novedadesMatchIndex.novedadBandMaskByAntennaId.get(antenna.id) ?? 0;
+      const novMask = applyN78PlusFilterBit(
+        novedadesMatchIndex.novedadBandMaskByAntennaId.get(antenna.id) ?? 0,
+        n78PlusAntennaIds.has(antenna.id),
+      );
       return matchesRfBandMask(
         novMask,
         selectedMask,
@@ -284,6 +297,7 @@ export function MapaView() {
       selectedBands,
       exclusiveBands,
       excludeBands,
+      n78PlusAntennaIds,
     ],
   );
 
@@ -401,6 +415,7 @@ export function MapaView() {
       if (nextMicrosMode !== microsMode) {
         setMicrosMode(nextMicrosMode);
       }
+      const foundIsN78Plus = n78PlusAntennaIds.has(found.id);
       if (
         selectedBands.length > 0 &&
         !matchesAntennaBandsFilter(
@@ -408,6 +423,7 @@ export function MapaView() {
           selectedBands,
           exclusiveBands,
           excludeBands,
+          foundIsN78Plus,
         )
       ) {
         clearBands();
@@ -418,7 +434,7 @@ export function MapaView() {
       if (searchQuery.trim().length > 0) {
         setSearchQuery('');
       }
-      focusAntennaOnMap(found, foundIsMicro);
+      focusAntennaOnMap(found, foundIsMicro, foundIsN78Plus);
     } else if (hasCoords) {
       appliedGidRef.current = targetKey;
       triggerFlyTo(targetLat, targetLon, 16);
@@ -429,6 +445,7 @@ export function MapaView() {
     searchParams.lat,
     searchParams.lon,
     derived,
+    n78PlusAntennaIds,
     cemeteryMode,
     setCemeteryMode,
     selectedComunidad,
@@ -651,6 +668,7 @@ export function MapaView() {
             selectedBands,
             exclusiveBands,
             excludeBands,
+            effectiveN78PlusAntennaIds.has(antenna.id),
           )
         ) {
           clearBands();
@@ -671,6 +689,7 @@ export function MapaView() {
     [
       cemeteryMode,
       derived,
+      effectiveN78PlusAntennaIds,
       filteredAntenas,
       activeOperators,
       toggleOperator,
@@ -949,6 +968,7 @@ export function MapaView() {
             onTogglePermanentHighlight={togglePermanentHighlight}
             onClearHighlightedAntenna={clearHighlightedAntenna}
             bandCodeMasksById={effectiveDerived?.bandCodeMasksById}
+            n78PlusAntennaIds={effectiveN78PlusAntennaIds}
             novedadBandMasksById={
               cemeteryMode ? undefined : activeNovedadBandMaskById
             }
@@ -988,7 +1008,11 @@ export function MapaView() {
               if (onlyNovedades && !antennaMatchesActiveNovedades(found)) {
                 setOnlyNovedades(false);
               }
-              focusAntennaOnMap(found, derived?.microIds.has(found.id));
+              focusAntennaOnMap(
+                found,
+                derived?.microIds.has(found.id),
+                n78PlusAntennaIds.has(found.id),
+              );
             }}
             rmrDeclaredById={rmrDeclaredRealAntennasById}
             highlightRmrDeclared={highlightRedesMuyRuralesDeclared}
@@ -1009,7 +1033,11 @@ export function MapaView() {
               if (onlyNovedades && !antennaMatchesActiveNovedades(found)) {
                 setOnlyNovedades(false);
               }
-              focusAntennaOnMap(found, derived?.microIds.has(found.id));
+              focusAntennaOnMap(
+                found,
+                derived?.microIds.has(found.id),
+                n78PlusAntennaIds.has(found.id),
+              );
             }}
           />
         )}

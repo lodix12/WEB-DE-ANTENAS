@@ -1223,6 +1223,8 @@ describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteC
         entry.kind === 'fill' && entry.fillStyle === BAND_N78_PLUS_BG_COLOR,
     );
     expect(yellowFills).toHaveLength(1);
+    // Misma pastilla centrada sobre el glifo que la verde menta: sin métricas reales de ascent/descent
+    // se usa el fallback (minY=11, maxY=35 -> altura 24), idéntico al de la pastilla de novedad
     expect(yellowFills[0]).toEqual({
       kind: 'fill',
       fillStyle: '#FFFF00',
@@ -1230,8 +1232,8 @@ describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteC
       bounds: {
         minX: 84,
         maxX: 142,
-        minY: 14,
-        maxY: 36,
+        minY: 11,
+        maxY: 35,
       },
     });
 
@@ -1990,3 +1992,218 @@ describe('Resaltado verde menta (#BBF7D0) de bandas nuevas en carteles con filtr
 
 
 
+describe('Pastilla amarilla (#FFFF00) N78+ centrada simétricamente sobre el glifo como la verde menta', () => {
+  type DrawEntry = ReturnType<typeof createMockCanvasEnvironment>['drawOrder'][number];
+  type FillEntry = Extract<DrawEntry, { kind: 'fill' }>;
+  const findFills = (entries: readonly DrawEntry[], color: string): FillEntry[] =>
+    entries.filter(
+      (e): e is FillEntry => e.kind === 'fill' && e.fillStyle === color,
+    );
+
+  it('sobresale exactamente igual por arriba que por debajo de "N78+" con métricas reales de ascent/descent y coincide con la pastilla verde de la misma fila', () => {
+    const env = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    const realAscent = 10.2;
+    const realDescent = 4.8;
+    env.mockCtx.measureText = vi.fn((text: string) => ({
+      width: text.length * 12,
+      actualBoundingBoxAscent: realAscent,
+      actualBoundingBoxDescent: realDescent,
+    }));
+
+    const b20Mask = computeAntennaRfBandMask({ bandas: ['800 MHz'] });
+    renderBandCardSprite([
+      {
+        op: 'movistar',
+        color: OPERATOR_META.movistar.color,
+        text: 'N78+ B3 B20',
+        novedadMask: b20Mask,
+      },
+      { op: 'digi', color: OPERATOR_META.digi.color, text: 'B1 B3' },
+    ]);
+
+    const yellowFills = findFills(env.drawOrder, BAND_N78_PLUS_BG_COLOR);
+    const greenFills = findFills(env.drawOrder, BAND_NOVEDAD_BG_COLOR);
+    expect(yellowFills).toHaveLength(1);
+    expect(greenFills).toHaveLength(1);
+    const yellow = yellowFills[0].bounds!;
+    const green = greenFills[0].bounds!;
+
+    const row0Y = 4 + 8 + 13; // 25
+    const glyphTop = row0Y - realAscent; // 14.8
+    const glyphBottom = row0Y + realDescent; // 29.8
+    const topMargin = glyphTop - yellow.minY;
+    const bottomMargin = yellow.maxY - glyphBottom;
+    expect(topMargin).toBeCloseTo(bottomMargin, 5);
+    expect(topMargin).toBeCloseTo(4.5, 5);
+    // Altura ceil(15 + 2 * 4.5) = 24 px, dentro de la tarjeta blanca (boxY = 4)
+    expect(yellow.maxY - yellow.minY).toBeCloseTo(24, 5);
+    expect(yellow.minY).toBeGreaterThan(4 + 1.5);
+
+    // Misma geometría vertical que la pastilla verde menta de la misma fila (solo cambia X)
+    expect(yellow.minY).toBeCloseTo(green.minY, 5);
+    expect(yellow.maxY).toBeCloseTo(green.maxY, 5);
+    expect(yellow.maxX).toBeLessThan(green.minX);
+
+    // El texto N78+ se sigue pintando justo después de su pastilla, en la línea base media de la fila
+    const pillIdx = env.drawOrder.indexOf(yellowFills[0]);
+    expect(env.drawOrder[pillIdx + 1]).toMatchObject({
+      kind: 'fillText',
+      text: 'N78+',
+      y: row0Y,
+      fillStyle: OPERATOR_META.movistar.color,
+    });
+  });
+
+  it('mantiene la simetría con glifos altos (altura limitada a LINE_HEIGHT - 2) y usa el fallback 11..35 sin métricas reales', () => {
+    // 1) Glifo alto: 14 + 6 + 9 = 29 px -> se limita a 24 px y sigue centrado (2 px por cada lado)
+    const tallEnv = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    tallEnv.mockCtx.measureText = vi.fn((text: string) => ({
+      width: text.length * 12,
+      actualBoundingBoxAscent: 14,
+      actualBoundingBoxDescent: 6,
+    }));
+    renderBandCardSprite([
+      { op: 'movistar', color: OPERATOR_META.movistar.color, text: 'N78+' },
+    ]);
+    const tall = findFills(tallEnv.drawOrder, BAND_N78_PLUS_BG_COLOR)[0].bounds!;
+    const row0Y = 25;
+    expect(tall.maxY - tall.minY).toBeCloseTo(24, 5);
+    expect(row0Y - 14 - tall.minY).toBeCloseTo(tall.maxY - (row0Y + 6), 5);
+    expect(row0Y - 14 - tall.minY).toBeCloseTo(2, 5);
+
+    // 2) Métricas no finitas / nulas -> fallback idéntico al de la pastilla verde (minY=11, maxY=35)
+    for (const metrics of [
+      {},
+      { actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 0 },
+      { actualBoundingBoxAscent: Number.NaN, actualBoundingBoxDescent: 4 },
+    ]) {
+      const env = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+      env.mockCtx.measureText = vi.fn((text: string) => ({
+        width: text.length * 12,
+        ...metrics,
+      }));
+      renderBandCardSprite([
+        { op: 'movistar', color: OPERATOR_META.movistar.color, text: 'N78+ B3' },
+      ]);
+      const fallback = findFills(env.drawOrder, BAND_N78_PLUS_BG_COLOR);
+      expect(fallback).toHaveLength(1);
+      expect(fallback[0].bounds?.minY).toBe(11);
+      expect(fallback[0].bounds?.maxY).toBe(35);
+    }
+
+    // 3) Fallback en la 2ª fila: desplazado exactamente LINE_HEIGHT (26 px)
+    const env2 = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    renderBandCardSprite([
+      { op: 'digi', color: OPERATOR_META.digi.color, text: 'B3' },
+      { op: 'movistar', color: OPERATOR_META.movistar.color, text: 'N78+' },
+    ]);
+    const second = findFills(env2.drawOrder, BAND_N78_PLUS_BG_COLOR);
+    expect(second).toHaveLength(1);
+    expect(second[0].bounds?.minY).toBe(11 + 26);
+    expect(second[0].bounds?.maxY).toBe(35 + 26);
+  });
+});
+
+describe('buildSiteBandCardRows / buildSiteBandCardKey con n78PlusAntennaIds (N78+ resuelto sobre el dataset completo)', () => {
+  const movN78 = makeAntenna({
+    id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2899001',
+    gid: '2899001',
+    op: 'movistar',
+    bandas: ['3500 MHz', '1800 MHz'],
+  });
+  const movNoN78 = makeAntenna({
+    id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2899002',
+    gid: '2899002',
+    op: 'movistar',
+    bandas: ['1800 MHz', '800 MHz'],
+  });
+  const orangeN78 = makeAntenna({
+    id: 'ORANGE ESPAGNE, S.A.U. - 2899003',
+    gid: '2899003',
+    op: 'orange',
+    bandas: ['3500 MHz'],
+  });
+
+  it('promociona a N78+ un emplazamiento solo-Movistar cuando su ID está en el conjunto y no lo hace sin él', () => {
+    const site = { members: [movN78] };
+
+    // Sin conjunto, con conjunto vacío o con otro ID: N78 normal
+    expect(buildSiteBandCardKey(site)).toBe('bandcard:movistar:N78 B3');
+    expect(buildSiteBandCardKey(site, undefined, undefined, new Set())).toBe(
+      'bandcard:movistar:N78 B3',
+    );
+    expect(
+      buildSiteBandCardKey(site, undefined, undefined, new Set(['OTRO-ID'])),
+    ).toBe('bandcard:movistar:N78 B3');
+
+    // Con el ID en el conjunto: N78+ aunque la DIGI del emplazamiento no esté entre los miembros visibles
+    const ids = new Set([movN78.id]);
+    const key = buildSiteBandCardKey(site, undefined, undefined, ids);
+    expect(key).toBe('bandcard:movistar:N78+ B3');
+    const rows = buildSiteBandCardRows(site, undefined, undefined, ids);
+    expect(rows).toEqual([
+      { op: 'movistar', color: OPERATOR_META.movistar.color, text: 'N78+ B3' },
+    ]);
+    expect(parseSiteBandCardKey(key)).toEqual(rows);
+
+    // Ruta O(1) por bandCodeMasksById produce exactamente el mismo texto
+    const masks = new Map([[movN78.id, computeAntennaRfBandMask(movN78)]]);
+    expect(buildSiteBandCardKey(site, masks, undefined, ids)).toBe(
+      'bandcard:movistar:N78+ B3',
+    );
+    expect(buildSiteBandCardKey(site, masks)).toBe('bandcard:movistar:N78 B3');
+  });
+
+  it('no promociona operadoras distintas de Movistar ni Movistar sin N78, y combina fusiones defensivas', () => {
+    const ids = new Set([movN78.id, movNoN78.id, orangeN78.id]);
+
+    // Orange en el conjunto: jamás N78+
+    expect(
+      buildSiteBandCardKey({ members: [orangeN78] }, undefined, undefined, ids),
+    ).toBe('bandcard:orange:N78');
+
+    // Movistar sin 3500 MHz: no se fabrica N78+
+    expect(
+      buildSiteBandCardKey({ members: [movNoN78] }, undefined, undefined, ids),
+    ).toBe('bandcard:movistar:B3 B20');
+
+    // Emplazamiento multioperador Movistar + Orange (sin DIGI) con Movistar en el conjunto
+    expect(
+      buildSiteBandCardKey(
+        { members: [orangeN78, movN78] },
+        undefined,
+        undefined,
+        new Set([movN78.id]),
+      ),
+    ).toBe('bandcard:movistar:N78+ B3|orange:N78');
+
+    // Fusión defensiva de 2 miembros Movistar: basta con que uno esté en el conjunto
+    expect(
+      buildSiteBandCardKey(
+        { members: [movNoN78, movN78] },
+        undefined,
+        undefined,
+        new Set([movN78.id]),
+      ),
+    ).toBe('bandcard:movistar:N78+ B3 B20');
+    expect(buildSiteBandCardKey({ members: [movNoN78, movN78] })).toBe(
+      'bandcard:movistar:N78 B3 B20',
+    );
+  });
+
+  it('pinta la pastilla amarilla para la clave N78+ obtenida desde el conjunto', () => {
+    const env = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    const key = buildSiteBandCardKey(
+      { members: [movN78] },
+      undefined,
+      undefined,
+      new Set([movN78.id]),
+    );
+    renderBandCardSprite(parseSiteBandCardKey(key));
+    expect(
+      env.drawOrder.filter(
+        (e) => e.kind === 'fill' && e.fillStyle === BAND_N78_PLUS_BG_COLOR,
+      ),
+    ).toHaveLength(1);
+  });
+});

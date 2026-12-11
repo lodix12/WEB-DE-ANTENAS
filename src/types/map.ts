@@ -301,6 +301,8 @@ export interface AntenasMapProps {
   onClearHighlightedAntenna?: () => void;
   /** Mapa O(1) de máscaras de 11 bits de bandas RF por ID de antena */
   bandCodeMasksById?: ReadonlyMap<string, number>;
+  /** IDs de las antenas "N78+" (Movistar con N78 en emplazamiento compartido con DIGI) del dataset completo, para que la tarjeta de bandas siga mostrando "N78+" aunque la antena de DIGI esté oculta por filtros */
+  n78PlusAntennaIds?: ReadonlySet<string>;
   /** Mapa O(1) de máscaras de 11 bits de bandas nuevas por ID de antena (solo activo con el filtro NOVEDADES) */
   novedadBandMasksById?: ReadonlyMap<string, number>;
   /** Índice precomputado de componentes conectados `< 18 m` del dataset base */

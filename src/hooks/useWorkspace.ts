@@ -201,7 +201,12 @@ export interface WorkspaceContextValue {
   setSectionsMenuOpen: (open: boolean) => void;
 
   /* Acciones cruzadas entre vistas */
-  focusAntennaOnMap: (ant: AntennaRecord, isMicroOverride?: boolean) => void;
+  /** `isN78PlusOverride`: la antena es "N78+" (Movistar con N78 compartiendo emplazamiento con DIGI) */
+  focusAntennaOnMap: (
+    ant: AntennaRecord,
+    isMicroOverride?: boolean,
+    isN78PlusOverride?: boolean,
+  ) => void;
 }
 
 export const WorkspaceContext = createContext<WorkspaceContextValue | null>(

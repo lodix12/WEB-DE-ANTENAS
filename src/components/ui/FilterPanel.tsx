@@ -19,7 +19,9 @@ import {
   bandCodeToDomId,
   computeMapFilterFacetCounts,
   findAntennasByCode,
+  getN78PlusAntennaIds,
   normalizeAntennaCodeInput,
+  withN78PlusBandOption,
   type AntennaCodeMatch,
   type DerivedAntenasStructures,
   type MapFilterFacetCounts,
@@ -538,9 +540,18 @@ export function FilterPanel({
     ],
   );
   const resolvedFacetCounts = facetCounts ?? fallbackFacetCounts;
-  const displayedBands = resolvedFacetCounts
-    ? resolvedFacetCounts.availableBands
-    : (derived?.availableBands ?? []);
+  // Píldora virtual "N78+" (Movistar con N78 en emplazamiento compartido con DIGI) justo después de "N78"
+  const displayedBands = useMemo(
+    () =>
+      withN78PlusBandOption(
+        resolvedFacetCounts
+          ? resolvedFacetCounts.availableBands
+          : (derived?.availableBands ?? []),
+        resolvedFacetCounts?.n78PlusCount ??
+          getN78PlusAntennaIds(derived).size,
+      ),
+    [resolvedFacetCounts, derived],
+  );
   const allOperatorsActive =
     activeOperators.length === OPERATOR_ORDER.length &&
     OPERATOR_ORDER.every((key) => activeOperators.includes(key));
