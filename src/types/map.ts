@@ -216,6 +216,14 @@ export interface AntenasMapProps {
   showGoogleTransit?: boolean;
   /** Alternar la capa oficial de transporte público en Google Maps */
   onToggleShowGoogleTransit?: () => void;
+  /** Activar el modo oscuro independiente para la capa Google Maps estándar (por defecto false) */
+  googleDarkMode?: boolean;
+  /** Alternar el modo oscuro independiente para la capa Google Maps estándar */
+  onToggleGoogleDarkMode?: () => void;
+  /** Activar el modo oscuro independiente para la capa OSM Retina (por defecto false) */
+  osmDarkMode?: boolean;
+  /** Alternar el modo oscuro independiente para la capa OSM Retina */
+  onToggleOsmDarkMode?: () => void;
   /** Coordenadas a las que desplazar la cámara cuando cambia `token` */
   flyToTarget?: FlyToTarget | null;
   /** Puntos seleccionados (0..10 puntos, hasta `MAX_MEASURE_POINTS`) para medir distancia en el mapa */

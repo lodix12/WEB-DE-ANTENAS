@@ -1,8 +1,10 @@
 import { createContext, useContext } from 'react';
-import type {
-  AntennaRecord,
-  OpenFreeMapStyleOption,
-  OperatorKey,
+import {
+  DEFAULT_GOOGLE_DARK_ENABLED,
+  DEFAULT_OSM_DARK_ENABLED,
+  type AntennaRecord,
+  type OpenFreeMapStyleOption,
+  type OperatorKey,
 } from '../types/antena';
 import type {
   Carteles5gMode,
@@ -18,11 +20,35 @@ export type ThemeMode = 'light' | 'dark';
 export type ViewMode = 'mobile' | 'desktop';
 
 export const VIEW_MODE_STORAGE_KEY = 'radiomapa-view-mode';
+export const GOOGLE_DARK_STORAGE_KEY = 'radiomapa-google-dark';
+export const OSM_DARK_STORAGE_KEY = 'radiomapa-osm-dark';
 export const MOBILE_VIEW_MEDIA_QUERY = '(max-width: 860px)';
 export const DEFAULT_VIEWPORT_CONTENT =
   'width=device-width, initial-scale=1.0, viewport-fit=cover';
 export const DESKTOP_VIEWPORT_CONTENT = 'width=1280, viewport-fit=cover';
 const DESKTOP_VIEWPORT_MIN_WIDTH = 1280;
+
+export function resolveInitialGoogleDark(
+  savedValue?: string | null,
+): boolean {
+  if (savedValue === 'true' || savedValue === '1') {
+    return true;
+  }
+  if (savedValue === 'false' || savedValue === '0') {
+    return false;
+  }
+  return DEFAULT_GOOGLE_DARK_ENABLED;
+}
+
+export function resolveInitialOsmDark(savedValue?: string | null): boolean {
+  if (savedValue === 'true' || savedValue === '1') {
+    return true;
+  }
+  if (savedValue === 'false' || savedValue === '0') {
+    return false;
+  }
+  return DEFAULT_OSM_DARK_ENABLED;
+}
 
 export function readStoredViewMode(
   storage?: Pick<Storage, 'getItem'> | null,
@@ -80,6 +106,10 @@ export interface WorkspaceContextValue {
   setStyleId: (id: OpenFreeMapStyleOption['id']) => void;
   showGoogleTransit: boolean;
   toggleShowGoogleTransit: () => void;
+  googleDarkMode: boolean;
+  toggleGoogleDarkMode: () => void;
+  osmDarkMode: boolean;
+  toggleOsmDarkMode: () => void;
 
   /* Filtros compartidos */
   searchQuery: string;

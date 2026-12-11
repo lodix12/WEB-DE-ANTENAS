@@ -8,6 +8,7 @@ import {
   Lock,
   LockOpen,
   MapPin,
+  Moon,
   Radio,
   RadioTower,
   Ruler,
@@ -16,7 +17,9 @@ import {
 } from 'lucide-react';
 import { formatUnicoInt } from '../../hooks/useUnico5gData';
 import {
+  DEFAULT_GOOGLE_DARK_ENABLED,
   DEFAULT_GOOGLE_TRANSIT_ENABLED,
+  DEFAULT_OSM_DARK_ENABLED,
   OPENFREEMAP_STYLES,
   getMapStyleOption,
   isGoogleMapsStyleId,
@@ -52,6 +55,10 @@ export interface MapOverlaysProps {
   onStyleChange: (styleId: OpenFreeMapStyleOption['id']) => void;
   showGoogleTransit?: boolean;
   onToggleShowGoogleTransit?: () => void;
+  googleDarkMode?: boolean;
+  onToggleGoogleDarkMode?: () => void;
+  osmDarkMode?: boolean;
+  onToggleOsmDarkMode?: () => void;
   measurePoints?: MeasurePoint[];
   onMeasurePointsChange?: (points: MeasurePoint[]) => void;
   measureModeActive?: boolean;
@@ -86,6 +93,10 @@ export function MapOverlays({
   onStyleChange,
   showGoogleTransit = DEFAULT_GOOGLE_TRANSIT_ENABLED,
   onToggleShowGoogleTransit,
+  googleDarkMode = DEFAULT_GOOGLE_DARK_ENABLED,
+  onToggleGoogleDarkMode,
+  osmDarkMode = DEFAULT_OSM_DARK_ENABLED,
+  onToggleOsmDarkMode,
   measurePoints = EMPTY_MEASURE_POINTS,
   onMeasurePointsChange,
   measureModeActive,
@@ -396,14 +407,24 @@ export function MapOverlays({
                   {OPENFREEMAP_STYLES.map((option) => {
                     const selected = option.id === styleId;
                     const supportsGoogleTransit = isGoogleMapsStyleId(option.id);
+                    const supportsGoogleDark = option.id === 'google-standard';
+                    const supportsOsmDark = option.id === 'osm';
+                    const hasCardActions =
+                      supportsGoogleTransit ||
+                      supportsGoogleDark ||
+                      supportsOsmDark;
+                    const isDarkPreview =
+                      (supportsGoogleDark && googleDarkMode) ||
+                      (supportsOsmDark && osmDarkMode);
+
                     const styleButton = (
                       <button
-                        key={supportsGoogleTransit ? undefined : option.id}
+                        key={hasCardActions ? undefined : option.id}
                         id={`map-style-option-${option.id}`}
                         type="button"
                         aria-pressed={selected}
                         className={
-                          supportsGoogleTransit
+                          hasCardActions
                             ? 'map-style-option-trigger'
                             : `map-style-option${selected ? ' is-selected' : ''}`
                         }
@@ -416,6 +437,7 @@ export function MapOverlays({
                         <span
                           className="map-style-swatch"
                           data-style={option.id}
+                          data-dark={isDarkPreview ? 'true' : undefined}
                           aria-hidden="true"
                         >
                           {selected && (
@@ -433,7 +455,7 @@ export function MapOverlays({
                       </button>
                     );
 
-                    if (!supportsGoogleTransit) {
+                    if (!hasCardActions) {
                       return styleButton;
                     }
 
@@ -443,29 +465,85 @@ export function MapOverlays({
                         className={`map-style-option-card${selected ? ' is-selected' : ''}`}
                       >
                         {styleButton}
-                        <button
-                          id={`map-google-transit-toggle-${option.id}`}
-                          type="button"
-                          role="switch"
-                          aria-checked={showGoogleTransit}
-                          aria-label={`Líneas de Metro y Renfe Cercanías en ${option.label}`}
-                          title={
-                            showGoogleTransit
-                              ? 'Ocultar líneas de Metro y Renfe Cercanías (Google Maps)'
-                              : 'Mostrar líneas de Metro y Renfe Cercanías (Google Maps)'
-                          }
-                          className={`map-style-transit-btn${showGoogleTransit ? ' is-active' : ''}`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onToggleShowGoogleTransit?.();
-                          }}
-                        >
-                          <TrainFront
-                            size={13}
-                            strokeWidth={2.2}
-                            aria-hidden="true"
-                          />
-                        </button>
+                        <div className="map-style-option-actions">
+                          {supportsGoogleTransit && (
+                            <button
+                              id={`map-google-transit-toggle-${option.id}`}
+                              type="button"
+                              role="switch"
+                              aria-checked={showGoogleTransit}
+                              aria-label={`Líneas de Metro y Renfe Cercanías en ${option.label}`}
+                              title={
+                                showGoogleTransit
+                                  ? 'Ocultar líneas de Metro y Renfe Cercanías (Google Maps)'
+                                  : 'Mostrar líneas de Metro y Renfe Cercanías (Google Maps)'
+                              }
+                              className={`map-style-transit-btn${showGoogleTransit ? ' is-active' : ''}`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onToggleShowGoogleTransit?.();
+                              }}
+                            >
+                              <TrainFront
+                                size={13}
+                                strokeWidth={2.2}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          )}
+
+                          {supportsGoogleDark && (
+                            <button
+                              id="map-google-dark-toggle"
+                              type="button"
+                              role="switch"
+                              aria-checked={googleDarkMode}
+                              aria-label={`Modo oscuro en ${option.label}`}
+                              title={
+                                googleDarkMode
+                                  ? 'Desactivar modo oscuro en Google Maps'
+                                  : 'Activar modo oscuro en Google Maps'
+                              }
+                              className={`map-style-transit-btn map-style-dark-btn${googleDarkMode ? ' is-active' : ''}`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onToggleGoogleDarkMode?.();
+                              }}
+                            >
+                              <Moon
+                                size={13}
+                                strokeWidth={2.2}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          )}
+
+                          {supportsOsmDark && (
+                            <button
+                              id="map-osm-dark-toggle"
+                              type="button"
+                              role="switch"
+                              aria-checked={osmDarkMode}
+                              aria-label={`Modo oscuro en ${option.label}`}
+                              title={
+                                osmDarkMode
+                                  ? 'Desactivar modo oscuro en OSM Retina'
+                                  : 'Activar modo oscuro en OSM Retina'
+                              }
+                              className={`map-style-transit-btn map-style-dark-btn${osmDarkMode ? ' is-active' : ''}`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onToggleOsmDarkMode?.();
+                              }}
+                            >
+                              <Moon
+                                size={13}
+                                strokeWidth={2.2}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}

@@ -622,6 +622,11 @@ export interface OpenFreeMapStyleOption {
 export const OSM_RETINA_TILE_URL =
   'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
+export const OSM_DARK_PROTOCOL = 'osm-dark';
+
+export const OSM_RETINA_DARK_TILE_URL =
+  'osm-dark://tile.openstreetmap.org/{z}/{x}/{y}.png';
+
 export const OSM_STANDARD_TILE_URL = OSM_RETINA_TILE_URL;
 
 export const OSM_RETINA_TILE_SIZE = 64;
@@ -640,12 +645,50 @@ export const GOOGLE_MAPS_HYBRID_MAX_NATIVE_ZOOM = 20;
 
 export const DEFAULT_GOOGLE_TRANSIT_ENABLED = true;
 
+export const DEFAULT_GOOGLE_DARK_ENABLED = false;
+
+export const DEFAULT_OSM_DARK_ENABLED = false;
+
 export type GoogleMapsStyleId = 'google-standard' | 'google-hybrid';
 
 export interface ResolveMapStyleOptions {
   /** Mostrar la capa oficial de transporte público de Google Maps (Metro, Metro Ligero y Renfe Cercanías) */
   googleTransit?: boolean;
+  /** Activar el modo oscuro nocturno en Google Maps estándar (sin afectar a Google Satélite) */
+  googleDark?: boolean;
+  /** Activar el modo oscuro en OpenStreetMap Retina (teselas oscurecidas vía protocolo `osm-dark://`) */
+  osmDark?: boolean;
 }
+
+/**
+ * Paleta oficial Night Mode de Google Maps codificada para el parámetro `apistyle`
+ * del endpoint `mt0-mt3.google.com/vt` (`s.t:<feature>|s.e:<element>|p.c:#ff<rrggbb>`).
+ * Compatible tanto con `lyrs=m` como con `lyrs=m,transit`.
+ */
+const GOOGLE_MAPS_DARK_APISTYLE_RAW = [
+  's.t:0|s.e:g|p.c:#ff242f3e',
+  's.t:0|s.e:l.t.s|p.c:#ff242f3e',
+  's.t:0|s.e:l.t.f|p.c:#ff746855',
+  's.t:19|s.e:l.t.f|p.c:#ffd59563',
+  's.t:2|s.e:l.t.f|p.c:#ffd59563',
+  's.t:40|s.e:g|p.c:#ff263c3f',
+  's.t:40|s.e:l.t.f|p.c:#ff6b9a76',
+  's.t:3|s.e:g|p.c:#ff38414e',
+  's.t:3|s.e:g.s|p.c:#ff212a37',
+  's.t:3|s.e:l.t.f|p.c:#ff9ca5b3',
+  's.t:49|s.e:g|p.c:#ff746855',
+  's.t:49|s.e:g.s|p.c:#ff1f2835',
+  's.t:49|s.e:l.t.f|p.c:#fff3d19c',
+  's.t:4|s.e:g|p.c:#ff2f3948',
+  's.t:66|s.e:l.t.f|p.c:#ffd59563',
+  's.t:6|s.e:g|p.c:#ff17263c',
+  's.t:6|s.e:l.t.f|p.c:#ff515c6d',
+  's.t:6|s.e:l.t.s|p.c:#ff17263c',
+].join(',');
+
+export const GOOGLE_MAPS_DARK_APISTYLE = encodeURIComponent(
+  GOOGLE_MAPS_DARK_APISTYLE_RAW,
+);
 
 export const GOOGLE_MAPS_STANDARD_TILE_URL =
   'https://mt0.google.com/vt/lyrs=m&hl=es&x={x}&y={y}&z={z}&scale=4';
@@ -665,6 +708,26 @@ export const GOOGLE_MAPS_STANDARD_TRANSIT_TILE_URLS: readonly string[] = [
   'https://mt1.google.com/vt/lyrs=m,transit&hl=es&x={x}&y={y}&z={z}&scale=4',
   'https://mt2.google.com/vt/lyrs=m,transit&hl=es&x={x}&y={y}&z={z}&scale=4',
   'https://mt3.google.com/vt/lyrs=m,transit&hl=es&x={x}&y={y}&z={z}&scale=4',
+];
+
+export const GOOGLE_MAPS_STANDARD_DARK_TILE_URL =
+  `https://mt0.google.com/vt/lyrs=m&hl=es&x={x}&y={y}&z={z}&scale=4&apistyle=${GOOGLE_MAPS_DARK_APISTYLE}`;
+
+export const GOOGLE_MAPS_STANDARD_DARK_TILE_URLS: readonly string[] = [
+  `https://mt0.google.com/vt/lyrs=m&hl=es&x={x}&y={y}&z={z}&scale=4&apistyle=${GOOGLE_MAPS_DARK_APISTYLE}`,
+  `https://mt1.google.com/vt/lyrs=m&hl=es&x={x}&y={y}&z={z}&scale=4&apistyle=${GOOGLE_MAPS_DARK_APISTYLE}`,
+  `https://mt2.google.com/vt/lyrs=m&hl=es&x={x}&y={y}&z={z}&scale=4&apistyle=${GOOGLE_MAPS_DARK_APISTYLE}`,
+  `https://mt3.google.com/vt/lyrs=m&hl=es&x={x}&y={y}&z={z}&scale=4&apistyle=${GOOGLE_MAPS_DARK_APISTYLE}`,
+];
+
+export const GOOGLE_MAPS_STANDARD_DARK_TRANSIT_TILE_URL =
+  `https://mt0.google.com/vt/lyrs=m,transit&hl=es&x={x}&y={y}&z={z}&scale=4&apistyle=${GOOGLE_MAPS_DARK_APISTYLE}`;
+
+export const GOOGLE_MAPS_STANDARD_DARK_TRANSIT_TILE_URLS: readonly string[] = [
+  `https://mt0.google.com/vt/lyrs=m,transit&hl=es&x={x}&y={y}&z={z}&scale=4&apistyle=${GOOGLE_MAPS_DARK_APISTYLE}`,
+  `https://mt1.google.com/vt/lyrs=m,transit&hl=es&x={x}&y={y}&z={z}&scale=4&apistyle=${GOOGLE_MAPS_DARK_APISTYLE}`,
+  `https://mt2.google.com/vt/lyrs=m,transit&hl=es&x={x}&y={y}&z={z}&scale=4&apistyle=${GOOGLE_MAPS_DARK_APISTYLE}`,
+  `https://mt3.google.com/vt/lyrs=m,transit&hl=es&x={x}&y={y}&z={z}&scale=4&apistyle=${GOOGLE_MAPS_DARK_APISTYLE}`,
 ];
 
 export const GOOGLE_MAPS_HYBRID_TILE_URL =
@@ -704,15 +767,42 @@ export function getGoogleMapsSourceId(
 export function getGoogleMapsTileUrls(
   styleId: GoogleMapsStyleId,
   showTransit: boolean,
+  darkMode?: boolean,
 ): readonly string[] {
   if (styleId === 'google-hybrid') {
     return showTransit
       ? GOOGLE_MAPS_HYBRID_TRANSIT_TILE_URLS
       : GOOGLE_MAPS_HYBRID_TILE_URLS;
   }
+  if (darkMode === true) {
+    return showTransit
+      ? GOOGLE_MAPS_STANDARD_DARK_TRANSIT_TILE_URLS
+      : GOOGLE_MAPS_STANDARD_DARK_TILE_URLS;
+  }
   return showTransit
     ? GOOGLE_MAPS_STANDARD_TRANSIT_TILE_URLS
     : GOOGLE_MAPS_STANDARD_TILE_URLS;
+}
+
+const OSM_RETINA_TILE_URLS: readonly string[] = [OSM_RETINA_TILE_URL];
+
+const OSM_RETINA_DARK_TILE_URLS: readonly string[] = [OSM_RETINA_DARK_TILE_URL];
+
+export function getOsmRetinaTileUrls(darkMode?: boolean): readonly string[] {
+  return darkMode === true ? OSM_RETINA_DARK_TILE_URLS : OSM_RETINA_TILE_URLS;
+}
+
+export function isEffectiveDarkMapStyle(
+  option: Pick<OpenFreeMapStyleOption, 'id' | 'isDark'>,
+  options?: Pick<ResolveMapStyleOptions, 'googleDark' | 'osmDark'>,
+): boolean {
+  if (option.id === 'google-standard' && options?.googleDark === true) {
+    return true;
+  }
+  if (option.id === 'osm' && options?.osmDark === true) {
+    return true;
+  }
+  return option.isDark;
 }
 
 export const GOOGLE_MAPS_ATTRIBUTION =
@@ -739,15 +829,20 @@ export const OSM_STANDARD_ATTRIBUTION = OSM_RETINA_ATTRIBUTION;
  * - `glyphs: OPENFREEMAP_GLYPHS_URL` provee las fuentes `Noto Sans Regular` requeridas por las
  *   capas simbólicas WebGL de conteo de clústeres y medición de distancias.
  */
-export function buildOsmRetinaStyleSpec(): StyleSpecification {
+export function buildOsmRetinaStyleSpec(
+  options?: ResolveMapStyleOptions,
+): StyleSpecification {
+  const isDark = options?.osmDark === true;
   return {
     version: 8,
-    name: 'OpenStreetMap Retina (Teselas 4×)',
+    name: isDark
+      ? 'OpenStreetMap Retina Oscuro (Teselas 4×)'
+      : 'OpenStreetMap Retina (Teselas 4×)',
     glyphs: OPENFREEMAP_GLYPHS_URL,
     sources: {
       'osm-retina-raster': {
         type: 'raster',
-        tiles: [OSM_RETINA_TILE_URL],
+        tiles: [...getOsmRetinaTileUrls(isDark)],
         tileSize: OSM_RETINA_TILE_SIZE,
         minzoom: 0,
         maxzoom: OSM_RETINA_MAX_NATIVE_ZOOM,
@@ -759,7 +854,7 @@ export function buildOsmRetinaStyleSpec(): StyleSpecification {
         id: 'osm-retina-background',
         type: 'background',
         paint: {
-          'background-color': '#f2efe9',
+          'background-color': isDark ? '#0b1120' : '#f2efe9',
         },
       },
       {
@@ -802,16 +897,22 @@ export function buildGoogleStandardStyleSpec(
   options?: ResolveMapStyleOptions,
 ): StyleSpecification {
   const withTransit = options?.googleTransit === true;
+  const isDark = options?.googleDark === true;
+  const name = isDark
+    ? withTransit
+      ? 'Google Maps Oscuro + Transporte (HD 8×)'
+      : 'Google Maps Oscuro (HD 8×)'
+    : withTransit
+      ? 'Google Maps Estándar + Transporte (HD 8×)'
+      : 'Google Maps Estándar (HD 8×)';
   return {
     version: 8,
-    name: withTransit
-      ? 'Google Maps Estándar + Transporte (HD 8×)'
-      : 'Google Maps Estándar (HD 8×)',
+    name,
     glyphs: OPENFREEMAP_GLYPHS_URL,
     sources: {
       'google-standard-raster': {
         type: 'raster',
-        tiles: [...getGoogleMapsTileUrls('google-standard', withTransit)],
+        tiles: [...getGoogleMapsTileUrls('google-standard', withTransit, isDark)],
         tileSize: GOOGLE_MAPS_TILE_SIZE,
         minzoom: 0,
         maxzoom: GOOGLE_MAPS_MAX_NATIVE_ZOOM,
@@ -823,7 +924,7 @@ export function buildGoogleStandardStyleSpec(
         id: 'google-standard-background',
         type: 'background',
         paint: {
-          'background-color': '#e5e3df',
+          'background-color': isDark ? '#0b1120' : '#e5e3df',
         },
       },
       {
@@ -910,7 +1011,7 @@ export function resolveMapStyleInput(
   options?: ResolveMapStyleOptions,
 ): StyleSpecification | string {
   if (option.id === 'osm') {
-    return buildOsmRetinaStyleSpec();
+    return buildOsmRetinaStyleSpec(options);
   }
   if (option.id === 'google-standard') {
     return buildGoogleStandardStyleSpec(options);
@@ -948,7 +1049,7 @@ export const OPENFREEMAP_STYLES: OpenFreeMapStyleOption[] = [
   },
   {
     id: 'google-standard',
-    label: 'Google Estándar',
+    label: 'Google',
     description: 'Callejero estándar de Google Maps HD (teselas 8×)',
     url: GOOGLE_MAPS_STANDARD_TILE_URL,
     isDark: false,

@@ -9808,7 +9808,8 @@ describe('Mapa — Capas cartográficas de Google Maps Estándar y Satélite/Hí
     expect(OPENFREEMAP_STYLES[1]).toEqual(standard);
     expect(OPENFREEMAP_STYLES[2]).toEqual(hybrid);
 
-    expect(standard?.label).toBe('Google Estándar');
+    expect(standard?.label).toBe('Google');
+    expect(standard?.label).not.toBe('Google Estándar');
     expect(standard?.description).toBe(
       'Callejero estándar de Google Maps HD (teselas 8×)',
     );
@@ -9991,7 +9992,8 @@ describe('Mapa — Capas cartográficas de Google Maps Estándar y Satélite/Hí
       }),
     );
     expect(stdHtml).toContain('id="map-style-switcher-btn"');
-    expect(stdHtml).toContain('>Google Estándar<');
+    expect(stdHtml).toContain('>Google<');
+    expect(stdHtml).not.toContain('>Google Estándar<');
 
     const hybHtml = renderToStaticMarkup(
       createElement(MapOverlays, {
@@ -10145,7 +10147,7 @@ describe('Mapa — Capas cartográficas de Google Maps Estándar y Satélite/Hí
     );
     expect(mapaViewHtml).toContain('data-map-dark="false"');
     expect(mapaViewHtml).toContain('id="map-style-switcher-btn"');
-    expect(mapaViewHtml).toContain('>Google Estándar<');
+    expect(mapaViewHtml).toContain('>Google<');
 
     // Verificación en código fuente: WorkspaceProvider no sobreescribe google-standard al cambiar tema y AntenasMap/MapOverlays usan getMapStyleOption
     const fsSpecifier = 'node:fs';
@@ -10540,7 +10542,7 @@ describe('Mapa — Capa oficial de transporte público en Google Maps (Metro, Me
         expect(html).toContain('id="map-style-switcher-btn"');
         expect(html).toContain(
           styleId === 'google-standard'
-            ? '>Google Estándar<'
+            ? '>Google<'
             : '>Google Satélite<',
         );
       }
@@ -10572,10 +10574,10 @@ describe('Mapa — Capa oficial de transporte público en Google Maps (Metro, Me
       'const effectiveShowGoogleTransit =\n    showGoogleTransit ?? internalShowGoogleTransit;',
     );
     expect(antenasMapRawSource).toMatch(
-      /new maplibregl\.Map\(\{[\s\S]*?style:\s*resolveMapStyleInput\(initialStyle,\s*\{\s*googleTransit:\s*showGoogleTransitRef\.current,\s*\}\)/,
+      /new maplibregl\.Map\(\{[\s\S]*?style:\s*resolveMapStyleInput\(initialStyle,\s*\{\s*googleTransit:\s*showGoogleTransitRef\.current,\s*googleDark:\s*googleDarkModeRef\.current,\s*osmDark:\s*osmDarkModeRef\.current,\s*\}\)/,
     );
     expect(antenasMapRawSource).toMatch(
-      /map\.setStyle\(\s*resolveMapStyleInput\(currentStyleOption,\s*\{\s*googleTransit:\s*effectiveShowGoogleTransit,\s*\}\),\s*\{\s*diff:\s*false\s*\},?\s*\)/,
+      /map\.setStyle\(\s*resolveMapStyleInput\(currentStyleOption,\s*\{\s*googleTransit:\s*effectiveShowGoogleTransit,\s*googleDark:\s*effectiveGoogleDarkMode,\s*osmDark:\s*effectiveOsmDarkMode,\s*\}\),\s*\{\s*diff:\s*false\s*\},?\s*\)/,
     );
     expect(antenasMapRawSource).toContain('const activeStyleId = currentStyleOption.id;');
     expect(antenasMapRawSource).toContain('isGoogleMapsStyleId(activeStyleId)');
@@ -10586,7 +10588,7 @@ describe('Mapa — Capa oficial de transporte público en Google Maps (Metro, Me
       "typeof rasterSource.setTiles === 'function'",
     );
     expect(antenasMapRawSource).toMatch(
-      /rasterSource\.setTiles\(\[\s*\.\.\.getGoogleMapsTileUrls\(activeStyleId,\s*effectiveShowGoogleTransit\),\s*\]\)/,
+      /rasterSource\.setTiles\(\[\s*\.\.\.getGoogleMapsTileUrls\(\s*activeStyleId,\s*effectiveShowGoogleTransit,\s*effectiveGoogleDarkMode,\s*\),\s*\]\)/,
     );
     expect(antenasMapRawSource).toContain(
       'showGoogleTransit={effectiveShowGoogleTransit}',
@@ -10623,15 +10625,15 @@ describe('Mapa — Capa oficial de transporte público en Google Maps (Metro, Me
       'const supportsGoogleTransit = isGoogleMapsStyleId(option.id);',
     );
     expect(styleOptionsBlock).toContain(
-      "supportsGoogleTransit\n                            ? 'map-style-option-trigger'\n                            : `map-style-option${selected ? ' is-selected' : ''}`",
+      "hasCardActions\n                            ? 'map-style-option-trigger'\n                            : `map-style-option${selected ? ' is-selected' : ''}`",
     );
     expect(styleOptionsBlock).toMatch(
-      /if\s*\(!supportsGoogleTransit\)\s*\{\s*return styleButton;\s*\}/,
+      /if\s*\(!hasCardActions\)\s*\{\s*return styleButton;\s*\}/,
     );
 
-    // El bloque posterior a `if (!supportsGoogleTransit)` envuelve styleButton + el botón hermano switch dentro de .map-style-option-card
+    // El bloque posterior a `if (!hasCardActions)` envuelve styleButton + botones hermanos switch dentro de .map-style-option-card
     const googleCardBranch =
-      styleOptionsBlock.split('if (!supportsGoogleTransit)')[1] ?? '';
+      styleOptionsBlock.split('if (!hasCardActions)')[1] ?? '';
     expect(googleCardBranch).toContain(
       "className={`map-style-option-card${selected ? ' is-selected' : ''}`}",
     );
@@ -10652,7 +10654,7 @@ describe('Mapa — Capa oficial de transporte público en Google Maps (Metro, Me
     expect(googleCardBranch).toContain('<TrainFront');
     // Verifica que styleButton no contiene ningún botón de transporte anidado
     const styleButtonDef =
-      styleOptionsBlock.split('if (!supportsGoogleTransit)')[0] ?? '';
+      styleOptionsBlock.split('if (!hasCardActions)')[0] ?? '';
     expect(styleButtonDef).not.toContain('map-google-transit-toggle-');
     expect(styleButtonDef).not.toContain('TrainFront');
 

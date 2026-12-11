@@ -377,6 +377,14 @@
   outline-offset: -1px;
 }
 
+.map-style-option-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: 3px;
+  flex-shrink: 0;
+}
+
 .map-style-transit-btn {
   appearance: none;
   width: 24px;
@@ -397,6 +405,10 @@
     border-color 0.14s ease,
     color 0.14s ease,
     box-shadow 0.14s ease;
+}
+
+.map-style-option-actions .map-style-transit-btn {
+  margin-right: 0;
 }
 
 .map-style-transit-btn:hover {
@@ -481,6 +493,16 @@
   );
 }
 
+.map-style-swatch[data-style='osm'][data-dark='true'] {
+  background: linear-gradient(
+    135deg,
+    #111827 0%,
+    #1e3a2f 40%,
+    #3b2a35 70%,
+    #172554 100%
+  );
+}
+
 .map-style-swatch[data-style='google-standard'] {
   background: linear-gradient(
     135deg,
@@ -488,6 +510,16 @@
     #c8e6c9 35%,
     #fdd663 66%,
     #aadaff 100%
+  );
+}
+
+.map-style-swatch[data-style='google-standard'][data-dark='true'] {
+  background: linear-gradient(
+    135deg,
+    #17202a 0%,
+    #1f3a34 38%,
+    #4c3f26 68%,
+    #172c46 100%
   );
 }
 

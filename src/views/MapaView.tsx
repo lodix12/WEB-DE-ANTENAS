@@ -51,6 +51,10 @@ export function MapaView() {
     setStyleId,
     showGoogleTransit,
     toggleShowGoogleTransit,
+    googleDarkMode,
+    toggleGoogleDarkMode,
+    osmDarkMode,
+    toggleOsmDarkMode,
     searchQuery,
     setSearchQuery,
     selectedComunidad,
@@ -936,6 +940,10 @@ export function MapaView() {
             onStyleChange={setStyleId}
             showGoogleTransit={showGoogleTransit}
             onToggleShowGoogleTransit={toggleShowGoogleTransit}
+            googleDarkMode={googleDarkMode}
+            onToggleGoogleDarkMode={toggleGoogleDarkMode}
+            osmDarkMode={osmDarkMode}
+            onToggleOsmDarkMode={toggleOsmDarkMode}
             flyToTarget={flyToTarget}
             highlightedAntenna={highlightedAntenna}
             onTogglePermanentHighlight={togglePermanentHighlight}
