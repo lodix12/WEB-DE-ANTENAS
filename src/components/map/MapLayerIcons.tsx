@@ -254,3 +254,32 @@ export function MicroCellIcon({
   );
 }
 
+/**
+ * Silueta vectorial de lápida (cabecera en arco, cruz grabada en negativo y zócalo base)
+ * para el botón "Cementerio" del menú de capas cartográficas. Usa `currentColor` para
+ * adaptarse automáticamente a estados inactivo/activo y temas claro/oscuro.
+ */
+export function CemeteryIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 20 20"
+      width="15"
+      height="15"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {/* Lápida arqueada con cruz grabada en negativo */}
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M4.6 14.9 V7.3 A5.4 5.4 0 0 1 15.4 7.3 V14.9 Z M9.2 4.9 H10.8 V7.0 H13.1 V8.6 H10.8 V12.3 H9.2 V8.6 H6.9 V7.0 H9.2 Z"
+        fill="currentColor"
+      />
+      {/* Zócalo base de la lápida */}
+      <rect x="2.5" y="16" width="15" height="2.2" rx="1" fill="currentColor" />
+    </svg>
+  );
+}
+

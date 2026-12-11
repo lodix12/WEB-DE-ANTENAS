@@ -1267,6 +1267,358 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
     expect(noLinksHtml).not.toContain('<img');
     expect(noLinksHtml).not.toMatch(/openstreetmap/i);
   });
+
+  it('renderiza una antena eliminada (modo cementerio) con insignia negra Eliminada, fecha, píldoras negras desplegables, enlace MINETUR, AntenasMóviles.es y sin falsos badges Micro/Cartel/subvenciones', () => {
+    const eliminatedMovistar = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 3800418',
+      gid: '3800418',
+      op: 'movistar',
+      lat: 28.463629,
+      lon: -16.251847,
+      dir: '',
+      mun: 'SANTA CRUZ DE TENERIFE',
+      prov: 'SANTA CRUZ DE TENERIFE',
+      concesiones: [],
+      bandas: ['1800 MHz', '3500 MHz'],
+      frecuencias: ['1805.10 - 1825.10', '3460.00 - 3600.00'],
+      eliminated: true,
+      eliminatedFecha: '03/12/2026 00:25:10',
+      eliminatedScannedAt: '2026-12-02T23:25:10Z',
+    });
+
+    const novedades: NovedadRecord[] = [
+      {
+        id: 'nov-elim-1',
+        tipo: 'frecuencia',
+        op: 'movistar',
+        opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+        codigo: '3800418',
+        antennaId: eliminatedMovistar.id,
+        codigoBanda: 'T F -1900101',
+        frecuencia: '1805.10 - 1825.10 MHz',
+        ubicacion: 'SANTA CRUZ DE TENERIFE',
+        prov: 'SANTA CRUZ DE TENERIFE',
+        scannedAt: '2026-11-15T10:00:00Z',
+        fecha: '15/11/2026 11:00:00',
+      },
+    ];
+
+    const eliminaciones: EliminacionRecord[] = [
+      {
+        id: 'elim-ant-3800418',
+        tipo: 'antena',
+        op: 'movistar',
+        opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+        codigo: '3800418',
+        antennaId: eliminatedMovistar.id,
+        codigoBanda: '',
+        frecuencia: '',
+        ubicacion: 'SANTA CRUZ DE TENERIFE',
+        prov: 'SANTA CRUZ DE TENERIFE',
+        lat: 28.463629,
+        lon: -16.251847,
+        scannedAt: '2026-12-02T23:25:10Z',
+        fecha: '03/12/2026 00:25:10',
+        stillExistsInCensus: false,
+      },
+      {
+        id: 'elim-freq-1',
+        tipo: 'frecuencia',
+        op: 'movistar',
+        opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+        codigo: '3800418',
+        antennaId: eliminatedMovistar.id,
+        codigoBanda: 'T F -1900101',
+        frecuencia: '1805.10 - 1825.10 MHz',
+        ubicacion: 'SANTA CRUZ DE TENERIFE',
+        prov: 'SANTA CRUZ DE TENERIFE',
+        scannedAt: '2026-12-01T23:20:00Z',
+        fecha: '02/12/2026 00:20:00',
+        stillExistsInCensus: false,
+      },
+      {
+        id: 'elim-freq-2',
+        tipo: 'frecuencia',
+        op: 'movistar',
+        opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+        codigo: '3800418',
+        antennaId: eliminatedMovistar.id,
+        codigoBanda: 'T F -2400202',
+        frecuencia: '3460.00 - 3600.00 MHz',
+        ubicacion: 'SANTA CRUZ DE TENERIFE',
+        prov: 'SANTA CRUZ DE TENERIFE',
+        scannedAt: '2026-12-02T23:25:10Z',
+        fecha: '03/12/2026 00:25:10',
+        stillExistsInCensus: false,
+      },
+    ];
+
+    const unicoMap = new Map<string, UnicoDeclaredRealAntennaMatch>([
+      [
+        eliminatedMovistar.id,
+        {
+          antennaId: eliminatedMovistar.id,
+          op: 'movistar',
+          declaredBits: UNICO_BIT_N78,
+          fases: [1],
+          minDistanceKm: 0.05,
+          entries: [],
+        },
+      ],
+    ]);
+    const rmrMap = new Map<string, RedesMuyRuralesDeclaredRealAntennaMatch>([
+      [
+        eliminatedMovistar.id,
+        {
+          antennaId: eliminatedMovistar.id,
+          op: 'movistar',
+          declaredBits: UNICO_BIT_N28,
+          minDistanceKm: 0.04,
+          entries: [],
+        },
+      ],
+    ]);
+
+    const html = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: eliminatedMovistar,
+        allAntenas: [eliminatedMovistar],
+        novedades,
+        eliminaciones,
+        unicoDeclaredById: unicoMap,
+        rmrDeclaredById: rmrMap,
+        baseHref: 'https://lodix12.github.io/WEB-DE-ANTENAS/',
+        initialExpandedFreqs: ['1805.10 - 1825.10'],
+        onClose: () => {},
+      }),
+    );
+
+    // Insignia negra Eliminada + fecha de eliminación
+    expect(html).toContain(
+      '<span class="antenna-card-eliminated-badge" data-testid="eliminated-badge">Eliminada</span>',
+    );
+    expect(html).toContain('>Eliminada:<');
+    expect(html).toContain('data-testid="station-eliminated-date">03/12/2026<');
+
+    // Prohibido mostrar Micro, Cartel 5G, UNICO 5G o 5G RMR en antenas eliminadas
+    expect(html).not.toContain('data-testid="micro-badge"');
+    expect(html).not.toContain('data-testid="cartel-5g-badge"');
+    expect(html).not.toContain('data-testid="unico-5g-badge"');
+    expect(html).not.toContain('data-testid="rmr-5g-badge"');
+
+    // Dirección sin calle, coordenadas, código clicable a MINETUR + copiar
+    expect(html).toContain(
+      'data-testid="station-address">SANTA CRUZ DE TENERIFE (SANTA CRUZ DE TENERIFE)<',
+    );
+    expect(html).toContain('data-testid="station-coords">28.463629, -16.251847<');
+    expect(html).toContain('data-testid="copy-coords-btn"');
+    expect(html).toContain('data-testid="station-code-link"');
+    expect(html).toContain(
+      'href="https://geoportal.minetur.gob.es/VCTEL/detalleEstacion.do?emplazamiento=3800418"',
+    );
+    expect(html).toContain('data-testid="copy-code-btn"');
+
+    // Bloque AntenasMóviles.es y barra inferior completa
+    expect(html).toContain('data-testid="antenasmoviles-card"');
+    expect(html).toContain(
+      'href="https://beta.antenasmoviles.es/?sitio=3800418"',
+    );
+    expect(html).toContain(
+      'href="https://antenasmoviles.es/#19/28.463629/-16.251847"',
+    );
+    expect(html).toContain('data-testid="action-resaltar"');
+    expect(html).toContain('data-testid="action-google-maps"');
+    expect(html).toContain('data-testid="action-street-view"');
+    expect(html).toContain('data-testid="action-share"');
+
+    // Todas las frecuencias como píldoras negras eliminadas + panel desplegable con 5 campos
+    expect(html).toMatch(
+      /data-freq="1805\.10 - 1825\.10"[^>]*data-status="deleted"[^>]*aria-expanded="true"/,
+    );
+    expect(html).toMatch(
+      /data-freq="3460\.00 - 3600\.00"[^>]*data-status="deleted"[^>]*aria-expanded="false"/,
+    );
+    expect(html).not.toContain('data-status="active"');
+    expect(html).toContain('data-testid="detail-band-code">TF-1900101<');
+    expect(html).toContain(
+      'data-testid="detail-antenna-correspondence">3800418<',
+    );
+    expect(html).toContain('data-testid="detail-first-seen">15/11/2026<');
+    expect(html).toContain('data-testid="detail-last-updated">—<');
+    expect(html).toContain('data-testid="detail-last-seen">02/12/2026<');
+  });
+
+  it('apila limpiamente un emplazamiento multioperador eliminado (DIGI + Movistar en mismas coordenadas) sin badges Micro', () => {
+    const sharedLat = 40.368736;
+    const sharedLon = -3.714533;
+    const elimDigi = makeAntenna({
+      id: 'DS MOBILE NETWORKS, S.L. - 2800240',
+      gid: '2800240',
+      op: 'digi',
+      opRaw: 'DS MOBILE NETWORKS, S.L.',
+      lat: sharedLat,
+      lon: sharedLon,
+      dir: '',
+      mun: 'MADRID',
+      prov: 'MADRID',
+      concesiones: [],
+      eliminated: true,
+      eliminatedFecha: '11/12/2026 00:28:13',
+      eliminatedScannedAt: '2026-12-10T23:28:13Z',
+    });
+    const elimMovistar = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2800240',
+      gid: '2800240',
+      op: 'movistar',
+      lat: sharedLat,
+      lon: sharedLon,
+      dir: '',
+      mun: 'MADRID',
+      prov: 'MADRID',
+      concesiones: [],
+      eliminated: true,
+      eliminatedFecha: '11/12/2026 00:28:13',
+      eliminatedScannedAt: '2026-12-10T23:28:13Z',
+    });
+
+    const eliminaciones: EliminacionRecord[] = [
+      {
+        id: 'elim-mov-ant',
+        tipo: 'antena',
+        op: 'movistar',
+        opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+        codigo: '2800240',
+        antennaId: elimMovistar.id,
+        codigoBanda: '',
+        frecuencia: '',
+        ubicacion: 'MADRID',
+        prov: 'MADRID',
+        lat: sharedLat,
+        lon: sharedLon,
+        scannedAt: '2026-12-10T23:28:13Z',
+        fecha: '11/12/2026 00:28:13',
+        stillExistsInCensus: false,
+      },
+      {
+        id: 'elim-mov-f1',
+        tipo: 'frecuencia',
+        op: 'movistar',
+        opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+        codigo: '2800240',
+        antennaId: elimMovistar.id,
+        codigoBanda: 'MM-0900111',
+        frecuencia: '935.10 - 949.90 MHz',
+        ubicacion: 'MADRID',
+        prov: 'MADRID',
+        scannedAt: '2026-12-10T23:28:13Z',
+        fecha: '11/12/2026 00:28:13',
+        stillExistsInCensus: false,
+      },
+      {
+        id: 'elim-digi-ant',
+        tipo: 'antena',
+        op: 'digi',
+        opRaw: 'DS MOBILE NETWORKS, S.L.',
+        codigo: '2800240',
+        antennaId: elimDigi.id,
+        codigoBanda: '',
+        frecuencia: '',
+        ubicacion: 'MADRID',
+        prov: 'MADRID',
+        lat: sharedLat,
+        lon: sharedLon,
+        scannedAt: '2026-12-10T23:28:13Z',
+        fecha: '11/12/2026 00:28:13',
+        stillExistsInCensus: false,
+      },
+      {
+        id: 'elim-digi-f1',
+        tipo: 'frecuencia',
+        op: 'digi',
+        opRaw: 'DS MOBILE NETWORKS, S.L.',
+        codigo: '2800240',
+        antennaId: elimDigi.id,
+        codigoBanda: 'DG-2500555',
+        frecuencia: '2640.00 - 2660.00 MHz',
+        ubicacion: 'MADRID',
+        prov: 'MADRID',
+        scannedAt: '2026-12-10T23:28:13Z',
+        fecha: '11/12/2026 00:28:13',
+        stillExistsInCensus: false,
+      },
+    ];
+
+    const html = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: elimDigi,
+        allAntenas: [elimDigi, elimMovistar],
+        eliminaciones,
+        onClose: () => {},
+      }),
+    );
+
+    expect(html).toContain('>2 operadoras<');
+    expect(
+      (html.match(/data-testid="operator-section"/g) ?? []).length,
+    ).toBe(2);
+    expect(
+      (html.match(/data-testid="eliminated-badge"/g) ?? []).length,
+    ).toBe(2);
+    expect(
+      (html.match(/data-testid="station-eliminated-date"/g) ?? []).length,
+    ).toBe(2);
+    expect(html).not.toContain('data-testid="micro-badge"');
+    expect(html).not.toContain('data-testid="cartel-5g-badge"');
+
+    // Orden fijo: movistar → digi
+    const idxMov = html.indexOf('id="operator-section-movistar"');
+    const idxDigi = html.indexOf('id="operator-section-digi"');
+    expect(idxMov).toBeGreaterThan(-1);
+    expect(idxDigi).toBeGreaterThan(idxMov);
+
+    const movSlice = html.slice(idxMov, idxDigi);
+    const digiSlice = html.slice(idxDigi);
+    expect(movSlice).toContain('data-freq="935.10 - 949.90"');
+    expect(movSlice).not.toContain('data-freq="2640.00 - 2660.00"');
+    expect(digiSlice).toContain('data-freq="2640.00 - 2660.00"');
+    expect(digiSlice).not.toContain('data-freq="935.10 - 949.90"');
+  });
+
+  it('muestra el mensaje vacío específico para antenas eliminadas sin frecuencias históricas registradas', () => {
+    const emptyEliminated = makeAntenna({
+      id: 'VODAFONE ESPAÑA, S.A.U. - 9990001',
+      gid: '9990001',
+      op: 'vodafone',
+      dir: '',
+      mun: 'BILBAO',
+      prov: 'BIZKAIA',
+      concesiones: [],
+      eliminated: true,
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: emptyEliminated,
+        allAntenas: [emptyEliminated],
+        eliminaciones: [],
+        onClose: () => {},
+      }),
+    );
+
+    expect(html).toContain('data-testid="eliminated-badge"');
+    expect(html).not.toContain('data-testid="station-eliminated-date"');
+    expect(html).not.toContain('data-testid="micro-badge"');
+    expect(html).toContain(
+      'Sin frecuencias históricas registradas para esta antena eliminada.',
+    );
+    expect(html).not.toContain(
+      'Sin concesiones de frecuencia detalladas en la ficha oficial MINETUR.',
+    );
+    expect(html).not.toContain(
+      'Frecuencias pendientes de sincronización incremental desde MINETUR.',
+    );
+  });
 });
+
 
 

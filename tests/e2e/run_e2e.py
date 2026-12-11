@@ -150,16 +150,24 @@ def build_pytest_env(
     return env
 
 
-def resolve_tier_files(tiers: list[int] | None, run_all: bool) -> list[str]:
+def resolve_tier_files(
+    tiers: list[int] | None,
+    run_all: bool,
+    *,
+    include_cemetery: bool = False,
+) -> list[str]:
     selected: list[Path] = []
-    if run_all or not tiers:
+    cemetery_file = E2E_DIR / "test_cemetery_e2e.py"
+    if run_all or (not tiers and not include_cemetery):
         for tier_num in (1, 2, 3, 4):
             selected.append(E2E_DIR / TIER_FILES[tier_num])
         # Auto-include Tier 5 white-box hardening tests if present
         selected.extend(sorted(E2E_DIR.glob("test_tier5_*.py")))
+        if cemetery_file.is_file():
+            selected.append(cemetery_file)
     else:
         seen_tiers: set[int] = set()
-        for tier_num in tiers:
+        for tier_num in tiers or []:
             if tier_num in seen_tiers:
                 continue
             seen_tiers.add(tier_num)
@@ -174,6 +182,12 @@ def resolve_tier_files(tiers: list[int] | None, run_all: bool) -> list[str]:
                 selected.extend(t5_files)
             else:
                 raise ValueError(f"Unsupported tier number: {tier_num}")
+        if include_cemetery:
+            if not cemetery_file.is_file():
+                raise FileNotFoundError(
+                    "Requested --cemetery, but tests/e2e/test_cemetery_e2e.py does not exist."
+                )
+            selected.append(cemetery_file)
     return [str(p) for p in selected]
 
 
@@ -197,10 +211,16 @@ def parse_args(argv: Sequence[str] | None = None) -> tuple[argparse.Namespace, l
         help="Tier to run (repeatable, e.g. --tier 1 --tier 2).",
     )
     parser.add_argument(
+        "--cemetery",
+        action="store_true",
+        default=False,
+        help="Run the Cemetery mode Playwright E2E suite (test_cemetery_e2e.py).",
+    )
+    parser.add_argument(
         "--all",
         action="store_true",
         default=False,
-        help="Run all tiers (default when --tier is not provided).",
+        help="Run all tiers and feature suites (default when --tier/--cemetery is not provided).",
     )
     parser.add_argument(
         "--dist-dir",
@@ -238,7 +258,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     collect_only = is_collect_only(extra_pytest_args)
 
     try:
-        selected_files = resolve_tier_files(args.tier, args.all)
+        selected_files = resolve_tier_files(
+            args.tier,
+            args.all,
+            include_cemetery=args.cemetery,
+        )
     except (FileNotFoundError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2

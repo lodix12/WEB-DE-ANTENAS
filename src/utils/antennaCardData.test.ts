@@ -1442,6 +1442,8 @@ function makeSectionWithCodes(
     brandColorMuted: '#004E9E',
     isCartel5g: false,
     isMicro: false,
+    isEliminated: false,
+    eliminatedDate: null,
     formattedAddress: 'CL MAYOR, 1 · MADRID (MADRID)',
     formattedCoords: '40.416775, -3.703790',
     antennaCodes: gids.map((gid) => ({
@@ -1756,3 +1758,323 @@ describe('antennaCardData — enlaces externos de AntenasMóviles.es', () => {
     expect(vmNanCoords.antenasMovilesMapUrl).toBe('');
   });
 });
+
+describe('antennaCardData — antenas eliminadas (modo cementerio)', () => {
+  it('construye la sección de una antena eliminada individual con fecha más reciente, solo frecuencias eliminadas, sin badges falsos y URL de compartir por coordenadas', () => {
+    const eliminatedStation = makeAntenna({
+      op: 'movistar',
+      gid: '3800418',
+      lat: 28.463629,
+      lon: -16.251847,
+      dir: '',
+      mun: 'SANTA CRUZ DE TENERIFE',
+      prov: 'SANTA CRUZ DE TENERIFE',
+      concesiones: [],
+      bandas: ['1800 MHz', '3500 MHz'],
+      frecuencias: ['1805.10 - 1825.10', '3460.00 - 3600.00'],
+      eliminated: true,
+      eliminatedFecha: '01/12/2026 00:00:00',
+      eliminatedScannedAt: '2026-11-30T23:00:00Z',
+    });
+
+    const novedades: NovedadRecord[] = [
+      makeNovedad({
+        id: 'nov-3800418-1',
+        op: 'movistar',
+        codigo: '3800418',
+        antennaId: eliminatedStation.id,
+        codigoBanda: 'T F -1900101',
+        frecuencia: '1805.10 - 1825.10 MHz',
+        scannedAt: '2026-11-10T10:00:00Z',
+        fecha: '10/11/2026 11:00:00',
+      }),
+    ];
+
+    const eliminaciones: EliminacionRecord[] = [
+      // Dos registros tipo 'antena': debe conservar el más reciente (03/12/2026)
+      makeEliminacion({
+        id: 'elim-ant-older',
+        tipo: 'antena',
+        op: 'movistar',
+        codigo: '3800418',
+        antennaId: eliminatedStation.id,
+        codigoBanda: '',
+        frecuencia: '',
+        scannedAt: '2026-12-01T23:10:00Z',
+        fecha: '02/12/2026 00:10:00',
+        stillExistsInCensus: false,
+      }),
+      makeEliminacion({
+        id: 'elim-ant-latest',
+        tipo: 'antena',
+        op: 'movistar',
+        codigo: '3800418',
+        antennaId: eliminatedStation.id,
+        codigoBanda: '',
+        frecuencia: '',
+        scannedAt: '2026-12-02T23:25:10Z',
+        fecha: '03/12/2026 00:25:10',
+        stillExistsInCensus: false,
+      }),
+      makeEliminacion({
+        id: 'elim-freq-1',
+        tipo: 'frecuencia',
+        op: 'movistar',
+        codigo: '3800418',
+        antennaId: eliminatedStation.id,
+        codigoBanda: 'T F -1900101',
+        frecuencia: '1805.10 - 1825.10 MHz',
+        scannedAt: '2026-12-01T23:20:00Z',
+        fecha: '02/12/2026 00:20:00',
+        stillExistsInCensus: false,
+      }),
+      makeEliminacion({
+        id: 'elim-freq-2',
+        tipo: 'frecuencia',
+        op: 'movistar',
+        codigo: '3800418',
+        antennaId: eliminatedStation.id,
+        codigoBanda: 'T F -2400202',
+        frecuencia: '3460.00 - 3600.00 MHz',
+        scannedAt: '2026-12-02T23:25:10Z',
+        fecha: '03/12/2026 00:25:10',
+        stillExistsInCensus: false,
+      }),
+    ];
+
+    const unicoDeclaredById = new Map<string, UnicoDeclaredRealAntennaMatch>([
+      [
+        eliminatedStation.id,
+        {
+          antennaId: eliminatedStation.id,
+          op: 'movistar',
+          declaredBits: 1,
+          fases: [1],
+          minDistanceKm: 0.05,
+          entries: [],
+        },
+      ],
+    ]);
+    const rmrDeclaredById = new Map<
+      string,
+      RedesMuyRuralesDeclaredRealAntennaMatch
+    >([
+      [
+        eliminatedStation.id,
+        {
+          antennaId: eliminatedStation.id,
+          op: 'movistar',
+          declaredBits: 1,
+          minDistanceKm: 0.04,
+          entries: [],
+        },
+      ],
+    ]);
+
+    const vm = buildAntennaCardViewModel({
+      antenna: eliminatedStation,
+      antenasUpdatedAt: '2026-12-10T23:00:00Z',
+      novedades,
+      eliminaciones,
+      unicoDeclaredById,
+      rmrDeclaredById,
+      baseHref: 'https://lodix12.github.io/WEB-DE-ANTENAS/?foo=1#/eliminaciones',
+    });
+
+    expect(vm.sections).toHaveLength(1);
+    const sec = vm.sections[0];
+    expect(sec.isEliminated).toBe(true);
+    expect(sec.eliminatedDate).toBe('03/12/2026');
+    expect(sec.isMicro).toBe(false);
+    expect(sec.isCartel5g).toBe(false);
+    expect(sec.unicoMatch).toBeNull();
+    expect(sec.rmrMatch).toBeNull();
+    expect(sec.formattedAddress).toBe(
+      'SANTA CRUZ DE TENERIFE (SANTA CRUZ DE TENERIFE)',
+    );
+    expect(sec.antennaCodes).toEqual([
+      {
+        gid: '3800418',
+        mineturUrl: getDetalleEstacionUrl({ gid: '3800418' }),
+      },
+    ]);
+    expect(sec.concesionesState).toBe('ready');
+    expect(sec.frequencyRows).toHaveLength(2);
+    expect(sec.frequencyRows.every((row) => !row.hasActive)).toBe(true);
+    expect(
+      sec.frequencyRows.every((row) =>
+        row.declarations.every((decl) => !decl.isActive),
+      ),
+    ).toBe(true);
+    expect(sec.frequencyRows[0].normalizedFreq).toBe('1805.10 - 1825.10');
+    expect(sec.frequencyRows[0].declarations[0]).toMatchObject({
+      code: 'TF-1900101',
+      year: 2019,
+      isActive: false,
+      antennaCorrespondence: '3800418',
+      firstSeen: '10/11/2026',
+      lastUpdated: '—',
+      lastSeen: '02/12/2026',
+    });
+    expect(sec.frequencyRows[1].normalizedFreq).toBe('3460.00 - 3600.00');
+    expect(sec.frequencyRows[1].declarations[0]).toMatchObject({
+      code: 'TF-2400202',
+      year: 2024,
+      isActive: false,
+      lastSeen: '03/12/2026',
+    });
+
+    // URL de compartir basada solo en coordenadas (sin gid, id ni cementerio)
+    expect(vm.shareUrl).toBe(
+      'https://lodix12.github.io/WEB-DE-ANTENAS/#/?lat=28.463629&lon=-16.251847',
+    );
+    expect(getAntennaShareUrl(eliminatedStation, '')).toBe(
+      '#/?lat=28.463629&lon=-16.251847',
+    );
+    expect(getAntennaShareUrl(eliminatedStation, 'invalid-url')).toBe(
+      '#/?lat=28.463629&lon=-16.251847',
+    );
+    expect(vm.shareUrl).not.toContain('gid=');
+    expect(vm.shareUrl).not.toContain('id=');
+    expect(vm.shareUrl).not.toContain('cementerio');
+
+    // Enlaces externos de AntenasMóviles.es preservados
+    expect(vm.antenasMovilesBetaUrl).toBe(
+      'https://beta.antenasmoviles.es/?sitio=3800418',
+    );
+    expect(vm.antenasMovilesMapUrl).toBe(
+      'https://antenasmoviles.es/#19/28.463629/-16.251847',
+    );
+
+    // Fallback a member.eliminatedFecha / eliminatedScannedAt si no se pasan filas tipo 'antena'
+    const vmFallbackDate = buildAntennaCardViewModel({
+      antenna: {
+        ...eliminatedStation,
+        eliminatedFecha: undefined,
+        eliminatedScannedAt: '2026-12-06T23:45:00Z',
+      },
+      eliminaciones: [],
+    });
+    expect(vmFallbackDate.sections[0].isEliminated).toBe(true);
+    expect(vmFallbackDate.sections[0].eliminatedDate).toBe('07/12/2026');
+    expect(vmFallbackDate.sections[0].frequencyRows).toEqual([]);
+    expect(vmFallbackDate.sections[0].concesionesState).toBe('empty');
+
+    // Sin fecha ni filas históricas → eliminatedDate === null y concesionesState === 'empty'
+    const vmNoDate = buildAntennaCardViewModel({
+      antenna: makeAntenna({
+        op: 'vodafone',
+        gid: '9990001',
+        concesiones: [{ ref: 'VF-2400001', freq: '842.00 - 852.00' }],
+        eliminated: true,
+      }),
+      eliminaciones: [],
+    });
+    expect(vmNoDate.sections[0].isEliminated).toBe(true);
+    expect(vmNoDate.sections[0].eliminatedDate).toBeNull();
+    // Paso 2 omitido: las concesiones activas en member NO se muestran en antenas eliminadas
+    expect(vmNoDate.sections[0].frequencyRows).toEqual([]);
+    expect(vmNoDate.sections[0].concesionesState).toBe('empty');
+    expect(vmNoDate.sections[0].isMicro).toBe(false);
+
+    // Antena activa NO se marca como eliminada aunque haya una fila histórica tipo 'antena'
+    const activeReappeared = makeAntenna({
+      op: 'movistar',
+      gid: '3800418',
+      concesiones: [{ ref: 'TF-2500300', freq: '758.00 - 768.00' }],
+    });
+    const vmActive = buildAntennaCardViewModel({
+      antenna: activeReappeared,
+      eliminaciones,
+    });
+    expect(vmActive.sections[0].isEliminated).toBe(false);
+    expect(vmActive.sections[0].eliminatedDate).toBeNull();
+  });
+
+  it('agrupa emplazamientos multioperador eliminados (DIGI + Movistar en mismas coordenadas) sin mezclar antenas activas cercanas ni clasificar falsamente como Micro', () => {
+    const sharedLat = 40.368736;
+    const sharedLon = -3.714533;
+    const elimDigi = makeAntenna({
+      op: 'digi',
+      gid: '2800240',
+      lat: sharedLat,
+      lon: sharedLon,
+      dir: '',
+      mun: 'MADRID',
+      prov: 'MADRID',
+      concesiones: [],
+      eliminated: true,
+      eliminatedFecha: '11/12/2026 00:28:13',
+      eliminatedScannedAt: '2026-12-10T23:28:13Z',
+    });
+    const elimMovistar = makeAntenna({
+      op: 'movistar',
+      gid: '2800240',
+      lat: sharedLat,
+      lon: sharedLon,
+      dir: '',
+      mun: 'MADRID',
+      prov: 'MADRID',
+      concesiones: [],
+      eliminated: true,
+      eliminatedFecha: '11/12/2026 00:28:13',
+      eliminatedScannedAt: '2026-12-10T23:28:13Z',
+    });
+    const activeOrangeSameMast = makeAntenna({
+      op: 'orange',
+      gid: 'MADR0999A',
+      lat: sharedLat,
+      lon: sharedLon,
+      concesiones: [{ ref: 'OR-2400001', freq: '1855.10 - 1879.90' }],
+    });
+
+    const eliminaciones: EliminacionRecord[] = [
+      makeEliminacion({
+        id: 'elim-mov-f1',
+        op: 'movistar',
+        codigo: '2800240',
+        antennaId: elimMovistar.id,
+        codigoBanda: 'MM-0900111',
+        frecuencia: '935.10 - 949.90 MHz',
+        scannedAt: '2026-12-10T23:28:13Z',
+        fecha: '11/12/2026 00:28:13',
+        stillExistsInCensus: false,
+      }),
+      makeEliminacion({
+        id: 'elim-digi-f1',
+        op: 'digi',
+        codigo: '2800240',
+        antennaId: elimDigi.id,
+        codigoBanda: 'DG-2500555',
+        frecuencia: '2640.00 - 2660.00 MHz',
+        scannedAt: '2026-12-10T23:28:13Z',
+        fecha: '11/12/2026 00:28:13',
+        stillExistsInCensus: false,
+      }),
+    ];
+
+    const vm = buildAntennaCardViewModel({
+      antenna: elimDigi,
+      allAntenas: [elimDigi, elimMovistar, activeOrangeSameMast],
+      eliminaciones,
+      baseHref: 'https://lodix12.github.io/WEB-DE-ANTENAS/',
+    });
+
+    expect(vm.sections.map((s) => s.operatorKey)).toEqual(['movistar', 'digi']);
+    expect(vm.sections.every((s) => s.isEliminated)).toBe(true);
+    expect(vm.sections.every((s) => s.eliminatedDate === '11/12/2026')).toBe(
+      true,
+    );
+    expect(vm.sections.every((s) => !s.isMicro && !s.isCartel5g)).toBe(true);
+    expect(vm.sections[0].frequencyRows.map((r) => r.normalizedFreq)).toEqual([
+      '935.10 - 949.90',
+    ]);
+    expect(vm.sections[1].frequencyRows.map((r) => r.normalizedFreq)).toEqual([
+      '2640.00 - 2660.00',
+    ]);
+    expect(vm.shareUrl).toBe(
+      'https://lodix12.github.io/WEB-DE-ANTENAS/#/?lat=40.368736&lon=-3.714533',
+    );
+  });
+});
+

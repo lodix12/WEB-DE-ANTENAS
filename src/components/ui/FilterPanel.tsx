@@ -71,6 +71,8 @@ export interface FilterPanelProps {
   derived: DerivedAntenasStructures | null;
   filteredAntenas: AntennaRecord[];
   facetCounts?: MapFilterFacetCounts;
+  cemeteryMode?: boolean;
+  cemeteryStatus?: 'idle' | 'loading' | 'ready' | 'error';
   collapsed: boolean;
   mobileOpen: boolean;
   isMobileView?: boolean;
@@ -133,6 +135,8 @@ export function FilterPanel({
   derived,
   filteredAntenas,
   facetCounts,
+  cemeteryMode = false,
+  cemeteryStatus = 'idle',
   collapsed,
   mobileOpen,
   isMobileView,
@@ -495,13 +499,23 @@ export function FilterPanel({
             selectedBands,
             exclusiveBands,
             excludeBands,
-            onlyNovedades,
-            novedadesMatchedIds,
-            novedadBandMaskById,
-            carteles5gMode,
-            microsMode,
-            onlyRedesMuyRuralesDeclared,
-            redesMuyRuralesDeclaredIds,
+            onlyNovedades: cemeteryMode ? false : onlyNovedades,
+            novedadesMatchedIds: cemeteryMode
+              ? undefined
+              : novedadesMatchedIds,
+            novedadBandMaskById: cemeteryMode
+              ? undefined
+              : novedadBandMaskById,
+            carteles5gMode: cemeteryMode
+              ? DEFAULT_CARTELES_5G_MODE
+              : carteles5gMode,
+            microsMode: cemeteryMode ? DEFAULT_MICROS_MODE : microsMode,
+            onlyRedesMuyRuralesDeclared: cemeteryMode
+              ? false
+              : onlyRedesMuyRuralesDeclared,
+            redesMuyRuralesDeclaredIds: cemeteryMode
+              ? undefined
+              : redesMuyRuralesDeclaredIds,
           }),
     [
       facetCounts,
@@ -520,6 +534,7 @@ export function FilterPanel({
       microsMode,
       onlyRedesMuyRuralesDeclared,
       redesMuyRuralesDeclaredIds,
+      cemeteryMode,
     ],
   );
   const resolvedFacetCounts = facetCounts ?? fallbackFacetCounts;
@@ -532,7 +547,7 @@ export function FilterPanel({
 
   const totalStations = derived?.dataset.total ?? 0;
   const visibleCount = filteredAntenas.length;
-  const isLoaded = derived !== null;
+  const isLoaded = Boolean(derived);
   const isSubset = isLoaded && totalStations > 0 && visibleCount < totalStations;
   const isEmptyResult = isLoaded && totalStations > 0 && visibleCount === 0;
   const isFilteredHighlight =
@@ -541,7 +556,13 @@ export function FilterPanel({
 
   const visibleFormatted = visibleCount.toLocaleString('es-ES');
   const totalFormatted = totalStations.toLocaleString('es-ES');
-  const unitLabel = visibleCount === 1 ? 'antena' : 'antenas';
+  const unitLabel = cemeteryMode
+    ? visibleCount === 1
+      ? 'antena eliminada'
+      : 'antenas eliminadas'
+    : visibleCount === 1
+      ? 'antena'
+      : 'antenas';
 
   let shareLabel = '—';
   let meterWidthPercent = 0;
@@ -623,7 +644,8 @@ export function FilterPanel({
     }
   }
 
-  const isUnicoDisabled = unicoStatus === 'loading' || unicoStatus === 'error';
+  const isUnicoDisabled =
+    cemeteryMode || unicoStatus === 'loading' || unicoStatus === 'error';
 
   const unicoCountDisplay =
     unicoStatus === 'loading'
@@ -632,8 +654,9 @@ export function FilterPanel({
         ? '—'
         : formatUnicoInt(unicoDeclaredCount);
 
-  const unicoFilterTitle =
-    unicoStatus === 'loading'
+  const unicoFilterTitle = cemeteryMode
+    ? 'No aplicable en modo Cementerio'
+    : unicoStatus === 'loading'
       ? 'Sincronizando declaraciones UNICO 5G…'
       : unicoStatus === 'error'
         ? 'No se pudo cargar el catálogo UNICO 5G'
@@ -655,7 +678,12 @@ export function FilterPanel({
         className="bands-exclusive-checkbox unico-filter-checkbox"
         checked={onlyUnicoDeclared}
         disabled={isUnicoDisabled}
-        onChange={(e) => onOnlyUnicoDeclaredChange(e.target.checked)}
+        title={cemeteryMode ? 'No aplicable en modo Cementerio' : undefined}
+        onChange={(e) => {
+          if (!cemeteryMode) {
+            onOnlyUnicoDeclaredChange(e.target.checked);
+          }
+        }}
       />
       <span className="unico-filter-compact-copy">
         <span className="unico-filter-compact-head">
@@ -696,7 +724,8 @@ export function FilterPanel({
     </label>
   ) : null;
 
-  const isRmrDisabled = rmrStatus === 'loading' || rmrStatus === 'error';
+  const isRmrDisabled =
+    cemeteryMode || rmrStatus === 'loading' || rmrStatus === 'error';
 
   const rmrCountDisplay =
     rmrStatus === 'loading'
@@ -705,8 +734,9 @@ export function FilterPanel({
         ? '—'
         : formatUnicoInt(rmrDeclaredCount);
 
-  const rmrFilterTitle =
-    rmrStatus === 'loading'
+  const rmrFilterTitle = cemeteryMode
+    ? 'No aplicable en modo Cementerio'
+    : rmrStatus === 'loading'
       ? 'Sincronizando declaraciones 5G Redes Muy Rurales…'
       : rmrStatus === 'error'
         ? 'No se pudo cargar el catálogo 5G Redes Muy Rurales'
@@ -728,7 +758,12 @@ export function FilterPanel({
         className="bands-exclusive-checkbox unico-filter-checkbox rmr-filter-checkbox"
         checked={onlyRedesMuyRuralesDeclared}
         disabled={isRmrDisabled}
-        onChange={(e) => onOnlyRedesMuyRuralesDeclaredChange(e.target.checked)}
+        title={cemeteryMode ? 'No aplicable en modo Cementerio' : undefined}
+        onChange={(e) => {
+          if (!cemeteryMode) {
+            onOnlyRedesMuyRuralesDeclaredChange(e.target.checked);
+          }
+        }}
       />
       <span className="unico-filter-compact-copy rmr-filter-compact-copy">
         <span className="unico-filter-compact-head rmr-filter-compact-head">
@@ -805,6 +840,7 @@ export function FilterPanel({
           role="status"
           aria-live="polite"
           aria-atomic="true"
+          aria-busy={cemeteryMode && cemeteryStatus === 'loading' ? true : undefined}
         >
           <div className="filter-count-top">
             <span className="filter-count-prefix">
@@ -819,9 +855,13 @@ export function FilterPanel({
             <span
               className="filter-count-share mono"
               title={
-                isLoaded && totalStations > 0
-                  ? `${shareLabel} del censo total (${totalFormatted} antenas)`
-                  : 'Cargando censo de antenas'
+                cemeteryMode
+                  ? isLoaded && totalStations > 0
+                    ? `${shareLabel} del cementerio (${totalFormatted} antenas eliminadas)`
+                    : 'Cargando cementerio de antenas'
+                  : isLoaded && totalStations > 0
+                    ? `${shareLabel} del censo total (${totalFormatted} antenas)`
+                    : 'Cargando censo de antenas'
               }
             >
               {shareLabel}
@@ -1411,15 +1451,17 @@ export function FilterPanel({
 
               <div
                 ref={novedadesCardRef}
-                className={`bands-exclusive-row bands-exclusive-compact novedades-filter-row${onlyNovedades ? ' is-active' : ''}${isNovedadesCalendarOpen ? ' is-calendar-open' : ''}${novedadesStatus === 'error' && !onlyNovedades ? ' is-disabled' : ''}`}
+                className={`bands-exclusive-row bands-exclusive-compact novedades-filter-row${onlyNovedades ? ' is-active' : ''}${!cemeteryMode && isNovedadesCalendarOpen ? ' is-calendar-open' : ''}${cemeteryMode || (novedadesStatus === 'error' && !onlyNovedades) ? ' is-disabled' : ''}`}
                 title={
-                  novedadesStatus === 'error'
-                    ? 'No se pudo cargar el catálogo de novedades'
-                    : novedadesStatus === 'loading'
-                      ? 'Cargando catálogo de novedades…'
-                      : hasCustomNovedadesRange && novedadesDateRange
-                        ? `Mostrar solo antenas con novedades del ${formatIsoDateToDmy(novedadesDateRange.start)} al ${formatIsoDateToDmy(novedadesDateRange.end)}`
-                        : 'Mostrar solo antenas con novedades en los últimos 7 días'
+                  cemeteryMode
+                    ? 'No aplicable en modo Cementerio'
+                    : novedadesStatus === 'error'
+                      ? 'No se pudo cargar el catálogo de novedades'
+                      : novedadesStatus === 'loading'
+                        ? 'Cargando catálogo de novedades…'
+                        : hasCustomNovedadesRange && novedadesDateRange
+                          ? `Mostrar solo antenas con novedades del ${formatIsoDateToDmy(novedadesDateRange.start)} al ${formatIsoDateToDmy(novedadesDateRange.end)}`
+                          : 'Mostrar solo antenas con novedades en los últimos 7 días'
                 }
               >
                 <label
@@ -1431,8 +1473,20 @@ export function FilterPanel({
                     type="checkbox"
                     className="bands-exclusive-checkbox novedades-filter-checkbox"
                     checked={onlyNovedades}
-                    disabled={novedadesStatus === 'error' && !onlyNovedades}
-                    onChange={(e) => onOnlyNovedadesChange?.(e.target.checked)}
+                    disabled={
+                      cemeteryMode ||
+                      (novedadesStatus === 'error' && !onlyNovedades)
+                    }
+                    title={
+                      cemeteryMode
+                        ? 'No aplicable en modo Cementerio'
+                        : undefined
+                    }
+                    onChange={(e) => {
+                      if (!cemeteryMode) {
+                        onOnlyNovedadesChange?.(e.target.checked);
+                      }
+                    }}
                   />
                   <span className="bands-exclusive-title novedades-filter-title">
                     NOVEDADES
@@ -1443,18 +1497,23 @@ export function FilterPanel({
                   ref={novedadesCalendarBtnRef}
                   type="button"
                   id="filter-novedades-calendar-btn"
-                  className={`novedades-calendar-trigger-btn${hasCustomNovedadesRange ? ' has-custom-range' : ''}${isNovedadesCalendarOpen ? ' is-open' : ''}`}
-                  onClick={() =>
-                    setNovedadesCalendarOpen(!isNovedadesCalendarOpen)
-                  }
+                  className={`novedades-calendar-trigger-btn${hasCustomNovedadesRange ? ' has-custom-range' : ''}${!cemeteryMode && isNovedadesCalendarOpen ? ' is-open' : ''}`}
+                  disabled={cemeteryMode}
+                  onClick={() => {
+                    if (!cemeteryMode) {
+                      setNovedadesCalendarOpen(!isNovedadesCalendarOpen);
+                    }
+                  }}
                   aria-label="Elegir rango de fechas de novedades"
-                  aria-expanded={isNovedadesCalendarOpen}
+                  aria-expanded={!cemeteryMode && isNovedadesCalendarOpen}
                   aria-controls="novedades-date-range-popover"
                   aria-haspopup="dialog"
                   title={
-                    hasCustomNovedadesRange && novedadesDateRange
-                      ? `Rango personalizado: ${formatIsoDateToDmy(novedadesDateRange.start)} – ${formatIsoDateToDmy(novedadesDateRange.end)}`
-                      : 'Elegir rango de fechas personalizado (por defecto últimos 7 días)'
+                    cemeteryMode
+                      ? 'No aplicable en modo Cementerio'
+                      : hasCustomNovedadesRange && novedadesDateRange
+                        ? `Rango personalizado: ${formatIsoDateToDmy(novedadesDateRange.start)} – ${formatIsoDateToDmy(novedadesDateRange.end)}`
+                        : 'Elegir rango de fechas personalizado (por defecto últimos 7 días)'
                   }
                 >
                   <CalendarDays
@@ -1487,7 +1546,7 @@ export function FilterPanel({
         )}
       </div>
 
-      {isNovedadesCalendarOpen && (
+      {!cemeteryMode && isNovedadesCalendarOpen && (
         <NovedadesDateRangePopover
           appliedRange={novedadesDateRange}
           availableDates={availableNovedadesDates}

@@ -43,6 +43,12 @@ export interface AntennaRecord {
   concesiones?: ConcesionBanda[];
   /** Marca temporal ISO 8601 UTC del último escaneo de bandas de esta estación */
   bandsScannedAt?: string;
+  /** Indica si la estación procede del histórico de antenas completamente eliminadas (modo cementerio) */
+  eliminated?: boolean;
+  /** Fecha formateada de eliminación de la estación ("DD/MM/YYYY HH:MM:SS") */
+  eliminatedFecha?: string;
+  /** Marca temporal ISO 8601 UTC del escaneo en el que se registró la eliminación */
+  eliminatedScannedAt?: string;
 }
 
 export interface OperatorSummary {

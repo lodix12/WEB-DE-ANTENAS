@@ -230,6 +230,10 @@ export interface AntenasMapProps {
   lock3dPitch?: boolean;
   /** Alternar bloqueo de movimiento 3D / inclinación vertical del mapa */
   onToggleLock3dPitch?: () => void;
+  /** Si está activo el modo Cementerio (visualizar únicamente antenas eliminadas en el mapa) */
+  cemeteryMode?: boolean;
+  /** Alternar el modo Cementerio en el mapa */
+  onToggleCemeteryMode?: () => void;
   /** Si está activa la visualización directa de bandas de frecuencia bajo cada antena en el mapa */
   showBandsOnMap?: boolean;
   /** Alternar la visualización directa de bandas de frecuencia en el mapa */

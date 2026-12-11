@@ -492,6 +492,15 @@ function AntennaInfoCardContent({
                     <OperatorLogo operator={section.operatorKey} size={36} />
                   </div>
 
+                  {section.isEliminated && (
+                    <span
+                      className="antenna-card-eliminated-badge"
+                      data-testid="eliminated-badge"
+                    >
+                      Eliminada
+                    </span>
+                  )}
+
                   {section.isCartel5g && (
                     <span
                       className="antenna-card-cartel-5g-badge"
@@ -661,6 +670,18 @@ function AntennaInfoCardContent({
                       : '—'}
                   </span>
                 </div>
+
+                {section.isEliminated && section.eliminatedDate && (
+                  <div className="antenna-card-meta-row">
+                    <span className="antenna-card-meta-label">Eliminada:</span>{' '}
+                    <span
+                      className="antenna-card-meta-value"
+                      data-testid="station-eliminated-date"
+                    >
+                      {section.eliminatedDate}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div
@@ -846,9 +867,11 @@ function AntennaInfoCardContent({
                   </div>
                 ) : (
                   <p className="antenna-card-freq-empty">
-                    {section.concesionesState === 'pending'
-                      ? 'Frecuencias pendientes de sincronización incremental desde MINETUR.'
-                      : 'Sin concesiones de frecuencia detalladas en la ficha oficial MINETUR.'}
+                    {section.isEliminated
+                      ? 'Sin frecuencias históricas registradas para esta antena eliminada.'
+                      : section.concesionesState === 'pending'
+                        ? 'Frecuencias pendientes de sincronización incremental desde MINETUR.'
+                        : 'Sin concesiones de frecuencia detalladas en la ficha oficial MINETUR.'}
                   </p>
                 )}
               </div>

@@ -161,6 +161,11 @@ export interface WorkspaceContextValue {
   showRedesMuyRuralesProjects: boolean;
   toggleShowRedesMuyRuralesProjects: () => void;
 
+  /* Modo Cementerio: visualizar exclusivamente antenas eliminadas en el mapa */
+  cemeteryMode: boolean;
+  setCemeteryMode: (active: boolean) => void;
+  toggleCemeteryMode: () => void;
+
   /* Menú deslizable de secciones y apariencia */
   sectionsMenuOpen: boolean;
   setSectionsMenuOpen: (open: boolean) => void;

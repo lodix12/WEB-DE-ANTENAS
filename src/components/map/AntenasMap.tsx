@@ -225,11 +225,19 @@ function isValidOperatorKey(value: unknown): value is OperatorKey {
   );
 }
 
+const MULTI_ICON_KEY_PREFIX = 'multi:';
+const MULTI_CEMETERY_ICON_KEY_PREFIX = 'multi-cemetery:';
+
 function parseOperatorsFromIconKey(iconKey: string): OperatorKey[] {
-  if (!iconKey.startsWith('multi:')) {
+  let rawOperators = '';
+  if (iconKey.startsWith('multi:')) {
+    rawOperators = iconKey.slice('multi:'.length);
+  } else if (iconKey.startsWith('multi-cemetery:')) {
+    rawOperators = iconKey.slice('multi-cemetery:'.length);
+  } else {
     return [];
   }
-  const parts = iconKey.slice('multi:'.length).split('|');
+  const parts = rawOperators.split('|');
   const operators: OperatorKey[] = [];
   for (let i = 0; i < parts.length; i++) {
     const item = parts[i];
@@ -241,6 +249,7 @@ function parseOperatorsFromIconKey(iconKey: string): OperatorKey[] {
 }
 
 const ANTENNA_BORDER_COLOR = '#FACC15';
+const CEMETERY_ANTENNA_BORDER_COLOR = '#0F172A';
 const MULTI_SPRITE_RADIUS_PX = 27;
 const MULTI_SPRITE_PIXEL_RATIO = 2;
 const MULTI_SPRITE_BORDER_WIDTH_PX = 2.4;
@@ -271,15 +280,17 @@ const UNCLUSTERED_MULTI_ICON_STOPS: readonly [number, number][] = [
 
 /**
  * Genera en Canvas 2D (`64x64` px, `pixelRatio: 2`) un icono circular multicolor repartiendo en
- * sectores iguales los colores de los operadores integrados, con bordeado fino amarillo exterior
- * (`#FACC15`) y finas líneas radiales amarillas separando cada operadora.
+ * sectores iguales los colores de los operadores integrados, con bordeado fino exterior
+ * (`#FACC15` por defecto o `#0F172A` en modo Cementerio) y finas líneas radiales separando cada operadora.
  */
-function createMultiOperatorSprite(operators: OperatorKey[]): ImageData {
+function createMultiOperatorSprite(
+  operators: OperatorKey[],
+  borderColor = '#FACC15',
+): ImageData {
   const size = 64;
   const cx = size / 2;
   const cy = size / 2;
   const radius = 27;
-  const borderColor = '#FACC15';
   const borderWidth = 2.4;
   const separatorWidth = 2.2;
 
@@ -318,7 +329,7 @@ function createMultiOperatorSprite(operators: OperatorKey[]): ImageData {
       ctx.fill();
     }
 
-    // Separadores radiales finos en amarillo entre las distintas operadoras del círculo
+    // Separadores radiales finos entre las distintas operadoras del círculo
     ctx.strokeStyle = borderColor;
     ctx.lineWidth = separatorWidth;
     ctx.lineCap = 'round';
@@ -331,7 +342,7 @@ function createMultiOperatorSprite(operators: OperatorKey[]): ImageData {
     }
   }
 
-  // Bordeado fino exterior en amarillo (encaja exactamente con el `circle-stroke-width` de antenas de 1 operadora)
+  // Bordeado fino exterior (encaja exactamente con el `circle-stroke-width` de antenas de 1 operadora)
   ctx.beginPath();
   ctx.arc(cx, cy, radius + borderWidth / 2, 0, Math.PI * 2);
   ctx.strokeStyle = borderColor;
@@ -345,17 +356,26 @@ function registerMultiOperatorSprite(
   map: maplibregl.Map,
   iconKey: string,
 ): void {
-  if (!iconKey.startsWith('multi:') || map.hasImage(iconKey)) {
+  const isCemetery = iconKey.startsWith(MULTI_CEMETERY_ICON_KEY_PREFIX);
+  if (
+    (!isCemetery && !iconKey.startsWith(MULTI_ICON_KEY_PREFIX)) ||
+    map.hasImage(iconKey)
+  ) {
     return;
   }
   const operators = parseOperatorsFromIconKey(iconKey);
   if (operators.length === 0) {
     return;
   }
-  const cacheKey = `yellow-border:${iconKey}`;
+  const cacheKey = isCemetery
+    ? `cemetery-border:${iconKey}`
+    : `yellow-border:${iconKey}`;
   let imageData = MULTI_SPRITE_CACHE.get(cacheKey);
   if (!imageData) {
-    imageData = createMultiOperatorSprite(operators);
+    imageData = createMultiOperatorSprite(
+      operators,
+      isCemetery ? CEMETERY_ANTENNA_BORDER_COLOR : ANTENNA_BORDER_COLOR,
+    );
     MULTI_SPRITE_CACHE.set(cacheKey, imageData);
   }
   if (!map.hasImage(iconKey)) {
@@ -1345,6 +1365,8 @@ export function AntenasMap(props: AntenasMapProps) {
     onToggleMeasureMode,
     lock3dPitch,
     onToggleLock3dPitch,
+    cemeteryMode = false,
+    onToggleCemeteryMode,
     showBandsOnMap,
     onToggleShowBandsOnMap,
     clusteringLevel,
@@ -1489,6 +1511,9 @@ export function AntenasMap(props: AntenasMapProps) {
       setInternalLock3dPitch((prev) => !prev);
     }
   }, [onToggleLock3dPitch]);
+
+  // Modo Cementerio (estaciones eliminadas con borde oscuro #0F172A y sin estilos especiales de Micro/Cartel 5G/UNICO/RMR)
+  const cemeteryModeRef = useRef<boolean>(cemeteryMode);
 
   // Capa oficial de transporte público (Metro, Metro Ligero y Cercanías) en Google Maps (activa por defecto)
   const [internalShowGoogleTransit, setInternalShowGoogleTransit] =
@@ -1684,7 +1709,11 @@ export function AntenasMap(props: AntenasMapProps) {
         byMemberId.set(site.memberIds[m], site);
       }
       if (site.isMultiOperator) {
-        iconKeys.add(site.iconKey);
+        iconKeys.add(
+          cemeteryMode
+            ? `${MULTI_CEMETERY_ICON_KEY_PREFIX}${site.operators.join('|')}`
+            : site.iconKey,
+        );
       }
     }
 
@@ -1695,7 +1724,7 @@ export function AntenasMap(props: AntenasMapProps) {
       siteByMemberId: byMemberId,
       multiIconKeys: Array.from(iconKeys),
     };
-  }, [antenas, colocatedSiteIndex]);
+  }, [antenas, colocatedSiteIndex, cemeteryMode]);
 
   // Cálculo perezoso de claves de tarjetas de bandas (0 ms mientras "Ver bandas" está desactivado; O(1) por máscara al activarse)
   const siteBandCardKeys = useMemo<string[] | null>(() => {
@@ -1704,8 +1733,9 @@ export function AntenasMap(props: AntenasMapProps) {
     }
     const keys = new Array<string>(groupedSites.length);
     for (let i = 0; i < groupedSites.length; i++) {
+      const site = groupedSites[i];
       keys[i] = buildSiteBandCardKey(
-        groupedSites[i],
+        cemeteryMode && site.isMicro ? { ...site, isMicro: false } : site,
         bandCodeMasksById,
         novedadBandMasksById,
       );
@@ -1716,6 +1746,7 @@ export function AntenasMap(props: AntenasMapProps) {
     effectiveShowBandsOnMap,
     bandCodeMasksById,
     novedadBandMasksById,
+    cemeteryMode,
   ]);
 
   // Construcción ligera de geometrías puntuales para el motor WebGL de MapLibre GL JS
@@ -1723,10 +1754,10 @@ export function AntenasMap(props: AntenasMapProps) {
     FeatureCollection<Point, AntennaFeatureProperties>
   >(() => {
     const features: Feature<Point, AntennaFeatureProperties>[] = [];
-    const hasUnicoLookup = Boolean(
-      unicoDeclaredById && unicoDeclaredById.size > 0,
-    );
-    const hasRmrLookup = Boolean(rmrDeclaredById && rmrDeclaredById.size > 0);
+    const hasUnicoLookup =
+      !cemeteryMode && Boolean(unicoDeclaredById && unicoDeclaredById.size > 0);
+    const hasRmrLookup =
+      !cemeteryMode && Boolean(rmrDeclaredById && rmrDeclaredById.size > 0);
 
     for (let i = 0; i < groupedSites.length; i++) {
       const site = groupedSites[i];
@@ -1752,25 +1783,43 @@ export function AntenasMap(props: AntenasMapProps) {
       }
 
       const primary = site.primary;
+      const bandCardKey = siteBandCardKeys ? siteBandCardKeys[i] : '';
+      const memberIdsPipe = `|${site.memberIds.join('|')}|`;
       features.push({
         type: 'Feature',
         geometry: {
           type: 'Point',
           coordinates: [site.lon, site.lat],
         },
-        properties: {
-          id: site.siteId,
-          op: primary.op,
-          isMultiOp: site.isMultiOperator,
-          isCartel5g: site.isCartel5g,
-          isMicro: site.isMicro,
-          isUnicoDeclared,
-          isRmrDeclared,
-          iconKey: site.iconKey,
-          bandCardKey: siteBandCardKeys ? siteBandCardKeys[i] : '',
-          stationCount: site.members.length,
-          memberIdsPipe: `|${site.memberIds.join('|')}|`,
-        },
+        properties: cemeteryMode
+          ? {
+              id: site.siteId,
+              op: primary.op,
+              isMultiOp: site.isMultiOperator,
+              isCartel5g: false,
+              isMicro: false,
+              isUnicoDeclared: false,
+              isRmrDeclared: false,
+              iconKey: site.isMultiOperator
+                ? `${MULTI_CEMETERY_ICON_KEY_PREFIX}${site.operators.join('|')}`
+                : `single:${primary.op}`,
+              bandCardKey,
+              stationCount: site.members.length,
+              memberIdsPipe,
+            }
+          : {
+              id: site.siteId,
+              op: primary.op,
+              isMultiOp: site.isMultiOperator,
+              isCartel5g: site.isCartel5g,
+              isMicro: site.isMicro,
+              isUnicoDeclared,
+              isRmrDeclared,
+              iconKey: site.iconKey,
+              bandCardKey,
+              stationCount: site.members.length,
+              memberIdsPipe,
+            },
       });
     }
 
@@ -1778,7 +1827,13 @@ export function AntenasMap(props: AntenasMapProps) {
       type: 'FeatureCollection',
       features,
     };
-  }, [groupedSites, siteBandCardKeys, unicoDeclaredById, rmrDeclaredById]);
+  }, [
+    groupedSites,
+    siteBandCardKeys,
+    unicoDeclaredById,
+    rmrDeclaredById,
+    cemeteryMode,
+  ]);
 
   // Construcción perezosa del GeoJSON puntual con las 9.291 coordenadas oficiales exactas de proyectos UNICO 5G
   const unicoProjectsGeoJson = useMemo<
@@ -1996,6 +2051,22 @@ export function AntenasMap(props: AntenasMapProps) {
     }
     applyPitchLock(map, effectiveLock3dPitch);
   }, [effectiveLock3dPitch]);
+
+  // Sincronización inmediata en GPU del borde oscuro (#0F172A) de marcadores de 1 operadora en modo Cementerio
+  useEffect(() => {
+    cemeteryModeRef.current = cemeteryMode;
+    const map = mapRef.current;
+    if (!map) {
+      return;
+    }
+    if (map.getLayer(LAYER_UNCLUSTERED)) {
+      map.setPaintProperty(
+        LAYER_UNCLUSTERED,
+        'circle-stroke-color',
+        cemeteryMode ? CEMETERY_ANTENNA_BORDER_COLOR : ANTENNA_BORDER_COLOR,
+      );
+    }
+  }, [cemeteryMode]);
 
   // Sincronización inmediata en GPU de la visibilidad de tarjetas flotantes de bandas ("Ver bandas")
   useEffect(() => {
@@ -2363,6 +2434,15 @@ export function AntenasMap(props: AntenasMapProps) {
           'circle-stroke-color': ANTENNA_BORDER_COLOR,
         },
       });
+    }
+    if (map.getLayer(LAYER_UNCLUSTERED)) {
+      map.setPaintProperty(
+        LAYER_UNCLUSTERED,
+        'circle-stroke-color',
+        cemeteryModeRef.current
+          ? CEMETERY_ANTENNA_BORDER_COLOR
+          : ANTENNA_BORDER_COLOR,
+      );
     }
 
     if (!map.getLayer(LAYER_UNCLUSTERED_MULTI)) {
@@ -3051,7 +3131,10 @@ export function AntenasMap(props: AntenasMapProps) {
         registerCartel5gSprite(map);
       } else if (id.startsWith('micro-multi:')) {
         registerMicroMultiOperatorSprite(map, id);
-      } else if (id.startsWith('multi:')) {
+      } else if (
+        id.startsWith('multi:') ||
+        id.startsWith(MULTI_CEMETERY_ICON_KEY_PREFIX)
+      ) {
         registerMultiOperatorSprite(map, id);
       } else if (isBandCardKey(id)) {
         registerBandCardSprite(map, id);
@@ -4712,6 +4795,8 @@ export function AntenasMap(props: AntenasMapProps) {
         onToggleMeasureMode={handleToggleMeasureMode}
         lock3dPitch={effectiveLock3dPitch}
         onToggleLock3dPitch={handleToggleLock3dPitch}
+        cemeteryMode={cemeteryMode}
+        onToggleCemeteryMode={onToggleCemeteryMode}
         showBandsOnMap={effectiveShowBandsOnMap}
         onToggleShowBandsOnMap={handleToggleShowBandsOnMap}
         clusteringLevel={effectiveClusteringLevel}

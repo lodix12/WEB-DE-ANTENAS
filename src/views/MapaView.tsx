@@ -24,7 +24,12 @@ import { useRedesMuyRurales5gData } from '../hooks/useRedesMuyRurales5gData';
 import { useUnico5gData } from '../hooks/useUnico5gData';
 import { useWorkspace } from '../hooks/useWorkspace';
 import type { AntennaRecord } from '../types/antena';
-import { CODE_HIGHLIGHT_DURATION_MS } from '../types/map';
+import {
+  CODE_HIGHLIGHT_DURATION_MS,
+  DEFAULT_CARTELES_5G_MODE,
+  DEFAULT_MICROS_MODE,
+} from '../types/map';
+import { buildDerivedCemeteryAntenas } from '../utils/cemeteryAntenas';
 import {
   buildNovedadesMapMatchIndex,
   collectAvailableNovedadesDates,
@@ -101,6 +106,9 @@ export function MapaView() {
     toggleHighlightRedesMuyRuralesDeclared,
     showRedesMuyRuralesProjects,
     toggleShowRedesMuyRuralesProjects,
+    cemeteryMode,
+    setCemeteryMode,
+    toggleCemeteryMode,
     sectionsMenuOpen,
     setSectionsMenuOpen,
     isMobileView,
@@ -145,20 +153,55 @@ export function MapaView() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
   const [novedadesCalendarOpen, setNovedadesCalendarOpen] = useState(false);
+  const [prevCemeteryMode, setPrevCemeteryMode] = useState(cemeteryMode);
+  if (prevCemeteryMode !== cemeteryMode) {
+    setPrevCemeteryMode(cemeteryMode);
+    if (cemeteryMode && novedadesCalendarOpen) {
+      setNovedadesCalendarOpen(false);
+    }
+  }
   const effectiveMobilePanelOpen = isMobileView && mobilePanelOpen;
+  const effectiveNovedadesCalendarOpen = !cemeteryMode && novedadesCalendarOpen;
 
   const novedadesEnabled =
-    onlyNovedades || novedadesCalendarOpen || selectedAntenna !== null;
+    onlyNovedades || effectiveNovedadesCalendarOpen || selectedAntenna !== null;
   const {
     data: novedadesDataset,
     isLoading: isNovedadesLoading,
     isError: isNovedadesError,
   } = useNovedadesData({ enabled: novedadesEnabled });
 
-  const eliminacionesEnabled = selectedAntenna !== null;
-  const { data: eliminacionesDataset } = useEliminacionesData({
+  const eliminacionesEnabled = cemeteryMode || selectedAntenna !== null;
+  const {
+    data: eliminacionesDataset,
+    isLoading: isEliminacionesLoading,
+    isError: isEliminacionesError,
+  } = useEliminacionesData({
     enabled: eliminacionesEnabled,
   });
+
+  const isEliminacionesPendingLoad =
+    eliminacionesEnabled && !eliminacionesDataset && !isEliminacionesError;
+  const isEliminacionesAwaitingData =
+    isEliminacionesLoading || isEliminacionesPendingLoad;
+
+  const cemeteryStatus: 'idle' | 'loading' | 'ready' | 'error' =
+    isEliminacionesError
+      ? 'error'
+      : !eliminacionesDataset && isEliminacionesAwaitingData
+        ? 'loading'
+        : eliminacionesDataset
+          ? 'ready'
+          : 'idle';
+
+  const cemeteryDerived = useMemo(
+    () =>
+      cemeteryMode
+        ? buildDerivedCemeteryAntenas(eliminacionesDataset, derived)
+        : null,
+    [cemeteryMode, eliminacionesDataset, derived],
+  );
+  const effectiveDerived = cemeteryMode ? cemeteryDerived : derived;
 
   const isNovedadesPendingLoad =
     novedadesEnabled && !novedadesDataset && !isNovedadesError;
@@ -322,6 +365,9 @@ export function MapaView() {
         : undefined);
     if (found) {
       appliedGidRef.current = targetKey;
+      if (cemeteryMode) {
+        setCemeteryMode(false);
+      }
       if (
         selectedComunidad &&
         getComunidadAutonomaByProvince(found.prov) !== selectedComunidad
@@ -379,6 +425,8 @@ export function MapaView() {
     searchParams.lat,
     searchParams.lon,
     derived,
+    cemeteryMode,
+    setCemeteryMode,
     selectedComunidad,
     selectedProvince,
     selectedBands,
@@ -404,7 +452,7 @@ export function MapaView() {
   ]);
 
   const baseFilteredAntenas = useFilteredAntenas({
-    derived,
+    derived: effectiveDerived,
     searchQuery,
     selectedComunidad,
     selectedProvince,
@@ -412,11 +460,11 @@ export function MapaView() {
     selectedBands,
     exclusiveBands,
     excludeBands,
-    onlyNovedades,
-    novedadesMatchedIds: activeNovedadesMatchedIds,
-    novedadBandMaskById: activeNovedadBandMaskById,
-    carteles5gMode,
-    microsMode,
+    onlyNovedades: cemeteryMode ? false : onlyNovedades,
+    novedadesMatchedIds: cemeteryMode ? undefined : activeNovedadesMatchedIds,
+    novedadBandMaskById: cemeteryMode ? undefined : activeNovedadBandMaskById,
+    carteles5gMode: cemeteryMode ? DEFAULT_CARTELES_5G_MODE : carteles5gMode,
+    microsMode: cemeteryMode ? DEFAULT_MICROS_MODE : microsMode,
   });
 
   const isUnicoPendingLoad = unicoEnabled && !unicoDataset && !isUnicoError;
@@ -455,8 +503,9 @@ export function MapaView() {
 
   const canCountUnico = Boolean(unicoDataset) || !isUnicoAwaitingData;
   const canCountRmr = Boolean(rmrDataset) || !isRmrAwaitingData;
-  const applyUnicoFilter = onlyUnicoDeclared && canCountUnico;
-  const applyRmrFilter = onlyRedesMuyRuralesDeclared && canCountRmr;
+  const applyUnicoFilter = !cemeteryMode && onlyUnicoDeclared && canCountUnico;
+  const applyRmrFilter =
+    !cemeteryMode && onlyRedesMuyRuralesDeclared && canCountRmr;
   const applySubsidyFilter = applyUnicoFilter || applyRmrFilter;
 
   const {
@@ -464,8 +513,10 @@ export function MapaView() {
     unicoDeclaredInBaseCount,
     rmrDeclaredInBaseCount,
   } = useMemo(() => {
-    const checkUnico = canCountUnico && declaredRealAntennasById.size > 0;
-    const checkRmr = canCountRmr && rmrDeclaredRealAntennasById.size > 0;
+    const checkUnico =
+      !cemeteryMode && canCountUnico && declaredRealAntennasById.size > 0;
+    const checkRmr =
+      !cemeteryMode && canCountRmr && rmrDeclaredRealAntennasById.size > 0;
 
     let unicoCount = 0;
     let rmrCount = 0;
@@ -513,6 +564,7 @@ export function MapaView() {
     baseFilteredAntenas,
     canCountRmr,
     canCountUnico,
+    cemeteryMode,
     declaredRealAntennasById,
     rmrDeclaredRealAntennasById,
   ]);
@@ -526,7 +578,7 @@ export function MapaView() {
     : undefined;
 
   const facetCounts = useMapFilterFacetCounts({
-    derived,
+    derived: effectiveDerived,
     searchQuery,
     selectedComunidad,
     selectedProvince,
@@ -534,15 +586,17 @@ export function MapaView() {
     selectedBands,
     exclusiveBands,
     excludeBands,
-    onlyNovedades,
-    novedadesMatchedIds: activeNovedadesMatchedIds,
-    novedadBandMaskById: activeNovedadBandMaskById,
-    carteles5gMode,
-    microsMode,
-    onlyUnicoDeclared,
-    unicoDeclaredIds: activeUnicoDeclaredIds,
-    onlyRedesMuyRuralesDeclared,
-    redesMuyRuralesDeclaredIds: activeRmrDeclaredIds,
+    onlyNovedades: cemeteryMode ? false : onlyNovedades,
+    novedadesMatchedIds: cemeteryMode ? undefined : activeNovedadesMatchedIds,
+    novedadBandMaskById: cemeteryMode ? undefined : activeNovedadBandMaskById,
+    carteles5gMode: cemeteryMode ? DEFAULT_CARTELES_5G_MODE : carteles5gMode,
+    microsMode: cemeteryMode ? DEFAULT_MICROS_MODE : microsMode,
+    onlyUnicoDeclared: cemeteryMode ? false : onlyUnicoDeclared,
+    unicoDeclaredIds: cemeteryMode ? undefined : activeUnicoDeclaredIds,
+    onlyRedesMuyRuralesDeclared: cemeteryMode
+      ? false
+      : onlyRedesMuyRuralesDeclared,
+    redesMuyRuralesDeclaredIds: cemeteryMode ? undefined : activeRmrDeclaredIds,
   });
 
   const handleLocateAntennaByCode = useCallback(
@@ -564,25 +618,27 @@ export function MapaView() {
         if (selectedProvince && selectedProvince !== antenna.prov) {
           setSelectedProvince('');
         }
-        if (onlyNovedades && !antennaMatchesActiveNovedades(antenna)) {
-          setOnlyNovedades(false);
-        }
-        const antennaIsCartel5g = isCartel5gAntenna(antenna);
-        const antennaIsMicro =
-          !antennaIsCartel5g &&
-          (derived?.microIds.has(antenna.id) ?? isMicroAntenna(antenna));
-        const { nextCarteles5gMode, nextMicrosMode } =
-          relaxSmallCellModesForAntenna(
-            carteles5gMode,
-            microsMode,
-            antennaIsCartel5g,
-            antennaIsMicro,
-          );
-        if (nextCarteles5gMode !== carteles5gMode) {
-          setCarteles5gMode(nextCarteles5gMode);
-        }
-        if (nextMicrosMode !== microsMode) {
-          setMicrosMode(nextMicrosMode);
+        if (!cemeteryMode) {
+          if (onlyNovedades && !antennaMatchesActiveNovedades(antenna)) {
+            setOnlyNovedades(false);
+          }
+          const antennaIsCartel5g = isCartel5gAntenna(antenna);
+          const antennaIsMicro =
+            !antennaIsCartel5g &&
+            (derived?.microIds.has(antenna.id) ?? isMicroAntenna(antenna));
+          const { nextCarteles5gMode, nextMicrosMode } =
+            relaxSmallCellModesForAntenna(
+              carteles5gMode,
+              microsMode,
+              antennaIsCartel5g,
+              antennaIsMicro,
+            );
+          if (nextCarteles5gMode !== carteles5gMode) {
+            setCarteles5gMode(nextCarteles5gMode);
+          }
+          if (nextMicrosMode !== microsMode) {
+            setMicrosMode(nextMicrosMode);
+          }
         }
         if (
           selectedBands.length > 0 &&
@@ -597,7 +653,9 @@ export function MapaView() {
           setExclusiveBands(false);
           setExcludeBands(false);
         }
-        relaxSubsidyFiltersForAntenna(antenna.id);
+        if (!cemeteryMode) {
+          relaxSubsidyFiltersForAntenna(antenna.id);
+        }
         if (searchQuery.trim().length > 0) {
           setSearchQuery('');
         }
@@ -607,6 +665,7 @@ export function MapaView() {
       triggerFlyTo(antenna.lat, antenna.lon, 16);
     },
     [
+      cemeteryMode,
       derived,
       filteredAntenas,
       activeOperators,
@@ -637,8 +696,8 @@ export function MapaView() {
   );
 
   const liveSelectedAntenna = useMemo(
-    () => resolveLiveSelectedAntenna(selectedAntenna, derived),
-    [selectedAntenna, derived],
+    () => resolveLiveSelectedAntenna(selectedAntenna, effectiveDerived),
+    [selectedAntenna, effectiveDerived],
   );
 
   const handleCloseAntennaCard = useCallback(() => {
@@ -646,10 +705,15 @@ export function MapaView() {
   }, [setSelectedAntenna]);
 
   useEffect(() => {
-    if (selectedAntenna && derived && !liveSelectedAntenna) {
+    if (selectedAntenna && effectiveDerived && !liveSelectedAntenna) {
       setSelectedAntenna(null);
     }
-  }, [selectedAntenna, derived, liveSelectedAntenna, setSelectedAntenna]);
+  }, [
+    selectedAntenna,
+    effectiveDerived,
+    liveSelectedAntenna,
+    setSelectedAntenna,
+  ]);
 
   if (isError) {
     return (
@@ -719,9 +783,11 @@ export function MapaView() {
       )}
 
       <FilterPanel
-        derived={derived}
+        derived={effectiveDerived}
         filteredAntenas={filteredAntenas}
         facetCounts={facetCounts}
+        cemeteryMode={cemeteryMode}
+        cemeteryStatus={cemeteryStatus}
         collapsed={sidebarCollapsed}
         mobileOpen={effectiveMobilePanelOpen}
         isMobileView={isMobileView}
@@ -750,7 +816,7 @@ export function MapaView() {
         onOnlyNovedadesChange={setOnlyNovedades}
         novedadesDateRange={novedadesDateRange}
         onApplyNovedadesDateRange={handleApplyNovedadesDateRange}
-        novedadesCalendarOpen={novedadesCalendarOpen}
+        novedadesCalendarOpen={effectiveNovedadesCalendarOpen}
         onNovedadesCalendarOpenChange={setNovedadesCalendarOpen}
         availableNovedadesDates={availableNovedadesDates}
         novedadesStatus={novedadesStatus}
@@ -874,9 +940,13 @@ export function MapaView() {
             highlightedAntenna={highlightedAntenna}
             onTogglePermanentHighlight={togglePermanentHighlight}
             onClearHighlightedAntenna={clearHighlightedAntenna}
-            bandCodeMasksById={derived?.bandCodeMasksById}
-            novedadBandMasksById={activeNovedadBandMaskById}
-            colocatedSiteIndex={derived?.colocatedSiteIndex}
+            bandCodeMasksById={effectiveDerived?.bandCodeMasksById}
+            novedadBandMasksById={
+              cemeteryMode ? undefined : activeNovedadBandMaskById
+            }
+            colocatedSiteIndex={effectiveDerived?.colocatedSiteIndex}
+            cemeteryMode={cemeteryMode}
+            onToggleCemeteryMode={toggleCemeteryMode}
             isUnicoDeclaredPending={isUnicoDeclaredPending}
             isRmrDeclaredPending={isRmrDeclaredPending}
             measurePoints={measurePoints}
@@ -903,6 +973,9 @@ export function MapaView() {
             onFocusUnicoMatchedAntenna={(antennaId) => {
               const found = derived?.byId.get(antennaId);
               if (!found) return;
+              if (cemeteryMode) {
+                setCemeteryMode(false);
+              }
               relaxSubsidyFiltersForAntenna(found.id);
               if (onlyNovedades && !antennaMatchesActiveNovedades(found)) {
                 setOnlyNovedades(false);
@@ -921,6 +994,9 @@ export function MapaView() {
             onFocusRmrMatchedAntenna={(antennaId) => {
               const found = derived?.byId.get(antennaId);
               if (!found) return;
+              if (cemeteryMode) {
+                setCemeteryMode(false);
+              }
               relaxSubsidyFiltersForAntenna(found.id);
               if (onlyNovedades && !antennaMatchesActiveNovedades(found)) {
                 setOnlyNovedades(false);
@@ -933,13 +1009,17 @@ export function MapaView() {
 
       <AntennaInfoCard
         antenna={liveSelectedAntenna}
-        allAntenas={derived?.dataset.antenas}
-        colocatedSiteIndex={derived?.colocatedSiteIndex}
+        allAntenas={effectiveDerived?.dataset.antenas}
+        colocatedSiteIndex={effectiveDerived?.colocatedSiteIndex}
         antenasUpdatedAt={derived?.dataset.updatedAt}
         novedades={novedadesDataset?.novedades}
         eliminaciones={eliminacionesDataset?.eliminaciones}
-        unicoDeclaredById={declaredRealAntennasById}
-        rmrDeclaredById={rmrDeclaredRealAntennasById}
+        unicoDeclaredById={
+          cemeteryMode ? undefined : declaredRealAntennasById
+        }
+        rmrDeclaredById={
+          cemeteryMode ? undefined : rmrDeclaredRealAntennasById
+        }
         highlightedAntenna={highlightedAntenna}
         isMobileView={isMobileView}
         onClose={handleCloseAntennaCard}

@@ -10,6 +10,7 @@ import {
 import type { RedesMuyRuralesDeclaredRealAntennaMatch } from '../types/redesMuyRurales5g';
 import type { UnicoDeclaredRealAntennaMatch } from '../types/unico5g';
 import {
+  buildColocatedSiteIndex,
   groupColocatedAntennasForMap,
   haversineDistanceKm,
   MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
@@ -81,6 +82,8 @@ export interface OperatorSectionViewModel {
   brandColorMuted: string;
   isCartel5g: boolean;
   isMicro: boolean;
+  isEliminated: boolean;
+  eliminatedDate: string | null;
   /** "CALLE · MUNICIPIO (PROVINCIA)" with graceful empty-dir fallback */
   formattedAddress: string;
   /** Exact WGS84 coordinates formatted to 6 decimals: "40.416775, -3.703790" */
@@ -659,12 +662,16 @@ export function getAntenasMovilesMapUrl(lat: number, lon: number): string {
 }
 
 export function getAntennaShareUrl(
-  antenna: Pick<AntennaRecord, 'gid' | 'id'>,
+  antenna: Pick<AntennaRecord, 'gid' | 'id'> &
+    Partial<Pick<AntennaRecord, 'eliminated' | 'lat' | 'lon'>>,
   baseHref?: string,
 ): string {
-  const gid = typeof antenna.gid === 'string' ? antenna.gid : '';
-  const id = typeof antenna.id === 'string' ? antenna.id : '';
-  const hashPath = `#/?gid=${encodeURIComponent(gid)}&id=${encodeURIComponent(id)}`;
+  const hashPath =
+    antenna.eliminated &&
+    Number.isFinite(antenna.lat) &&
+    Number.isFinite(antenna.lon)
+      ? `#/?lat=${antenna.lat}&lon=${antenna.lon}`
+      : `#/?gid=${encodeURIComponent(typeof antenna.gid === 'string' ? antenna.gid : '')}&id=${encodeURIComponent(typeof antenna.id === 'string' ? antenna.id : '')}`;
   const rawBase =
     baseHref !== undefined
       ? baseHref
@@ -948,6 +955,8 @@ function resolvePhysicalSiteForAntenna(
   allAntenas?: readonly AntennaRecord[] | null,
   colocatedSiteIndex?: ColocatedSiteIndex | null,
 ): ResolvedPhysicalSite {
+  const isTargetEliminated = Boolean(antenna.eliminated);
+
   if (
     colocatedSiteIndex &&
     colocatedSiteIndex.maxDistanceMeters ===
@@ -975,8 +984,12 @@ function resolvePhysicalSiteForAntenna(
     for (let i = 0; i < colocatedSiteIndex.fullSites.length; i++) {
       const site = colocatedSiteIndex.fullSites[i];
       if (
-        site.memberIds.includes(antenna.id) ||
-        site.members.some((member) => member.id === antenna.id)
+        site.members.some(
+          (member) =>
+            Boolean(member.eliminated) === isTargetEliminated &&
+            member.id === antenna.id,
+        ) ||
+        (!isTargetEliminated && site.memberIds.includes(antenna.id))
       ) {
         return buildResolvedSiteFromEntry(site, antenna);
       }
@@ -993,6 +1006,9 @@ function resolvePhysicalSiteForAntenna(
     let hasPrimary = false;
     for (let i = 0; i < allAntenas.length; i++) {
       const rec = allAntenas[i];
+      if (Boolean(rec.eliminated) !== isTargetEliminated) {
+        continue;
+      }
       if (!Number.isFinite(rec.lat) || !Number.isFinite(rec.lon)) {
         continue;
       }
@@ -1013,10 +1029,19 @@ function resolvePhysicalSiteForAntenna(
       candidates.push(antenna);
     }
 
-    const groupedSites = groupColocatedAntennasForMap(
-      candidates,
-      MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
-    );
+    const groupedSites = isTargetEliminated
+      ? buildColocatedSiteIndex(
+          candidates,
+          MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+          {
+            precomputedMicroMask: new Uint8Array(candidates.length),
+            assumeSubsetDefensiveFusionFree: true,
+          },
+        ).fullSites
+      : groupColocatedAntennasForMap(
+          candidates,
+          MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+        );
     for (let i = 0; i < groupedSites.length; i++) {
       const site = groupedSites[i];
       if (
@@ -1033,7 +1058,9 @@ function resolvePhysicalSiteForAntenna(
     memberIds: [antenna.id],
     lat: antenna.lat,
     lon: antenna.lon,
-    isMicro: !isCartel5gAntenna(antenna) && isMicroAntenna(antenna),
+    isMicro: isTargetEliminated
+      ? false
+      : !isCartel5gAntenna(antenna) && isMicroAntenna(antenna),
   };
 }
 
@@ -1126,6 +1153,7 @@ function buildOperatorSectionViewModel(
   member: AntennaRecord,
   memberNovedades: readonly NovedadRecord[],
   memberEliminaciones: readonly EliminacionRecord[],
+  stationEliminacion: EliminacionRecord | null,
   antenasUpdatedAt: string | null | undefined,
   unicoDeclaredById:
     | ReadonlyMap<string, UnicoDeclaredRealAntennaMatch>
@@ -1137,6 +1165,25 @@ function buildOperatorSectionViewModel(
     | undefined,
   siteIsMicro?: boolean,
 ): OperatorSectionViewModel {
+  const isEliminated = Boolean(member.eliminated);
+  let eliminatedDate: string | null = null;
+  if (isEliminated) {
+    const fromStationElim = stationEliminacion
+      ? formatHistoryRecordDate(
+          stationEliminacion.fecha,
+          stationEliminacion.scannedAt,
+        )
+      : EMPTY_PLACEHOLDER;
+    const formatted =
+      fromStationElim !== EMPTY_PLACEHOLDER
+        ? fromStationElim
+        : formatHistoryRecordDate(
+            member.eliminatedFecha,
+            member.eliminatedScannedAt,
+          );
+    eliminatedDate = formatted !== EMPTY_PLACEHOLDER ? formatted : null;
+  }
+
   const operatorKey: OperatorKey =
     normalizeOperatorKeyInput(member.op, member.opRaw) ?? 'otros';
   const style = CARD_OPERATOR_STYLE[operatorKey];
@@ -1218,6 +1265,7 @@ function buildOperatorSectionViewModel(
   };
 
   // 2. Collect active declarations (schema v2 concesiones, or legacy v1 frecuencias fallback)
+  // For eliminated stations, skip Step 2 so ONLY historical deleted rows (Step 3) are rendered.
   const activeLastSeen = formatHistoryRecordDate(
     member.bandsScannedAt,
     antenasUpdatedAt,
@@ -1239,86 +1287,90 @@ function buildOperatorSectionViewModel(
     }
   };
 
-  if (Array.isArray(member.concesiones)) {
-    for (let i = 0; i < member.concesiones.length; i++) {
-      const conc = member.concesiones[i];
-      const rawFreq = typeof conc.freq === 'string' ? conc.freq : '';
-      const normalizedFreq = normalizeFrequencyRange(rawFreq);
-      if (!normalizedFreq) continue;
-      if (hasExplicitGhzUnit(rawFreq)) {
-        hasExplicitGhzByFreq.add(normalizedFreq);
-      }
-
-      const rawCode = typeof conc.ref === 'string' ? conc.ref : '';
-      const code = normalizeBandCode(rawCode);
-      if (code) {
-        const codeFreqKey = buildCodeFreqKey(code, normalizedFreq);
-        if (activeCodeFreqKeys.has(codeFreqKey)) {
-          continue;
+  if (!isEliminated) {
+    if (Array.isArray(member.concesiones)) {
+      for (let i = 0; i < member.concesiones.length; i++) {
+        const conc = member.concesiones[i];
+        const rawFreq = typeof conc.freq === 'string' ? conc.freq : '';
+        const normalizedFreq = normalizeFrequencyRange(rawFreq);
+        if (!normalizedFreq) continue;
+        if (hasExplicitGhzUnit(rawFreq)) {
+          hasExplicitGhzByFreq.add(normalizedFreq);
         }
-        activeCodeFreqKeys.add(codeFreqKey);
+
+        const rawCode = typeof conc.ref === 'string' ? conc.ref : '';
+        const code = normalizeBandCode(rawCode);
+        if (code) {
+          const codeFreqKey = buildCodeFreqKey(code, normalizedFreq);
+          if (activeCodeFreqKeys.has(codeFreqKey)) {
+            continue;
+          }
+          activeCodeFreqKeys.add(codeFreqKey);
+        }
+        activeFreqs.add(normalizedFreq);
+
+        const novRow = lookupNovedad(code, normalizedFreq);
+        const firstSeen = novRow
+          ? formatHistoryRecordDate(novRow.fecha, novRow.scannedAt)
+          : EMPTY_PLACEHOLDER;
+        const sortTimestamp = resolveSortTimestamp(
+          novRow?.scannedAt,
+          novRow?.fecha,
+          member.bandsScannedAt,
+          antenasUpdatedAt,
+        );
+
+        pushDeclaration(normalizedFreq, {
+          code: code || EMPTY_PLACEHOLDER,
+          rawCode,
+          year: extractDeclarationYear(rawCode),
+          isActive: true,
+          antennaCorrespondence,
+          firstSeen,
+          lastUpdated: EMPTY_PLACEHOLDER,
+          lastSeen: activeLastSeen,
+          sortTimestamp,
+        });
       }
-      activeFreqs.add(normalizedFreq);
+    } else if (
+      Array.isArray(member.frecuencias) &&
+      member.frecuencias.length > 0
+    ) {
+      for (let i = 0; i < member.frecuencias.length; i++) {
+        const rawFreq =
+          typeof member.frecuencias[i] === 'string'
+            ? member.frecuencias[i]
+            : '';
+        const normalizedFreq = normalizeFrequencyRange(rawFreq);
+        if (!normalizedFreq) continue;
+        if (hasExplicitGhzUnit(rawFreq)) {
+          hasExplicitGhzByFreq.add(normalizedFreq);
+        }
+        activeFreqs.add(normalizedFreq);
 
-      const novRow = lookupNovedad(code, normalizedFreq);
-      const firstSeen = novRow
-        ? formatHistoryRecordDate(novRow.fecha, novRow.scannedAt)
-        : EMPTY_PLACEHOLDER;
-      const sortTimestamp = resolveSortTimestamp(
-        novRow?.scannedAt,
-        novRow?.fecha,
-        member.bandsScannedAt,
-        antenasUpdatedAt,
-      );
+        const novRow = novedadesByFreqOnly.get(normalizedFreq);
+        const firstSeen = novRow
+          ? formatHistoryRecordDate(novRow.fecha, novRow.scannedAt)
+          : EMPTY_PLACEHOLDER;
+        const sortTimestamp = resolveSortTimestamp(
+          novRow?.scannedAt,
+          novRow?.fecha,
+          member.bandsScannedAt,
+          antenasUpdatedAt,
+        );
 
-      pushDeclaration(normalizedFreq, {
-        code: code || EMPTY_PLACEHOLDER,
-        rawCode,
-        year: extractDeclarationYear(rawCode),
-        isActive: true,
-        antennaCorrespondence,
-        firstSeen,
-        lastUpdated: EMPTY_PLACEHOLDER,
-        lastSeen: activeLastSeen,
-        sortTimestamp,
-      });
-    }
-  } else if (
-    Array.isArray(member.frecuencias) &&
-    member.frecuencias.length > 0
-  ) {
-    for (let i = 0; i < member.frecuencias.length; i++) {
-      const rawFreq =
-        typeof member.frecuencias[i] === 'string' ? member.frecuencias[i] : '';
-      const normalizedFreq = normalizeFrequencyRange(rawFreq);
-      if (!normalizedFreq) continue;
-      if (hasExplicitGhzUnit(rawFreq)) {
-        hasExplicitGhzByFreq.add(normalizedFreq);
+        pushDeclaration(normalizedFreq, {
+          code: EMPTY_PLACEHOLDER,
+          rawCode: '',
+          year: null,
+          isActive: true,
+          antennaCorrespondence,
+          firstSeen,
+          lastUpdated: EMPTY_PLACEHOLDER,
+          lastSeen: activeLastSeen,
+          sortTimestamp,
+        });
       }
-      activeFreqs.add(normalizedFreq);
-
-      const novRow = novedadesByFreqOnly.get(normalizedFreq);
-      const firstSeen = novRow
-        ? formatHistoryRecordDate(novRow.fecha, novRow.scannedAt)
-        : EMPTY_PLACEHOLDER;
-      const sortTimestamp = resolveSortTimestamp(
-        novRow?.scannedAt,
-        novRow?.fecha,
-        member.bandsScannedAt,
-        antenasUpdatedAt,
-      );
-
-      pushDeclaration(normalizedFreq, {
-        code: EMPTY_PLACEHOLDER,
-        rawCode: '',
-        year: null,
-        isActive: true,
-        antennaCorrespondence,
-        firstSeen,
-        lastUpdated: EMPTY_PLACEHOLDER,
-        lastSeen: activeLastSeen,
-        sortTimestamp,
-      });
     }
   }
 
@@ -1462,7 +1514,8 @@ function buildOperatorSectionViewModel(
   const concesionesState: 'ready' | 'empty' | 'pending' =
     frequencyRows.length > 0
       ? 'ready'
-      : Array.isArray(member.concesiones) ||
+      : isEliminated ||
+          Array.isArray(member.concesiones) ||
           Array.isArray(member.bandas) ||
           Array.isArray(member.frecuencias)
         ? 'empty'
@@ -1473,8 +1526,10 @@ function buildOperatorSectionViewModel(
       ? `${member.lat.toFixed(6)}, ${member.lon.toFixed(6)}`
       : EMPTY_PLACEHOLDER;
 
-  const isCartel5g = isCartel5gAntenna(member);
-  const isMicro = !isCartel5g && (siteIsMicro ?? isMicroAntenna(member));
+  const isCartel5g = isEliminated ? false : isCartel5gAntenna(member);
+  const isMicro = isEliminated
+    ? false
+    : !isCartel5g && (siteIsMicro ?? isMicroAntenna(member));
 
   return {
     antenna: member,
@@ -1484,13 +1539,17 @@ function buildOperatorSectionViewModel(
     brandColorMuted: style.brandColorMuted,
     isCartel5g,
     isMicro,
+    isEliminated,
+    eliminatedDate,
     formattedAddress: formatStationAddress(member),
     formattedCoords,
     antennaCodes,
     concesionesState,
     frequencyRows,
-    unicoMatch: unicoDeclaredById?.get(member.id) ?? null,
-    rmrMatch: rmrDeclaredById?.get(member.id) ?? null,
+    unicoMatch: isEliminated
+      ? null
+      : (unicoDeclaredById?.get(member.id) ?? null),
+    rmrMatch: isEliminated ? null : (rmrDeclaredById?.get(member.id) ?? null),
   };
 }
 
@@ -1524,6 +1583,9 @@ export function buildAntennaCardViewModel(
   const matchers: MemberHistoryMatcher[] = new Array(memberCount);
   const novedadesByMember: NovedadRecord[][] = new Array(memberCount);
   const eliminacionesByMember: EliminacionRecord[][] = new Array(memberCount);
+  const stationEliminacionByMember: (EliminacionRecord | null)[] = new Array(
+    memberCount,
+  ).fill(null);
 
   for (let i = 0; i < memberCount; i++) {
     matchers[i] = createMemberHistoryMatcher(site.members[i]);
@@ -1546,10 +1608,28 @@ export function buildAntennaCardViewModel(
   if (eliminaciones && eliminaciones.length > 0) {
     for (let i = 0; i < eliminaciones.length; i++) {
       const row = eliminaciones[i];
-      if (row.tipo !== 'frecuencia') continue;
-      for (let m = 0; m < memberCount; m++) {
-        if (matchesHistoryRowToMember(row, matchers[m])) {
-          eliminacionesByMember[m].push(row);
+      if (row.tipo === 'frecuencia') {
+        for (let m = 0; m < memberCount; m++) {
+          if (matchesHistoryRowToMember(row, matchers[m])) {
+            eliminacionesByMember[m].push(row);
+          }
+        }
+      } else if (row.tipo === 'antena') {
+        for (let m = 0; m < memberCount; m++) {
+          if (matchesHistoryRowToMember(row, matchers[m])) {
+            const prev = stationEliminacionByMember[m];
+            if (
+              !prev ||
+              isLaterTimestamp(
+                row.scannedAt,
+                row.fecha,
+                prev.scannedAt,
+                prev.fecha,
+              )
+            ) {
+              stationEliminacionByMember[m] = row;
+            }
+          }
         }
       }
     }
@@ -1561,6 +1641,7 @@ export function buildAntennaCardViewModel(
       site.members[i],
       novedadesByMember[i],
       eliminacionesByMember[i],
+      stationEliminacionByMember[i],
       antenasUpdatedAt,
       unicoDeclaredById,
       rmrDeclaredById,

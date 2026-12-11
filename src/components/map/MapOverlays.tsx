@@ -39,6 +39,7 @@ import {
 } from '../../types/map';
 import {
   Cartel5gIcon,
+  CemeteryIcon,
   EuFlagIcon,
   MicroCellIcon,
   PrtrIcon,
@@ -57,6 +58,8 @@ export interface MapOverlaysProps {
   onToggleMeasureMode?: () => void;
   lock3dPitch?: boolean;
   onToggleLock3dPitch?: () => void;
+  cemeteryMode?: boolean;
+  onToggleCemeteryMode?: () => void;
   showBandsOnMap?: boolean;
   onToggleShowBandsOnMap?: () => void;
   clusteringLevel?: ClusteringLevel;
@@ -89,6 +92,8 @@ export function MapOverlays({
   onToggleMeasureMode,
   lock3dPitch = true,
   onToggleLock3dPitch,
+  cemeteryMode = false,
+  onToggleCemeteryMode,
   showBandsOnMap = false,
   onToggleShowBandsOnMap,
   clusteringLevel = DEFAULT_CLUSTERING_LEVEL,
@@ -780,37 +785,78 @@ export function MapOverlays({
                   </div>
                 </div>
 
-                {onToggleLock3dPitch && (
-                  <button
-                    id="map-lock-3d-option"
-                    type="button"
-                    role="switch"
-                    aria-checked={lock3dPitch}
-                    className={`map-lock-3d-option${lock3dPitch ? ' is-locked' : ''}`}
-                    onClick={() => onToggleLock3dPitch()}
+                {(onToggleLock3dPitch || onToggleCemeteryMode) && (
+                  <div
+                    className={`map-bottom-actions-row${
+                      onToggleLock3dPitch && onToggleCemeteryMode
+                        ? ''
+                        : ' is-single'
+                    }`}
                   >
-                    <span className="map-lock-3d-icon" aria-hidden="true">
-                      {lock3dPitch ? (
-                        <Lock size={14} strokeWidth={2.2} />
-                      ) : (
-                        <LockOpen size={14} strokeWidth={2.2} />
-                      )}
-                    </span>
-                    <span className="map-style-option-body">
-                      <span className="map-style-option-title">
-                        Bloquear vista 3D / vertical
-                      </span>
-                      <span className="map-style-option-desc">
-                        Mantener plano cenital 2D (0°)
-                      </span>
-                    </span>
-                    <span
-                      className={`map-lock-3d-switch${lock3dPitch ? ' is-on' : ''}`}
-                      aria-hidden="true"
-                    >
-                      <span className="map-lock-3d-switch-thumb" />
-                    </span>
-                  </button>
+                    {onToggleLock3dPitch && (
+                      <button
+                        id="map-lock-3d-option"
+                        type="button"
+                        role="switch"
+                        aria-checked={lock3dPitch}
+                        aria-label="Bloquear vista 3D / inclinación vertical"
+                        title={
+                          lock3dPitch
+                            ? 'Bloqueo 3D activo (plano cenital 2D a 0°). Pulsa para desbloquear la vista 3D'
+                            : 'Vista 3D desbloqueada. Pulsa para bloquear en plano cenital 2D (0°)'
+                        }
+                        className={`map-bottom-toggle-btn map-lock-3d-option${lock3dPitch ? ' is-locked' : ''}`}
+                        onClick={() => onToggleLock3dPitch()}
+                      >
+                        <span
+                          className="map-bottom-toggle-icon"
+                          aria-hidden="true"
+                        >
+                          {lock3dPitch ? (
+                            <Lock
+                              size={13}
+                              strokeWidth={2.25}
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <LockOpen
+                              size={13}
+                              strokeWidth={2.25}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </span>
+                        <span className="map-bottom-toggle-label">3D</span>
+                      </button>
+                    )}
+
+                    {onToggleCemeteryMode && (
+                      <button
+                        id="map-cemetery-option"
+                        type="button"
+                        role="switch"
+                        aria-checked={cemeteryMode}
+                        aria-label="Modo Cementerio: mostrar antenas eliminadas en el mapa"
+                        title={
+                          cemeteryMode
+                            ? 'Modo Cementerio activo: mostrando antenas eliminadas. Pulsa para volver al mapa de antenas activas'
+                            : 'Activar modo Cementerio para ver en el mapa las antenas eliminadas del censo'
+                        }
+                        className={`map-bottom-toggle-btn map-cemetery-option${cemeteryMode ? ' is-cemetery-active' : ''}`}
+                        onClick={() => onToggleCemeteryMode()}
+                      >
+                        <span
+                          className="map-bottom-toggle-icon"
+                          aria-hidden="true"
+                        >
+                          <CemeteryIcon className="map-cemetery-icon-svg" />
+                        </span>
+                        <span className="map-bottom-toggle-label">
+                          Cementerio
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}

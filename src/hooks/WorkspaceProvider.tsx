@@ -159,6 +159,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   ] = useState<boolean>(true);
   const [showRedesMuyRuralesProjects, setShowRedesMuyRuralesProjects] =
     useState<boolean>(false);
+  const [cemeteryMode, setCemeteryModeState] = useState<boolean>(false);
+  const cemeteryModeRef = useRef<boolean>(false);
   const [sectionsMenuOpen, setSectionsMenuOpen] = useState<boolean>(false);
 
   const viewMode: ViewMode = resolveEffectiveViewMode(
@@ -557,6 +559,27 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setShowRedesMuyRuralesProjects((prev) => !prev);
   }, []);
 
+  const setCemeteryMode = useCallback(
+    (active: boolean) => {
+      if (cemeteryModeRef.current === active) {
+        return;
+      }
+      cemeteryModeRef.current = active;
+      setCemeteryModeState(active);
+      setSelectedAntenna(null);
+      clearHighlightedAntenna();
+    },
+    [setSelectedAntenna, clearHighlightedAntenna],
+  );
+
+  const toggleCemeteryMode = useCallback(() => {
+    setCemeteryMode(!cemeteryModeRef.current);
+  }, [setCemeteryMode]);
+
+  useEffect(() => {
+    cemeteryModeRef.current = cemeteryMode;
+  }, [cemeteryMode]);
+
   const focusAntennaOnMap = useCallback(
     (ant: AntennaRecord, isMicroOverride?: boolean) => {
       setActiveOperators((prev) =>
@@ -679,6 +702,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleHighlightRedesMuyRuralesDeclared,
       showRedesMuyRuralesProjects,
       toggleShowRedesMuyRuralesProjects,
+      cemeteryMode,
+      setCemeteryMode,
+      toggleCemeteryMode,
       sectionsMenuOpen,
       setSectionsMenuOpen,
       focusAntennaOnMap,
@@ -738,6 +764,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleHighlightRedesMuyRuralesDeclared,
       showRedesMuyRuralesProjects,
       toggleShowRedesMuyRuralesProjects,
+      cemeteryMode,
+      setCemeteryMode,
+      toggleCemeteryMode,
       sectionsMenuOpen,
       setSectionsMenuOpen,
       focusAntennaOnMap,
