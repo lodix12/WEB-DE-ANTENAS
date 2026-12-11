@@ -2367,6 +2367,7 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
     const idxMicroMulti = mapSource.indexOf('id: LAYER_UNCLUSTERED_MICRO_MULTI,');
     const idxUnicoProj = mapSource.indexOf('id: LAYER_UNICO_PROJECTS,');
     const idxBands = mapSource.indexOf('id: LAYER_UNCLUSTERED_BANDS,');
+    const idxCartelBands = mapSource.indexOf('id: LAYER_UNCLUSTERED_CARTEL_5G_BANDS,');
     const idxMicroBands = mapSource.indexOf('id: LAYER_UNCLUSTERED_MICRO_BANDS,');
     expect(idxUnclustered).toBeGreaterThan(-1);
     expect(idxMulti).toBeGreaterThan(idxUnclustered);
@@ -2374,8 +2375,10 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
     expect(idxMicro).toBeGreaterThan(idxCartel);
     expect(idxMicroMulti).toBeGreaterThan(idxMicro);
     expect(idxUnicoProj).toBeGreaterThan(idxMicroMulti);
-    expect(idxBands).toBeGreaterThan(idxUnicoProj);
-    expect(idxMicroBands).toBeGreaterThan(idxBands);
+    // Tarjetas de bandas: Micro (abajo) -> Cartel 5G -> antena normal (arriba)
+    expect(idxMicroBands).toBeGreaterThan(idxUnicoProj);
+    expect(idxCartelBands).toBeGreaterThan(idxMicroBands);
+    expect(idxBands).toBeGreaterThan(idxCartelBands);
 
     // 4. syncClusteringVisualLayers actualiza ambas capas Micro
     const syncStart = mapSource.indexOf('function syncClusteringVisualLayers');
@@ -2390,16 +2393,18 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
     const hitStart = mapSource.indexOf('const getActiveUnclusteredLayers');
     const hitEnd = mapSource.indexOf('const getActiveCoordPinLayers', hitStart);
     const hitBody = mapSource.slice(hitStart, hitEnd);
-    const hMicroBands = hitBody.indexOf('LAYER_UNCLUSTERED_MICRO_BANDS');
     const hBands = hitBody.indexOf('LAYER_UNCLUSTERED_BANDS');
+    const hCartelBands = hitBody.indexOf('LAYER_UNCLUSTERED_CARTEL_5G_BANDS');
+    const hMicroBands = hitBody.indexOf('LAYER_UNCLUSTERED_MICRO_BANDS');
     const hMicroMulti = hitBody.indexOf('LAYER_UNCLUSTERED_MICRO_MULTI');
     const hMicro = hitBody.indexOf('LAYER_UNCLUSTERED_MICRO)');
-    const hCartel = hitBody.indexOf('LAYER_UNCLUSTERED_CARTEL_5G');
+    const hCartel = hitBody.indexOf('LAYER_UNCLUSTERED_CARTEL_5G)');
     const hMulti = hitBody.indexOf('LAYER_UNCLUSTERED_MULTI');
     const hSingle = hitBody.indexOf('LAYER_UNCLUSTERED)');
-    expect(hMicroBands).toBeGreaterThan(-1);
-    expect(hBands).toBeGreaterThan(hMicroBands);
-    expect(hMicroMulti).toBeGreaterThan(hBands);
+    expect(hBands).toBeGreaterThan(-1);
+    expect(hCartelBands).toBeGreaterThan(hBands);
+    expect(hMicroBands).toBeGreaterThan(hCartelBands);
+    expect(hMicroMulti).toBeGreaterThan(hMicroBands);
     expect(hMicro).toBeGreaterThan(hMicroMulti);
     expect(hCartel).toBeGreaterThan(hMicro);
     expect(hMulti).toBeGreaterThan(hCartel);
@@ -2415,9 +2420,12 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
       (mapSource.match(/registerMicroMultiOperatorSprite\(map,/g) ?? []).length,
     ).toBeGreaterThanOrEqual(4);
 
-    // 7. Sincronización de showBandsOnMap en efecto reactivo y handleStyleLoad (ambas capas)
+    // 7. Sincronización de showBandsOnMap en efecto reactivo y handleStyleLoad (todas las capas de bandas)
     expect(
       (mapSource.match(/LAYER_UNCLUSTERED_MICRO_BANDS,\s*'visibility'/g) ?? []).length,
+    ).toBe(2);
+    expect(
+      (mapSource.match(/LAYER_UNCLUSTERED_CARTEL_5G_BANDS,\s*'visibility'/g) ?? []).length,
     ).toBe(2);
 
     // 8. Paso de microsMode / onMicrosModeChange hacia MapOverlays y guardas MapLibre prohibidas

@@ -138,6 +138,7 @@ const LAYER_RMR_PROJECTS = 'rmr-projects-points';
 const LAYER_SELECTED_HALO = 'antenas-selected-halo';
 const LAYER_SELECTED_RING = 'antenas-selected-ring';
 const LAYER_UNCLUSTERED_BANDS = 'antenas-unclustered-bands';
+const LAYER_UNCLUSTERED_CARTEL_5G_BANDS = 'antenas-unclustered-cartel-5g-bands';
 const LAYER_UNCLUSTERED_MICRO_BANDS = 'antenas-unclustered-micro-bands';
 const LAYER_CODE_HIGHLIGHT_PULSE = 'antenas-code-highlight-pulse';
 const LAYER_CODE_HIGHLIGHT_PULSE_SECONDARY =
@@ -2317,6 +2318,13 @@ export function AntenasMap(props: AntenasMapProps) {
         bandsVisibility,
       );
     }
+    if (map.getLayer(LAYER_UNCLUSTERED_CARTEL_5G_BANDS)) {
+      map.setLayoutProperty(
+        LAYER_UNCLUSTERED_CARTEL_5G_BANDS,
+        'visibility',
+        bandsVisibility,
+      );
+    }
     if (map.getLayer(LAYER_UNCLUSTERED_MICRO_BANDS)) {
       map.setLayoutProperty(
         LAYER_UNCLUSTERED_MICRO_BANDS,
@@ -2960,71 +2968,9 @@ export function AntenasMap(props: AntenasMapProps) {
       });
     }
 
-    if (!map.getLayer(LAYER_UNCLUSTERED_BANDS)) {
-      map.addLayer({
-        id: LAYER_UNCLUSTERED_BANDS,
-        type: 'symbol',
-        source: ANTENAS_SOURCE_ID,
-        filter: [
-          'all',
-          ['!', ['has', 'point_count']],
-          ['!=', ['get', 'isMicro'], true],
-          ['!=', ['get', 'bandCardKey'], ''],
-        ],
-        layout: {
-          visibility: showBandsOnMapRef.current ? 'visible' : 'none',
-          'icon-image': ['get', 'bandCardKey'],
-          'icon-anchor': 'top',
-          'icon-offset': [
-            'interpolate',
-            ['linear'],
-            ['zoom'],
-            5,
-            [
-              'case',
-              ['==', ['get', 'isCartel5g'], true],
-              ['literal', [0, 4]],
-              ['literal', [0, 7]],
-            ],
-            11,
-            [
-              'case',
-              ['==', ['get', 'isCartel5g'], true],
-              ['literal', [0, 6.25]],
-              ['literal', [0, 10.5]],
-            ],
-            14,
-            [
-              'case',
-              ['==', ['get', 'isCartel5g'], true],
-              ['literal', [0, 8.125]],
-              ['literal', [0, 13.5]],
-            ],
-            17,
-            [
-              'case',
-              ['==', ['get', 'isCartel5g'], true],
-              ['literal', [0, 10.625]],
-              ['literal', [0, 17]],
-            ],
-          ],
-          'icon-size': [
-            'interpolate',
-            ['linear'],
-            ['zoom'],
-            6,
-            0.624,
-            12,
-            0.72,
-            15,
-            0.8,
-          ],
-          'icon-allow-overlap': true,
-          'icon-ignore-placement': true,
-        },
-      });
-    }
-
+    // Tarjetas de bandas: orden Z de abajo a arriba Micro -> Cartel 5G -> antena normal,
+    // para que en caso de solape prevalezca la tarjeta de la antena normal, después la del
+    // Cartel 5G y por último la de la Micro (cada capa conserva el orden viewport-y interno)
     if (!map.getLayer(LAYER_UNCLUSTERED_MICRO_BANDS)) {
       map.addLayer({
         id: LAYER_UNCLUSTERED_MICRO_BANDS,
@@ -3063,6 +3009,98 @@ export function AntenasMap(props: AntenasMapProps) {
             0.54,
             15,
             0.6,
+          ],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+        },
+      });
+    }
+
+    if (!map.getLayer(LAYER_UNCLUSTERED_CARTEL_5G_BANDS)) {
+      map.addLayer({
+        id: LAYER_UNCLUSTERED_CARTEL_5G_BANDS,
+        type: 'symbol',
+        source: ANTENAS_SOURCE_ID,
+        filter: [
+          'all',
+          ['!', ['has', 'point_count']],
+          ['!=', ['get', 'isMicro'], true],
+          ['==', ['get', 'isCartel5g'], true],
+          ['!=', ['get', 'bandCardKey'], ''],
+        ],
+        layout: {
+          visibility: showBandsOnMapRef.current ? 'visible' : 'none',
+          'icon-image': ['get', 'bandCardKey'],
+          'icon-anchor': 'top',
+          'icon-offset': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            5,
+            ['literal', [0, 4]],
+            11,
+            ['literal', [0, 6.25]],
+            14,
+            ['literal', [0, 8.125]],
+            17,
+            ['literal', [0, 10.625]],
+          ],
+          'icon-size': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            6,
+            0.624,
+            12,
+            0.72,
+            15,
+            0.8,
+          ],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+        },
+      });
+    }
+
+    if (!map.getLayer(LAYER_UNCLUSTERED_BANDS)) {
+      map.addLayer({
+        id: LAYER_UNCLUSTERED_BANDS,
+        type: 'symbol',
+        source: ANTENAS_SOURCE_ID,
+        filter: [
+          'all',
+          ['!', ['has', 'point_count']],
+          ['!=', ['get', 'isMicro'], true],
+          ['!=', ['get', 'isCartel5g'], true],
+          ['!=', ['get', 'bandCardKey'], ''],
+        ],
+        layout: {
+          visibility: showBandsOnMapRef.current ? 'visible' : 'none',
+          'icon-image': ['get', 'bandCardKey'],
+          'icon-anchor': 'top',
+          'icon-offset': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            5,
+            ['literal', [0, 7]],
+            11,
+            ['literal', [0, 10.5]],
+            14,
+            ['literal', [0, 13.5]],
+            17,
+            ['literal', [0, 17]],
+          ],
+          'icon-size': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            6,
+            0.624,
+            12,
+            0.72,
+            15,
+            0.8,
           ],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
@@ -3400,6 +3438,13 @@ export function AntenasMap(props: AntenasMapProps) {
           bandsVisibility,
         );
       }
+      if (map.getLayer(LAYER_UNCLUSTERED_CARTEL_5G_BANDS)) {
+        map.setLayoutProperty(
+          LAYER_UNCLUSTERED_CARTEL_5G_BANDS,
+          'visibility',
+          bandsVisibility,
+        );
+      }
       if (map.getLayer(LAYER_UNCLUSTERED_MICRO_BANDS)) {
         map.setLayoutProperty(
           LAYER_UNCLUSTERED_MICRO_BANDS,
@@ -3535,15 +3580,21 @@ export function AntenasMap(props: AntenasMapProps) {
       const layers: string[] = [];
       if (
         showBandsOnMapRef.current &&
-        map.getLayer(LAYER_UNCLUSTERED_MICRO_BANDS)
-      ) {
-        layers.push(LAYER_UNCLUSTERED_MICRO_BANDS);
-      }
-      if (
-        showBandsOnMapRef.current &&
         map.getLayer(LAYER_UNCLUSTERED_BANDS)
       ) {
         layers.push(LAYER_UNCLUSTERED_BANDS);
+      }
+      if (
+        showBandsOnMapRef.current &&
+        map.getLayer(LAYER_UNCLUSTERED_CARTEL_5G_BANDS)
+      ) {
+        layers.push(LAYER_UNCLUSTERED_CARTEL_5G_BANDS);
+      }
+      if (
+        showBandsOnMapRef.current &&
+        map.getLayer(LAYER_UNCLUSTERED_MICRO_BANDS)
+      ) {
+        layers.push(LAYER_UNCLUSTERED_MICRO_BANDS);
       }
       if (map.getLayer(LAYER_UNCLUSTERED_MICRO_MULTI)) {
         layers.push(LAYER_UNCLUSTERED_MICRO_MULTI);

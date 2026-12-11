@@ -916,7 +916,7 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
     expect(innerBlueSidePx).toBeGreaterThan(15);
   });
 
-  it('ajusta el icon-offset de LAYER_UNCLUSTERED_BANDS para acercar la tarjeta de bandas al cuadrado de Carteles 5G', async () => {
+  it('ajusta el icon-offset de la capa de bandas de Carteles 5G para acercar la tarjeta al cuadrado (y mantiene el de antenas normales)', async () => {
     const fsSpecifier = 'node:fs';
     const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
       readFileSync: (path: URL, encoding: string) => string;
@@ -926,24 +926,25 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
       'utf-8',
     );
 
+    const cartelBandLayerMatch = mapSource.match(
+      /map\.addLayer\(\{\s*id:\s*LAYER_UNCLUSTERED_CARTEL_5G_BANDS,[\s\S]*?\}\);/,
+    );
+    expect(cartelBandLayerMatch).not.toBeNull();
+    const cartelBandLayerBlock = cartelBandLayerMatch![0];
+    expect(cartelBandLayerBlock).toContain("['==', ['get', 'isCartel5g'], true]");
+    expect(cartelBandLayerBlock).toMatch(
+      /5,\s*\['literal',\s*\[0,\s*4\]\],\s*11,\s*\['literal',\s*\[0,\s*6\.25\]\],\s*14,\s*\['literal',\s*\[0,\s*8\.125\]\],\s*17,\s*\['literal',\s*\[0,\s*10\.625\]\]/,
+    );
+    expect(cartelBandLayerBlock).toMatch(/6,\s*0\.624,\s*12,\s*0\.72,\s*15,\s*0\.8/);
+
     const bandLayerMatch = mapSource.match(
       /map\.addLayer\(\{\s*id:\s*LAYER_UNCLUSTERED_BANDS,[\s\S]*?\}\);/,
     );
     expect(bandLayerMatch).not.toBeNull();
     const bandLayerBlock = bandLayerMatch![0];
-
-    expect(bandLayerBlock).toContain("['==', ['get', 'isCartel5g'], true]");
+    expect(bandLayerBlock).toContain("['!=', ['get', 'isCartel5g'], true]");
     expect(bandLayerBlock).toMatch(
-      /5,\s*\[\s*'case',\s*\['==',\s*\['get',\s*'isCartel5g'\],\s*true\],\s*\['literal',\s*\[0,\s*4\]\],\s*\['literal',\s*\[0,\s*7\]\],\s*\]/,
-    );
-    expect(bandLayerBlock).toMatch(
-      /11,\s*\[\s*'case',\s*\['==',\s*\['get',\s*'isCartel5g'\],\s*true\],\s*\['literal',\s*\[0,\s*6\.25\]\],\s*\['literal',\s*\[0,\s*10\.5\]\],\s*\]/,
-    );
-    expect(bandLayerBlock).toMatch(
-      /14,\s*\[\s*'case',\s*\['==',\s*\['get',\s*'isCartel5g'\],\s*true\],\s*\['literal',\s*\[0,\s*8\.125\]\],\s*\['literal',\s*\[0,\s*13\.5\]\],\s*\]/,
-    );
-    expect(bandLayerBlock).toMatch(
-      /17,\s*\[\s*'case',\s*\['==',\s*\['get',\s*'isCartel5g'\],\s*true\],\s*\['literal',\s*\[0,\s*10\.625\]\],\s*\['literal',\s*\[0,\s*17\]\],\s*\]/,
+      /5,\s*\['literal',\s*\[0,\s*7\]\],\s*11,\s*\['literal',\s*\[0,\s*10\.5\]\],\s*14,\s*\['literal',\s*\[0,\s*13\.5\]\],\s*17,\s*\['literal',\s*\[0,\s*17\]\]/,
     );
     expect(bandLayerBlock).toMatch(/6,\s*0\.624,\s*12,\s*0\.72,\s*15,\s*0\.8/);
 
