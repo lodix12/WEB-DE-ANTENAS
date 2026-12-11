@@ -672,11 +672,24 @@ export interface ResolveMapStyleOptions {
  * invisibles. Por eso el fondo se aplica sólo a administrativo (1), POI (2) y
  * paisaje (5), y de `transit` sólo se oscurecen las estaciones (66) y el borde
  * blanco de las líneas (65, `g.s`), conservando sus colores oficiales.
+ *
+ * Detalle a alto zoom:
+ * - `landscape.man_made` (`s.t:81`) usa relleno (`g.f`) y contorno (`g.s`)
+ *   diferenciados respecto al suelo base (`s.t:5`) para que no se aplanen las
+ *   huellas de edificios, patios interiores ni fachadas escalonadas.
+ * - Los recintos de puntos de interés (`s.t:2`) separan relleno (`g.f`) y borde
+ *   (`g.s`) para distinguir plazas y zonas comerciales del fondo.
+ * - Las vías arteriales (`s.t:50`) y locales (`s.t:51`) declaran relleno y borde
+ *   propios tras `s.t:3` (y antes de autopistas `s.t:49`) para preservar la
+ *   jerarquía viaria urbana en modo oscuro.
  */
 const GOOGLE_MAPS_DARK_APISTYLE_RAW = [
   's.t:1|s.e:g|p.c:#ff242f3e',
-  's.t:2|s.e:g|p.c:#ff242f3e',
-  's.t:5|s.e:g|p.c:#ff242f3e',
+  's.t:2|s.e:g.f|p.c:#ff283444',
+  's.t:2|s.e:g.s|p.c:#ff39495f',
+  's.t:5|s.e:g|p.c:#ff202b3a',
+  's.t:81|s.e:g.f|p.c:#ff2c3a4c',
+  's.t:81|s.e:g.s|p.c:#ff465a74',
   's.t:0|s.e:l.t.s|p.c:#ff242f3e',
   's.t:0|s.e:l.t.f|p.c:#ff746855',
   's.t:19|s.e:l.t.f|p.c:#ffd59563',
@@ -686,6 +699,10 @@ const GOOGLE_MAPS_DARK_APISTYLE_RAW = [
   's.t:3|s.e:g|p.c:#ff38414e',
   's.t:3|s.e:g.s|p.c:#ff212a37',
   's.t:3|s.e:l.t.f|p.c:#ff9ca5b3',
+  's.t:50|s.e:g.f|p.c:#ff465365',
+  's.t:50|s.e:g.s|p.c:#ff1d2530',
+  's.t:51|s.e:g.f|p.c:#ff36404e',
+  's.t:51|s.e:g.s|p.c:#ff232c39',
   's.t:49|s.e:g|p.c:#ff746855',
   's.t:49|s.e:g.s|p.c:#ff1f2835',
   's.t:49|s.e:l.t.f|p.c:#fff3d19c',

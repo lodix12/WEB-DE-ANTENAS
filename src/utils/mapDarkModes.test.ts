@@ -129,7 +129,11 @@ describe('Mapa — Etiqueta abreviada "Google" y modos oscuros independientes (G
           return [part.slice(0, idx), part.slice(idx + 1)];
         }),
       ) as Record<string, string>;
-      return { feature: parts['s.t'], element: parts['s.e'] ?? 'all' };
+      return {
+        feature: parts['s.t'],
+        element: parts['s.e'] ?? 'all',
+        color: parts['p.c'],
+      };
     });
 
     // Elementos que repintan el relleno de la geometría (g = geometría completa, g.f = relleno)
@@ -144,13 +148,50 @@ describe('Mapa — Etiqueta abreviada "Google" y modos oscuros independientes (G
       }
     }
 
-    // El resto de la paleta Night se conserva: fondo oscuro de paisaje/POI, agua y carreteras
-    expect(rules).toContain('s.t:5|s.e:g|p.c:#ff242f3e');
-    expect(rules).toContain('s.t:2|s.e:g|p.c:#ff242f3e');
+    // El resto de la paleta Night se conserva: suelo base, edificios (man_made), POI, agua y carreteras
+    expect(rules).toContain('s.t:5|s.e:g|p.c:#ff202b3a');
+    expect(rules).toContain('s.t:81|s.e:g.f|p.c:#ff2c3a4c');
+    expect(rules).toContain('s.t:81|s.e:g.s|p.c:#ff465a74');
+    expect(rules).toContain('s.t:2|s.e:g.f|p.c:#ff283444');
+    expect(rules).toContain('s.t:2|s.e:g.s|p.c:#ff39495f');
     expect(rules).toContain('s.t:6|s.e:g|p.c:#ff17263c');
     expect(rules).toContain('s.t:3|s.e:g|p.c:#ff38414e');
-    // Las estaciones (66) sí se oscurecen, sin afectar a las líneas
+    // Jerarquía viaria arterial (50) vs local (51)
+    expect(rules).toContain('s.t:50|s.e:g.f|p.c:#ff465365');
+    expect(rules).toContain('s.t:50|s.e:g.s|p.c:#ff1d2530');
+    expect(rules).toContain('s.t:51|s.e:g.f|p.c:#ff36404e');
+    expect(rules).toContain('s.t:51|s.e:g.s|p.c:#ff232c39');
+    // Las estaciones (66) y el contorno de líneas (65 g.s) sí se oscurecen, sin afectar al relleno de líneas
     expect(rules).toContain('s.t:66|s.e:g|p.c:#ff2f3948');
+    expect(rules).toContain('s.t:65|s.e:g.s|p.c:#ff242f3e');
+    expect(rules).toContain('s.t:66|s.e:l.t.f|p.c:#ffd59563');
+
+    // Contraste estructural a alto zoom: s.t:81 (edificios) distinto del suelo base s.t:5,
+    // POI con relleno/borde distintos, y arterias distintas de calles locales
+    const findColor = (feature: string, element: string) =>
+      parsed.find((r) => r.feature === feature && r.element === element)?.color;
+
+    const landBaseColor = findColor('5', 'g');
+    const buildingFillColor = findColor('81', 'g.f');
+    const buildingStrokeColor = findColor('81', 'g.s');
+    expect(buildingFillColor).toBeDefined();
+    expect(buildingStrokeColor).toBeDefined();
+    expect(buildingFillColor).not.toBe(landBaseColor);
+    expect(buildingStrokeColor).not.toBe(landBaseColor);
+    expect(buildingStrokeColor).not.toBe(buildingFillColor);
+
+    const poiFillColor = findColor('2', 'g.f');
+    const poiStrokeColor = findColor('2', 'g.s');
+    expect(poiFillColor).toBeDefined();
+    expect(poiStrokeColor).toBeDefined();
+    expect(poiFillColor).not.toBe(poiStrokeColor);
+    expect(poiFillColor).not.toBe(landBaseColor);
+
+    const arterialFillColor = findColor('50', 'g.f');
+    const localFillColor = findColor('51', 'g.f');
+    expect(arterialFillColor).toBeDefined();
+    expect(localFillColor).toBeDefined();
+    expect(arterialFillColor).not.toBe(localFillColor);
   });
 
   it('construye especificaciones MapLibre válidas (claras y oscuras) en buildGoogleStandardStyleSpec, buildOsmRetinaStyleSpec y resolveMapStyleInput', async () => {
