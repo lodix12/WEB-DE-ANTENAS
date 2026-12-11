@@ -461,14 +461,14 @@ def test_micros_t1_maplibre_micro_layers_geometry_z_order_and_sprites(
         micro_outer = mr + mw
         scale_ratio = micro_outer / macro_outer
         border_ratio = mw / micro_outer
-        assert abs(scale_ratio - 0.5) < 0.03, (
-            f"Zoom {z}: expected Micro outer radius ~0.5x Macro, got {scale_ratio:.4f} (micro={micro_outer}, macro={macro_outer})"
+        assert abs(scale_ratio - 0.625) < 0.03, (
+            f"Zoom {z}: expected Micro outer radius ~0.625x Macro (0.5/0.8), got {scale_ratio:.4f} (micro={micro_outer}, macro={macro_outer})"
         )
         assert abs(border_ratio - (2.4375 / 7.35)) < 0.03, (
             f"Zoom {z}: expected Micro border ~33.2% (2.4375/7.35), got {border_ratio:.4f} (r={mr}, w={mw})"
         )
 
-    # 3. Micro band-card layer icon-size is 0.6x Macro band-card layer icon-size
+    # 3. Micro band-card layer icon-size is 0.75x Macro band-card layer icon-size (0.6 / 0.8)
     micro_band_stops = extract_zoom_interpolate_stops(micro_bands.get("layout", {}).get("icon-size"))
     macro_band_stops = extract_zoom_interpolate_stops(macro_bands.get("layout", {}).get("icon-size"))
     shared_band_zooms = sorted(set(micro_band_stops) & set(macro_band_stops))
@@ -478,8 +478,8 @@ def test_micros_t1_maplibre_micro_layers_geometry_z_order_and_sprites(
     )
     for z in shared_band_zooms:
         ratio = float(micro_band_stops[z]) / float(macro_band_stops[z])
-        assert abs(ratio - 0.6) < 0.03, (
-            f"Zoom {z}: expected Micro band card icon-size 0.6x Macro, got {ratio:.4f} "
+        assert abs(ratio - 0.75) < 0.03, (
+            f"Zoom {z}: expected Micro band card icon-size 0.75x Macro (0.6/0.8), got {ratio:.4f} "
             f"(micro={micro_band_stops[z]}, macro={macro_band_stops[z]})"
         )
 

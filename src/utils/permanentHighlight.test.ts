@@ -441,7 +441,7 @@ describe('Resaltado permanente — Modelo, animación infinita, colocalización 
     expect(PERMANENT_HIGHLIGHT_HISTORY_KEY).toBe('__webAntenasPinnedHighlight');
   });
 
-  it('reduce un 20% los círculos de las antenas en el mapa (individuales y multioperador) sin cambiar el tamaño de los pines lágrima UNICO 5G', async () => {
+  it('reduce un 20% los círculos de las antenas normales y las tarjetas de bandas (normales y Carteles 5G), manteniendo Micros, Carteles 5G y pines UNICO 5G', async () => {
     const fsSpecifier = 'node:fs';
     const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
       readFileSync: (path: URL, encoding: string) => string;
@@ -452,15 +452,32 @@ describe('Resaltado permanente — Modelo, animación infinita, colocalización 
       'utf-8',
     );
 
-    // 1. Paradas reducidas exactamente un 20% (0,8x respecto a la escala anterior) para círculos de antenas
+    // 1. Paradas reducidas un 20% (0,8x) para círculos de antenas normales (individuales y multioperador)
     expect(antenasMapSource).toMatch(
-      /const CLUSTERED_MULTI_ICON_STOPS:\s*readonly \[number, number\]\[\]\s*=\s*\[\s*\[5,\s*0\.408\],\s*\[8,\s*0\.528\],\s*\[11,\s*0\.648\],\s*\[14,\s*0\.816\],\s*\[17,\s*1\.056\],\s*\];/s,
+      /const CLUSTERED_MULTI_ICON_STOPS:\s*readonly \[number, number\]\[\]\s*=\s*\[\s*\[5,\s*0\.3264\],\s*\[8,\s*0\.4224\],\s*\[11,\s*0\.5184\],\s*\[14,\s*0\.6528\],\s*\[17,\s*0\.8448\],\s*\];/s,
     );
     expect(antenasMapSource).toMatch(
-      /const UNCLUSTERED_MULTI_ICON_STOPS:\s*readonly \[number, number\]\[\]\s*=\s*\[\s*\[3,\s*0\.156\],\s*\[5,\s*0\.228\],\s*\[7,\s*0\.348\],\s*\[9,\s*0\.48\],\s*\[11,\s*0\.636\],\s*\[14,\s*0\.816\],\s*\[17,\s*1\.056\],\s*\];/s,
+      /const UNCLUSTERED_MULTI_ICON_STOPS:\s*readonly \[number, number\]\[\]\s*=\s*\[\s*\[3,\s*0\.1248\],\s*\[5,\s*0\.1824\],\s*\[7,\s*0\.2784\],\s*\[9,\s*0\.384\],\s*\[11,\s*0\.5088\],\s*\[14,\s*0\.6528\],\s*\[17,\s*0\.8448\],\s*\];/s,
     );
 
-    // 2. Los pines en formato de lágrima de coordenadas UNICO 5G conservan exactamente su tamaño original
+    // 2. Micros y Carteles 5G conservan intactas las paradas previas
+    expect(antenasMapSource).toMatch(
+      /const CLUSTERED_SMALL_CELL_ICON_STOPS:\s*readonly \[number, number\]\[\]\s*=\s*\[\s*\[5,\s*0\.408\],\s*\[8,\s*0\.528\],\s*\[11,\s*0\.648\],\s*\[14,\s*0\.816\],\s*\[17,\s*1\.056\],\s*\];/s,
+    );
+    expect(antenasMapSource).toMatch(
+      /const UNCLUSTERED_SMALL_CELL_ICON_STOPS:\s*readonly \[number, number\]\[\]\s*=\s*\[\s*\[3,\s*0\.156\],\s*\[5,\s*0\.228\],\s*\[7,\s*0\.348\],\s*\[9,\s*0\.48\],\s*\[11,\s*0\.636\],\s*\[14,\s*0\.816\],\s*\[17,\s*1\.056\],\s*\];/s,
+    );
+
+    // 3. Tarjetas de bandas de antenas normales y Carteles 5G reducidas un 20% (0,624 / 0,72 / 0,8)
+    const bandLayerMatch = antenasMapSource.match(
+      /map\.addLayer\(\{\s*id:\s*LAYER_UNCLUSTERED_BANDS,[\s\S]*?\}\);/,
+    );
+    expect(bandLayerMatch).not.toBeNull();
+    expect(bandLayerMatch![0]).toMatch(
+      /'icon-size':\s*\[\s*'interpolate',\s*\['linear'\],\s*\['zoom'\],\s*6,\s*0\.624,\s*12,\s*0\.72,\s*15,\s*0\.8,\s*\]/s,
+    );
+
+    // 4. Los pines en formato de lágrima de coordenadas UNICO 5G conservan exactamente su tamaño original
     expect(UNICO_PROJECT_ICON_STOPS).toEqual([
       [3, 0.18],
       [5, 0.26],

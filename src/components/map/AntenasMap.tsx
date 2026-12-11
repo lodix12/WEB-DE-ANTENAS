@@ -266,6 +266,25 @@ const MULTI_SPRITE_BORDER_BASE_CSS_WIDTH =
   MULTI_SPRITE_BORDER_WIDTH_PX / MULTI_SPRITE_PIXEL_RATIO;
 
 const CLUSTERED_MULTI_ICON_STOPS: readonly [number, number][] = [
+  [5, 0.3264],
+  [8, 0.4224],
+  [11, 0.5184],
+  [14, 0.6528],
+  [17, 0.8448],
+];
+
+const UNCLUSTERED_MULTI_ICON_STOPS: readonly [number, number][] = [
+  [3, 0.1248],
+  [5, 0.1824],
+  [7, 0.2784],
+  [9, 0.384],
+  [11, 0.5088],
+  [14, 0.6528],
+  [17, 0.8448],
+];
+
+/** Paradas conservadas al tamaño previo para small cells ("Micros" y "Carteles 5G") */
+const CLUSTERED_SMALL_CELL_ICON_STOPS: readonly [number, number][] = [
   [5, 0.408],
   [8, 0.528],
   [11, 0.648],
@@ -273,7 +292,7 @@ const CLUSTERED_MULTI_ICON_STOPS: readonly [number, number][] = [
   [17, 1.056],
 ];
 
-const UNCLUSTERED_MULTI_ICON_STOPS: readonly [number, number][] = [
+const UNCLUSTERED_SMALL_CELL_ICON_STOPS: readonly [number, number][] = [
   [3, 0.156],
   [5, 0.228],
   [7, 0.348],
@@ -1042,8 +1061,8 @@ function buildUnclusteredMicroCircleRadiusExpr(
   disableClustering: boolean,
 ): maplibregl.ExpressionSpecification {
   const stops = disableClustering
-    ? UNCLUSTERED_MULTI_ICON_STOPS
-    : CLUSTERED_MULTI_ICON_STOPS;
+    ? UNCLUSTERED_SMALL_CELL_ICON_STOPS
+    : CLUSTERED_SMALL_CELL_ICON_STOPS;
   const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
   for (let i = 0; i < stops.length; i++) {
     const [zoom, iconScale] = stops[i];
@@ -1059,8 +1078,8 @@ function buildUnclusteredMicroCircleStrokeWidthExpr(
   disableClustering: boolean,
 ): maplibregl.ExpressionSpecification {
   const stops = disableClustering
-    ? UNCLUSTERED_MULTI_ICON_STOPS
-    : CLUSTERED_MULTI_ICON_STOPS;
+    ? UNCLUSTERED_SMALL_CELL_ICON_STOPS
+    : CLUSTERED_SMALL_CELL_ICON_STOPS;
   const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
   for (let i = 0; i < stops.length; i++) {
     const [zoom, iconScale] = stops[i];
@@ -1078,6 +1097,20 @@ function buildUnclusteredMultiIconSizeExpr(
   const stops = disableClustering
     ? UNCLUSTERED_MULTI_ICON_STOPS
     : CLUSTERED_MULTI_ICON_STOPS;
+  const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
+  for (let i = 0; i < stops.length; i++) {
+    const [zoom, iconScale] = stops[i];
+    expr.push(zoom, iconScale);
+  }
+  return expr as maplibregl.ExpressionSpecification;
+}
+
+function buildUnclusteredSmallCellIconSizeExpr(
+  disableClustering: boolean,
+): maplibregl.ExpressionSpecification {
+  const stops = disableClustering
+    ? UNCLUSTERED_SMALL_CELL_ICON_STOPS
+    : CLUSTERED_SMALL_CELL_ICON_STOPS;
   const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
   for (let i = 0; i < stops.length; i++) {
     const [zoom, iconScale] = stops[i];
@@ -1303,7 +1336,7 @@ function syncClusteringVisualLayers(
     map.setLayoutProperty(
       LAYER_UNCLUSTERED_CARTEL_5G,
       'icon-size',
-      buildUnclusteredMultiIconSizeExpr(disableClustering),
+      buildUnclusteredSmallCellIconSizeExpr(disableClustering),
     );
   }
   if (map.getLayer(LAYER_UNCLUSTERED_MICRO)) {
@@ -1322,7 +1355,7 @@ function syncClusteringVisualLayers(
     map.setLayoutProperty(
       LAYER_UNCLUSTERED_MICRO_MULTI,
       'icon-size',
-      buildUnclusteredMultiIconSizeExpr(disableClustering),
+      buildUnclusteredSmallCellIconSizeExpr(disableClustering),
     );
   }
 }
@@ -2685,7 +2718,7 @@ export function AntenasMap(props: AntenasMapProps) {
           'icon-image': CARTEL_5G_ICON_KEY,
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
-          'icon-size': buildUnclusteredMultiIconSizeExpr(
+          'icon-size': buildUnclusteredSmallCellIconSizeExpr(
             disableClusteringActive,
           ),
         },
@@ -2749,7 +2782,7 @@ export function AntenasMap(props: AntenasMapProps) {
           'icon-image': ['get', 'iconKey'],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
-          'icon-size': buildUnclusteredMultiIconSizeExpr(
+          'icon-size': buildUnclusteredSmallCellIconSizeExpr(
             disableClusteringActive,
           ),
         },
@@ -2950,28 +2983,28 @@ export function AntenasMap(props: AntenasMapProps) {
             [
               'case',
               ['==', ['get', 'isCartel5g'], true],
-              ['literal', [0, 3.2]],
+              ['literal', [0, 4]],
               ['literal', [0, 7]],
             ],
             11,
             [
               'case',
               ['==', ['get', 'isCartel5g'], true],
-              ['literal', [0, 5]],
+              ['literal', [0, 6.25]],
               ['literal', [0, 10.5]],
             ],
             14,
             [
               'case',
               ['==', ['get', 'isCartel5g'], true],
-              ['literal', [0, 6.5]],
+              ['literal', [0, 8.125]],
               ['literal', [0, 13.5]],
             ],
             17,
             [
               'case',
               ['==', ['get', 'isCartel5g'], true],
-              ['literal', [0, 8.5]],
+              ['literal', [0, 10.625]],
               ['literal', [0, 17]],
             ],
           ],
@@ -2980,11 +3013,11 @@ export function AntenasMap(props: AntenasMapProps) {
             ['linear'],
             ['zoom'],
             6,
-            0.78,
+            0.624,
             12,
-            0.9,
+            0.72,
             15,
-            1,
+            0.8,
           ],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,

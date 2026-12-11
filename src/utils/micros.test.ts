@@ -2062,8 +2062,8 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
         'MICRO_MULTI_SPRITE_FILL_RADIUS_PX',
         'MICRO_MULTI_SPRITE_BORDER_WIDTH_PX',
         'MICRO_MULTI_SPRITE_SEPARATOR_WIDTH_PX',
-        'CLUSTERED_MULTI_ICON_STOPS',
-        'UNCLUSTERED_MULTI_ICON_STOPS',
+        'CLUSTERED_SMALL_CELL_ICON_STOPS',
+        'UNCLUSTERED_SMALL_CELL_ICON_STOPS',
         `${bundleSrc}\nreturn { parseMicroMultiOperatorsFromIconKey, createMicroMultiOperatorSprite, buildUnclusteredMicroCircleRadiusExpr, buildUnclusteredMicroCircleStrokeWidthExpr };`,
       )(
         mockDocument,
@@ -2339,7 +2339,7 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
     expect(microMultiBlock).toContain("'icon-image': ['get', 'iconKey']");
     expect(microMultiBlock).toContain("'icon-allow-overlap': true");
     expect(microMultiBlock).toContain("'icon-ignore-placement': true");
-    expect(microMultiBlock).toContain('buildUnclusteredMultiIconSizeExpr(');
+    expect(microMultiBlock).toContain('buildUnclusteredSmallCellIconSizeExpr(');
 
     const normalBandsBlock = extractLayerBlock('LAYER_UNCLUSTERED_BANDS');
     expect(normalBandsBlock).toContain("['!=', ['get', 'isMicro'], true]");

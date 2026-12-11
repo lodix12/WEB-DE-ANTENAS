@@ -934,16 +934,25 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
 
     expect(bandLayerBlock).toContain("['==', ['get', 'isCartel5g'], true]");
     expect(bandLayerBlock).toMatch(
-      /5,\s*\[\s*'case',\s*\['==',\s*\['get',\s*'isCartel5g'\],\s*true\],\s*\['literal',\s*\[0,\s*3\.2\]\],\s*\['literal',\s*\[0,\s*7\]\],\s*\]/,
+      /5,\s*\[\s*'case',\s*\['==',\s*\['get',\s*'isCartel5g'\],\s*true\],\s*\['literal',\s*\[0,\s*4\]\],\s*\['literal',\s*\[0,\s*7\]\],\s*\]/,
     );
     expect(bandLayerBlock).toMatch(
-      /11,\s*\[\s*'case',\s*\['==',\s*\['get',\s*'isCartel5g'\],\s*true\],\s*\['literal',\s*\[0,\s*5\]\],\s*\['literal',\s*\[0,\s*10\.5\]\],\s*\]/,
+      /11,\s*\[\s*'case',\s*\['==',\s*\['get',\s*'isCartel5g'\],\s*true\],\s*\['literal',\s*\[0,\s*6\.25\]\],\s*\['literal',\s*\[0,\s*10\.5\]\],\s*\]/,
     );
     expect(bandLayerBlock).toMatch(
-      /14,\s*\[\s*'case',\s*\['==',\s*\['get',\s*'isCartel5g'\],\s*true\],\s*\['literal',\s*\[0,\s*6\.5\]\],\s*\['literal',\s*\[0,\s*13\.5\]\],\s*\]/,
+      /14,\s*\[\s*'case',\s*\['==',\s*\['get',\s*'isCartel5g'\],\s*true\],\s*\['literal',\s*\[0,\s*8\.125\]\],\s*\['literal',\s*\[0,\s*13\.5\]\],\s*\]/,
     );
     expect(bandLayerBlock).toMatch(
-      /17,\s*\[\s*'case',\s*\['==',\s*\['get',\s*'isCartel5g'\],\s*true\],\s*\['literal',\s*\[0,\s*8\.5\]\],\s*\['literal',\s*\[0,\s*17\]\],\s*\]/,
+      /17,\s*\[\s*'case',\s*\['==',\s*\['get',\s*'isCartel5g'\],\s*true\],\s*\['literal',\s*\[0,\s*10\.625\]\],\s*\['literal',\s*\[0,\s*17\]\],\s*\]/,
+    );
+    expect(bandLayerBlock).toMatch(/6,\s*0\.624,\s*12,\s*0\.72,\s*15,\s*0\.8/);
+
+    const cartelLayerMatch = mapSource.match(
+      /map\.addLayer\(\{\s*id:\s*LAYER_UNCLUSTERED_CARTEL_5G,[\s\S]*?\}\);/,
+    );
+    expect(cartelLayerMatch).not.toBeNull();
+    expect(cartelLayerMatch![0]).toContain(
+      'buildUnclusteredSmallCellIconSizeExpr(',
     );
   });
 });
