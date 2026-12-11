@@ -427,6 +427,9 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
 
     // En la fila eliminada (925.10), "Última vez vista:" muestra la fecha de eliminación manteniendo la etiqueta exacta
     const deletedRowSlice = expandedHtml.slice(idx925, idx1855);
+    // Una sola declaración: no se repite la píldora de año en el desplegable
+    expect(deletedRowSlice).not.toContain('data-testid="declaration-selector-list"');
+    expect(deletedRowSlice).not.toContain('data-testid="declaration-pill"');
     expect(deletedRowSlice).toContain('data-testid="detail-band-code">VF-1800055<');
     expect(deletedRowSlice).toContain('data-testid="detail-first-seen">01/10/2026<');
     expect(deletedRowSlice).toContain('>Última vez vista:<');

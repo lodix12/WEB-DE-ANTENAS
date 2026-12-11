@@ -745,6 +745,7 @@ function AntennaInfoCardContent({
                               className="antenna-card-detail-panel"
                               data-testid="frequency-detail-panel"
                             >
+                              {row.declarations.length > 1 && (
                               <div
                                 className="antenna-card-declaration-list"
                                 data-testid="declaration-selector-list"
@@ -778,6 +779,7 @@ function AntennaInfoCardContent({
                                   );
                                 })}
                               </div>
+                              )}
 
                               <dl className="antenna-card-detail-rows">
                                 <div className="antenna-card-detail-row">
