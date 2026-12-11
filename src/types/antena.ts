@@ -664,9 +664,19 @@ export interface ResolveMapStyleOptions {
  * Paleta oficial Night Mode de Google Maps codificada para el parámetro `apistyle`
  * del endpoint `mt0-mt3.google.com/vt` (`s.t:<feature>|s.e:<element>|p.c:#ff<rrggbb>`).
  * Compatible tanto con `lyrs=m` como con `lyrs=m,transit`.
+ *
+ * IMPORTANTE: el fondo oscuro NO se aplica con `s.t:0|s.e:g` (todas las entidades)
+ * ni con `s.t:4|s.e:g` (todo `transit`), porque en las teselas rasterizadas esas
+ * reglas también repintan la geometría de las líneas de Metro, Metro Ligero y
+ * Renfe Cercanías de `lyrs=m,transit` con el mismo color del suelo y las vuelven
+ * invisibles. Por eso el fondo se aplica sólo a administrativo (1), POI (2) y
+ * paisaje (5), y de `transit` sólo se oscurecen las estaciones (66) y el borde
+ * blanco de las líneas (65, `g.s`), conservando sus colores oficiales.
  */
 const GOOGLE_MAPS_DARK_APISTYLE_RAW = [
-  's.t:0|s.e:g|p.c:#ff242f3e',
+  's.t:1|s.e:g|p.c:#ff242f3e',
+  's.t:2|s.e:g|p.c:#ff242f3e',
+  's.t:5|s.e:g|p.c:#ff242f3e',
   's.t:0|s.e:l.t.s|p.c:#ff242f3e',
   's.t:0|s.e:l.t.f|p.c:#ff746855',
   's.t:19|s.e:l.t.f|p.c:#ffd59563',
@@ -679,7 +689,8 @@ const GOOGLE_MAPS_DARK_APISTYLE_RAW = [
   's.t:49|s.e:g|p.c:#ff746855',
   's.t:49|s.e:g.s|p.c:#ff1f2835',
   's.t:49|s.e:l.t.f|p.c:#fff3d19c',
-  's.t:4|s.e:g|p.c:#ff2f3948',
+  's.t:66|s.e:g|p.c:#ff2f3948',
+  's.t:65|s.e:g.s|p.c:#ff242f3e',
   's.t:66|s.e:l.t.f|p.c:#ffd59563',
   's.t:6|s.e:g|p.c:#ff17263c',
   's.t:6|s.e:l.t.f|p.c:#ff515c6d',

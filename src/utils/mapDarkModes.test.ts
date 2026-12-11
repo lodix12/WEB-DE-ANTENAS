@@ -113,6 +113,46 @@ describe('Mapa — Etiqueta abreviada "Google" y modos oscuros independientes (G
     }
   });
 
+  it('mantiene visibles las líneas de Metro / Cercanías en el modo oscuro de Google (lyrs=m,transit sin repintar su geometría)', () => {
+    const darkTransitUrls = getGoogleMapsTileUrls('google-standard', true, true);
+    expect(darkTransitUrls).toHaveLength(4);
+    for (const url of darkTransitUrls) {
+      expect(url).toMatch(/\/vt\/lyrs=m,transit&/);
+      expect(url).toContain('&apistyle=');
+    }
+
+    const rules = decodeURIComponent(GOOGLE_MAPS_DARK_APISTYLE).split(',');
+    const parsed = rules.map((rule) => {
+      const parts = Object.fromEntries(
+        rule.split('|').map((part) => {
+          const idx = part.indexOf(':');
+          return [part.slice(0, idx), part.slice(idx + 1)];
+        }),
+      ) as Record<string, string>;
+      return { feature: parts['s.t'], element: parts['s.e'] ?? 'all' };
+    });
+
+    // Elementos que repintan el relleno de la geometría (g = geometría completa, g.f = relleno)
+    const paintsGeometryFill = (element: string) =>
+      element === 'all' || element === 'g' || element === 'g.f';
+
+    // Ni "todas las entidades" (0), ni "transit" completo (4), ni "transit.line" (65)
+    // pueden repintar el relleno de la geometría: ocultarían los colores oficiales de las líneas.
+    for (const { feature, element } of parsed) {
+      if (['0', '4', '65'].includes(feature)) {
+        expect(paintsGeometryFill(element)).toBe(false);
+      }
+    }
+
+    // El resto de la paleta Night se conserva: fondo oscuro de paisaje/POI, agua y carreteras
+    expect(rules).toContain('s.t:5|s.e:g|p.c:#ff242f3e');
+    expect(rules).toContain('s.t:2|s.e:g|p.c:#ff242f3e');
+    expect(rules).toContain('s.t:6|s.e:g|p.c:#ff17263c');
+    expect(rules).toContain('s.t:3|s.e:g|p.c:#ff38414e');
+    // Las estaciones (66) sí se oscurecen, sin afectar a las líneas
+    expect(rules).toContain('s.t:66|s.e:g|p.c:#ff2f3948');
+  });
+
   it('construye especificaciones MapLibre válidas (claras y oscuras) en buildGoogleStandardStyleSpec, buildOsmRetinaStyleSpec y resolveMapStyleInput', async () => {
     // Google estándar claro vs oscuro
     const googleLight = buildGoogleStandardStyleSpec({
