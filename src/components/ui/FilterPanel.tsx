@@ -730,9 +730,7 @@ export function FilterPanel({
                 <strong className="unico-filter-count-number mono">
                   {unicoCountDisplay}
                 </strong>{' '}
-                <span className="unico-filter-count-label">
-                  Proyectos declarados.
-                </span>
+                <span className="unico-filter-count-label">Declarados</span>
               </>
             ) : (
               <strong className="unico-filter-count-number mono">
@@ -801,9 +799,7 @@ export function FilterPanel({
                 <strong className="unico-filter-count-number rmr-filter-count-number mono">
                   {rmrCountDisplay}
                 </strong>{' '}
-                <span className="unico-filter-count-label">
-                  Proyectos declarados.
-                </span>
+                <span className="unico-filter-count-label">Declarados</span>
               </>
             ) : (
               <strong className="unico-filter-count-number rmr-filter-count-number mono">
@@ -1468,7 +1464,7 @@ export function FilterPanel({
                   checked={excludeBands}
                   onChange={(e) => onExcludeBandsChange?.(e.target.checked)}
                 />
-                <span className="bands-exclusive-title">Excluir</span>
+                <span className="bands-exclusive-title">EXCLUIR</span>
               </label>
 
               <div

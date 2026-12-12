@@ -1784,7 +1784,7 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     expect(filterBandsActions).toContain('unico-filter-compact');
     expect(filterBandsActions).toContain('>UNICO 5G<');
     expect(filterBandsActions).toContain(
-      '<strong class="unico-filter-count-number mono">1</strong> <span class="unico-filter-count-label">Proyectos declarados.</span>',
+      '<strong class="unico-filter-count-number mono">1</strong> <span class="unico-filter-count-label">Declarados</span>',
     );
     expect(filterBandsActions.indexOf('>Exclusivamente<')).toBeLessThan(
       filterBandsActions.indexOf('id="filter-unico-declared-checkbox"'),
@@ -1979,7 +1979,7 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     expect(mapaBandsActions).toContain('id="filter-unico-declared-checkbox"');
     expect(mapaBandsActions).toContain('>UNICO 5G<');
     expect(mapaBandsActions).toContain(
-      '<strong class="unico-filter-count-number mono">1</strong> <span class="unico-filter-count-label">Proyectos declarados.</span>',
+      '<strong class="unico-filter-count-number mono">1</strong> <span class="unico-filter-count-label">Declarados</span>',
     );
     expect(mapaHtml).not.toContain('Solo declaradas UNICO 5G');
 
@@ -3142,7 +3142,7 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       '';
     expect(filterIdleHtml).toContain('id="filter-unico-declared-checkbox"');
     expect(filterIdleHtml).toContain('>UNICO 5G<');
-    expect(filterIdleHtml).not.toContain('Proyectos declarados.');
+    expect(filterIdleHtml).not.toContain('Declarados');
     expect(filterIdleHtml).not.toContain('unico-filter-count-badge');
     expect(idleUnicoLabel).not.toContain('disabled=""');
     expect(filterIdleHtml).not.toContain('unico-filter-compact is-disabled');
@@ -3276,7 +3276,7 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       }),
     );
     expect(mapaIdleHtml).toContain('id="filter-unico-declared-checkbox"');
-    expect(mapaIdleHtml).not.toContain('Proyectos declarados.');
+    expect(mapaIdleHtml).not.toContain('Declarados');
     expect(mapaIdleHtml).not.toContain('unico-filter-count-badge');
     expect(fetchSpy).not.toHaveBeenCalled();
 

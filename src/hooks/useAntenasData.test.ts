@@ -12246,7 +12246,7 @@ describe('Mapa — FilterPanel: filtro UNICO 5G compacto a la derecha de "Exclus
     expect(rowHtml).toContain('class="unico-filter-eu-flag"');
     expect(rowHtml).toContain('aria-label="Unión Europea"');
     expect(rowHtml).toContain(
-      '<strong class="unico-filter-count-number mono">7.164</strong> <span class="unico-filter-count-label">Proyectos declarados.</span>',
+      '<strong class="unico-filter-count-number mono">7.164</strong> <span class="unico-filter-count-label">Declarados</span>',
     );
     expect(rowHtml).toContain('id="map-reset-filters-btn"');
     expect(rowHtml).toContain('lucide-rotate-ccw');
@@ -12283,7 +12283,7 @@ describe('Mapa — FilterPanel: filtro UNICO 5G compacto a la derecha de "Exclus
     });
     expect(activeHtml).toContain('unico-filter-compact is-active');
     expect(activeHtml).toContain(
-      '<strong class="unico-filter-count-number mono">42</strong> <span class="unico-filter-count-label">Proyectos declarados.</span>',
+      '<strong class="unico-filter-count-number mono">42</strong> <span class="unico-filter-count-label">Declarados</span>',
     );
     expect(activeHtml).toContain('filter-reset-btn has-active-filters');
 
@@ -13354,7 +13354,7 @@ describe('Mapa — FilterPanel: opción "Excluir" debajo de "Exclusivamente" (l�
     expect(bandsSectionRest).toContain('id="filter-bands-exclusive-checkbox"');
     expect(bandsSectionRest).toContain('class="bands-exclude-actions-row"');
     expect(bandsSectionRest).toContain('id="filter-bands-exclude-checkbox"');
-    expect(bandsSectionRest).toContain('>Excluir<');
+    expect(bandsSectionRest).toContain('>EXCLUIR<');
     expect(bandsSectionRest.indexOf('id="filter-bands-exclusive-checkbox"')).toBeLessThan(
       bandsSectionRest.indexOf('class="bands-exclude-actions-row"'),
     );
@@ -15302,7 +15302,7 @@ describe('Mapa — FilterPanel: resaltado visual de tarjetas de bandas igualado 
     );
 
     expect(indexCssSource).toMatch(
-      /\.band-filter-pill\s*\{[^}]*border:\s*1px\s+solid\s+#7c3aed;[^}]*background:\s*var\(--bg-surface-subtle\);[^}]*color:\s*var\(--text-primary\);/s,
+      /\.band-filter-pill\s*\{[^}]*border:\s*1\.5px\s+solid\s+#7c3aed;[^}]*background:\s*var\(--bg-surface-subtle\);[^}]*color:\s*var\(--text-primary\);/s,
     );
     expect(indexCssSource).toMatch(
       /\.band-filter-pill:hover\s*\{[^}]*border-color:\s*#6d28d9;[^}]*background:\s*var\(--bg-surface-hover\);[^}]*color:\s*var\(--text-primary\);/s,
@@ -15837,3 +15837,146 @@ describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m
     expect(withN78PlusBandOption([], 3)).toEqual([]);
   });
 });
+
+describe('Mapa — FilterPanel: Declarados en negrita centrado, EXCLUIR, contadores neón, espaciado vertical reducido a la mitad y bordes +50%', () => {
+  it('renderiza Declarados en UNICO 5G y 5G RMR y EXCLUIR en mayúsculas, y aplica estilos neón, tamaños, espaciado vertical y bordes 1.5px en index.css', async () => {
+    const sample = createSampleCustomDataset();
+    const derived = buildDerivedAntenasStructures(sample);
+
+    const html = renderToStaticMarkup(
+      createElement(FilterPanel, {
+        derived,
+        filteredAntenas: derived.dataset.antenas,
+        collapsed: false,
+        mobileOpen: false,
+        onCollapseDesktop: () => {},
+        onCloseMobile: () => {},
+        searchQuery: '',
+        onSearchChange: () => {},
+        selectedComunidad: '',
+        onComunidadChange: () => {},
+        selectedProvince: '',
+        onProvinceChange: () => {},
+        selectedBands: [],
+        onToggleBand: () => {},
+        onClearBands: () => {},
+        exclusiveBands: false,
+        onExclusiveBandsChange: () => {},
+        excludeBands: false,
+        onExcludeBandsChange: () => {},
+        onlyUnicoDeclared: false,
+        onOnlyUnicoDeclaredChange: () => {},
+        unicoDeclaredCount: 7164,
+        unicoStatus: 'ready',
+        onlyRedesMuyRuralesDeclared: false,
+        onOnlyRedesMuyRuralesDeclaredChange: () => {},
+        rmrDeclaredCount: 129,
+        rmrStatus: 'ready',
+        activeOperators: [...OPERATOR_ORDER],
+        onToggleOperator: () => {},
+        onSelectAllOperators: () => {},
+        onClearAllOperators: () => {},
+        hasActiveFilters: false,
+        onResetFilters: () => {},
+        onFlyTo: () => {},
+      }),
+    );
+
+    expect(html).toContain(
+      '<strong class="unico-filter-count-number mono">7.164</strong> <span class="unico-filter-count-label">Declarados</span>',
+    );
+    expect(html).toContain(
+      '<strong class="unico-filter-count-number rmr-filter-count-number mono">129</strong> <span class="unico-filter-count-label">Declarados</span>',
+    );
+    expect(html).not.toContain('Proyectos declarados.');
+    expect(html).toContain('<span class="bands-exclusive-title">EXCLUIR</span>');
+    expect(html).not.toContain('>Excluir<');
+
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const indexCssSource = readFileSync(
+      new URL('../styles/index.css', import.meta.url),
+      'utf-8',
+    );
+
+    // 1. "Declarados" en negrita y centrado con el contador en UNICO 5G y 5G RMR
+    expect(indexCssSource).toMatch(
+      /\.unico-filter-compact-copy\s*\{[^}]*width:\s*100%;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.unico-filter-count-badge\s*\{[^}]*justify-content:\s*center;[^}]*width:\s*100%;[^}]*text-align:\s*center;[^}]*font-weight:\s*700;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.unico-filter-count-label\s*\{[^}]*font-weight:\s*700;/s,
+    );
+
+    // 2. Efecto neón y tamaño ampliado en contadores dinámicos (claro y oscuro)
+    expect(indexCssSource).toMatch(
+      /\.operator-pill-count\s*\{[^}]*font-size:\s*12\.5px;[^}]*color:\s*#0891b2;[^}]*text-shadow:/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.operator-pill-count\s*\{[^}]*color:\s*#67e8f9;[^}]*text-shadow:/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.band-filter-pill-count\s*\{[^}]*font-size:\s*12px;[^}]*color:\s*#0891b2;[^}]*text-shadow:/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.band-filter-pill-count\s*\{[^}]*color:\s*#67e8f9;[^}]*text-shadow:/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.unico-filter-count-number\s*\{[^}]*color:\s*#003399;[^}]*text-shadow:/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.unico-filter-count-number\s*\{[^}]*color:\s*#93c5fd;[^}]*text-shadow:/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.unico-filter-count-number\.rmr-filter-count-number\s*\{[^}]*color:\s*#8b4513;[^}]*text-shadow:/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.unico-filter-count-number\.rmr-filter-count-number\s*\{[^}]*color:\s*#e0a46e;[^}]*text-shadow:/s,
+    );
+
+    // 3. Espaciado vertical reducido a la mitad solo dentro de .filter-sidebar
+    expect(indexCssSource).toMatch(
+      /\.filter-sidebar\s+\.sidebar-scroll\s*\{[^}]*padding-top:\s*7px;[^}]*gap:\s*8px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.filter-sidebar\s+\.panel-section\s*\{[^}]*padding-bottom:\s*8px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /html\[data-view-mode='desktop'\]\s+\.filter-sidebar\s+\.sidebar-scroll\s*\{[^}]*padding:\s*7px\s+12px\s+24px;/s,
+    );
+
+    // 4. Grosor de borde +50% (1.5px) en tarjetas de filtros y opciones, preservando bordes neón de Reset y X
+    expect(indexCssSource).toMatch(
+      /\.filter-sidebar\s+\.search-input\s*\{[^}]*border-width:\s*1\.5px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.filter-sidebar\s+\.select-control\s*\{[^}]*border-width:\s*1\.5px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.territorial-select-control\s*\{[^}]*border-width:\s*1\.5px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.operator-pill\s*\{[^}]*border:\s*1\.5px\s+solid\s+#7c3aed;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.band-filter-pill\s*\{[^}]*border:\s*1\.5px\s+solid\s+#7c3aed;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.bands-exclusive-row\s*\{[^}]*border:\s*1\.5px\s+solid\s+#f97316;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.novedades-calendar-trigger-btn\s*\{[^}]*border:\s*1\.5px\s+solid\s+rgba\(202,\s*138,\s*4,\s*0\.36\);/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.filter-reset-btn\s*\{[^}]*border:\s*2px\s+solid\s+#06b6d4;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.filter-close-btn\s*\{[^}]*border:\s*2px\s+solid\s+#ef4444;/s,
+    );
+  });
+});
+
