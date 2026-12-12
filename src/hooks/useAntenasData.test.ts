@@ -15841,6 +15841,7 @@ describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m
 describe('Mapa — FilterPanel: Declarados en negrita centrado, EXCLUIR, contadores neón, espaciado vertical reducido a la mitad y bordes +50%', () => {
   it('renderiza Declarados en UNICO 5G y 5G RMR y EXCLUIR en mayúsculas, y aplica estilos neón, tamaños, espaciado vertical y bordes 1.5px en index.css', async () => {
     const sample = createSampleCustomDataset();
+    sample.antenas[0] = { ...sample.antenas[0], bandas: ['700 MHz', '3500 MHz'] };
     const derived = buildDerivedAntenasStructures(sample);
 
     const html = renderToStaticMarkup(
