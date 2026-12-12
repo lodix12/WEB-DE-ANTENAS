@@ -154,7 +154,6 @@ export function FilterPanel({
   onProvinceChange,
   selectedBands,
   onToggleBand,
-  onClearBands,
   exclusiveBands,
   onExclusiveBandsChange,
   excludeBands = false,
@@ -840,6 +839,42 @@ export function FilterPanel({
     </>
   );
 
+  const otrosMeta = OPERATOR_META.otros;
+  const isOtrosActive = activeOperators.includes('otros');
+  const isOtrosSelected = isOtrosActive && !allOperatorsActive;
+  const otrosCount = resolvedFacetCounts
+    ? (resolvedFacetCounts.operatorCounts.otros ?? 0)
+    : (derived?.operatorCounts.otros ?? 0);
+  const otrosTitle = allOperatorsActive
+    ? `Seleccionar solo ${otrosMeta.shortName}`
+    : isOtrosActive
+      ? activeOperators.length === 1
+        ? 'Mostrar todos los operadores'
+        : `Quitar ${otrosMeta.shortName}`
+      : `Añadir ${otrosMeta.shortName}`;
+
+  const otrosFilterCard = (
+    <button
+      type="button"
+      id="filter-op-otros"
+      className={`bands-exclusive-row bands-exclusive-compact otros-filter-card ${
+        isOtrosSelected
+          ? 'is-active is-selected'
+          : isOtrosActive
+            ? 'is-active'
+            : 'is-inactive'
+      }`}
+      onClick={() => onToggleOperator('otros')}
+      aria-pressed={isOtrosActive}
+      title={otrosTitle}
+    >
+      <span className="bands-exclusive-title otros-filter-name">OTROS</span>
+      <span className="operator-pill-count otros-filter-count mono">
+        {otrosCount.toLocaleString('es-ES')}
+      </span>
+    </button>
+  );
+
   return (
     <aside
       className={`filter-sidebar ${collapsed ? 'is-collapsed' : ''} ${
@@ -1315,7 +1350,7 @@ export function FilterPanel({
           </div>
 
           <div className="operator-pills-grid">
-            {OPERATOR_ORDER.map((opKey) => {
+            {OPERATOR_ORDER.filter((opKey) => opKey !== 'otros').map((opKey) => {
               const meta = OPERATOR_META[opKey];
               const pillLabel =
                 opKey === 'movistar'
@@ -1381,21 +1416,8 @@ export function FilterPanel({
         {/* Filtro por Bandas de Frecuencia */}
         {derived && displayedBands.length > 0 && (
           <section className="panel-section">
-            <div className="field-label">
-              <span>
-                Bandas
-                {selectedBands.length > 0 ? ` · ${selectedBands.length}` : ''}
-              </span>
-              {selectedBands.length > 0 && (
-                <button
-                  type="button"
-                  className="text-link-btn"
-                  onClick={onClearBands}
-                  id="bands-select-all-btn"
-                >
-                  Limpiar
-                </button>
-              )}
+            <div className="field-label bands-field-label">
+              <span>Bandas</span>
             </div>
 
             <div
@@ -1575,6 +1597,8 @@ export function FilterPanel({
 
               {rmrDeclaredControl}
             </div>
+
+            <div className="bands-otros-actions-row">{otrosFilterCard}</div>
           </section>
         )}
 
@@ -1585,6 +1609,8 @@ export function FilterPanel({
               {rmrDeclaredControl}
               <div className="bands-actions-buttons">{panelActionButtons}</div>
             </div>
+
+            <div className="bands-otros-actions-row">{otrosFilterCard}</div>
           </section>
         )}
       </div>

@@ -2571,9 +2571,13 @@ describe('Filtro multifrecuencia ilimitado y casilla "Exclusivamente"', () => {
     expect(html).toContain('id="filter-band-b20"');
     expect(html).toContain('id="filter-band-b3"');
     expect(html).toContain('id="filter-band-n78"');
-    expect(html).toContain('>Bandas · 3<');
+    expect(html).toContain(
+      '<div class="field-label bands-field-label"><span>Bandas</span></div>',
+    );
+    expect(html).not.toContain('Bandas ·');
     expect(html.match(/class="band-filter-pill is-active"/g)).toHaveLength(3);
-    expect(html).toContain('id="bands-select-all-btn"');
+    expect(html).not.toContain('id="bands-select-all-btn"');
+    expect(html).not.toContain('>Limpiar<');
     expect(html).toContain('id="filter-bands-exclusive-checkbox"');
     expect(html).toContain('bands-exclusive-compact');
     expect(html).toContain('Exclusivamente');
@@ -8353,7 +8357,11 @@ describe('Bandas RF en Filtros y Estadísticas (N28, N28+, B20, G9, B3, B1, B38,
     );
 
     expect(filterHtml).toContain('aria-label="Filtrar por bandas"');
-    expect(filterHtml).toContain('>Bandas · 3<');
+    expect(filterHtml).toContain(
+      '<div class="field-label bands-field-label"><span>Bandas</span></div>',
+    );
+    expect(filterHtml).not.toContain('Bandas ·');
+    expect(filterHtml).not.toContain('id="bands-select-all-btn"');
     expect(filterHtml).not.toContain('>Frecuencias');
     for (const code of ALL_RF_BAND_CODES) {
       expect(filterHtml).toContain(`id="${bandCodeToDomId(code)}"`);
@@ -11099,7 +11107,7 @@ describe('Mapa — FilterPanel: cabecera rediseñada (Opción A) sin Exportar ni
       'utf-8',
     );
     expect(indexCssSource).toMatch(
-      /\.sidebar-header\.filter-sidebar-header\s*\{[^}]*padding:\s*6px\s+6px\s+8px;/s,
+      /\.sidebar-header\.filter-sidebar-header\s*\{[^}]*padding:\s*6px\s+6px\s+6px;[^}]*border-bottom:\s*none;/s,
     );
     expect(indexCssSource).toMatch(
       /\.filter-count-showcase\s*\{[^}]*padding:\s*14px\s+15px\s+15px;[^}]*border:\s*2px\s+solid\s+#000000;/s,
@@ -12026,8 +12034,13 @@ describe('Mapa — Selección exclusiva de 1 operadora por defecto y contadores 
       }),
     );
     expect(defaultHtml).not.toContain('operator-pill is-active is-selected');
-    expect(defaultHtml.match(/class="operator-pill is-active"/g)).toHaveLength(5);
+    expect(defaultHtml).not.toContain('otros-filter-card is-active is-selected');
+    expect(defaultHtml.match(/class="operator-pill is-active"/g)).toHaveLength(4);
+    expect(defaultHtml).toContain(
+      'id="filter-op-otros" class="bands-exclusive-row bands-exclusive-compact otros-filter-card is-active"',
+    );
     expect(defaultHtml).toContain('title="Seleccionar solo Movistar"');
+    expect(defaultHtml).toContain('title="Seleccionar solo Otros"');
 
     // 2. Estado filtrado (solo Movistar + Provincia MADRID + N78):
     // Movistar resaltada con is-selected y el resto eliminadas con is-inactive;
@@ -12080,12 +12093,16 @@ describe('Mapa — Selección exclusiva de 1 operadora por defecto y contadores 
     expect(filteredHtml).toContain(
       'id="filter-op-digi" class="operator-pill is-inactive"',
     );
+    expect(filteredHtml).toContain(
+      'id="filter-op-otros" class="bands-exclusive-row bands-exclusive-compact otros-filter-card is-inactive"',
+    );
     expect(filteredHtml).toContain('title="Mostrar todos los operadores"');
     expect(filteredHtml).toContain('title="Añadir Orange"');
+    expect(filteredHtml).toContain('title="Añadir Otros"');
 
     const opCountFromHtml = (op: OperatorKey) => {
       const m = new RegExp(
-        `id="filter-op-${op}"[\\s\\S]*?class="operator-pill-count">([^<]+)<`,
+        `id="filter-op-${op}"[\\s\\S]*?class="operator-pill-count(?:\\s+[^"]*)?">([^<]+)<`,
       ).exec(filteredHtml);
       return m?.[1];
     };
@@ -15903,20 +15920,23 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
     expect(html).toContain('<span class="bands-exclusive-title">EXCLUIR</span>');
     expect(html).not.toContain('>Excluir<');
 
-    // Operadoras en mayúsculas (Movistar -> TELEFONICA) con OperatorLogo a la derecha, sin mutar OPERATOR_META global
+    // Operadoras principales (4 en .operator-pills-grid, Movistar -> TELEFONICA) con OperatorLogo a la derecha, sin mutar OPERATOR_META global ni incluir "otros" en la cuadrícula
     expect(OPERATOR_META.movistar.shortName).toBe('Movistar');
     expect(html).not.toContain('>Movistar<');
-    const expectedOpLabels: Record<OperatorKey, string> = {
+    const operatorGridHtml =
+      html.split('class="operator-pills-grid"')[1]?.split('</section>')[0] ?? '';
+    expect(operatorGridHtml.match(/class="operator-pill is-active"/g)).toHaveLength(4);
+    expect(operatorGridHtml).not.toContain('id="filter-op-otros"');
+    const mainOpLabels: Record<Exclude<OperatorKey, 'otros'>, string> = {
       movistar: 'TELEFONICA',
       orange: 'ORANGE',
       vodafone: 'VODAFONE',
       digi: 'DIGI',
-      otros: 'OTROS',
     };
-    for (const opKey of OPERATOR_ORDER) {
+    for (const opKey of ['movistar', 'orange', 'vodafone', 'digi'] as const) {
       const pillHtml =
-        html.split(`id="filter-op-${opKey}"`)[1]?.split('</button>')[0] ?? '';
-      const nameMarkup = `<span class="operator-pill-name">${expectedOpLabels[opKey]}</span>`;
+        operatorGridHtml.split(`id="filter-op-${opKey}"`)[1]?.split('</button>')[0] ?? '';
+      const nameMarkup = `<span class="operator-pill-name">${mainOpLabels[opKey]}</span>`;
       expect(pillHtml).toContain(nameMarkup);
       expect(pillHtml).toContain('operator-pill-logo');
       expect(pillHtml).toContain(`data-operator="${opKey}"`);
@@ -15924,6 +15944,98 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
         pillHtml.indexOf('operator-pill-logo'),
       );
     }
+
+    // Cabecera "Bandas" centrada sin contador " · N" ni botón "Limpiar" incluso con bandas seleccionadas, y tarjeta "OTROS" debajo de "EXCLUIR"
+    const renderWave3Panel = (
+      overrides: Partial<Parameters<typeof FilterPanel>[0]> = {},
+    ) =>
+      renderToStaticMarkup(
+        createElement(FilterPanel, {
+          derived,
+          filteredAntenas: derived.dataset.antenas,
+          collapsed: false,
+          mobileOpen: false,
+          onCollapseDesktop: () => {},
+          onCloseMobile: () => {},
+          searchQuery: '',
+          onSearchChange: () => {},
+          selectedComunidad: '',
+          onComunidadChange: () => {},
+          selectedProvince: '',
+          onProvinceChange: () => {},
+          selectedBands: ['N28+', 'B7+'],
+          onToggleBand: () => {},
+          onClearBands: () => {},
+          exclusiveBands: false,
+          onExclusiveBandsChange: () => {},
+          excludeBands: false,
+          onExcludeBandsChange: () => {},
+          onlyUnicoDeclared: false,
+          onOnlyUnicoDeclaredChange: () => {},
+          unicoDeclaredCount: 7164,
+          unicoStatus: 'ready',
+          onlyRedesMuyRuralesDeclared: false,
+          onOnlyRedesMuyRuralesDeclaredChange: () => {},
+          rmrDeclaredCount: 129,
+          rmrStatus: 'ready',
+          activeOperators: [...OPERATOR_ORDER],
+          onToggleOperator: () => {},
+          onSelectAllOperators: () => {},
+          onClearAllOperators: () => {},
+          hasActiveFilters: true,
+          onResetFilters: () => {},
+          onFlyTo: () => {},
+          ...overrides,
+        }),
+      );
+
+    const selectedBandsHtml = renderWave3Panel();
+    expect(selectedBandsHtml).toContain(
+      '<div class="field-label bands-field-label"><span>Bandas</span></div>',
+    );
+    expect(selectedBandsHtml).not.toContain('Bandas ·');
+    expect(selectedBandsHtml).not.toContain('id="bands-select-all-btn"');
+    expect(selectedBandsHtml).not.toContain('>Limpiar<');
+
+    const idxExcludeRow = selectedBandsHtml.indexOf('class="bands-exclude-actions-row"');
+    const idxOtrosRow = selectedBandsHtml.indexOf('class="bands-otros-actions-row"');
+    expect(idxExcludeRow).toBeGreaterThan(-1);
+    expect(idxOtrosRow).toBeGreaterThan(idxExcludeRow);
+
+    const otrosCardHtml =
+      selectedBandsHtml.split('id="filter-op-otros"')[1]?.split('</button>')[0] ?? '';
+    expect(otrosCardHtml).toContain(
+      'class="bands-exclusive-row bands-exclusive-compact otros-filter-card is-active"',
+    );
+    expect(otrosCardHtml).toContain(
+      '<span class="bands-exclusive-title otros-filter-name">OTROS</span>',
+    );
+    expect(otrosCardHtml).toContain(
+      '<span class="operator-pill-count otros-filter-count mono">',
+    );
+    expect(otrosCardHtml).not.toContain('operator-dot');
+    expect(otrosCardHtml).not.toContain('operator-pill-logo');
+
+    const otrosSelectedHtml = renderWave3Panel({ activeOperators: ['otros'] });
+    expect(otrosSelectedHtml).toContain(
+      'id="filter-op-otros" class="bands-exclusive-row bands-exclusive-compact otros-filter-card is-active is-selected"',
+    );
+    expect(otrosSelectedHtml).toContain('aria-pressed="true"');
+
+    const otrosInactiveHtml = renderWave3Panel({ activeOperators: ['movistar'] });
+    expect(otrosInactiveHtml).toContain(
+      'id="filter-op-otros" class="bands-exclusive-row bands-exclusive-compact otros-filter-card is-inactive"',
+    );
+    expect(otrosInactiveHtml).toContain('aria-pressed="false"');
+
+    const fallbackOtrosHtml = renderWave3Panel({
+      derived: null,
+      filteredAntenas: [],
+      selectedBands: [],
+    });
+    expect(fallbackOtrosHtml).toContain('class="bands-actions-row bands-actions-fallback"');
+    expect(fallbackOtrosHtml).toContain('class="bands-otros-actions-row"');
+    expect(fallbackOtrosHtml).toContain('id="filter-op-otros"');
 
     // Símbolo "+" de N28+, B7+ y N78+ envuelto en .band-filter-pill-plus
     expect(html).toContain(
@@ -15982,7 +16094,7 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
       /@media\s*\(max-width:\s*355px\)\s*\{[\s\S]*?\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*10px;/s,
     );
 
-    // 3. Sin text-shadow en contadores dinámicos; cian 13.5px en operadoras/bandas (= .band-filter-pill-label) y verde fosforito en UNICO/RMR
+    // 3. Sin text-shadow en contadores dinámicos; cian 13.5px en operadoras/bandas/OTROS (= .band-filter-pill-label) y verde fosforito en UNICO/RMR
     expect(indexCssSource).toMatch(
       /\.operator-pill-count\s*\{[^}]*font-size:\s*13\.5px;[^}]*color:\s*#0891b2;/s,
     );
@@ -16011,7 +16123,7 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
       /\[data-theme='dark'\]\s+\.unico-filter-count-number\.rmr-filter-count-number\s*\{[^}]*color:\s*#39ff14;/s,
     );
     expect(indexCssSource).not.toMatch(
-      /(?:\.operator-pill-count|\.band-filter-pill-count|\.unico-filter-count-number|\.rmr-filter-count-number)\s*\{[^}]*text-shadow:/s,
+      /(?:\.operator-pill-count|\.band-filter-pill-count|\.otros-filter-count|\.unico-filter-count-number|\.rmr-filter-count-number)\s*\{[^}]*text-shadow:/s,
     );
 
     // 4. Logo de operadora en píldoras (15px sobrescribiendo los 36px de ficha) y "+" amarillo en bandas (claro y oscuro)
@@ -16025,20 +16137,35 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
       /\[data-theme='dark'\]\s+\.band-filter-pill-plus,\s*\[data-theme='dark'\]\s+\.band-filter-pill\.is-active\s+\.band-filter-pill-plus,\s*\[data-theme='dark'\]\s+\.band-filter-pill\.is-active:hover\s+\.band-filter-pill-plus\s*\{[^}]*color:\s*#facc15;/s,
     );
 
-    // 5. Espaciado vertical reducido a la mitad solo dentro de .filter-sidebar
+    // 5. Sin separadores horizontales y espaciado vertical acortado ~20% solo dentro de .filter-sidebar (sin alterar .sections-drawer)
     expect(indexCssSource).toMatch(
-      /\.filter-sidebar\s+\.sidebar-scroll\s*\{[^}]*padding-top:\s*7px;[^}]*gap:\s*8px;/s,
+      /\.sidebar-header\.filter-sidebar-header\s*\{[^}]*padding:\s*6px\s+6px\s+6px;[^}]*border-bottom:\s*none;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.filter-sidebar\s+\.panel-section\s*\{[^}]*padding-bottom:\s*8px;/s,
+      /\.filter-sidebar\s+\.sidebar-scroll\s*\{[^}]*padding-top:\s*5\.5px;[^}]*gap:\s*6px;/s,
     );
     expect(indexCssSource).toMatch(
-      /html\[data-view-mode='desktop'\]\s+\.filter-sidebar\s+\.sidebar-scroll\s*\{[^}]*padding:\s*7px\s+12px\s+24px;/s,
+      /\.filter-sidebar\s+\.panel-section\s*\{[^}]*padding-bottom:\s*6px;[^}]*border-bottom:\s*none;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /html\[data-view-mode='desktop'\]\s+\.filter-sidebar\s+\.sidebar-scroll\s*\{[^}]*padding:\s*5\.5px\s+12px\s+24px;/s,
     );
 
-    // 6. Grosor de borde +50% (1.5px) en tarjetas de filtros y opciones, preservando bordes neón de Reset y X
+    // 6. Grosor de borde +50% (1.5px), contraste extremo en buscadores y títulos de sección, y "BANDAS" centrado
     expect(indexCssSource).toMatch(
-      /\.filter-sidebar\s+\.search-input\s*\{[^}]*border-width:\s*1\.5px;/s,
+      /\.filter-sidebar\s+\.search-input\s*\{[^}]*border-width:\s*1\.5px;[^}]*border-color:\s*#000000;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.filter-sidebar\s+\.search-input,\s*\[data-theme='dark'\]\s+\.filter-sidebar\s+\.search-input:hover\s*\{[^}]*border-color:\s*#ffffff;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.filter-sidebar\s+\.field-label\s*\{[^}]*color:\s*#000000;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.filter-sidebar\s+\.field-label\s*\{[^}]*color:\s*#ffffff;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.filter-sidebar\s+\.field-label\.bands-field-label\s*\{[^}]*justify-content:\s*center;[^}]*text-align:\s*center;/s,
     );
     expect(indexCssSource).toMatch(
       /\.filter-sidebar\s+\.select-control\s*\{[^}]*border-width:\s*1\.5px;/s,
@@ -16064,6 +16191,39 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
     expect(indexCssSource).toMatch(
       /\.filter-close-btn\s*\{[^}]*border:\s*2px\s+solid\s+#ef4444;/s,
     );
+
+    // 7. Tarjeta OTROS debajo de EXCLUIR: borde gris, anulación del naranja de .is-active, estados selected/inactive, contador cian y responsivo
+    expect(indexCssSource).toMatch(
+      /\.bands-otros-actions-row\s*\{[^}]*margin-top:\s*6px;[^}]*display:\s*flex;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.bands-exclusive-row\.otros-filter-card\s*\{[^}]*border:\s*1\.5px\s+solid\s+#64748b;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.bands-exclusive-row\.otros-filter-card\.is-active\s*\{[^}]*background:\s*var\(--bg-surface-subtle\);[^}]*border-color:\s*#64748b;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.bands-exclusive-row\.otros-filter-card,\s*\[data-theme='dark'\]\s+\.bands-exclusive-row\.otros-filter-card\.is-active\s*\{[^}]*border-color:\s*#94a3b8;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.bands-exclusive-row\.otros-filter-card\.is-selected,\s*\[data-theme='dark'\]\s+\.bands-exclusive-row\.otros-filter-card\.is-selected\s*\{[^}]*background:\s*var\(--accent-soft\);[^}]*border-color:\s*var\(--accent-primary\);/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.bands-exclusive-row\.otros-filter-card\.is-inactive\s*\{[^}]*opacity:\s*0\.46;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.otros-filter-card\s+\.otros-filter-count,\s*\.otros-filter-card\.is-selected\s+\.otros-filter-count\s*\{[^}]*color:\s*#0891b2;[^}]*font-size:\s*13\.5px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.otros-filter-card\s+\.otros-filter-count,\s*\[data-theme='dark'\]\s+\.otros-filter-card\.is-selected\s+\.otros-filter-count\s*\{[^}]*color:\s*#67e8f9;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /@media\s*\(max-width:\s*355px\)\s*\{[\s\S]*?\.bands-exclusive-row\.otros-filter-card\s*\{[^}]*min-width:\s*64px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /html\[data-view-mode='desktop'\]\s+\.bands-exclusive-row\.otros-filter-card\s*\{[^}]*min-width:\s*80px;[^}]*justify-content:\s*center;/s,
+    );
   });
 });
+
 

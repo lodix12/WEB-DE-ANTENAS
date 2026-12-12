@@ -774,6 +774,19 @@ body::-webkit-scrollbar {
   margin-bottom: 6px;
 }
 
+.filter-sidebar .field-label {
+  color: #000000;
+}
+
+[data-theme='dark'] .filter-sidebar .field-label {
+  color: #ffffff;
+}
+
+.filter-sidebar .field-label.bands-field-label {
+  justify-content: center;
+  text-align: center;
+}
+
 .search-input-wrap {
   position: relative;
   display: flex;
@@ -850,6 +863,22 @@ body::-webkit-scrollbar {
 
 .filter-sidebar .search-input {
   border-width: 1.5px;
+  border-color: #000000;
+}
+
+.filter-sidebar .search-input:hover {
+  border-color: #000000;
+}
+
+[data-theme='dark'] .filter-sidebar .search-input,
+[data-theme='dark'] .filter-sidebar .search-input:hover {
+  border-color: #ffffff;
+}
+
+.filter-sidebar .search-input:focus,
+[data-theme='dark'] .filter-sidebar .search-input:focus {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .filter-sidebar .select-control {
@@ -956,12 +985,14 @@ body::-webkit-scrollbar {
   padding-right: 48px;
 }
 
-.search-code-input:focus {
+.search-code-input:focus,
+.filter-sidebar .search-code-input:focus {
   border-color: #d97706;
   box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.16);
 }
 
-[data-theme='dark'] .search-code-input:focus {
+[data-theme='dark'] .search-code-input:focus,
+[data-theme='dark'] .filter-sidebar .search-code-input:focus {
   border-color: #f59e0b;
   box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
 }
@@ -1764,6 +1795,137 @@ body::-webkit-scrollbar {
 [data-theme='dark'] .bands-exclusive-row.bands-exclude-row:focus-within {
   border-color: #f87171;
   box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.22);
+}
+
+/* Tarjeta compacta de operador OTROS debajo de EXCLUIR (borde gris y contador cian) */
+
+.bands-otros-actions-row {
+  margin-top: 6px;
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 4px;
+}
+
+.bands-exclusive-row.otros-filter-card {
+  appearance: none;
+  min-width: 80px;
+  padding: 0 9px;
+  justify-content: center;
+  gap: 6px;
+  border: 1.5px solid #64748b;
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    box-shadow 0.14s ease,
+    opacity 0.14s ease;
+}
+
+.bands-exclusive-row.otros-filter-card:hover {
+  background: rgba(100, 116, 139, 0.1);
+  border-color: #475569;
+}
+
+.bands-exclusive-row.otros-filter-card.is-active {
+  background: var(--bg-surface-subtle);
+  border-color: #64748b;
+  color: var(--text-primary);
+}
+
+.bands-exclusive-row.otros-filter-card.is-active:hover {
+  background: rgba(100, 116, 139, 0.1);
+  border-color: #475569;
+}
+
+.bands-exclusive-row.otros-filter-card.is-active .bands-exclusive-title {
+  color: var(--text-primary);
+}
+
+.bands-exclusive-row.otros-filter-card:focus-within {
+  border-color: #475569;
+  box-shadow: 0 0 0 3px rgba(100, 116, 139, 0.22);
+}
+
+.bands-exclusive-row.otros-filter-card:focus-visible,
+.bands-exclusive-row.otros-filter-card.is-active:focus-visible {
+  outline: none;
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px var(--accent-soft-strong);
+}
+
+[data-theme='dark'] .bands-exclusive-row.otros-filter-card,
+[data-theme='dark'] .bands-exclusive-row.otros-filter-card.is-active {
+  background: var(--bg-surface-subtle);
+  border-color: #94a3b8;
+  color: var(--text-primary);
+}
+
+[data-theme='dark'] .bands-exclusive-row.otros-filter-card:hover,
+[data-theme='dark'] .bands-exclusive-row.otros-filter-card.is-active:hover {
+  background: rgba(148, 163, 184, 0.14);
+  border-color: #cbd5e1;
+}
+
+[data-theme='dark'] .bands-exclusive-row.otros-filter-card.is-active .bands-exclusive-title {
+  color: var(--text-primary);
+}
+
+[data-theme='dark'] .bands-exclusive-row.otros-filter-card:focus-within {
+  border-color: #cbd5e1;
+  box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.24);
+}
+
+[data-theme='dark'] .bands-exclusive-row.otros-filter-card:focus-visible,
+[data-theme='dark'] .bands-exclusive-row.otros-filter-card.is-active:focus-visible {
+  outline: none;
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px var(--accent-soft-strong);
+}
+
+.bands-exclusive-row.otros-filter-card.is-selected,
+[data-theme='dark'] .bands-exclusive-row.otros-filter-card.is-selected {
+  background: var(--accent-soft);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+
+.bands-exclusive-row.otros-filter-card.is-selected:hover,
+[data-theme='dark'] .bands-exclusive-row.otros-filter-card.is-selected:hover {
+  background: var(--accent-soft-strong);
+  border-color: var(--accent-primary);
+}
+
+.bands-exclusive-row.otros-filter-card.is-selected .otros-filter-name,
+[data-theme='dark'] .bands-exclusive-row.otros-filter-card.is-selected .otros-filter-name {
+  color: var(--accent-primary);
+}
+
+.bands-exclusive-row.otros-filter-card.is-selected:focus-within,
+[data-theme='dark'] .bands-exclusive-row.otros-filter-card.is-selected:focus-within {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px var(--accent-soft-strong);
+}
+
+.bands-exclusive-row.otros-filter-card.is-inactive {
+  opacity: 0.46;
+}
+
+.bands-exclusive-row.otros-filter-card.is-inactive:hover {
+  opacity: 0.78;
+}
+
+.otros-filter-card .otros-filter-count,
+.otros-filter-card.is-selected .otros-filter-count {
+  color: #0891b2;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+[data-theme='dark'] .otros-filter-card .otros-filter-count,
+[data-theme='dark'] .otros-filter-card.is-selected .otros-filter-count {
+  color: #67e8f9;
 }
 
 /* Filtro compacto NOVEDADES con bordeado amarillo y disparador de calendario */
@@ -3393,7 +3555,8 @@ body::-webkit-scrollbar {
 
 /* Cabecera rediseñada del menú de filtros del Mapa — tarjeta protagonista de antenas (Opción A) */
 .sidebar-header.filter-sidebar-header {
-  padding: 6px 6px 8px;
+  padding: 6px 6px 6px;
+  border-bottom: none;
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
@@ -3615,10 +3778,10 @@ body::-webkit-scrollbar {
 }
 
 .filter-sidebar .sidebar-scroll {
-  padding-top: 7px;
+  padding-top: 5.5px;
   padding-left: 12px;
   padding-right: 12px;
-  gap: 8px;
+  gap: 6px;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -3642,7 +3805,8 @@ body::-webkit-scrollbar {
 }
 
 .filter-sidebar .panel-section {
-  padding-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: none;
 }
 
 .filter-sidebar .panel-section:last-child {
@@ -6537,7 +6701,7 @@ body::-webkit-scrollbar {
   }
 
   .filter-sidebar .sidebar-header.filter-sidebar-header {
-    padding: calc(6px + env(safe-area-inset-top, 0px)) 6px 8px;
+    padding: calc(6px + env(safe-area-inset-top, 0px)) 6px 6px;
   }
 
   .filter-sidebar .sidebar-scroll {
@@ -6726,6 +6890,11 @@ body::-webkit-scrollbar {
       gap: 3px;
     }
 
+    .bands-otros-actions-row {
+      margin-top: 4px;
+      gap: 3px;
+    }
+
     .bands-exclusive-row.bands-exclusive-compact {
       min-height: 38px;
       padding: 0 5px;
@@ -6735,6 +6904,12 @@ body::-webkit-scrollbar {
     .bands-exclusive-row.bands-exclude-row {
       min-width: 64px;
       padding: 0 6px;
+    }
+
+    .bands-exclusive-row.otros-filter-card {
+      min-width: 64px;
+      padding: 0 7px;
+      gap: 5px;
     }
 
     .bands-exclusive-row.novedades-filter-row {
@@ -7289,7 +7464,7 @@ html[data-view-mode='mobile'] .mobile-controls-bar > * {
 }
 
 html[data-view-mode='mobile'] .filter-sidebar .sidebar-header.filter-sidebar-header {
-  padding: calc(6px + env(safe-area-inset-top, 0px)) 6px 8px;
+  padding: calc(6px + env(safe-area-inset-top, 0px)) 6px 6px;
 }
 
 html[data-view-mode='mobile'] .filter-sidebar .sidebar-scroll {
@@ -7670,11 +7845,11 @@ html[data-view-mode='desktop'] .filter-sidebar.is-collapsed {
 }
 
 html[data-view-mode='desktop'] .filter-sidebar .sidebar-header.filter-sidebar-header {
-  padding: 6px 6px 8px;
+  padding: 6px 6px 6px;
 }
 
 html[data-view-mode='desktop'] .filter-sidebar .sidebar-scroll {
-  padding: 7px 12px 24px;
+  padding: 5.5px 12px 24px;
 }
 
 html[data-view-mode='desktop'] .operator-pill {
@@ -7712,6 +7887,11 @@ html[data-view-mode='desktop'] .bands-exclude-actions-row {
   gap: 4px;
 }
 
+html[data-view-mode='desktop'] .bands-otros-actions-row {
+  margin-top: 6px;
+  gap: 4px;
+}
+
 html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclusive-compact {
   min-height: 41px;
   padding: 0 7px;
@@ -7722,6 +7902,13 @@ html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclude-row {
   min-width: 80px;
   padding: 0 8px;
   justify-content: center;
+}
+
+html[data-view-mode='desktop'] .bands-exclusive-row.otros-filter-card {
+  min-width: 80px;
+  padding: 0 9px;
+  justify-content: center;
+  gap: 6px;
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.novedades-filter-row {
