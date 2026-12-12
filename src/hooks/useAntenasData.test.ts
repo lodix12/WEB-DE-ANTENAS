@@ -15300,10 +15300,10 @@ describe('Mapa — FilterPanel: resaltado visual de tarjetas de bandas igualado 
     );
 
     expect(indexCssSource).toMatch(
-      /\.band-filter-pill\s*\{[^}]*border:\s*1px\s+solid\s+var\(--border-strong\);[^}]*background:\s*var\(--bg-surface-subtle\);[^}]*color:\s*var\(--text-primary\);/s,
+      /\.band-filter-pill\s*\{[^}]*border:\s*1px\s+solid\s+#7c3aed;[^}]*background:\s*var\(--bg-surface-subtle\);[^}]*color:\s*var\(--text-primary\);/s,
     );
     expect(indexCssSource).toMatch(
-      /\.band-filter-pill:hover\s*\{[^}]*border-color:\s*var\(--border-strong\);[^}]*background:\s*var\(--bg-surface-hover\);[^}]*color:\s*var\(--text-primary\);/s,
+      /\.band-filter-pill:hover\s*\{[^}]*border-color:\s*#6d28d9;[^}]*background:\s*var\(--bg-surface-hover\);[^}]*color:\s*var\(--text-primary\);/s,
     );
     expect(indexCssSource).toMatch(
       /\.band-filter-pill\.is-active\s*\{[^}]*background:\s*var\(--accent-soft\);[^}]*border-color:\s*var\(--accent-primary\);[^}]*color:\s*var\(--accent-primary\);/s,
@@ -15414,9 +15414,9 @@ describe('Menú de secciones — tarjetas y botón de cierre con bordes neón de
       /\.sections-drawer \.sections-close-row \.filter-close-btn svg\s*\{[^}]*filter:\s*drop-shadow/s,
     );
 
-    // El botón de cierre de FilterPanel conserva su estilo base y la insignia de versión no recibe neón
+    // El botón de cierre de FilterPanel tiene borde neón rojo y la insignia de versión no recibe neón
     expect(indexCss).toMatch(
-      /\.filter-close-btn\s*\{[^}]*border:\s*1px\s+solid\s+rgba\(220,\s*38,\s*38,\s*0\.38\);/s,
+      /\.filter-close-btn\s*\{[^}]*border:\s*2px\s+solid\s+#ef4444;[^}]*box-shadow:/s,
     );
     expect(indexCss).not.toMatch(/sections-version[^{]*\{[^}]*--sections-neon/s);
     expect(indexCss).not.toMatch(/\.sections-version-badge\s*\{[^}]*sections-neon/s);
