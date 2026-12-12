@@ -12256,14 +12256,16 @@ describe('Mapa — FilterPanel: filtro UNICO 5G compacto a la derecha de "Exclus
     const idxExcl = rowHtml.indexOf('id="filter-bands-exclusive-checkbox"');
     const idxUnico = rowHtml.indexOf('id="filter-unico-declared-checkbox"');
     const idxUnicoTitle = rowHtml.indexOf('>UNICO 5G<');
-    const idxEuFlag = rowHtml.indexOf('class="unico-filter-eu-flag"');
+    const idxEuFlagLeft = rowHtml.indexOf('class="unico-filter-eu-flag"');
+    const idxEuFlagRight = rowHtml.lastIndexOf('class="unico-filter-eu-flag"');
     const idxReset = rowHtml.indexOf('id="map-reset-filters-btn"');
     const idxClose = rowHtml.indexOf('id="sidebar-collapse-btn"');
     expect(idxExcl).toBeGreaterThan(-1);
     expect(idxExcl).toBeLessThan(idxUnico);
-    expect(idxUnico).toBeLessThan(idxUnicoTitle);
-    expect(idxUnicoTitle).toBeLessThan(idxEuFlag);
-    expect(idxEuFlag).toBeLessThan(idxReset);
+    expect(idxUnico).toBeLessThan(idxEuFlagLeft);
+    expect(idxEuFlagLeft).toBeLessThan(idxUnicoTitle);
+    expect(idxUnicoTitle).toBeLessThan(idxEuFlagRight);
+    expect(idxEuFlagRight).toBeLessThan(idxReset);
     expect(idxReset).toBeLessThan(idxClose);
 
     // Sin sección separada debajo ni descripciones/etiquetas extra dentro de la caja UNICO 5G
