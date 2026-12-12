@@ -698,6 +698,16 @@ export function FilterPanel({
       />
       <span className="unico-filter-compact-copy">
         <span className="unico-filter-compact-head">
+          <svg
+            className="unico-filter-eu-flag"
+            viewBox="0 0 24 16"
+            width="15"
+            height="10"
+            aria-hidden="true"
+          >
+            <rect width="24" height="16" rx="2" fill="#003399" />
+            <path d={EU_FLAG_STARS_PATH} fill="#FFCC00" />
+          </svg>
           <span className="bands-exclusive-title unico-filter-compact-title">
             UNICO 5G
           </span>
@@ -778,6 +788,7 @@ export function FilterPanel({
       />
       <span className="unico-filter-compact-copy rmr-filter-compact-copy">
         <span className="unico-filter-compact-head rmr-filter-compact-head">
+          <PrtrIcon className="rmr-filter-prtr-icon" />
           <span className="bands-exclusive-title unico-filter-compact-title rmr-filter-compact-title">
             5G Redes Muy Rurales
           </span>
@@ -815,7 +826,7 @@ export function FilterPanel({
         title="Restablecer todos los filtros"
         aria-label="Restablecer filtros"
       >
-        <RotateCcw size={15} strokeWidth={2.2} aria-hidden="true" />
+        <RotateCcw size={18} strokeWidth={2.2} aria-hidden="true" />
       </button>
 
       <button
@@ -826,7 +837,7 @@ export function FilterPanel({
         title="Cerrar filtros"
         aria-label="Cerrar panel de filtros"
       >
-        <X size={16} strokeWidth={2.25} aria-hidden="true" />
+        <X size={19} strokeWidth={2.25} aria-hidden="true" />
       </button>
     </>
   );
@@ -1528,7 +1539,7 @@ export function FilterPanel({
                   }
                 >
                   <CalendarDays
-                    size={13}
+                    size={16}
                     strokeWidth={2.2}
                     aria-hidden="true"
                   />

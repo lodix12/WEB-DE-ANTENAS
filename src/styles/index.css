@@ -1592,22 +1592,27 @@ body::-webkit-scrollbar {
 }
 
 .bands-exclusive-row.bands-exclusive-compact {
+  position: relative;
   margin-top: 0;
-  min-height: 34px;
-  padding: 0 5px;
+  min-height: 41px;
+  padding: 0 7px;
   align-items: center;
+  justify-content: flex-start;
   gap: 4px;
   flex: 0 0 auto;
 }
 
 .bands-exclusive-row.bands-exclusive-compact .bands-exclusive-checkbox {
-  width: 13px;
-  height: 13px;
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
   margin: 0;
+  pointer-events: none;
 }
 
 .bands-exclusive-row.bands-exclusive-compact .bands-exclusive-title {
-  font-size: 11px;
+  font-size: 13px;
   letter-spacing: -0.015em;
   white-space: nowrap;
 }
@@ -1637,7 +1642,7 @@ body::-webkit-scrollbar {
 .bands-exclusive-row.bands-exclude-row {
   min-width: 80px;
   padding: 0 8px;
-  justify-content: center;
+  justify-content: flex-start;
   border-color: #dc2626;
 }
 
@@ -1772,7 +1777,7 @@ body::-webkit-scrollbar {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 32px;
+  min-height: 39px;
   cursor: pointer;
   user-select: none;
 }
@@ -1795,8 +1800,8 @@ body::-webkit-scrollbar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 29px;
+  height: 29px;
   padding: 0;
   border-radius: 5px;
   border: 1px solid rgba(202, 138, 4, 0.36);
@@ -2551,8 +2556,8 @@ body::-webkit-scrollbar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  min-height: 34px;
+  width: 58px;
+  min-height: 41px;
   padding: 0;
   flex-shrink: 0;
   border-radius: var(--radius-sm);
@@ -2657,7 +2662,7 @@ body::-webkit-scrollbar {
   align-items: center;
   justify-content: center;
   width: 34px;
-  min-height: 34px;
+  min-height: 41px;
   padding: 0;
   flex-shrink: 0;
   border-radius: var(--radius-sm);
@@ -2683,7 +2688,7 @@ body::-webkit-scrollbar {
 
 .bands-actions-buttons .filter-reset-btn,
 .bands-actions-buttons .filter-close-btn {
-  width: 48px;
+  width: 58px;
 }
 
 .filter-close-btn:hover {
@@ -3033,24 +3038,24 @@ body::-webkit-scrollbar {
 
 .unico-filter-count-badge {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: baseline;
-  gap: 6.5px;
-  row-gap: 1px;
+  gap: 3px;
+  row-gap: 0;
   max-width: 100%;
-  font-size: 8.8px;
+  font-size: 11px;
   font-weight: 500;
-  line-height: 1.05;
+  line-height: 1.08;
   color: #003399;
   text-transform: none;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   white-space: nowrap;
 }
 
 .unico-filter-count-number {
-  font-size: 9.2px;
+  font-size: 11.5px;
   font-weight: 800;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
 }
 
 .unico-filter-count-label {
@@ -3186,8 +3191,8 @@ body::-webkit-scrollbar {
 }
 
 .unico-filter-count-badge.rmr-filter-count-badge {
-  gap: 4.5px;
-  row-gap: 1px;
+  gap: 3px;
+  row-gap: 0;
   color: #8b4513;
 }
 
@@ -6455,7 +6460,7 @@ body::-webkit-scrollbar {
   @media (min-width: 400px) {
     .bands-actions-buttons .filter-reset-btn,
     .bands-actions-buttons .filter-close-btn {
-      width: 53px;
+      width: 64px;
     }
   }
 
@@ -6531,23 +6536,23 @@ body::-webkit-scrollbar {
     }
 
     .unico-filter-count-badge {
-      gap: 6px;
-      row-gap: 1px;
-      font-size: 8.4px;
+      gap: 3px;
+      row-gap: 0;
+      font-size: 10.2px;
     }
 
     .unico-filter-count-number {
-      font-size: 8.8px;
+      font-size: 10.8px;
     }
 
     .unico-filter-count-badge.rmr-filter-count-badge {
-      gap: 4px;
-      row-gap: 1px;
-      font-size: 8.2px;
+      gap: 2.5px;
+      row-gap: 0;
+      font-size: 10px;
     }
 
     .rmr-filter-count-number {
-      font-size: 8.6px;
+      font-size: 10.6px;
     }
   }
 
@@ -6580,8 +6585,8 @@ body::-webkit-scrollbar {
     }
 
     .bands-exclusive-row.bands-exclusive-compact {
-      min-height: 32px;
-      padding: 0 4px;
+      min-height: 38px;
+      padding: 0 5px;
       gap: 3px;
     }
 
@@ -6596,21 +6601,24 @@ body::-webkit-scrollbar {
     }
 
     .novedades-filter-toggle-label {
-      min-height: 30px;
+      min-height: 36px;
       gap: 3px;
     }
 
     .novedades-calendar-trigger-btn {
-      width: 21px;
-      height: 21px;
+      width: 25px;
+      height: 25px;
     }
 
     .bands-exclusive-row.bands-exclusive-compact .bands-exclusive-checkbox {
-      width: 12px;
-      height: 12px;
+      width: 0;
+      height: 0;
     }
 
-    .bands-exclusive-row.bands-exclusive-compact .bands-exclusive-title,
+    .bands-exclusive-row.bands-exclusive-compact .bands-exclusive-title {
+      font-size: 12px;
+    }
+
     .bands-exclusive-row.unico-filter-compact .unico-filter-compact-title {
       font-size: 10px;
     }
@@ -6642,28 +6650,28 @@ body::-webkit-scrollbar {
     }
 
     .unico-filter-count-badge {
-      gap: 5px;
-      row-gap: 1px;
-      font-size: 7.5px;
+      gap: 2.5px;
+      row-gap: 0;
+      font-size: 9.4px;
     }
 
     .unico-filter-count-number {
-      font-size: 7.9px;
+      font-size: 9.8px;
     }
 
     .unico-filter-count-badge.rmr-filter-count-badge {
-      gap: 3.5px;
-      row-gap: 1px;
-      font-size: 7.4px;
+      gap: 2.5px;
+      row-gap: 0;
+      font-size: 9.2px;
     }
 
     .rmr-filter-count-number {
-      font-size: 7.8px;
+      font-size: 9.6px;
     }
 
     .filter-close-btn {
       width: 32px;
-      min-height: 32px;
+      min-height: 38px;
     }
 
     .sections-close-row .filter-close-btn {
@@ -6674,8 +6682,8 @@ body::-webkit-scrollbar {
     .filter-reset-btn,
     .bands-actions-buttons .filter-reset-btn,
     .bands-actions-buttons .filter-close-btn {
-      width: 45px;
-      min-height: 32px;
+      width: 54px;
+      min-height: 38px;
     }
   }
 
@@ -7150,7 +7158,7 @@ html[data-view-mode='mobile'] .sections-drawer .sidebar-scroll {
 @media (min-width: 400px) {
   html[data-view-mode='mobile'] .bands-actions-buttons .filter-reset-btn,
   html[data-view-mode='mobile'] .bands-actions-buttons .filter-close-btn {
-    width: 53px;
+    width: 64px;
   }
 }
 
@@ -7534,8 +7542,8 @@ html[data-view-mode='desktop'] .bands-exclude-actions-row {
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclusive-compact {
-  min-height: 34px;
-  padding: 0 5px;
+  min-height: 41px;
+  padding: 0 7px;
   gap: 4px;
 }
 
@@ -7550,21 +7558,24 @@ html[data-view-mode='desktop'] .bands-exclusive-row.novedades-filter-row {
 }
 
 html[data-view-mode='desktop'] .novedades-filter-toggle-label {
-  min-height: 32px;
+  min-height: 39px;
   gap: 4px;
 }
 
 html[data-view-mode='desktop'] .novedades-calendar-trigger-btn {
-  width: 24px;
-  height: 24px;
+  width: 29px;
+  height: 29px;
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclusive-compact .bands-exclusive-checkbox {
-  width: 13px;
-  height: 13px;
+  width: 0;
+  height: 0;
 }
 
-html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclusive-compact .bands-exclusive-title,
+html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclusive-compact .bands-exclusive-title {
+  font-size: 13px;
+}
+
 html[data-view-mode='desktop'] .bands-exclusive-row.unico-filter-compact .unico-filter-compact-title {
   font-size: 11px;
 }
@@ -7596,35 +7607,35 @@ html[data-view-mode='desktop'] .unico-filter-eu-flag {
 }
 
 html[data-view-mode='desktop'] .unico-filter-count-badge {
-  gap: 6.5px;
-  row-gap: 1px;
-  font-size: 8.8px;
+  gap: 3px;
+  row-gap: 0;
+  font-size: 11px;
 }
 
 html[data-view-mode='desktop'] .unico-filter-count-number {
-  font-size: 9.2px;
+  font-size: 11.5px;
 }
 
 html[data-view-mode='desktop'] .unico-filter-count-badge.rmr-filter-count-badge {
-  gap: 4.5px;
-  row-gap: 1px;
-  font-size: 8.8px;
+  gap: 3px;
+  row-gap: 0;
+  font-size: 11px;
 }
 
 html[data-view-mode='desktop'] .rmr-filter-count-number {
-  font-size: 9.2px;
+  font-size: 11.5px;
 }
 
 html[data-view-mode='desktop'] .filter-close-btn {
   width: 34px;
-  min-height: 34px;
+  min-height: 41px;
 }
 
 html[data-view-mode='desktop'] .filter-reset-btn,
 html[data-view-mode='desktop'] .bands-actions-buttons .filter-reset-btn,
 html[data-view-mode='desktop'] .bands-actions-buttons .filter-close-btn {
-  width: 48px;
-  min-height: 34px;
+  width: 58px;
+  min-height: 41px;
 }
 
 html[data-view-mode='desktop'] .sections-close-row .filter-close-btn {

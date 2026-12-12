@@ -12302,31 +12302,31 @@ describe('Mapa — FilterPanel: filtro UNICO 5G compacto a la derecha de "Exclus
       'utf-8',
     );
     expect(indexCssSource).toMatch(
-      /\.filter-reset-btn\s*\{[^}]*width:\s*48px;[^}]*min-height:\s*34px;[^}]*padding:\s*0;/s,
+      /\.filter-reset-btn\s*\{[^}]*width:\s*58px;[^}]*min-height:\s*41px;[^}]*padding:\s*0;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.filter-close-btn\s*\{[^}]*width:\s*34px;[^}]*min-height:\s*34px;[^}]*padding:\s*0;/s,
+      /\.filter-close-btn\s*\{[^}]*width:\s*34px;[^}]*min-height:\s*41px;[^}]*padding:\s*0;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.bands-actions-buttons\s+\.filter-reset-btn,\s*\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*48px;/s,
+      /\.bands-actions-buttons\s+\.filter-reset-btn,\s*\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*58px;/s,
     );
     expect(indexCssSource).toMatch(
-      /@media\s*\(min-width:\s*400px\)\s*\{\s*\.bands-actions-buttons\s+\.filter-reset-btn,\s*\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*53px;/s,
+      /@media\s*\(min-width:\s*400px\)\s*\{\s*\.bands-actions-buttons\s+\.filter-reset-btn,\s*\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*64px;/s,
     );
     expect(indexCssSource).toMatch(
-      /@media\s*\(min-width:\s*400px\)\s*\{\s*html\[data-view-mode='mobile'\]\s+\.bands-actions-buttons\s+\.filter-reset-btn,\s*html\[data-view-mode='mobile'\]\s+\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*53px;/s,
+      /@media\s*\(min-width:\s*400px\)\s*\{\s*html\[data-view-mode='mobile'\]\s+\.bands-actions-buttons\s+\.filter-reset-btn,\s*html\[data-view-mode='mobile'\]\s+\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*64px;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.bands-actions-buttons\s+\.filter-reset-btn,\s*\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*45px;[^}]*min-height:\s*32px;/s,
+      /\.bands-actions-buttons\s+\.filter-reset-btn,\s*\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*54px;[^}]*min-height:\s*38px;/s,
     );
     expect(indexCssSource).toMatch(
-      /html\[data-view-mode='desktop'\]\s+\.bands-actions-buttons\s+\.filter-reset-btn,\s*html\[data-view-mode='desktop'\]\s+\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*48px;[^}]*min-height:\s*34px;/s,
+      /html\[data-view-mode='desktop'\]\s+\.bands-actions-buttons\s+\.filter-reset-btn,\s*html\[data-view-mode='desktop'\]\s+\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*58px;[^}]*min-height:\s*41px;/s,
     );
     expect(indexCssSource).toMatch(
       /\.bands-exclusive-row\.unico-filter-compact\s*\{[^}]*flex:\s*1\s+1\s+auto;[^}]*flex-direction:\s*row;[^}]*align-items:\s*center;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.unico-filter-count-badge\s*\{[^}]*display:\s*inline-flex;[^}]*flex-wrap:\s*wrap;[^}]*gap:\s*6\.5px;[^}]*row-gap:\s*1px;/s,
+      /\.unico-filter-count-badge\s*\{[^}]*display:\s*inline-flex;[^}]*flex-wrap:\s*nowrap;[^}]*gap:\s*3px;[^}]*row-gap:\s*0;/s,
     );
     expect(indexCssSource).toMatch(
       /\.unico-filter-count-number\s*\{[^}]*font-weight:\s*800;/s,
