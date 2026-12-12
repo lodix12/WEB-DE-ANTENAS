@@ -3,6 +3,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import {
@@ -48,6 +49,7 @@ import {
   type NovedadesDateRange,
 } from '../../utils/novedadesMapFilter';
 import { NovedadesDateRangePopover } from './NovedadesDateRangePopover';
+import { OperatorLogo } from './OperatorLogo';
 import { PrtrIcon } from '../map/MapLayerIcons';
 
 const EMPTY_NOVEDADES_DATES: ReadonlySet<string> = new Set<string>();
@@ -1315,6 +1317,10 @@ export function FilterPanel({
           <div className="operator-pills-grid">
             {OPERATOR_ORDER.map((opKey) => {
               const meta = OPERATOR_META[opKey];
+              const pillLabel =
+                opKey === 'movistar'
+                  ? 'TELEFONICA'
+                  : meta.shortName.toUpperCase();
               const isActive = activeOperators.includes(opKey);
               const isSelected = isActive && !allOperatorsActive;
               const count = resolvedFacetCounts
@@ -1343,13 +1349,25 @@ export function FilterPanel({
                   aria-pressed={isActive}
                   title={pillTitle}
                 >
-                  <span className="operator-pill-left">
+                  <span
+                    className="operator-pill-left"
+                    style={
+                      {
+                        '--antenna-op-color': meta.color,
+                      } as CSSProperties
+                    }
+                  >
                     <span
                       className="operator-dot"
                       style={{ backgroundColor: meta.color }}
                       aria-hidden="true"
                     />
-                    <span className="operator-pill-name">{meta.shortName}</span>
+                    <span className="operator-pill-name">{pillLabel}</span>
+                    <OperatorLogo
+                      operator={opKey}
+                      size={15}
+                      className="operator-pill-logo"
+                    />
                   </span>
                   <span className="operator-pill-count">
                     {count.toLocaleString('es-ES')}
@@ -1412,7 +1430,14 @@ export function FilterPanel({
                     }
                   >
                     <span className="band-filter-pill-label mono">
-                      {item.band}
+                      {item.band.endsWith('+') ? (
+                        <>
+                          {item.band.slice(0, -1)}
+                          <span className="band-filter-pill-plus">+</span>
+                        </>
+                      ) : (
+                        item.band
+                      )}
                     </span>
                     <span className="band-filter-pill-count mono">
                       {item.count.toLocaleString('es-ES')}

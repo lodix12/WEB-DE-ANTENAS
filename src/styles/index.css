@@ -1291,8 +1291,8 @@ body::-webkit-scrollbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 6px 9px;
+  gap: 4px;
+  padding: 6px 7px;
   border-radius: var(--radius-sm);
   border: 1.5px solid #7c3aed;
   background: var(--bg-surface);
@@ -1337,16 +1337,10 @@ body::-webkit-scrollbar {
 
 .operator-pill.is-selected .operator-pill-count {
   color: #0891b2;
-  text-shadow:
-    0 0 4px rgba(6, 182, 212, 0.65),
-    0 0 11px rgba(34, 211, 238, 0.42);
 }
 
 [data-theme='dark'] .operator-pill.is-selected .operator-pill-count {
   color: #67e8f9;
-  text-shadow:
-    0 0 5px rgba(34, 211, 238, 0.85),
-    0 0 13px rgba(34, 211, 238, 0.52);
 }
 
 .operator-pill.is-inactive {
@@ -1360,7 +1354,7 @@ body::-webkit-scrollbar {
 .operator-pill-left {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -1372,28 +1366,48 @@ body::-webkit-scrollbar {
 }
 
 .operator-pill-name {
+  font-size: 11px;
+  letter-spacing: -0.015em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.operator-pill-logo,
+.antenna-card-operator-logo.operator-pill-logo {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  display: block;
+}
+
+[data-theme='dark'] .antenna-card-operator-logo.operator-pill-logo[data-operator='movistar'] {
+  color: #60a5fa;
+}
+
+[data-theme='dark'] .antenna-card-operator-logo.operator-pill-logo[data-operator='digi'] {
+  color: #a78bfa;
+}
+
+[data-theme='dark'] .antenna-card-operator-logo.operator-pill-logo[data-operator='vodafone'] {
+  color: #f87171;
+}
+
+[data-theme='dark'] .antenna-card-operator-logo.operator-pill-logo[data-operator='otros'] {
+  color: #cbd5e1;
+}
+
 .operator-pill-count {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 700;
   color: #0891b2;
-  text-shadow:
-    0 0 4px rgba(6, 182, 212, 0.55),
-    0 0 10px rgba(34, 211, 238, 0.35);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
 
 [data-theme='dark'] .operator-pill-count {
   color: #67e8f9;
-  text-shadow:
-    0 0 5px rgba(34, 211, 238, 0.78),
-    0 0 12px rgba(34, 211, 238, 0.45);
 }
 
 .operator-badge {
@@ -1461,43 +1475,44 @@ body::-webkit-scrollbar {
 }
 
 .band-filter-pill-label {
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.band-filter-pill-plus,
+.band-filter-pill.is-active .band-filter-pill-plus,
+.band-filter-pill.is-active:hover .band-filter-pill-plus {
+  color: #eab308;
+  font-weight: 800;
+}
+
+[data-theme='dark'] .band-filter-pill-plus,
+[data-theme='dark'] .band-filter-pill.is-active .band-filter-pill-plus,
+[data-theme='dark'] .band-filter-pill.is-active:hover .band-filter-pill-plus {
+  color: #facc15;
+}
+
 .band-filter-pill-count {
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 700;
   color: #0891b2;
-  text-shadow:
-    0 0 4px rgba(6, 182, 212, 0.55),
-    0 0 10px rgba(34, 211, 238, 0.35);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
 
 [data-theme='dark'] .band-filter-pill-count {
   color: #67e8f9;
-  text-shadow:
-    0 0 5px rgba(34, 211, 238, 0.78),
-    0 0 12px rgba(34, 211, 238, 0.45);
 }
 
 .band-filter-pill.is-active .band-filter-pill-count {
   color: #0891b2;
-  text-shadow:
-    0 0 4px rgba(6, 182, 212, 0.65),
-    0 0 11px rgba(34, 211, 238, 0.42);
 }
 
 [data-theme='dark'] .band-filter-pill.is-active .band-filter-pill-count {
   color: #67e8f9;
-  text-shadow:
-    0 0 5px rgba(34, 211, 238, 0.85),
-    0 0 13px rgba(34, 211, 238, 0.52);
 }
 
 .band-filter-pill.is-active.is-exclude {
@@ -1514,16 +1529,10 @@ body::-webkit-scrollbar {
 
 .band-filter-pill.is-active.is-exclude .band-filter-pill-count {
   color: #dc2626;
-  text-shadow:
-    0 0 4px rgba(239, 68, 68, 0.52),
-    0 0 10px rgba(239, 68, 68, 0.32);
 }
 
 .band-filter-pill.is-active.is-exclude:hover .band-filter-pill-count {
   color: #b91c1c;
-  text-shadow:
-    0 0 5px rgba(220, 38, 38, 0.62),
-    0 0 12px rgba(239, 68, 68, 0.38);
 }
 
 [data-theme='dark'] .band-filter-pill.is-active.is-exclude {
@@ -1540,16 +1549,10 @@ body::-webkit-scrollbar {
 
 [data-theme='dark'] .band-filter-pill.is-active.is-exclude .band-filter-pill-count {
   color: #f87171;
-  text-shadow:
-    0 0 5px rgba(248, 113, 113, 0.78),
-    0 0 12px rgba(239, 68, 68, 0.45);
 }
 
 [data-theme='dark'] .band-filter-pill.is-active.is-exclude:hover .band-filter-pill-count {
   color: #fca5a5;
-  text-shadow:
-    0 0 6px rgba(252, 165, 165, 0.85),
-    0 0 13px rgba(248, 113, 113, 0.52);
 }
 
 .bands-exclusive-row {
@@ -1699,7 +1702,7 @@ body::-webkit-scrollbar {
 .bands-exclusive-row.bands-exclude-row {
   min-width: 80px;
   padding: 0 8px;
-  justify-content: flex-start;
+  justify-content: center;
   border-color: #dc2626;
 }
 
@@ -3047,7 +3050,7 @@ body::-webkit-scrollbar {
   min-width: 0;
   flex-direction: row;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   padding: 2px 4px;
   gap: 4px;
 }
@@ -3055,7 +3058,7 @@ body::-webkit-scrollbar {
 .unico-filter-compact-copy {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
   gap: 2px;
   width: 100%;
@@ -3067,7 +3070,9 @@ body::-webkit-scrollbar {
 .unico-filter-compact-head {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
+  width: 100%;
   min-width: 0;
   max-width: 100%;
   line-height: 1;
@@ -3117,10 +3122,7 @@ body::-webkit-scrollbar {
   font-size: 11.5px;
   font-weight: 800;
   letter-spacing: -0.025em;
-  color: #003399;
-  text-shadow:
-    0 0 4px rgba(0, 51, 153, 0.45),
-    0 0 10px rgba(37, 99, 235, 0.3);
+  color: #16c60c;
 }
 
 .unico-filter-count-label {
@@ -3132,10 +3134,7 @@ body::-webkit-scrollbar {
 }
 
 [data-theme='dark'] .unico-filter-count-number {
-  color: #93c5fd;
-  text-shadow:
-    0 0 5px rgba(96, 165, 250, 0.8),
-    0 0 12px rgba(59, 130, 246, 0.5);
+  color: #39ff14;
 }
 
 .unico-filter-row {
@@ -3242,16 +3241,18 @@ body::-webkit-scrollbar {
 }
 
 .rmr-filter-compact-head {
-  gap: 3.5px;
+  gap: 3px;
   align-items: center;
 }
 
 .bands-exclusive-row.unico-filter-compact.rmr-filter-row .rmr-filter-compact-title {
-  font-size: 9.8px;
+  font-size: 12px;
   font-weight: 700;
-  line-height: 1.08;
-  letter-spacing: -0.01em;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
   white-space: normal;
+  text-align: center;
+  text-wrap: balance;
   min-width: 0;
 }
 
@@ -3273,17 +3274,11 @@ body::-webkit-scrollbar {
 }
 
 .unico-filter-count-number.rmr-filter-count-number {
-  color: #8b4513;
-  text-shadow:
-    0 0 4px rgba(139, 69, 19, 0.45),
-    0 0 10px rgba(180, 105, 50, 0.3);
+  color: #16c60c;
 }
 
 [data-theme='dark'] .unico-filter-count-number.rmr-filter-count-number {
-  color: #e0a46e;
-  text-shadow:
-    0 0 5px rgba(224, 164, 110, 0.8),
-    0 0 12px rgba(205, 138, 82, 0.5);
+  color: #39ff14;
 }
 
 .unico-filter-row.rmr-filter-row.is-active {
@@ -6632,6 +6627,31 @@ body::-webkit-scrollbar {
       padding-right: 10px;
     }
 
+    .operator-pill {
+      padding: 6px 6px;
+      gap: 3px;
+    }
+
+    .operator-pill-left {
+      gap: 3.5px;
+    }
+
+    .operator-pill-name {
+      font-size: 10.5px;
+      letter-spacing: -0.02em;
+    }
+
+    .operator-pill-logo,
+    .antenna-card-operator-logo.operator-pill-logo {
+      width: 14px;
+      height: 14px;
+    }
+
+    .bands-exclusive-row.unico-filter-compact.rmr-filter-row .rmr-filter-compact-title {
+      font-size: 11px;
+      line-height: 1.05;
+    }
+
     .unico-filter-count-badge {
       gap: 3px;
       row-gap: 0;
@@ -6669,6 +6689,31 @@ body::-webkit-scrollbar {
     .filter-sidebar .sidebar-scroll {
       padding-left: 8px;
       padding-right: 8px;
+    }
+
+    .operator-pill {
+      padding: 5px 5px;
+      gap: 3px;
+    }
+
+    .operator-pill-left {
+      gap: 3px;
+    }
+
+    .operator-dot {
+      width: 7px;
+      height: 7px;
+    }
+
+    .operator-pill-name {
+      font-size: 10px;
+      letter-spacing: -0.025em;
+    }
+
+    .operator-pill-logo,
+    .antenna-card-operator-logo.operator-pill-logo {
+      width: 13px;
+      height: 13px;
     }
 
     .bands-actions-row,
@@ -6730,9 +6775,13 @@ body::-webkit-scrollbar {
       gap: 3px;
     }
 
+    .rmr-filter-compact-head {
+      gap: 2.5px;
+    }
+
     .bands-exclusive-row.unico-filter-compact.rmr-filter-row .rmr-filter-compact-title {
-      font-size: 8.8px;
-      line-height: 1.06;
+      font-size: 10px;
+      line-height: 1.05;
       white-space: normal;
     }
 
@@ -7628,6 +7677,31 @@ html[data-view-mode='desktop'] .filter-sidebar .sidebar-scroll {
   padding: 7px 12px 24px;
 }
 
+html[data-view-mode='desktop'] .operator-pill {
+  padding: 6px 7px;
+  gap: 4px;
+}
+
+html[data-view-mode='desktop'] .operator-pill-left {
+  gap: 4px;
+}
+
+html[data-view-mode='desktop'] .operator-dot {
+  width: 9px;
+  height: 9px;
+}
+
+html[data-view-mode='desktop'] .operator-pill-name {
+  font-size: 11px;
+  letter-spacing: -0.015em;
+}
+
+html[data-view-mode='desktop'] .operator-pill-logo,
+html[data-view-mode='desktop'] .antenna-card-operator-logo.operator-pill-logo {
+  width: 15px;
+  height: 15px;
+}
+
 html[data-view-mode='desktop'] .bands-actions-row,
 html[data-view-mode='desktop'] .bands-actions-buttons {
   gap: 4px;
@@ -7647,6 +7721,7 @@ html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclusive-compact {
 html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclude-row {
   min-width: 80px;
   padding: 0 8px;
+  justify-content: center;
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.novedades-filter-row {
@@ -7687,9 +7762,14 @@ html[data-view-mode='desktop'] .bands-exclusive-row.unico-filter-compact.rmr-fil
   gap: 4px;
 }
 
+html[data-view-mode='desktop'] .rmr-filter-compact-head {
+  gap: 3px;
+}
+
 html[data-view-mode='desktop'] .bands-exclusive-row.unico-filter-compact.rmr-filter-row .rmr-filter-compact-title {
-  font-size: 9.8px;
-  line-height: 1.08;
+  font-size: 12px;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
   white-space: normal;
 }
 

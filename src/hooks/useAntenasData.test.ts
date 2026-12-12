@@ -8357,7 +8357,13 @@ describe('Bandas RF en Filtros y Estadísticas (N28, N28+, B20, G9, B3, B1, B38,
     expect(filterHtml).not.toContain('>Frecuencias');
     for (const code of ALL_RF_BAND_CODES) {
       expect(filterHtml).toContain(`id="${bandCodeToDomId(code)}"`);
-      expect(filterHtml).toContain(`>${code}<`);
+      if (code.endsWith('+')) {
+        expect(filterHtml).toContain(
+          `>${code.slice(0, -1)}<span class="band-filter-pill-plus">+</span><`,
+        );
+      } else {
+        expect(filterHtml).toContain(`>${code}<`);
+      }
     }
     expect(filterHtml).not.toContain('>1800 MHz<');
     expect(filterHtml).not.toContain('>2600 MHz<');
@@ -15838,10 +15844,14 @@ describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m
   });
 });
 
-describe('Mapa — FilterPanel: Declarados en negrita centrado, EXCLUIR, contadores neón, espaciado vertical reducido a la mitad y bordes +50%', () => {
-  it('renderiza Declarados en UNICO 5G y 5G RMR y EXCLUIR en mayúsculas, y aplica estilos neón, tamaños, espaciado vertical y bordes 1.5px en index.css', async () => {
+describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores sin neón (verde fosforito en UNICO/RMR y 13.5px en bandas/operadoras), TELEFONICA + logos y "+" amarillo', () => {
+  it('renderiza Declarados, EXCLUIR, operadoras en mayúsculas (TELEFONICA) con OperatorLogo a la derecha y "+" en .band-filter-pill-plus, y verifica reglas CSS en index.css', async () => {
     const sample = createSampleCustomDataset();
-    sample.antenas[0] = { ...sample.antenas[0], bandas: ['700 MHz', '3500 MHz'] };
+    sample.antenas[0] = {
+      ...sample.antenas[0],
+      bandas: ['700 MHz', '2600 MHz', '3500 MHz'],
+      frecuencias: ['758.00 - 788.00', '2680.00 - 2690.00', '3500.00 - 3600.00'],
+    };
     const derived = buildDerivedAntenasStructures(sample);
 
     const html = renderToStaticMarkup(
@@ -15893,6 +15903,39 @@ describe('Mapa — FilterPanel: Declarados en negrita centrado, EXCLUIR, contado
     expect(html).toContain('<span class="bands-exclusive-title">EXCLUIR</span>');
     expect(html).not.toContain('>Excluir<');
 
+    // Operadoras en mayúsculas (Movistar -> TELEFONICA) con OperatorLogo a la derecha, sin mutar OPERATOR_META global
+    expect(OPERATOR_META.movistar.shortName).toBe('Movistar');
+    expect(html).not.toContain('>Movistar<');
+    const expectedOpLabels: Record<OperatorKey, string> = {
+      movistar: 'TELEFONICA',
+      orange: 'ORANGE',
+      vodafone: 'VODAFONE',
+      digi: 'DIGI',
+      otros: 'OTROS',
+    };
+    for (const opKey of OPERATOR_ORDER) {
+      const pillHtml =
+        html.split(`id="filter-op-${opKey}"`)[1]?.split('</button>')[0] ?? '';
+      const nameMarkup = `<span class="operator-pill-name">${expectedOpLabels[opKey]}</span>`;
+      expect(pillHtml).toContain(nameMarkup);
+      expect(pillHtml).toContain('operator-pill-logo');
+      expect(pillHtml).toContain(`data-operator="${opKey}"`);
+      expect(pillHtml.indexOf(nameMarkup)).toBeLessThan(
+        pillHtml.indexOf('operator-pill-logo'),
+      );
+    }
+
+    // Símbolo "+" de N28+, B7+ y N78+ envuelto en .band-filter-pill-plus
+    expect(html).toContain(
+      '<span class="band-filter-pill-label mono">N28<span class="band-filter-pill-plus">+</span></span>',
+    );
+    expect(html).toContain(
+      '<span class="band-filter-pill-label mono">B7<span class="band-filter-pill-plus">+</span></span>',
+    );
+    expect(html).toContain(
+      '<span class="band-filter-pill-label mono">N78<span class="band-filter-pill-plus">+</span></span>',
+    );
+
     const fsSpecifier = 'node:fs';
     const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
       readFileSync: (path: URL, encoding: string) => string;
@@ -15902,9 +15945,21 @@ describe('Mapa — FilterPanel: Declarados en negrita centrado, EXCLUIR, contado
       'utf-8',
     );
 
-    // 1. "Declarados" en negrita y centrado con el contador en UNICO 5G y 5G RMR
+    // 1. Títulos + iconos centrados en UNICO 5G, 5G Redes Muy Rurales y EXCLUIR, y "Declarados" en negrita centrado
     expect(indexCssSource).toMatch(
-      /\.unico-filter-compact-copy\s*\{[^}]*width:\s*100%;/s,
+      /\.bands-exclusive-row\.unico-filter-compact\s*\{[^}]*justify-content:\s*center;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.unico-filter-compact-copy\s*\{[^}]*align-items:\s*center;[^}]*width:\s*100%;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.unico-filter-compact-head\s*\{[^}]*justify-content:\s*center;[^}]*width:\s*100%;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.bands-exclusive-row\.bands-exclude-row\s*\{[^}]*justify-content:\s*center;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /html\[data-view-mode='desktop'\]\s+\.bands-exclusive-row\.bands-exclude-row\s*\{[^}]*justify-content:\s*center;/s,
     );
     expect(indexCssSource).toMatch(
       /\.unico-filter-count-badge\s*\{[^}]*justify-content:\s*center;[^}]*width:\s*100%;[^}]*text-align:\s*center;[^}]*font-weight:\s*700;/s,
@@ -15913,33 +15968,64 @@ describe('Mapa — FilterPanel: Declarados en negrita centrado, EXCLUIR, contado
       /\.unico-filter-count-label\s*\{[^}]*font-weight:\s*700;/s,
     );
 
-    // 2. Efecto neón y tamaño ampliado en contadores dinámicos (claro y oscuro)
+    // 2. Tamaño de fuente maximizado para "5G Redes Muy Rurales" (base/escritorio 12px, <=375px 11px, <=355px 10px)
     expect(indexCssSource).toMatch(
-      /\.operator-pill-count\s*\{[^}]*font-size:\s*12\.5px;[^}]*color:\s*#0891b2;[^}]*text-shadow:/s,
+      /\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*12px;/s,
     );
     expect(indexCssSource).toMatch(
-      /\[data-theme='dark'\]\s+\.operator-pill-count\s*\{[^}]*color:\s*#67e8f9;[^}]*text-shadow:/s,
+      /html\[data-view-mode='desktop'\]\s+\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*12px;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.band-filter-pill-count\s*\{[^}]*font-size:\s*12px;[^}]*color:\s*#0891b2;[^}]*text-shadow:/s,
+      /@media\s*\(max-width:\s*375px\)\s*\{[\s\S]*?\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*11px;/s,
     );
     expect(indexCssSource).toMatch(
-      /\[data-theme='dark'\]\s+\.band-filter-pill-count\s*\{[^}]*color:\s*#67e8f9;[^}]*text-shadow:/s,
-    );
-    expect(indexCssSource).toMatch(
-      /\.unico-filter-count-number\s*\{[^}]*color:\s*#003399;[^}]*text-shadow:/s,
-    );
-    expect(indexCssSource).toMatch(
-      /\[data-theme='dark'\]\s+\.unico-filter-count-number\s*\{[^}]*color:\s*#93c5fd;[^}]*text-shadow:/s,
-    );
-    expect(indexCssSource).toMatch(
-      /\.unico-filter-count-number\.rmr-filter-count-number\s*\{[^}]*color:\s*#8b4513;[^}]*text-shadow:/s,
-    );
-    expect(indexCssSource).toMatch(
-      /\[data-theme='dark'\]\s+\.unico-filter-count-number\.rmr-filter-count-number\s*\{[^}]*color:\s*#e0a46e;[^}]*text-shadow:/s,
+      /@media\s*\(max-width:\s*355px\)\s*\{[\s\S]*?\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*10px;/s,
     );
 
-    // 3. Espaciado vertical reducido a la mitad solo dentro de .filter-sidebar
+    // 3. Sin text-shadow en contadores dinámicos; cian 13.5px en operadoras/bandas (= .band-filter-pill-label) y verde fosforito en UNICO/RMR
+    expect(indexCssSource).toMatch(
+      /\.operator-pill-count\s*\{[^}]*font-size:\s*13\.5px;[^}]*color:\s*#0891b2;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.operator-pill-count\s*\{[^}]*color:\s*#67e8f9;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.band-filter-pill-label\s*\{[^}]*font-size:\s*13\.5px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.band-filter-pill-count\s*\{[^}]*font-size:\s*13\.5px;[^}]*color:\s*#0891b2;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.band-filter-pill-count\s*\{[^}]*color:\s*#67e8f9;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.unico-filter-count-number\s*\{[^}]*color:\s*#16c60c;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.unico-filter-count-number\s*\{[^}]*color:\s*#39ff14;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.unico-filter-count-number\.rmr-filter-count-number\s*\{[^}]*color:\s*#16c60c;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.unico-filter-count-number\.rmr-filter-count-number\s*\{[^}]*color:\s*#39ff14;/s,
+    );
+    expect(indexCssSource).not.toMatch(
+      /(?:\.operator-pill-count|\.band-filter-pill-count|\.unico-filter-count-number|\.rmr-filter-count-number)\s*\{[^}]*text-shadow:/s,
+    );
+
+    // 4. Logo de operadora en píldoras (15px sobrescribiendo los 36px de ficha) y "+" amarillo en bandas (claro y oscuro)
+    expect(indexCssSource).toMatch(
+      /\.operator-pill-logo,\s*\.antenna-card-operator-logo\.operator-pill-logo\s*\{[^}]*width:\s*15px;[^}]*height:\s*15px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.band-filter-pill-plus,\s*\.band-filter-pill\.is-active\s+\.band-filter-pill-plus,\s*\.band-filter-pill\.is-active:hover\s+\.band-filter-pill-plus\s*\{[^}]*color:\s*#eab308;[^}]*font-weight:\s*800;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.band-filter-pill-plus,\s*\[data-theme='dark'\]\s+\.band-filter-pill\.is-active\s+\.band-filter-pill-plus,\s*\[data-theme='dark'\]\s+\.band-filter-pill\.is-active:hover\s+\.band-filter-pill-plus\s*\{[^}]*color:\s*#facc15;/s,
+    );
+
+    // 5. Espaciado vertical reducido a la mitad solo dentro de .filter-sidebar
     expect(indexCssSource).toMatch(
       /\.filter-sidebar\s+\.sidebar-scroll\s*\{[^}]*padding-top:\s*7px;[^}]*gap:\s*8px;/s,
     );
@@ -15950,7 +16036,7 @@ describe('Mapa — FilterPanel: Declarados en negrita centrado, EXCLUIR, contado
       /html\[data-view-mode='desktop'\]\s+\.filter-sidebar\s+\.sidebar-scroll\s*\{[^}]*padding:\s*7px\s+12px\s+24px;/s,
     );
 
-    // 4. Grosor de borde +50% (1.5px) en tarjetas de filtros y opciones, preservando bordes neón de Reset y X
+    // 6. Grosor de borde +50% (1.5px) en tarjetas de filtros y opciones, preservando bordes neón de Reset y X
     expect(indexCssSource).toMatch(
       /\.filter-sidebar\s+\.search-input\s*\{[^}]*border-width:\s*1\.5px;/s,
     );
