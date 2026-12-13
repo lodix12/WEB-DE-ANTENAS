@@ -1374,7 +1374,7 @@ describe('OverlayHistoryCoordinator — modal Región (botón Atrás cierra solo
       isPermanentHighlightActive: () => highlightActive,
       isRegionModalOpen: () => regionModalOpen,
     });
-    mock.setOnPopState(() => coord.handlePopState(mock.history.state));
+    mock.setOnPopState(() => coord.handlePopState());
 
     // 1. Abrir modal Región sobre resaltado permanente activo y pulsar Atrás: cierra SOLO el modal Región
     highlightActive = true;
