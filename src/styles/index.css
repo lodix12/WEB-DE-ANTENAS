@@ -3536,6 +3536,7 @@ body::-webkit-scrollbar {
   width: var(--sidebar-width);
   height: 100%;
   background: var(--bg-surface);
+  color: #000000;
   border-right: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-lg);
   display: flex;
@@ -3545,6 +3546,10 @@ body::-webkit-scrollbar {
   transform: translateX(0);
   transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
   will-change: transform;
+}
+
+[data-theme='dark'] .filter-sidebar {
+  color: #ffffff;
 }
 
 .filter-sidebar.is-collapsed {
@@ -3947,35 +3952,51 @@ body::-webkit-scrollbar {
 /* Contraste máximo (#000000 en claro / #ffffff en oscuro) en textos y números neutros de .filter-sidebar */
 .filter-sidebar .sub-field-label,
 .filter-sidebar .coord-jump-title,
+.filter-sidebar .code-search-result-code,
+.filter-sidebar .code-search-empty,
+.filter-sidebar .code-highlight-banner-title,
 .filter-sidebar .operator-pill:not(.is-selected),
+.filter-sidebar .operator-pill:not(.is-selected):hover,
 .filter-sidebar .operator-pill.is-active:not(.is-selected),
 .filter-sidebar .operator-pill:not(.is-selected) .operator-pill-name,
+.filter-sidebar .operator-pill.is-active:not(.is-selected) .operator-pill-name,
 .filter-sidebar .band-filter-pill:not(.is-active),
 .filter-sidebar .band-filter-pill:not(.is-active):hover,
 .filter-sidebar .band-filter-pill:not(.is-active) .band-filter-pill-label,
 .filter-sidebar .bands-exclusive-row:not(.is-active) .bands-exclusive-title,
 .filter-sidebar .bands-exclusive-row:not(.is-active) .unico-filter-compact-title,
 .filter-sidebar .bands-exclusive-row:not(.is-active) .rmr-filter-compact-title,
+.filter-sidebar .bands-exclusive-row.novedades-filter-row:not(.is-active) .novedades-filter-title,
 .filter-sidebar .bands-exclusive-row.otros-filter-card:not(.is-selected),
 .filter-sidebar .bands-exclusive-row.otros-filter-card:not(.is-selected) .bands-exclusive-title,
-.filter-sidebar .bands-exclusive-row.otros-filter-card:not(.is-selected) .otros-filter-name {
+.filter-sidebar .bands-exclusive-row.otros-filter-card:not(.is-selected) .otros-filter-name,
+#mobile-open-filters-btn,
+#sidebar-reopen-btn {
   color: #000000;
 }
 
 [data-theme='dark'] .filter-sidebar .sub-field-label,
 [data-theme='dark'] .filter-sidebar .coord-jump-title,
+[data-theme='dark'] .filter-sidebar .code-search-result-code,
+[data-theme='dark'] .filter-sidebar .code-search-empty,
+[data-theme='dark'] .filter-sidebar .code-highlight-banner-title,
 [data-theme='dark'] .filter-sidebar .operator-pill:not(.is-selected),
+[data-theme='dark'] .filter-sidebar .operator-pill:not(.is-selected):hover,
 [data-theme='dark'] .filter-sidebar .operator-pill.is-active:not(.is-selected),
 [data-theme='dark'] .filter-sidebar .operator-pill:not(.is-selected) .operator-pill-name,
+[data-theme='dark'] .filter-sidebar .operator-pill.is-active:not(.is-selected) .operator-pill-name,
 [data-theme='dark'] .filter-sidebar .band-filter-pill:not(.is-active),
 [data-theme='dark'] .filter-sidebar .band-filter-pill:not(.is-active):hover,
 [data-theme='dark'] .filter-sidebar .band-filter-pill:not(.is-active) .band-filter-pill-label,
 [data-theme='dark'] .filter-sidebar .bands-exclusive-row:not(.is-active) .bands-exclusive-title,
 [data-theme='dark'] .filter-sidebar .bands-exclusive-row:not(.is-active) .unico-filter-compact-title,
 [data-theme='dark'] .filter-sidebar .bands-exclusive-row:not(.is-active) .rmr-filter-compact-title,
+[data-theme='dark'] .filter-sidebar .bands-exclusive-row.novedades-filter-row:not(.is-active) .novedades-filter-title,
 [data-theme='dark'] .filter-sidebar .bands-exclusive-row.otros-filter-card:not(.is-selected),
 [data-theme='dark'] .filter-sidebar .bands-exclusive-row.otros-filter-card:not(.is-selected) .bands-exclusive-title,
-[data-theme='dark'] .filter-sidebar .bands-exclusive-row.otros-filter-card:not(.is-selected) .otros-filter-name {
+[data-theme='dark'] .filter-sidebar .bands-exclusive-row.otros-filter-card:not(.is-selected) .otros-filter-name,
+[data-theme='dark'] #mobile-open-filters-btn,
+[data-theme='dark'] #sidebar-reopen-btn {
   color: #ffffff;
 }
 
@@ -4312,26 +4333,25 @@ body::-webkit-scrollbar {
 }
 
 .region-modal-option-name {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: normal;
   overflow-wrap: break-word;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  color: #000000;
+}
+
+[data-theme='dark'] .region-modal-option-name {
+  color: #ffffff;
 }
 
 .region-modal-option-count {
+  display: inline;
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 700;
   line-height: 1;
   color: #0891b2;
   font-variant-numeric: tabular-nums;
-  flex: 0 0 auto;
-  flex-shrink: 0;
   white-space: nowrap;
 }
 

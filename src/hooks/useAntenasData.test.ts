@@ -12171,13 +12171,13 @@ describe('Mapa — Selección exclusiva de 1 operadora por defecto y contadores 
       }),
     );
     expect(filteredModalProvHtml).toContain(
-      '<span class="region-modal-option-name">MADRID</span><span class="region-modal-option-count mono">(2)</span>',
+      '<span class="region-modal-option-name">MADRID <span class="region-modal-option-count mono">(2)</span></span>',
     );
     expect(filteredModalProvHtml).toContain(
-      '<span class="region-modal-option-name">PONTEVEDRA</span><span class="region-modal-option-count mono">(1)</span>',
+      '<span class="region-modal-option-name">PONTEVEDRA <span class="region-modal-option-count mono">(1)</span></span>',
     );
     expect(filteredModalProvHtml).toContain(
-      '<span class="region-modal-option-name">A CORUÑA</span><span class="region-modal-option-count mono">(0)</span>',
+      '<span class="region-modal-option-name">A CORUÑA <span class="region-modal-option-count mono">(0)</span></span>',
     );
 
     const filteredModalCcaaHtml = renderToStaticMarkup(
@@ -12198,10 +12198,10 @@ describe('Mapa — Selección exclusiva de 1 operadora por defecto y contadores 
       }),
     );
     expect(filteredModalCcaaHtml).toContain(
-      '<span class="region-modal-option-name">Comunidad de Madrid</span><span class="region-modal-option-count mono">(2)</span>',
+      '<span class="region-modal-option-name">Comunidad de Madrid <span class="region-modal-option-count mono">(2)</span></span>',
     );
     expect(filteredModalCcaaHtml).toContain(
-      '<span class="region-modal-option-name">Galicia</span><span class="region-modal-option-count mono">(1)</span>',
+      '<span class="region-modal-option-name">Galicia <span class="region-modal-option-count mono">(1)</span></span>',
     );
 
     // 3. Verificación de integración en código fuente
@@ -16476,10 +16476,10 @@ describe('Mapa — FilterPanel & RegionFilterModal: filtro unificado "Región" (
     expect(modalProvHtml).toContain('lucide-x');
     expect(modalProvHtml).toContain('Todas las provincias');
     expect(modalProvHtml).toContain(
-      '<span class="region-modal-option-name">MADRID</span><span class="region-modal-option-count mono">(1)</span>',
+      '<span class="region-modal-option-name">MADRID <span class="region-modal-option-count mono">(1)</span></span>',
     );
     expect(modalProvHtml).toContain(
-      '<span class="region-modal-option-name">ÁLAVA</span><span class="region-modal-option-count mono">(1)</span>',
+      '<span class="region-modal-option-name">ÁLAVA <span class="region-modal-option-count mono">(1)</span></span>',
     );
     expect(modalProvHtml).not.toMatch(/fases?/i);
 
@@ -16503,10 +16503,10 @@ describe('Mapa — FilterPanel & RegionFilterModal: filtro unificado "Región" (
     expect(modalCcaaHtml).toContain('id="region-modal-tab-comunidad" class="region-modal-tab is-active"');
     expect(modalCcaaHtml).toContain('Todas las comunidades');
     expect(modalCcaaHtml).toContain(
-      '<span class="region-modal-option-name">Comunidad de Madrid</span><span class="region-modal-option-count mono">(1)</span>',
+      '<span class="region-modal-option-name">Comunidad de Madrid <span class="region-modal-option-count mono">(1)</span></span>',
     );
     expect(modalCcaaHtml).toContain(
-      '<span class="region-modal-option-name">País Vasco</span><span class="region-modal-option-count mono">(1)</span>',
+      '<span class="region-modal-option-name">País Vasco <span class="region-modal-option-count mono">(1)</span></span>',
     );
     expect(modalCcaaHtml).not.toMatch(/fases?/i);
 
@@ -16700,7 +16700,7 @@ describe('Mapa — Mejoras UI de filtros (Modal Región 2 líneas/fuente móvil,
     );
 
     expect(longProvHtml).toContain(
-      `<span class="region-modal-option-name">SANTA CRUZ DE TENERIFE</span><span class="region-modal-option-count mono">(${(1301).toLocaleString('es-ES')})</span>`,
+      `<span class="region-modal-option-name">SANTA CRUZ DE TENERIFE <span class="region-modal-option-count mono">(${(1301).toLocaleString('es-ES')})</span></span>`,
     );
 
     const longCcaaHtml = renderToStaticMarkup(
@@ -16723,10 +16723,10 @@ describe('Mapa — Mejoras UI de filtros (Modal Región 2 líneas/fuente móvil,
     );
 
     expect(longCcaaHtml).toContain(
-      `<span class="region-modal-option-name">CASTILLA-LA MANCHA</span><span class="region-modal-option-count mono">(${(2450).toLocaleString('es-ES')})</span>`,
+      `<span class="region-modal-option-name">CASTILLA-LA MANCHA <span class="region-modal-option-count mono">(${(2450).toLocaleString('es-ES')})</span></span>`,
     );
     expect(longCcaaHtml).toContain(
-      '<span class="region-modal-option-name">COMUNIDAD FORAL DE NAVARRA</span><span class="region-modal-option-count mono">(810)</span>',
+      '<span class="region-modal-option-name">COMUNIDAD FORAL DE NAVARRA <span class="region-modal-option-count mono">(810)</span></span>',
     );
   });
 
@@ -16740,18 +16740,27 @@ describe('Mapa — Mejoras UI de filtros (Modal Región 2 líneas/fuente móvil,
       'utf-8',
     );
 
-    // 1. Modal Región: nombres en hasta 2 líneas, checkbox y contador centrados verticalmente, y fuentes móviles ampliadas en los 3 bloques + pantallas estrechas
+    // 1. Modal Región: nombres blanco/negro puro en varias líneas, contador inline pegado al final del texto y fuentes móviles ampliadas
     expect(indexCssSource).toMatch(
       /\.region-modal-option\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.region-modal-option-name\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*break-word;[^}]*display:\s*-webkit-box;[^}]*-webkit-line-clamp:\s*2;[^}]*-webkit-box-orient:\s*vertical;/s,
+      /\.region-modal-option-name\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*break-word;[^}]*color:\s*#000000;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.region-modal-option-name\s*\{[^}]*color:\s*#ffffff;/s,
     );
     expect(indexCssSource).not.toMatch(
       /\.region-modal-option-name\s*\{[^}]*white-space:\s*nowrap;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.region-modal-option-count\s*\{[^}]*flex:\s*0\s+0\s+auto;[^}]*flex-shrink:\s*0;[^}]*white-space:\s*nowrap;/s,
+      /\.region-modal-option-count\s*\{[^}]*display:\s*inline;[^}]*white-space:\s*nowrap;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.filter-sidebar\s*\{[^}]*color:\s*#000000;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.filter-sidebar\s*\{[^}]*color:\s*#ffffff;/s,
     );
     expect(indexCssSource).toMatch(
       /\.region-modal-backdrop\.is-mobile\s+\.region-modal-option\s*\{[^}]*font-size:\s*12\.5px;/s,

@@ -229,10 +229,10 @@ export function RegionFilterModal({
                         onChange={() => onToggleProvince(p.provincia)}
                       />
                       <span className="region-modal-option-name">
-                        {p.provincia}
-                      </span>
-                      <span className="region-modal-option-count mono">
-                        ({formattedCount})
+                        {p.provincia}{' '}
+                        <span className="region-modal-option-count mono">
+                          ({formattedCount})
+                        </span>
                       </span>
                     </label>
                   );
@@ -282,10 +282,10 @@ export function RegionFilterModal({
                         onChange={() => onToggleComunidad(c.comunidad)}
                       />
                       <span className="region-modal-option-name">
-                        {c.comunidad}
-                      </span>
-                      <span className="region-modal-option-count mono">
-                        ({formattedCount})
+                        {c.comunidad}{' '}
+                        <span className="region-modal-option-count mono">
+                          ({formattedCount})
+                        </span>
                       </span>
                     </label>
                   );
