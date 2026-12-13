@@ -1,3 +1,4 @@
+import type * as maplibregl from 'maplibre-gl';
 import type {
   AntennaRecord,
   OpenFreeMapStyleOption,
@@ -11,6 +12,119 @@ import type {
   UnicoDeclaredRealAntennaMatch,
 } from './unico5g';
 import type { ColocatedSiteIndex } from '../utils/geo';
+
+export type ProjectCoordLayerMode =
+  | 'hidden'
+  | 'all'
+  | 'only-missing'
+  | 'all-highlight-missing';
+
+export interface ProjectCoordLayerStyle {
+  mode: ProjectCoordLayerMode;
+  visible: boolean;
+  filter: maplibregl.FilterSpecification | null;
+  iconImage: maplibregl.ExpressionSpecification;
+  iconSize: maplibregl.ExpressionSpecification;
+  symbolSortKey: number | maplibregl.ExpressionSpecification;
+  iconOpacity: number | maplibregl.ExpressionSpecification;
+}
+
+const PROJECT_COORD_ONLY_MISSING_FILTER: maplibregl.FilterSpecification = [
+  '!',
+  ['get', 'isDeclared'],
+];
+
+const PROJECT_COORD_NORMAL_ICON_IMAGE_EXPR: maplibregl.ExpressionSpecification =
+  ['get', 'iconKey'];
+
+const PROJECT_COORD_HIGHLIGHT_MISSING_ICON_IMAGE_EXPR: maplibregl.ExpressionSpecification =
+  ['case', ['get', 'isDeclared'], ['get', 'iconKey'], ['get', 'pendingIconKey']];
+
+const PROJECT_COORD_HIGHLIGHT_MISSING_SORT_KEY_EXPR: maplibregl.ExpressionSpecification =
+  ['case', ['get', 'isDeclared'], 0, 1];
+
+const PROJECT_COORD_HIGHLIGHT_MISSING_OPACITY_EXPR: maplibregl.ExpressionSpecification =
+  ['case', ['get', 'isDeclared'], 0.4, 1];
+
+function buildProjectsNormalIconSizeExpr(
+  stops: readonly [number, number][],
+): maplibregl.ExpressionSpecification {
+  const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
+  for (let i = 0; i < stops.length; i++) {
+    expr.push(stops[i][0], stops[i][1]);
+  }
+  return expr as maplibregl.ExpressionSpecification;
+}
+
+function buildProjectsHighlightMissingIconSizeExpr(
+  normalStops: readonly [number, number][],
+  pendingStops: readonly [number, number][],
+): maplibregl.ExpressionSpecification {
+  const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
+  const len = Math.min(normalStops.length, pendingStops.length);
+  for (let i = 0; i < len; i++) {
+    expr.push(normalStops[i][0], [
+      'case',
+      ['get', 'isDeclared'],
+      normalStops[i][1],
+      pendingStops[i][1],
+    ]);
+  }
+  return expr as maplibregl.ExpressionSpecification;
+}
+
+export function resolveProjectCoordLayerStyle(
+  showAll: boolean,
+  showMissing: boolean,
+  normalStops: readonly [number, number][],
+  pendingStops: readonly [number, number][],
+): ProjectCoordLayerStyle {
+  if (!showAll && !showMissing) {
+    return {
+      mode: 'hidden',
+      visible: false,
+      filter: null,
+      iconImage: PROJECT_COORD_NORMAL_ICON_IMAGE_EXPR,
+      iconSize: buildProjectsNormalIconSizeExpr(normalStops),
+      symbolSortKey: 0,
+      iconOpacity: 1,
+    };
+  }
+  if (showAll && !showMissing) {
+    return {
+      mode: 'all',
+      visible: true,
+      filter: null,
+      iconImage: PROJECT_COORD_NORMAL_ICON_IMAGE_EXPR,
+      iconSize: buildProjectsNormalIconSizeExpr(normalStops),
+      symbolSortKey: 0,
+      iconOpacity: 1,
+    };
+  }
+  if (!showAll && showMissing) {
+    return {
+      mode: 'only-missing',
+      visible: true,
+      filter: PROJECT_COORD_ONLY_MISSING_FILTER,
+      iconImage: PROJECT_COORD_NORMAL_ICON_IMAGE_EXPR,
+      iconSize: buildProjectsNormalIconSizeExpr(normalStops),
+      symbolSortKey: 0,
+      iconOpacity: 1,
+    };
+  }
+  return {
+    mode: 'all-highlight-missing',
+    visible: true,
+    filter: null,
+    iconImage: PROJECT_COORD_HIGHLIGHT_MISSING_ICON_IMAGE_EXPR,
+    iconSize: buildProjectsHighlightMissingIconSizeExpr(
+      normalStops,
+      pendingStops,
+    ),
+    symbolSortKey: PROJECT_COORD_HIGHLIGHT_MISSING_SORT_KEY_EXPR,
+    iconOpacity: PROJECT_COORD_HIGHLIGHT_MISSING_OPACITY_EXPR,
+  };
+}
 
 export interface FlyToTarget {
   lat: number;
@@ -272,6 +386,10 @@ export interface AntenasMapProps {
   showUnicoProjects?: boolean;
   /** Alternar la visibilidad de los puntos de coordenadas oficiales exactas de los proyectos UNICO 5G */
   onToggleShowUnicoProjects?: () => void;
+  /** Si está activa la opción "FALTAN" para mostrar o resaltar proyectos UNICO 5G sin declarar (por defecto false) */
+  showUnicoMissingProjects?: boolean;
+  /** Alternar la visualización o resaltado de proyectos UNICO 5G sin declarar ("FALTAN") */
+  onToggleShowUnicoMissingProjects?: () => void;
   /** Enfocar y abrir ficha de una antena real emparejada desde una coordenada UNICO 5G (incluso si está filtrada o a <= 1.200 m) */
   onFocusUnicoMatchedAntenna?: (antennaId: string) => void;
   /** Mapa O(1) de antenas reales seleccionadas como declaración del programa 5G Redes Muy Rurales */
@@ -288,6 +406,10 @@ export interface AntenasMapProps {
   showRmrProjects?: boolean;
   /** Alternar la visibilidad de los puntos de coordenadas oficiales exactas de los proyectos 5G Redes Muy Rurales */
   onToggleShowRmrProjects?: () => void;
+  /** Si está activa la opción "FALTAN" para mostrar o resaltar proyectos 5G Redes Muy Rurales sin declarar (por defecto false) */
+  showRmrMissingProjects?: boolean;
+  /** Alternar la visualización o resaltado de proyectos 5G Redes Muy Rurales sin declarar ("FALTAN") */
+  onToggleShowRmrMissingProjects?: () => void;
   /** Enfocar y abrir ficha de una antena real emparejada desde una coordenada 5G Redes Muy Rurales */
   onFocusRmrMatchedAntenna?: (antennaId: string) => void;
   /** Antena resaltada en el mapa (temporal de 10 s tras búsqueda por código o permanente por pulsación prolongada) */

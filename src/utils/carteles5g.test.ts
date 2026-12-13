@@ -675,7 +675,7 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
     expect(facetsExclusive.operatorCounts.otros).toBe(0);
   }, 15_000);
 
-  it('reforma el menú de Capas cartográficas con UNICO 5G unificado (bandera UE delante y detrás, RESALTAR y COORDENADAS sin descripciones) y CARTELES 5G con iconos simétricos hacia fuera y selector Ocultar/Mostrar/Exclusivo', async () => {
+  it('reforma el menú de Capas cartográficas con UNICO 5G unificado (bandera UE delante y detrás, RESALTAR, chincheta solo icono y FALTAN sin descripciones) y CARTELES 5G con iconos simétricos hacia fuera y selector Ocultar/Mostrar/Exclusivo', async () => {
     const fsSpecifier = 'node:fs';
     const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
       readFileSync: (path: URL, encoding: string) => string;
@@ -717,12 +717,15 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
     expect(idxMicros).toBeGreaterThan(idxCarteles);
     expect(idxLock3d).toBeGreaterThan(idxMicros);
 
-    // 2. Bloque UNICO 5G unificado: bandera UE delante y detrás del título, botones RESALTAR y COORDENADAS sin descripciones
+    // 2. Bloque UNICO 5G unificado: bandera UE delante y detrás del título, 3 botones [RESALTAR] [📍 solo icono] [FALTAN] sin descripciones
     const unicoBlock = mapOverlaysSource.slice(idxUnico, idxCarteles);
     expect(unicoBlock.match(/<EuFlagIcon\b/g)).toHaveLength(2);
     expect(unicoBlock).toContain('>UNICO 5G<');
     expect(unicoBlock).toContain('RESALTAR');
-    expect(unicoBlock).toContain('COORDENADAS');
+    expect(unicoBlock).not.toContain('COORDENADAS');
+    expect(unicoBlock).toContain('is-icon-only');
+    expect(unicoBlock).toContain('FALTAN');
+    expect(unicoBlock).toContain('id="map-unico-missing-option"');
     expect(unicoBlock).toContain('<RadioTower');
     expect(unicoBlock).toContain('<MapPin');
     expect(unicoBlock).not.toContain('map-style-option-desc');
@@ -743,9 +746,10 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
     expect(mapLayerIconsSource).not.toContain('scale(-1');
     expect(mapLayerIconsSource).toContain('transform={isLeft ? \'translate(5 0)\' : undefined}');
 
-    // CSS: colores específicos para cada estado de Carteles 5G y para UNICO 5G
+    // CSS: colores específicos para cada estado de Carteles 5G y para UNICO 5G (RESALTAR, chincheta y FALTAN)
     expect(mapCssSource).toContain('.map-unico-action-btn.is-unico-active');
     expect(mapCssSource).toContain('.map-unico-action-btn.is-unico-coords-active');
+    expect(mapCssSource).toContain('.map-unico-action-btn.is-unico-missing-active');
     expect(mapCssSource).toContain(".map-carteles-5g-segment[data-mode='hide'].is-selected");
     expect(mapCssSource).toContain(".map-carteles-5g-segment[data-mode='show'].is-selected");
     expect(mapCssSource).toContain(".map-carteles-5g-segment[data-mode='exclusive'].is-selected");

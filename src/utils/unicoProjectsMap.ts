@@ -14,6 +14,7 @@ import {
 } from '../types/unico5g';
 
 export const UNICO_COORD_ICON_PREFIX = 'unico-coord:';
+export const UNICO_COORD_PENDING_ICON_PREFIX = 'unico-coord-pending:';
 export const UNICO_PROJECT_SPRITE_PIXEL_RATIO = 2;
 export const UNICO_PROJECT_ICON_ANCHOR = 'bottom' as const;
 /**
@@ -33,6 +34,14 @@ export const UNICO_PROJECT_ICON_STOPS: readonly [number, number][] = [
   [17, 0.94],
 ];
 
+export const UNICO_PROJECT_PENDING_ICON_SCALE_MULT = 1.18;
+
+export const UNICO_PROJECT_PENDING_ICON_STOPS: readonly [number, number][] =
+  UNICO_PROJECT_ICON_STOPS.map(([zoom, size]) => [
+    zoom,
+    Math.round(size * UNICO_PROJECT_PENDING_ICON_SCALE_MULT * 1000) / 1000,
+  ]);
+
 export interface UnicoProjectFeatureProperties {
   idx: number;
   id: string;
@@ -45,6 +54,7 @@ export interface UnicoProjectFeatureProperties {
   lat: number;
   lon: number;
   iconKey: string;
+  pendingIconKey: string;
   declaredBits: number;
   isDeclared: boolean;
   matchedAntennaId: string;
@@ -58,6 +68,33 @@ export interface UnicoProjectsPopupOptions {
 }
 
 const UNICO_PROJECT_SPRITE_CACHE = new Map<string, ImageData>();
+
+const UNICO_PIN_SPRITE_WIDTH = 64;
+const UNICO_PIN_SPRITE_HEIGHT = 76;
+const UNICO_PIN_SPRITE_CX = UNICO_PIN_SPRITE_WIDTH / 2;
+const UNICO_PIN_SPRITE_TIP_Y = 68;
+const UNICO_PIN_SPRITE_SCALE = 2.4;
+
+function createEmptySpriteImageData(width: number, height: number): ImageData {
+  if (typeof ImageData !== 'undefined') {
+    return new ImageData(width, height);
+  }
+  return {
+    width,
+    height,
+    data: new Uint8ClampedArray(width * height * 4),
+    colorSpace: 'srgb',
+  } as ImageData;
+}
+
+function traceUnicoPinPath(ctx: CanvasRenderingContext2D): void {
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-5.5, -6.5, -9, -11.5, -9, -15.5);
+  ctx.arc(0, -15.5, 9, Math.PI, 0, false);
+  ctx.bezierCurveTo(9, -11.5, 5.5, -6.5, 0, 0);
+  ctx.closePath();
+}
 
 function escapeHtml(raw: string): string {
   return raw
@@ -74,18 +111,22 @@ function escapeHtml(raw: string): string {
  * interno blanco reducido (`r = 1.6` u.), anclado exactamente en la punta sobre la coordenada WGS84.
  */
 export function createUnicoProjectSprite(op: UnicoOperatorKey): ImageData {
-  const width = 64;
-  const height = 76;
-  const cx = width / 2;
-  const tipY = 68;
-  const scale = 2.4;
+  const width = UNICO_PIN_SPRITE_WIDTH;
+  const height = UNICO_PIN_SPRITE_HEIGHT;
+  const cx = UNICO_PIN_SPRITE_CX;
+  const tipY = UNICO_PIN_SPRITE_TIP_Y;
+  const scale = UNICO_PIN_SPRITE_SCALE;
+
+  if (typeof document === 'undefined') {
+    return createEmptySpriteImageData(width, height);
+  }
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    return new ImageData(width, height);
+    return createEmptySpriteImageData(width, height);
   }
 
   const opColor =
@@ -97,15 +138,6 @@ export function createUnicoProjectSprite(op: UnicoOperatorKey): ImageData {
   ctx.translate(cx, tipY);
   ctx.scale(scale, scale);
 
-  const tracePinPath = () => {
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(-5.5, -6.5, -9, -11.5, -9, -15.5);
-    ctx.arc(0, -15.5, 9, Math.PI, 0, false);
-    ctx.bezierCurveTo(9, -11.5, 5.5, -6.5, 0, 0);
-    ctx.closePath();
-  };
-
   // 1. Sombra elíptica suave apoyada bajo la punta exacta (0, 0)
   ctx.beginPath();
   ctx.ellipse(0, 0.5, 4.2, 1.8, 0, 0, Math.PI * 2);
@@ -113,14 +145,14 @@ export function createUnicoProjectSprite(op: UnicoOperatorKey): ImageData {
   ctx.fill();
 
   // 2. Halo exterior oscuro de contraste (nitidez en mapas claros, oscuros y satélite)
-  tracePinPath();
+  traceUnicoPinPath(ctx);
   ctx.lineJoin = 'round';
   ctx.lineWidth = 3.2;
   ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
   ctx.stroke();
 
   // 3. Cuerpo del pin con el color de la operadora + borde blanco limpio
-  tracePinPath();
+  traceUnicoPinPath(ctx);
   ctx.fillStyle = opColor;
   ctx.fill();
   ctx.lineWidth = 1.9;
@@ -138,19 +170,112 @@ export function createUnicoProjectSprite(op: UnicoOperatorKey): ImageData {
   return ctx.getImageData(0, 0, width, height);
 }
 
+/**
+ * Genera en Canvas 2D (`64×76` px, `pixelRatio: 2`) la variante estática resaltada del pin UNICO 5G
+ * para proyectos aún no declarados ("FALTAN" combinado con todas las coordenadas): conserva la
+ * punta exactamente en `(32, 68)` (`scale = 2.4`), el color oficial de la operadora, el borde blanco
+ * y el punto interno blanco, pero lo envuelve en un halo exterior amarillo neón/dorado con contorno
+ * oscuro de alto contraste sin desbordar los márgenes del lienzo.
+ */
+export function createUnicoProjectPendingSprite(
+  op: UnicoOperatorKey,
+): ImageData {
+  const width = UNICO_PIN_SPRITE_WIDTH;
+  const height = UNICO_PIN_SPRITE_HEIGHT;
+  const cx = UNICO_PIN_SPRITE_CX;
+  const tipY = UNICO_PIN_SPRITE_TIP_Y;
+  const scale = UNICO_PIN_SPRITE_SCALE;
+
+  if (typeof document === 'undefined') {
+    return createEmptySpriteImageData(width, height);
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return createEmptySpriteImageData(width, height);
+  }
+
+  const opColor =
+    OPERATOR_META[op]?.color ??
+    UNICO_OPERATOR_META[op]?.color ??
+    UNICO_OPERATOR_META.orange.color;
+
+  ctx.save();
+  ctx.translate(cx, tipY);
+  ctx.scale(scale, scale);
+
+  // 1. Sombra elíptica suave apoyada bajo la punta exacta (0, 0)
+  ctx.beginPath();
+  ctx.ellipse(0, 0.6, 4.8, 1.9, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+  ctx.fill();
+
+  // 2. Contorno exterior oscuro de alto contraste (extiende 2.9 u. = 6.96 px; sin recorte en 64×76)
+  traceUnicoPinPath(ctx);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 5.8;
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.stroke();
+
+  // 3. Halo exterior amarillo neón brillante (#FDE047)
+  traceUnicoPinPath(ctx);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 4.4;
+  ctx.strokeStyle = '#FDE047';
+  ctx.stroke();
+
+  // 4. Anillo interior dorado vivo (#FACC15) para máxima separación frente al borde blanco
+  traceUnicoPinPath(ctx);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 3.0;
+  ctx.strokeStyle = '#FACC15';
+  ctx.stroke();
+
+  // 5. Cuerpo del pin con el color oficial de la operadora + borde blanco limpio
+  traceUnicoPinPath(ctx);
+  ctx.fillStyle = opColor;
+  ctx.fill();
+  ctx.lineWidth = 1.9;
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.stroke();
+
+  // 6. Círculo interno blanco compacto (r = 1.6 u.)
+  ctx.beginPath();
+  ctx.arc(0, -15.5, 1.6, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+
+  ctx.restore();
+
+  return ctx.getImageData(0, 0, width, height);
+}
+
 export function getOrCreateUnicoProjectSprite(
   iconKey: string,
 ): ImageData | null {
-  if (!iconKey.startsWith(UNICO_COORD_ICON_PREFIX)) {
+  const isPending = iconKey.startsWith(UNICO_COORD_PENDING_ICON_PREFIX);
+  const isNormal = !isPending && iconKey.startsWith(UNICO_COORD_ICON_PREFIX);
+  if (!isPending && !isNormal) {
     return null;
   }
   const existing = UNICO_PROJECT_SPRITE_CACHE.get(iconKey);
   if (existing) {
     return existing;
   }
-  const rawOp = iconKey.slice(UNICO_COORD_ICON_PREFIX.length);
+  const prefix = isPending
+    ? UNICO_COORD_PENDING_ICON_PREFIX
+    : UNICO_COORD_ICON_PREFIX;
+  const rawOp = iconKey.slice(prefix.length);
   const op: UnicoOperatorKey = isUnicoOperatorKey(rawOp) ? rawOp : 'orange';
-  const imageData = createUnicoProjectSprite(op);
+  const imageData = isPending
+    ? createUnicoProjectPendingSprite(op)
+    : createUnicoProjectSprite(op);
   UNICO_PROJECT_SPRITE_CACHE.set(iconKey, imageData);
   return imageData;
 }
@@ -224,6 +349,7 @@ export function buildUnicoProjectsGeoJson(
         lat: project.lat,
         lon: project.lon,
         iconKey: `${UNICO_COORD_ICON_PREFIX}${op}`,
+        pendingIconKey: `${UNICO_COORD_PENDING_ICON_PREFIX}${op}`,
         declaredBits,
         isDeclared: declaredBits !== 0,
         matchedAntennaId: matched?.antennaId ?? '',

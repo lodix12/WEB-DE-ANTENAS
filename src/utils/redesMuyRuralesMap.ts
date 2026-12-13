@@ -14,6 +14,7 @@ import {
 import type { UnicoOperatorKey } from '../types/unico5g';
 
 export const RMR_COORD_ICON_PREFIX = 'rmr-coord:';
+export const RMR_COORD_PENDING_ICON_PREFIX = 'rmr-coord-pending:';
 export const RMR_PROJECT_SPRITE_PIXEL_RATIO = 2;
 export const RMR_PROJECT_ICON_ANCHOR = 'bottom' as const;
 /**
@@ -33,6 +34,14 @@ export const RMR_PROJECT_ICON_STOPS: readonly [number, number][] = [
   [17, 0.94],
 ];
 
+export const RMR_PROJECT_PENDING_ICON_SCALE_MULT = 1.18;
+
+export const RMR_PROJECT_PENDING_ICON_STOPS: readonly [number, number][] =
+  RMR_PROJECT_ICON_STOPS.map(([zoom, size]) => [
+    zoom,
+    Math.round(size * RMR_PROJECT_PENDING_ICON_SCALE_MULT * 1000) / 1000,
+  ]);
+
 export const RMR_PROJECT_BORDER_COLOR = '#6B3410';
 
 export interface RmrProjectFeatureProperties {
@@ -46,6 +55,7 @@ export interface RmrProjectFeatureProperties {
   lat: number;
   lon: number;
   iconKey: string;
+  pendingIconKey: string;
   declaredBits: number;
   isDeclared: boolean;
   matchedAntennaId: string;
@@ -59,6 +69,33 @@ export interface RmrProjectsPopupOptions {
 }
 
 const RMR_PROJECT_SPRITE_CACHE = new Map<string, ImageData>();
+
+const RMR_PIN_SPRITE_WIDTH = 64;
+const RMR_PIN_SPRITE_HEIGHT = 76;
+const RMR_PIN_SPRITE_CX = RMR_PIN_SPRITE_WIDTH / 2;
+const RMR_PIN_SPRITE_TIP_Y = 68;
+const RMR_PIN_SPRITE_SCALE = 2.4;
+
+function createEmptySpriteImageData(width: number, height: number): ImageData {
+  if (typeof ImageData !== 'undefined') {
+    return new ImageData(width, height);
+  }
+  return {
+    width,
+    height,
+    data: new Uint8ClampedArray(width * height * 4),
+    colorSpace: 'srgb',
+  } as ImageData;
+}
+
+function traceRmrPinPath(ctx: CanvasRenderingContext2D): void {
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-5.5, -6.5, -9, -11.5, -9, -15.5);
+  ctx.arc(0, -15.5, 9, Math.PI, 0, false);
+  ctx.bezierCurveTo(9, -11.5, 5.5, -6.5, 0, 0);
+  ctx.closePath();
+}
 
 function escapeHtml(raw: string): string {
   return raw
@@ -76,18 +113,22 @@ function escapeHtml(raw: string): string {
  * interno marrón reducido (`r = 1.6` u.), anclado exactamente en la punta sobre la coordenada WGS84.
  */
 export function createRmrProjectSprite(op: UnicoOperatorKey): ImageData {
-  const width = 64;
-  const height = 76;
-  const cx = width / 2;
-  const tipY = 68;
-  const scale = 2.4;
+  const width = RMR_PIN_SPRITE_WIDTH;
+  const height = RMR_PIN_SPRITE_HEIGHT;
+  const cx = RMR_PIN_SPRITE_CX;
+  const tipY = RMR_PIN_SPRITE_TIP_Y;
+  const scale = RMR_PIN_SPRITE_SCALE;
+
+  if (typeof document === 'undefined') {
+    return createEmptySpriteImageData(width, height);
+  }
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    return new ImageData(width, height);
+    return createEmptySpriteImageData(width, height);
   }
 
   const opColor =
@@ -99,15 +140,6 @@ export function createRmrProjectSprite(op: UnicoOperatorKey): ImageData {
   ctx.translate(cx, tipY);
   ctx.scale(scale, scale);
 
-  const tracePinPath = () => {
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(-5.5, -6.5, -9, -11.5, -9, -15.5);
-    ctx.arc(0, -15.5, 9, Math.PI, 0, false);
-    ctx.bezierCurveTo(9, -11.5, 5.5, -6.5, 0, 0);
-    ctx.closePath();
-  };
-
   // 1. Sombra elíptica suave apoyada bajo la punta exacta (0, 0)
   ctx.beginPath();
   ctx.ellipse(0, 0.5, 4.2, 1.8, 0, 0, Math.PI * 2);
@@ -115,14 +147,14 @@ export function createRmrProjectSprite(op: UnicoOperatorKey): ImageData {
   ctx.fill();
 
   // 2. Halo exterior claro semitransparente para contrastar el borde marrón en mapas oscuros/satélite y claros
-  tracePinPath();
+  traceRmrPinPath(ctx);
   ctx.lineJoin = 'round';
   ctx.lineWidth = 3.3;
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.58)';
   ctx.stroke();
 
   // 3. Cuerpo del pin con el color de la operadora + borde marrón castaño oscuro (#6B3410)
-  tracePinPath();
+  traceRmrPinPath(ctx);
   ctx.fillStyle = opColor;
   ctx.fill();
   ctx.lineWidth = 2.0;
@@ -140,21 +172,112 @@ export function createRmrProjectSprite(op: UnicoOperatorKey): ImageData {
   return ctx.getImageData(0, 0, width, height);
 }
 
+/**
+ * Genera en Canvas 2D (`64×76` px, `pixelRatio: 2`) la variante estática resaltada del pin
+ * 5G Redes Muy Rurales para proyectos aún no declarados ("FALTAN" combinado con todas las
+ * coordenadas): conserva la punta exacta en `(32, 68)` (`scale = 2.4`), el color oficial de la
+ * operadora, el borde marrón (`#6B3410`) y el punto interno marrón, pero lo envuelve en un halo
+ * exterior amarillo neón/dorado con contorno oscuro de alto contraste sin recortarse en los bordes.
+ */
+export function createRmrProjectPendingSprite(op: UnicoOperatorKey): ImageData {
+  const width = RMR_PIN_SPRITE_WIDTH;
+  const height = RMR_PIN_SPRITE_HEIGHT;
+  const cx = RMR_PIN_SPRITE_CX;
+  const tipY = RMR_PIN_SPRITE_TIP_Y;
+  const scale = RMR_PIN_SPRITE_SCALE;
+
+  if (typeof document === 'undefined') {
+    return createEmptySpriteImageData(width, height);
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return createEmptySpriteImageData(width, height);
+  }
+
+  const opColor =
+    OPERATOR_META[op]?.color ??
+    UNICO_OPERATOR_META[op]?.color ??
+    UNICO_OPERATOR_META.orange.color;
+
+  ctx.save();
+  ctx.translate(cx, tipY);
+  ctx.scale(scale, scale);
+
+  // 1. Sombra elíptica suave apoyada bajo la punta exacta (0, 0)
+  ctx.beginPath();
+  ctx.ellipse(0, 0.6, 4.8, 1.9, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+  ctx.fill();
+
+  // 2. Contorno exterior oscuro de alto contraste (extiende 2.9 u. = 6.96 px; sin recorte en 64×76)
+  traceRmrPinPath(ctx);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 5.8;
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.stroke();
+
+  // 3. Halo exterior amarillo neón brillante (#FDE047)
+  traceRmrPinPath(ctx);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 4.4;
+  ctx.strokeStyle = '#FDE047';
+  ctx.stroke();
+
+  // 4. Anillo interior dorado vivo (#FACC15) rodeando el borde marrón RMR
+  traceRmrPinPath(ctx);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 3.0;
+  ctx.strokeStyle = '#FACC15';
+  ctx.stroke();
+
+  // 5. Cuerpo del pin con el color de la operadora + borde marrón castaño oscuro (#6B3410)
+  traceRmrPinPath(ctx);
+  ctx.fillStyle = opColor;
+  ctx.fill();
+  ctx.lineWidth = 2.0;
+  ctx.strokeStyle = RMR_PROJECT_BORDER_COLOR;
+  ctx.stroke();
+
+  // 6. Círculo interno marrón compacto (r = 1.6 u.)
+  ctx.beginPath();
+  ctx.arc(0, -15.5, 1.6, 0, Math.PI * 2);
+  ctx.fillStyle = RMR_PROJECT_BORDER_COLOR;
+  ctx.fill();
+
+  ctx.restore();
+
+  return ctx.getImageData(0, 0, width, height);
+}
+
 export function getOrCreateRmrProjectSprite(
   iconKey: string,
 ): ImageData | null {
-  if (!iconKey.startsWith(RMR_COORD_ICON_PREFIX)) {
+  const isPending = iconKey.startsWith(RMR_COORD_PENDING_ICON_PREFIX);
+  const isNormal = !isPending && iconKey.startsWith(RMR_COORD_ICON_PREFIX);
+  if (!isPending && !isNormal) {
     return null;
   }
   const existing = RMR_PROJECT_SPRITE_CACHE.get(iconKey);
   if (existing) {
     return existing;
   }
-  const rawOp = iconKey.slice(RMR_COORD_ICON_PREFIX.length);
+  const prefix = isPending
+    ? RMR_COORD_PENDING_ICON_PREFIX
+    : RMR_COORD_ICON_PREFIX;
+  const rawOp = iconKey.slice(prefix.length);
   const op: RedesMuyRuralesOperatorKey = isRedesMuyRuralesOperatorKey(rawOp)
     ? rawOp
     : 'orange';
-  const imageData = createRmrProjectSprite(op);
+  const imageData = isPending
+    ? createRmrProjectPendingSprite(op)
+    : createRmrProjectSprite(op);
   RMR_PROJECT_SPRITE_CACHE.set(iconKey, imageData);
   return imageData;
 }
@@ -229,6 +352,7 @@ export function buildRmrProjectsGeoJson(
         lat: project.lat,
         lon: project.lon,
         iconKey: `${RMR_COORD_ICON_PREFIX}${op}`,
+        pendingIconKey: `${RMR_COORD_PENDING_ICON_PREFIX}${op}`,
         declaredBits,
         isDeclared: declaredBits !== 0,
         matchedAntennaId: matched?.antennaId ?? '',

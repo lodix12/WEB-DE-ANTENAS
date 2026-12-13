@@ -114,10 +114,14 @@ export function MapaView() {
     toggleHighlightUnicoDeclared,
     showUnicoProjects,
     toggleShowUnicoProjects,
+    showUnicoMissingProjects,
+    toggleShowUnicoMissingProjects,
     highlightRedesMuyRuralesDeclared,
     toggleHighlightRedesMuyRuralesDeclared,
     showRedesMuyRuralesProjects,
     toggleShowRedesMuyRuralesProjects,
+    showRedesMuyRuralesMissingProjects,
+    toggleShowRedesMuyRuralesMissingProjects,
     cemeteryMode,
     setCemeteryMode,
     toggleCemeteryMode,
@@ -132,12 +136,14 @@ export function MapaView() {
     onlyRedesMuyRuralesDeclared ||
     highlightRedesMuyRuralesDeclared ||
     showRedesMuyRuralesProjects ||
+    showRedesMuyRuralesMissingProjects ||
     selectedAntenna !== null;
 
   const unicoEnabled =
     onlyUnicoDeclared ||
     highlightUnicoDeclared ||
     showUnicoProjects ||
+    showUnicoMissingProjects ||
     rmrEnabled ||
     selectedAntenna !== null;
 
@@ -1056,6 +1062,8 @@ export function MapaView() {
             unicoDeclaredMasks={unicoDeclaredMasks}
             showUnicoProjects={showUnicoProjects}
             onToggleShowUnicoProjects={toggleShowUnicoProjects}
+            showUnicoMissingProjects={showUnicoMissingProjects}
+            onToggleShowUnicoMissingProjects={toggleShowUnicoMissingProjects}
             onFocusUnicoMatchedAntenna={(antennaId) => {
               const found = derived?.byId.get(antennaId);
               if (!found) return;
@@ -1081,6 +1089,10 @@ export function MapaView() {
             rmrDeclaredMasks={rmrDeclaredMasks}
             showRmrProjects={showRedesMuyRuralesProjects}
             onToggleShowRmrProjects={toggleShowRedesMuyRuralesProjects}
+            showRmrMissingProjects={showRedesMuyRuralesMissingProjects}
+            onToggleShowRmrMissingProjects={
+              toggleShowRedesMuyRuralesMissingProjects
+            }
             onFocusRmrMatchedAntenna={(antennaId) => {
               const found = derived?.byId.get(antennaId);
               if (!found) return;

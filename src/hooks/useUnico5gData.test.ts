@@ -14,11 +14,18 @@ import { AppHeader } from '../components/ui/AppHeader';
 import { FilterPanel } from '../components/ui/FilterPanel';
 import { AntennaInfoCard } from '../components/ui/AntennaInfoCard';
 import { MapOverlays } from '../components/map/MapOverlays';
+import { resolveProjectCoordLayerStyle } from '../types/map';
 import {
+  UNICO_COORD_ICON_PREFIX,
+  UNICO_COORD_PENDING_ICON_PREFIX,
   UNICO_PROJECT_ICON_ANCHOR,
   UNICO_PROJECT_ICON_OFFSET,
+  UNICO_PROJECT_ICON_STOPS,
+  UNICO_PROJECT_PENDING_ICON_SCALE_MULT,
+  UNICO_PROJECT_PENDING_ICON_STOPS,
   buildUnicoProjectsGeoJson,
   buildUnicoProjectsPopupHtml,
+  getOrCreateUnicoProjectSprite,
 } from '../utils/unicoProjectsMap';
 import {
   OPERATOR_ORDER,
@@ -2744,17 +2751,24 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
       readDiskTextFile('../styles/map.css'),
     ]);
 
-    // 1. MapOverlays: bloque unificado UNICO 5G con #map-unico-projects-option ("COORDENADAS") dentro del menú de Capas cartográficas
+    // 1. MapOverlays: bloque unificado UNICO 5G con 3 botones [RESALTAR] [📍 solo icono] [FALTAN] dentro del menú de Capas cartográficas
     expect(mapOverlaysSource).toContain('id="map-unico-5g-section"');
     expect(mapOverlaysSource).toContain('id="map-unico-projects-option"');
-    expect(mapOverlaysSource).toContain('COORDENADAS');
+    expect(mapOverlaysSource).toContain('id="map-unico-missing-option"');
+    expect(mapOverlaysSource).not.toContain('COORDENADAS');
+    expect(mapOverlaysSource).toContain('is-icon-only');
+    expect(mapOverlaysSource).toContain('FALTAN');
     expect(mapOverlaysSource).toContain('ubicaciones');
     expect(mapOverlaysSource).toContain('is-unico-coords-active');
+    expect(mapOverlaysSource).toContain('is-unico-missing-active');
     expect(
       mapOverlaysSource.indexOf('id="map-highlight-unico-option"'),
     ).toBeLessThan(mapOverlaysSource.indexOf('id="map-unico-projects-option"'));
     expect(
       mapOverlaysSource.indexOf('id="map-unico-projects-option"'),
+    ).toBeLessThan(mapOverlaysSource.indexOf('id="map-unico-missing-option"'));
+    expect(
+      mapOverlaysSource.indexOf('id="map-unico-missing-option"'),
     ).toBeLessThan(mapOverlaysSource.indexOf('id="map-carteles-5g-control"'));
     expect(
       mapOverlaysSource.indexOf('id="map-carteles-5g-control"'),
@@ -2767,22 +2781,36 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
         showUnicoProjects: true,
         onToggleShowUnicoProjects: () => {},
         unicoProjectsCount: 9291,
+        showUnicoMissingProjects: true,
+        onToggleShowUnicoMissingProjects: () => {},
+        unicoMissingProjectsCount: 2122,
         onFlyToRegion: () => {},
       }),
     );
     expect(overlaysHtml).toContain('id="map-style-switcher-btn"');
 
-    // 2. WorkspaceProvider + useWorkspace + MapaView: estado por defecto false y paso de las 9.291 ubicaciones
+    // 2. WorkspaceProvider + useWorkspace + MapaView: estado por defecto false y paso de las 9.291 ubicaciones + FALTAN
     expect(useWorkspaceSource).toContain('showUnicoProjects: boolean;');
     expect(useWorkspaceSource).toContain('toggleShowUnicoProjects: () => void;');
+    expect(useWorkspaceSource).toContain('showUnicoMissingProjects: boolean;');
+    expect(useWorkspaceSource).toContain(
+      'toggleShowUnicoMissingProjects: () => void;',
+    );
     expect(workspaceProviderSource).toContain(
       'const [showUnicoProjects, setShowUnicoProjects] = useState<boolean>(false);',
     );
+    expect(workspaceProviderSource).toContain('showUnicoMissingProjects');
     expect(mapaViewSource).toContain('unicoProjects={unicoDataset?.antenas}');
     expect(mapaViewSource).toContain('unicoDeclaredMasks={unicoDeclaredMasks}');
     expect(mapaViewSource).toContain('showUnicoProjects={showUnicoProjects}');
     expect(mapaViewSource).toContain(
       'onToggleShowUnicoProjects={toggleShowUnicoProjects}',
+    );
+    expect(mapaViewSource).toContain(
+      'showUnicoMissingProjects={showUnicoMissingProjects}',
+    );
+    expect(mapaViewSource).toContain(
+      'onToggleShowUnicoMissingProjects={toggleShowUnicoMissingProjects}',
     );
 
     // 3. AntenasMap: fuente sin clustering, capa WebGL sobre antenas y bajo selección, recarga de estilo y ajuste en medición
@@ -2803,6 +2831,9 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     ).toBeLessThan(antenasMapSource.indexOf('id: LAYER_SELECTED_HALO,'));
     expect(antenasMapSource).toContain('registerAllUnicoProjectSprites(map)');
     expect(antenasMapSource).toContain(
+      'registerAllUnicoProjectPendingSprites(map)',
+    );
+    expect(antenasMapSource).toContain(
       "'icon-anchor': UNICO_PROJECT_ICON_ANCHOR",
     );
     expect(antenasMapSource).toContain('UNICO_PROJECT_ICON_OFFSET');
@@ -2812,11 +2843,208 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     expect(UNICO_PROJECT_ICON_ANCHOR).toBe('bottom');
     expect(UNICO_PROJECT_ICON_OFFSET).toEqual([0, 4]);
 
-    // 4. CSS: estilos del botón ámbar de COORDENADAS y del popup interactivo de coordenadas oficiales
+    // 4. CSS: estilos del botón chincheta, botón FALTAN en rojo/coral y del popup interactivo de coordenadas oficiales
     expect(mapCssSource).toContain('.map-unico-action-btn.is-unico-coords-active');
+    expect(mapCssSource).toContain('.map-unico-action-btn.is-unico-missing-active');
+    expect(mapCssSource).toContain('.map-unico-action-btn.is-icon-only');
     expect(mapCssSource).toContain('.antenas-map-popup-interactive.maplibregl-popup');
     expect(mapCssSource).toContain('.map-popup-unico-coord-badge');
     expect(mapCssSource).toContain('.map-popup-unico-coord-pin');
+  });
+
+  it('genera pendingIconKey, sprites normales y pendientes UNICO 5G y resuelve los 4 estados de capa MapLibre (ninguno, todas, solo faltan, ambas resaltando pendientes)', () => {
+    const uDeclared = makeUnicoAntenna({
+      id: 'u-state-dec',
+      fase: 1,
+      op: 'movistar',
+      lat: 40.42,
+      lon: -3.7,
+    });
+    const uPending = makeUnicoAntenna({
+      id: 'u-state-pend',
+      fase: 2,
+      op: 'vodafone',
+      lat: 41.38,
+      lon: 2.17,
+    });
+    const geo = buildUnicoProjectsGeoJson(
+      [uDeclared, uPending],
+      new Uint16Array([UNICO_BIT_N78, 0]),
+    );
+    expect(geo.features).toHaveLength(2);
+    expect(geo.features[0].properties.isDeclared).toBe(true);
+    expect(geo.features[0].properties.iconKey).toBe(
+      `${UNICO_COORD_ICON_PREFIX}movistar`,
+    );
+    expect(geo.features[0].properties.pendingIconKey).toBe(
+      `${UNICO_COORD_PENDING_ICON_PREFIX}movistar`,
+    );
+    expect(geo.features[1].properties.isDeclared).toBe(false);
+    expect(geo.features[1].properties.iconKey).toBe(
+      `${UNICO_COORD_ICON_PREFIX}vodafone`,
+    );
+    expect(geo.features[1].properties.pendingIconKey).toBe(
+      `${UNICO_COORD_PENDING_ICON_PREFIX}vodafone`,
+    );
+
+    // Stops pendientes escalados exactamente ~1.18×
+    expect(UNICO_PROJECT_PENDING_ICON_SCALE_MULT).toBe(1.18);
+    expect(UNICO_PROJECT_PENDING_ICON_STOPS).toHaveLength(
+      UNICO_PROJECT_ICON_STOPS.length,
+    );
+    for (let i = 0; i < UNICO_PROJECT_ICON_STOPS.length; i++) {
+      expect(UNICO_PROJECT_PENDING_ICON_STOPS[i][0]).toBe(
+        UNICO_PROJECT_ICON_STOPS[i][0],
+      );
+      expect(UNICO_PROJECT_PENDING_ICON_STOPS[i][1]).toBeCloseTo(
+        UNICO_PROJECT_ICON_STOPS[i][1] * UNICO_PROJECT_PENDING_ICON_SCALE_MULT,
+        3,
+      );
+    }
+
+    // Sprites normales vs pendientes con caché
+    const prevDocument = globalThis.document;
+    const prevImageData = globalThis.ImageData;
+    try {
+      const fakeCtx = {
+        save() {},
+        restore() {},
+        translate() {},
+        scale() {},
+        beginPath() {},
+        closePath() {},
+        moveTo() {},
+        bezierCurveTo() {},
+        arc() {},
+        ellipse() {},
+        fill() {},
+        stroke() {},
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 1,
+        lineJoin: 'miter',
+        getImageData(_x: number, _y: number, w: number, h: number) {
+          return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+        },
+      };
+      (globalThis as unknown as Record<string, unknown>).document = {
+        createElement: () => ({
+          width: 0,
+          height: 0,
+          getContext: () => fakeCtx,
+        }),
+      };
+      (globalThis as unknown as Record<string, unknown>).ImageData = class {
+        width: number;
+        height: number;
+        data: Uint8ClampedArray;
+        constructor(w: number, h: number) {
+          this.width = w;
+          this.height = h;
+          this.data = new Uint8ClampedArray(w * h * 4);
+        }
+      };
+
+      expect(getOrCreateUnicoProjectSprite('invalid:movistar')).toBeNull();
+      const normalSprite = getOrCreateUnicoProjectSprite(
+        `${UNICO_COORD_ICON_PREFIX}vodafone`,
+      );
+      const pendingSprite = getOrCreateUnicoProjectSprite(
+        `${UNICO_COORD_PENDING_ICON_PREFIX}vodafone`,
+      );
+      expect(normalSprite).not.toBeNull();
+      expect(pendingSprite).not.toBeNull();
+      expect(pendingSprite).not.toBe(normalSprite);
+      expect(normalSprite?.width).toBe(64);
+      expect(normalSprite?.height).toBe(76);
+      expect(pendingSprite?.width).toBe(64);
+      expect(pendingSprite?.height).toBe(76);
+      expect(
+        getOrCreateUnicoProjectSprite(`${UNICO_COORD_PENDING_ICON_PREFIX}vodafone`),
+      ).toBe(pendingSprite);
+    } finally {
+      (globalThis as unknown as Record<string, unknown>).document = prevDocument;
+      (globalThis as unknown as Record<string, unknown>).ImageData = prevImageData;
+    }
+
+    // 4 estados de capa UNICO 5G
+    const hidden = resolveProjectCoordLayerStyle(
+      false,
+      false,
+      UNICO_PROJECT_ICON_STOPS,
+      UNICO_PROJECT_PENDING_ICON_STOPS,
+    );
+    expect(hidden.mode).toBe('hidden');
+    expect(hidden.visible).toBe(false);
+    expect(hidden.filter).toBeNull();
+    expect(hidden.iconImage).toEqual(['get', 'iconKey']);
+    expect(hidden.iconOpacity).toBe(1);
+    expect(hidden.symbolSortKey).toBe(0);
+
+    const allOnly = resolveProjectCoordLayerStyle(
+      true,
+      false,
+      UNICO_PROJECT_ICON_STOPS,
+      UNICO_PROJECT_PENDING_ICON_STOPS,
+    );
+    expect(allOnly.mode).toBe('all');
+    expect(allOnly.visible).toBe(true);
+    expect(allOnly.filter).toBeNull();
+    expect(allOnly.iconImage).toEqual(['get', 'iconKey']);
+    expect(allOnly.iconOpacity).toBe(1);
+    expect(allOnly.symbolSortKey).toBe(0);
+
+    const onlyMissing = resolveProjectCoordLayerStyle(
+      false,
+      true,
+      UNICO_PROJECT_ICON_STOPS,
+      UNICO_PROJECT_PENDING_ICON_STOPS,
+    );
+    expect(onlyMissing.mode).toBe('only-missing');
+    expect(onlyMissing.visible).toBe(true);
+    expect(onlyMissing.filter).toEqual(['!', ['get', 'isDeclared']]);
+    expect(onlyMissing.iconImage).toEqual(['get', 'iconKey']);
+    expect(onlyMissing.iconOpacity).toBe(1);
+    expect(onlyMissing.symbolSortKey).toBe(0);
+
+    const allHighlightMissing = resolveProjectCoordLayerStyle(
+      true,
+      true,
+      UNICO_PROJECT_ICON_STOPS,
+      UNICO_PROJECT_PENDING_ICON_STOPS,
+    );
+    expect(allHighlightMissing.mode).toBe('all-highlight-missing');
+    expect(allHighlightMissing.visible).toBe(true);
+    expect(allHighlightMissing.filter).toBeNull();
+    expect(allHighlightMissing.iconImage).toEqual([
+      'case',
+      ['get', 'isDeclared'],
+      ['get', 'iconKey'],
+      ['get', 'pendingIconKey'],
+    ]);
+    expect(allHighlightMissing.symbolSortKey).toEqual([
+      'case',
+      ['get', 'isDeclared'],
+      0,
+      1,
+    ]);
+    expect(allHighlightMissing.iconOpacity).toEqual([
+      'case',
+      ['get', 'isDeclared'],
+      0.4,
+      1,
+    ]);
+    // interpolate con zoom en el nivel superior y case dentro de cada stop (sintaxis MapLibre GL JS válida)
+    expect(allHighlightMissing.iconSize[0]).toBe('interpolate');
+    expect(allHighlightMissing.iconSize[1]).toEqual(['linear']);
+    expect(allHighlightMissing.iconSize[2]).toEqual(['zoom']);
+    expect(allHighlightMissing.iconSize[3]).toBe(UNICO_PROJECT_ICON_STOPS[0][0]);
+    expect(allHighlightMissing.iconSize[4]).toEqual([
+      'case',
+      ['get', 'isDeclared'],
+      UNICO_PROJECT_ICON_STOPS[0][1],
+      UNICO_PROJECT_PENDING_ICON_STOPS[0][1],
+    ]);
   });
 });
 
@@ -3224,10 +3452,14 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       toggleHighlightUnicoDeclared: () => {},
       showUnicoProjects: false,
       toggleShowUnicoProjects: () => {},
+      showUnicoMissingProjects: false,
+      toggleShowUnicoMissingProjects: () => {},
       highlightRedesMuyRuralesDeclared: false,
       toggleHighlightRedesMuyRuralesDeclared: () => {},
       showRedesMuyRuralesProjects: false,
       toggleShowRedesMuyRuralesProjects: () => {},
+      showRedesMuyRuralesMissingProjects: false,
+      toggleShowRedesMuyRuralesMissingProjects: () => {},
       cemeteryMode: false,
       setCemeteryMode: () => {},
       toggleCemeteryMode: () => {},
@@ -3281,6 +3513,7 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
         highlightUnicoDeclared: false,
         onlyUnicoDeclared: false,
         showUnicoProjects: false,
+        showUnicoMissingProjects: false,
         selectedAntenna: null,
       }),
     );
@@ -3289,12 +3522,30 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
     expect(mapaIdleHtml).not.toContain('unico-filter-count-badge');
     expect(fetchSpy).not.toHaveBeenCalled();
 
+    const mapaMissingEnabledHtml = await renderMapaWithWorkspace(
+      lazyMapaClient,
+      buildWorkspaceStub({
+        highlightUnicoDeclared: false,
+        onlyUnicoDeclared: false,
+        showUnicoProjects: false,
+        showUnicoMissingProjects: true,
+        selectedAntenna: null,
+      }),
+    );
+    expect(mapaMissingEnabledHtml).toContain(
+      '<strong class="unico-filter-count-number mono">…</strong>',
+    );
+    expect(mapaMissingEnabledHtml).toContain(
+      'title="Sincronizando declaraciones UNICO 5G…"',
+    );
+
     const mapaSelectedHtml = await renderMapaWithWorkspace(
       lazyMapaClient,
       buildWorkspaceStub({
         highlightUnicoDeclared: false,
         onlyUnicoDeclared: false,
         showUnicoProjects: false,
+        showUnicoMissingProjects: false,
         selectedAntenna: mvAnt,
       }),
     );

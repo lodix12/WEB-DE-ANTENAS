@@ -49,10 +49,16 @@ import type { RedesMuyRuralesAntennaRecord } from '../types/redesMuyRurales5g';
 import type { UnicoDeclaredRealAntennaMatch } from '../types/unico5g';
 import {
   RMR_COORD_ICON_PREFIX,
+  RMR_COORD_PENDING_ICON_PREFIX,
   RMR_PROJECT_BORDER_COLOR,
+  RMR_PROJECT_ICON_STOPS,
+  RMR_PROJECT_PENDING_ICON_SCALE_MULT,
+  RMR_PROJECT_PENDING_ICON_STOPS,
   buildRmrProjectsGeoJson,
   buildRmrProjectsPopupHtml,
+  getOrCreateRmrProjectSprite,
 } from '../utils/redesMuyRuralesMap';
+import { resolveProjectCoordLayerStyle } from '../types/map';
 import { RedesMuyRurales5gView } from '../views/RedesMuyRurales5gView';
 
 function makeAntenna(
@@ -663,5 +669,239 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
     expect(cardHtml).not.toContain('station-drawer');
     expect(cardHtml).not.toContain('Fase 1');
     expect(cardHtml).not.toContain('Fase 2');
+  });
+
+  it('soporta el 3.er botón FALTAN en 5G Redes Muy Rurales: 3 botones en orden, sprites pendientes, pendingIconKey y los 4 estados de capa', async () => {
+    const proj = makeRmr({
+      id: 'rmr-missing-1',
+      op: 'orange',
+      ccaa: 'Castilla y León',
+      prov: 'LEÓN',
+      mun: 'Riaño',
+      lat: 42.974,
+      lon: -5.006,
+    });
+    const geo = buildRmrProjectsGeoJson([proj], new Uint16Array([0]));
+    expect(geo.features).toHaveLength(1);
+    expect(geo.features[0].properties.isDeclared).toBe(false);
+    expect(geo.features[0].properties.iconKey).toBe(
+      `${RMR_COORD_ICON_PREFIX}orange`,
+    );
+    expect(geo.features[0].properties.pendingIconKey).toBe(
+      `${RMR_COORD_PENDING_ICON_PREFIX}orange`,
+    );
+
+    // Escala de paradas pendientes (~1.18x sobre las normales)
+    expect(RMR_PROJECT_PENDING_ICON_SCALE_MULT).toBe(1.18);
+    expect(RMR_PROJECT_PENDING_ICON_STOPS).toHaveLength(
+      RMR_PROJECT_ICON_STOPS.length,
+    );
+    for (let i = 0; i < RMR_PROJECT_ICON_STOPS.length; i++) {
+      expect(RMR_PROJECT_PENDING_ICON_STOPS[i][0]).toBe(
+        RMR_PROJECT_ICON_STOPS[i][0],
+      );
+      expect(RMR_PROJECT_PENDING_ICON_STOPS[i][1]).toBeCloseTo(
+        RMR_PROJECT_ICON_STOPS[i][1] * RMR_PROJECT_PENDING_ICON_SCALE_MULT,
+        3,
+      );
+    }
+
+    // Sprites normales y pendientes con caché y prefijo inválido -> null
+    const drawnStrokes: string[] = [];
+    const prevDocument = globalThis.document;
+    const prevImageData = globalThis.ImageData;
+    try {
+      const fakeCtx = {
+        save() {},
+        restore() {},
+        translate() {},
+        scale() {},
+        beginPath() {},
+        closePath() {},
+        moveTo() {},
+        bezierCurveTo() {},
+        arc() {},
+        ellipse() {},
+        fill() {},
+        stroke() {
+          drawnStrokes.push(String(this.strokeStyle));
+        },
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 1,
+        lineJoin: 'miter',
+        getImageData(x: number, y: number, w: number, h: number) {
+          void x;
+          void y;
+          return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+        },
+      };
+      (globalThis as unknown as Record<string, unknown>).document = {
+        createElement: () => ({
+          width: 0,
+          height: 0,
+          getContext: () => fakeCtx,
+        }),
+      };
+      (globalThis as unknown as Record<string, unknown>).ImageData = class {
+        width: number;
+        height: number;
+        data: Uint8ClampedArray;
+        constructor(w: number, h: number) {
+          this.width = w;
+          this.height = h;
+          this.data = new Uint8ClampedArray(w * h * 4);
+        }
+      };
+
+      expect(getOrCreateRmrProjectSprite('otro-prefijo:orange')).toBeNull();
+      const normalSprite = getOrCreateRmrProjectSprite(
+        `${RMR_COORD_ICON_PREFIX}orange`,
+      );
+      expect(normalSprite).not.toBeNull();
+      expect(normalSprite?.width).toBe(64);
+      expect(normalSprite?.height).toBe(76);
+      expect(
+        getOrCreateRmrProjectSprite(`${RMR_COORD_ICON_PREFIX}orange`),
+      ).toBe(normalSprite);
+
+      drawnStrokes.length = 0;
+      const pendingSprite = getOrCreateRmrProjectSprite(
+        `${RMR_COORD_PENDING_ICON_PREFIX}orange`,
+      );
+      expect(pendingSprite).not.toBeNull();
+      expect(pendingSprite).not.toBe(normalSprite);
+      expect(pendingSprite?.width).toBe(64);
+      expect(pendingSprite?.height).toBe(76);
+      expect(
+        getOrCreateRmrProjectSprite(`${RMR_COORD_PENDING_ICON_PREFIX}orange`),
+      ).toBe(pendingSprite);
+    } finally {
+      (globalThis as unknown as Record<string, unknown>).document = prevDocument;
+      (globalThis as unknown as Record<string, unknown>).ImageData = prevImageData;
+    }
+
+    // 4 estados de capa MapLibre para 5G Redes Muy Rurales
+    const stateHidden = resolveProjectCoordLayerStyle(
+      false,
+      false,
+      RMR_PROJECT_ICON_STOPS,
+      RMR_PROJECT_PENDING_ICON_STOPS,
+    );
+    expect(stateHidden.mode).toBe('hidden');
+    expect(stateHidden.visible).toBe(false);
+    expect(stateHidden.filter).toBeNull();
+    expect(stateHidden.iconImage).toEqual(['get', 'iconKey']);
+    expect(stateHidden.iconOpacity).toBe(1);
+    expect(stateHidden.symbolSortKey).toBe(0);
+
+    const stateAll = resolveProjectCoordLayerStyle(
+      true,
+      false,
+      RMR_PROJECT_ICON_STOPS,
+      RMR_PROJECT_PENDING_ICON_STOPS,
+    );
+    expect(stateAll.mode).toBe('all');
+    expect(stateAll.visible).toBe(true);
+    expect(stateAll.filter).toBeNull();
+    expect(stateAll.iconImage).toEqual(['get', 'iconKey']);
+    expect(stateAll.iconOpacity).toBe(1);
+    expect(stateAll.symbolSortKey).toBe(0);
+
+    const stateOnlyMissing = resolveProjectCoordLayerStyle(
+      false,
+      true,
+      RMR_PROJECT_ICON_STOPS,
+      RMR_PROJECT_PENDING_ICON_STOPS,
+    );
+    expect(stateOnlyMissing.mode).toBe('only-missing');
+    expect(stateOnlyMissing.visible).toBe(true);
+    expect(stateOnlyMissing.filter).toEqual(['!', ['get', 'isDeclared']]);
+    expect(stateOnlyMissing.iconImage).toEqual(['get', 'iconKey']);
+    expect(stateOnlyMissing.iconOpacity).toBe(1);
+    expect(stateOnlyMissing.symbolSortKey).toBe(0);
+
+    const stateHighlightMissing = resolveProjectCoordLayerStyle(
+      true,
+      true,
+      RMR_PROJECT_ICON_STOPS,
+      RMR_PROJECT_PENDING_ICON_STOPS,
+    );
+    expect(stateHighlightMissing.mode).toBe('all-highlight-missing');
+    expect(stateHighlightMissing.visible).toBe(true);
+    expect(stateHighlightMissing.filter).toBeNull();
+    expect(stateHighlightMissing.iconImage).toEqual([
+      'case',
+      ['get', 'isDeclared'],
+      ['get', 'iconKey'],
+      ['get', 'pendingIconKey'],
+    ]);
+    expect(stateHighlightMissing.symbolSortKey).toEqual([
+      'case',
+      ['get', 'isDeclared'],
+      0,
+      1,
+    ]);
+    expect(stateHighlightMissing.iconOpacity).toEqual([
+      'case',
+      ['get', 'isDeclared'],
+      0.4,
+      1,
+    ]);
+    // Expresión interpolate de zoom en nivel superior (válida en MapLibre GL JS)
+    expect(stateHighlightMissing.iconSize[0]).toBe('interpolate');
+    expect(stateHighlightMissing.iconSize[1]).toEqual(['linear']);
+    expect(stateHighlightMissing.iconSize[2]).toEqual(['zoom']);
+    expect(stateHighlightMissing.iconSize[4]).toEqual([
+      'case',
+      ['get', 'isDeclared'],
+      RMR_PROJECT_ICON_STOPS[0][1],
+      RMR_PROJECT_PENDING_ICON_STOPS[0][1],
+    ]);
+
+    // Menú de 3 botones en MapOverlays.tsx para RMR: [RESALTAR] [📍 solo icono] [FALTAN]
+    const [mapOverlaysSrc, mapaViewSrc, workspaceProviderSrc, mapCssSrc] =
+      await Promise.all([
+        readUtf8(new URL('../components/map/MapOverlays.tsx', import.meta.url)),
+        readUtf8(new URL('../views/MapaView.tsx', import.meta.url)),
+        readUtf8(new URL('./WorkspaceProvider.tsx', import.meta.url)),
+        readUtf8(new URL('../styles/map.css', import.meta.url)),
+      ]);
+    const rmrSectionStart = mapOverlaysSrc.indexOf('id="map-rmr-5g-section"');
+    const rmrSectionEnd = mapOverlaysSrc.indexOf('id="map-carteles-5g-control"');
+    const rmrBlock = mapOverlaysSrc.slice(rmrSectionStart, rmrSectionEnd);
+    const idxHighlight = rmrBlock.indexOf('id="map-highlight-rmr-option"');
+    const idxPin = rmrBlock.indexOf('id="map-rmr-projects-option"');
+    const idxMissing = rmrBlock.indexOf('id="map-rmr-missing-option"');
+    expect(idxHighlight).toBeGreaterThan(-1);
+    expect(idxPin).toBeGreaterThan(idxHighlight);
+    expect(idxMissing).toBeGreaterThan(idxPin);
+    expect(rmrBlock).toContain('is-icon-only');
+    expect(rmrBlock).not.toContain('COORDENADAS');
+    expect(rmrBlock).toContain('FALTAN');
+    expect(rmrBlock).toContain('is-rmr-missing-active');
+    expect(mapCssSrc).toContain('.map-unico-action-btn.is-rmr-missing-active');
+    expect(workspaceProviderSrc).toContain('showRedesMuyRuralesMissingProjects');
+    expect(mapaViewSrc).toContain('showRedesMuyRuralesMissingProjects');
+    expect(mapaViewSrc).toContain(
+      'showRmrMissingProjects={showRedesMuyRuralesMissingProjects}',
+    );
+
+    const overlaysHtml = renderToStaticMarkup(
+      createElement(MapOverlays, {
+        styleId: 'osm',
+        onStyleChange: () => {},
+        onFlyToRegion: () => {},
+        highlightRmrDeclared: true,
+        onToggleHighlightRmrDeclared: () => {},
+        showRmrProjects: true,
+        onToggleShowRmrProjects: () => {},
+        rmrProjectsCount: 129,
+        showRmrMissingProjects: true,
+        onToggleShowRmrMissingProjects: () => {},
+        rmrMissingProjectsCount: 125,
+      }),
+    );
+    expect(overlaysHtml).toContain('id="map-style-switcher-btn"');
   });
 });

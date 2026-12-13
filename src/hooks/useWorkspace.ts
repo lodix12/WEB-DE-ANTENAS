@@ -191,6 +191,10 @@ export interface WorkspaceContextValue {
   showUnicoProjects: boolean;
   toggleShowUnicoProjects: () => void;
 
+  /* Capa de proyectos UNICO 5G sin declarar ("FALTAN") */
+  showUnicoMissingProjects: boolean;
+  toggleShowUnicoMissingProjects: () => void;
+
   /* Resaltado visual de antenas seleccionadas como declaración 5G Redes Muy Rurales */
   highlightRedesMuyRuralesDeclared: boolean;
   toggleHighlightRedesMuyRuralesDeclared: () => void;
@@ -198,6 +202,10 @@ export interface WorkspaceContextValue {
   /* Capa de coordenadas oficiales exactas de proyectos 5G Redes Muy Rurales */
   showRedesMuyRuralesProjects: boolean;
   toggleShowRedesMuyRuralesProjects: () => void;
+
+  /* Capa de proyectos 5G Redes Muy Rurales sin declarar ("FALTAN") */
+  showRedesMuyRuralesMissingProjects: boolean;
+  toggleShowRedesMuyRuralesMissingProjects: () => void;
 
   /* Modo Cementerio: visualizar exclusivamente antenas eliminadas en el mapa */
   cemeteryMode: boolean;

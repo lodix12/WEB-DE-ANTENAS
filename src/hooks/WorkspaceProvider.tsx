@@ -208,12 +208,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [highlightUnicoDeclared, setHighlightUnicoDeclared] =
     useState<boolean>(true);
   const [showUnicoProjects, setShowUnicoProjects] = useState<boolean>(false);
+  const [showUnicoMissingProjects, setShowUnicoMissingProjects] =
+    useState<boolean>(false);
   const [
     highlightRedesMuyRuralesDeclared,
     setHighlightRedesMuyRuralesDeclared,
   ] = useState<boolean>(true);
   const [showRedesMuyRuralesProjects, setShowRedesMuyRuralesProjects] =
     useState<boolean>(false);
+  const [
+    showRedesMuyRuralesMissingProjects,
+    setShowRedesMuyRuralesMissingProjects,
+  ] = useState<boolean>(false);
   const [cemeteryMode, setCemeteryModeState] = useState<boolean>(false);
   const cemeteryModeRef = useRef<boolean>(false);
   const [sectionsMenuOpen, setSectionsMenuOpen] = useState<boolean>(false);
@@ -693,12 +699,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setShowUnicoProjects((prev) => !prev);
   }, []);
 
+  const toggleShowUnicoMissingProjects = useCallback(() => {
+    setShowUnicoMissingProjects((prev) => !prev);
+  }, []);
+
   const toggleHighlightRedesMuyRuralesDeclared = useCallback(() => {
     setHighlightRedesMuyRuralesDeclared((prev) => !prev);
   }, []);
 
   const toggleShowRedesMuyRuralesProjects = useCallback(() => {
     setShowRedesMuyRuralesProjects((prev) => !prev);
+  }, []);
+
+  const toggleShowRedesMuyRuralesMissingProjects = useCallback(() => {
+    setShowRedesMuyRuralesMissingProjects((prev) => !prev);
   }, []);
 
   const setCemeteryMode = useCallback(
@@ -858,10 +872,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleHighlightUnicoDeclared,
       showUnicoProjects,
       toggleShowUnicoProjects,
+      showUnicoMissingProjects,
+      toggleShowUnicoMissingProjects,
       highlightRedesMuyRuralesDeclared,
       toggleHighlightRedesMuyRuralesDeclared,
       showRedesMuyRuralesProjects,
       toggleShowRedesMuyRuralesProjects,
+      showRedesMuyRuralesMissingProjects,
+      toggleShowRedesMuyRuralesMissingProjects,
       cemeteryMode,
       setCemeteryMode,
       toggleCemeteryMode,
@@ -933,10 +951,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleHighlightUnicoDeclared,
       showUnicoProjects,
       toggleShowUnicoProjects,
+      showUnicoMissingProjects,
+      toggleShowUnicoMissingProjects,
       highlightRedesMuyRuralesDeclared,
       toggleHighlightRedesMuyRuralesDeclared,
       showRedesMuyRuralesProjects,
       toggleShowRedesMuyRuralesProjects,
+      showRedesMuyRuralesMissingProjects,
+      toggleShowRedesMuyRuralesMissingProjects,
       cemeteryMode,
       setCemeteryMode,
       toggleCemeteryMode,

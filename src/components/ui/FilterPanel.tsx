@@ -892,12 +892,18 @@ export function FilterPanel({
     </label>
   ) : null;
 
+  const hasResettableState =
+    hasActiveFilters ||
+    localSearchInput.trim().length > 0 ||
+    codeQuery.trim().length > 0 ||
+    highlightedAntenna !== null;
+
   const panelActionButtons = (
     <>
       <button
         type="button"
         id="map-reset-filters-btn"
-        className={`filter-reset-btn${hasActiveFilters ? ' has-active-filters' : ''}`}
+        className={`filter-reset-btn${hasResettableState ? ' has-active-filters' : ''}`}
         onClick={handleResetAll}
         title="Restablecer todos los filtros"
         aria-label="Restablecer filtros"

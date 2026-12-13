@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
+  AlertCircle,
   Check,
   Group,
   Layers,
@@ -80,11 +81,17 @@ export interface MapOverlaysProps {
   showUnicoProjects?: boolean;
   onToggleShowUnicoProjects?: () => void;
   unicoProjectsCount?: number;
+  showUnicoMissingProjects?: boolean;
+  onToggleShowUnicoMissingProjects?: () => void;
+  unicoMissingProjectsCount?: number;
   highlightRmrDeclared?: boolean;
   onToggleHighlightRmrDeclared?: () => void;
   showRmrProjects?: boolean;
   onToggleShowRmrProjects?: () => void;
   rmrProjectsCount?: number;
+  showRmrMissingProjects?: boolean;
+  onToggleShowRmrMissingProjects?: () => void;
+  rmrMissingProjectsCount?: number;
   onFlyToRegion: (lon: number, lat: number, zoom: number) => void;
 }
 
@@ -118,11 +125,17 @@ export function MapOverlays({
   showUnicoProjects = false,
   onToggleShowUnicoProjects,
   unicoProjectsCount = 0,
+  showUnicoMissingProjects = false,
+  onToggleShowUnicoMissingProjects,
+  unicoMissingProjectsCount = 0,
   highlightRmrDeclared = true,
   onToggleHighlightRmrDeclared,
   showRmrProjects = false,
   onToggleShowRmrProjects,
   rmrProjectsCount = 0,
+  showRmrMissingProjects = false,
+  onToggleShowRmrMissingProjects,
+  rmrMissingProjectsCount = 0,
   onFlyToRegion,
 }: MapOverlaysProps) {
   const [styleMenuOpen, setStyleMenuOpen] = useState(false);
@@ -611,7 +624,9 @@ export function MapOverlays({
                   </div>
                 </div>
 
-                {(onToggleHighlightUnicoDeclared || onToggleShowUnicoProjects) && (
+                {(onToggleHighlightUnicoDeclared ||
+                  onToggleShowUnicoProjects ||
+                  onToggleShowUnicoMissingProjects) && (
                   <div
                     id="map-unico-5g-section"
                     className="map-layer-group-card map-unico-5g-card"
@@ -660,11 +675,12 @@ export function MapOverlays({
                           type="button"
                           role="switch"
                           aria-checked={showUnicoProjects}
-                          className={`map-unico-action-btn is-coords${showUnicoProjects ? ' is-unico-coords-active' : ''}`}
+                          aria-label="Mostrar todas las coordenadas oficiales UNICO 5G"
+                          className={`map-unico-action-btn is-coords is-icon-only${showUnicoProjects ? ' is-unico-coords-active' : ''}`}
                           title={
                             unicoProjectsCount > 0
-                              ? `Coordenadas oficiales exactas UNICO 5G (${formatUnicoInt(unicoProjectsCount)} ubicaciones)`
-                              : 'Mostrar coordenadas oficiales exactas de proyectos UNICO 5G'
+                              ? `Mostrar todas las coordenadas oficiales exactas UNICO 5G (${formatUnicoInt(unicoProjectsCount)} ubicaciones)`
+                              : 'Mostrar todas las coordenadas oficiales exactas de proyectos UNICO 5G'
                           }
                           onClick={() => onToggleShowUnicoProjects()}
                         >
@@ -674,8 +690,35 @@ export function MapOverlays({
                           >
                             <MapPin size={15} aria-hidden="true" />
                           </span>
+                        </button>
+                      )}
+
+                      {onToggleShowUnicoMissingProjects && (
+                        <button
+                          id="map-unico-missing-option"
+                          type="button"
+                          role="switch"
+                          aria-checked={showUnicoMissingProjects}
+                          className={`map-unico-action-btn is-missing${showUnicoMissingProjects ? ' is-unico-missing-active' : ''}`}
+                          title={
+                            unicoMissingProjectsCount > 0
+                              ? showUnicoProjects
+                                ? `Resaltar proyectos UNICO 5G sin declarar sobre todas las coordenadas (${formatUnicoInt(unicoMissingProjectsCount)} pendientes)`
+                                : `Mostrar solo proyectos UNICO 5G sin declarar (${formatUnicoInt(unicoMissingProjectsCount)} pendientes); junto a la chincheta, resalta los que faltan`
+                              : showUnicoProjects
+                                ? 'Resaltar proyectos UNICO 5G sin declarar sobre todas las coordenadas'
+                                : 'Mostrar solo proyectos UNICO 5G sin declarar; junto a la chincheta, resalta los que faltan'
+                          }
+                          onClick={() => onToggleShowUnicoMissingProjects()}
+                        >
+                          <span
+                            className="map-unico-action-icon"
+                            aria-hidden="true"
+                          >
+                            <AlertCircle size={14} aria-hidden="true" />
+                          </span>
                           <span className="map-unico-action-label">
-                            COORDENADAS
+                            FALTAN
                           </span>
                         </button>
                       )}
@@ -683,7 +726,9 @@ export function MapOverlays({
                   </div>
                 )}
 
-                {(onToggleHighlightRmrDeclared || onToggleShowRmrProjects) && (
+                {(onToggleHighlightRmrDeclared ||
+                  onToggleShowRmrProjects ||
+                  onToggleShowRmrMissingProjects) && (
                   <div
                     id="map-rmr-5g-section"
                     className="map-layer-group-card map-unico-5g-card map-rmr-5g-card"
@@ -734,11 +779,12 @@ export function MapOverlays({
                           type="button"
                           role="switch"
                           aria-checked={showRmrProjects}
-                          className={`map-unico-action-btn is-coords is-rmr${showRmrProjects ? ' is-rmr-coords-active' : ''}`}
+                          aria-label="Mostrar todas las coordenadas oficiales 5G Redes Muy Rurales"
+                          className={`map-unico-action-btn is-coords is-icon-only is-rmr${showRmrProjects ? ' is-rmr-coords-active' : ''}`}
                           title={
                             rmrProjectsCount > 0
-                              ? `Coordenadas oficiales exactas 5G Redes Muy Rurales (${formatUnicoInt(rmrProjectsCount)} ubicaciones)`
-                              : 'Mostrar coordenadas oficiales exactas de proyectos 5G Redes Muy Rurales'
+                              ? `Mostrar todas las coordenadas oficiales exactas 5G Redes Muy Rurales (${formatUnicoInt(rmrProjectsCount)} ubicaciones)`
+                              : 'Mostrar todas las coordenadas oficiales exactas de proyectos 5G Redes Muy Rurales'
                           }
                           onClick={() => onToggleShowRmrProjects()}
                         >
@@ -748,8 +794,35 @@ export function MapOverlays({
                           >
                             <MapPin size={15} aria-hidden="true" />
                           </span>
+                        </button>
+                      )}
+
+                      {onToggleShowRmrMissingProjects && (
+                        <button
+                          id="map-rmr-missing-option"
+                          type="button"
+                          role="switch"
+                          aria-checked={showRmrMissingProjects}
+                          className={`map-unico-action-btn is-missing is-rmr${showRmrMissingProjects ? ' is-rmr-missing-active' : ''}`}
+                          title={
+                            rmrMissingProjectsCount > 0
+                              ? showRmrProjects
+                                ? `Resaltar proyectos 5G Redes Muy Rurales sin declarar sobre todas las coordenadas (${formatUnicoInt(rmrMissingProjectsCount)} pendientes)`
+                                : `Mostrar solo proyectos 5G Redes Muy Rurales sin declarar (${formatUnicoInt(rmrMissingProjectsCount)} pendientes); junto a la chincheta, resalta los que faltan`
+                              : showRmrProjects
+                                ? 'Resaltar proyectos 5G Redes Muy Rurales sin declarar sobre todas las coordenadas'
+                                : 'Mostrar solo proyectos 5G Redes Muy Rurales sin declarar; junto a la chincheta, resalta los que faltan'
+                          }
+                          onClick={() => onToggleShowRmrMissingProjects()}
+                        >
+                          <span
+                            className="map-unico-action-icon"
+                            aria-hidden="true"
+                          >
+                            <AlertCircle size={14} aria-hidden="true" />
+                          </span>
                           <span className="map-unico-action-label">
-                            COORDENADAS
+                            FALTAN
                           </span>
                         </button>
                       )}

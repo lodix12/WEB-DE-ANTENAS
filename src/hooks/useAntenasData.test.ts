@@ -16260,7 +16260,10 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
       /\.novedades-calendar-trigger-btn\s*\{[^}]*border:\s*1\.5px\s+solid\s+rgba\(202,\s*138,\s*4,\s*0\.36\);/s,
     );
     expect(indexCssSource).toMatch(
-      /\.filter-reset-btn\s*\{[^}]*border:\s*2px\s+solid\s+#06b6d4;/s,
+      /\.filter-reset-btn\s*\{[^}]*border:\s*2px\s+solid\s+var\(--border-default\);[^}]*box-shadow:\s*none;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.filter-reset-btn\.has-active-filters\s*\{[^}]*border:\s*2px\s+solid\s+#06b6d4;/s,
     );
     expect(indexCssSource).toMatch(
       /\.filter-close-btn\s*\{[^}]*border:\s*2px\s+solid\s+#ef4444;/s,
@@ -16587,6 +16590,242 @@ describe('Mapa — FilterPanel & RegionFilterModal: filtro unificado "Región" (
     expect(mapaViewSource).toContain('onToggleComunidad={toggleComunidad}');
     expect(mapaViewSource).toContain('onToggleProvince={toggleProvince}');
     expect(mapaViewSource).toContain('onRegionModalOpenChange={handleRegionModalOpenChange}');
+  });
+});
+
+describe('Mapa — Mejoras UI de filtros (Modal Región 2 líneas/fuente móvil, Reset neón solo con estado reseteable, contador verde flotante y BANDAS subrayado)', () => {
+  it('aplica .has-active-filters en #map-reset-filters-btn únicamente cuando hay filtros, búsqueda o antena resaltada reseteables', async () => {
+    const base = createSampleCustomDataset();
+    const derived = buildDerivedAntenasStructures(base);
+    const sampleAntenna = derived.dataset.antenas[0];
+
+    const renderPanel = (overrides: Partial<Parameters<typeof FilterPanel>[0]> = {}) =>
+      renderToStaticMarkup(
+        createElement(FilterPanel, {
+          derived,
+          filteredAntenas: derived.dataset.antenas,
+          collapsed: false,
+          mobileOpen: false,
+          onCollapseDesktop: () => {},
+          onCloseMobile: () => {},
+          searchQuery: '',
+          onSearchChange: () => {},
+          selectedBands: [],
+          onToggleBand: () => {},
+          onClearBands: () => {},
+          exclusiveBands: false,
+          onExclusiveBandsChange: () => {},
+          activeOperators: [...OPERATOR_ORDER],
+          onToggleOperator: () => {},
+          onSelectAllOperators: () => {},
+          onClearAllOperators: () => {},
+          hasActiveFilters: false,
+          onResetFilters: () => {},
+          onFlyTo: () => {},
+          ...overrides,
+        }),
+      );
+
+    // 1. En reposo (sin filtros ni búsqueda ni antena resaltada): sin clase .has-active-filters
+    const idleHtml = renderPanel();
+    expect(idleHtml).toContain('id="map-reset-filters-btn" class="filter-reset-btn"');
+    expect(idleHtml).not.toContain('filter-reset-btn has-active-filters');
+
+    // Espacios en blanco en búsqueda tampoco deben encender el neón
+    const whitespaceSearchHtml = renderPanel({ searchQuery: '   ' });
+    expect(whitespaceSearchHtml).toContain('id="map-reset-filters-btn" class="filter-reset-btn"');
+    expect(whitespaceSearchHtml).not.toContain('filter-reset-btn has-active-filters');
+
+    // 2. Activo por hasActiveFilters
+    const activeFiltersHtml = renderPanel({ hasActiveFilters: true });
+    expect(activeFiltersHtml).toContain(
+      'id="map-reset-filters-btn" class="filter-reset-btn has-active-filters"',
+    );
+
+    // 3. Activo por texto en buscador (localSearchInput)
+    const searchActiveHtml = renderPanel({ searchQuery: 'Madrid' });
+    expect(searchActiveHtml).toContain(
+      'id="map-reset-filters-btn" class="filter-reset-btn has-active-filters"',
+    );
+
+    // 4. Activo por antena resaltada (highlightedAntenna !== null)
+    const highlightedHtml = renderPanel({
+      highlightedAntenna: {
+        antenna: sampleAntenna,
+        matchedCode: sampleAntenna.gid,
+        token: 'test-highlight-token',
+        startedAt: 1000,
+        expiresAt: null,
+      },
+    });
+    expect(highlightedHtml).toContain(
+      'id="map-reset-filters-btn" class="filter-reset-btn has-active-filters"',
+    );
+
+    // 5. Verificar en el código fuente de FilterPanel que contempla los 4 estados de handleResetAll (incluido codeQuery)
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const filterPanelSource = readFileSync(
+      new URL('../components/ui/FilterPanel.tsx', import.meta.url),
+      'utf-8',
+    );
+    expect(filterPanelSource).toMatch(
+      /hasActiveFilters\s*\|\|\s*localSearchInput\.trim\(\)\.length\s*>\s*0\s*\|\|\s*codeQuery\.trim\(\)\.length\s*>\s*0\s*\|\|\s*highlightedAntenna\s*!==\s*null/s,
+    );
+  });
+
+  it('mantiene nombre y contador como elementos hermanos separados en RegionFilterModal incluso para nombres largos', () => {
+    const longProvHtml = renderToStaticMarkup(
+      createElement(RegionFilterModal, {
+        isOpen: true,
+        onClose: () => {},
+        provinces: [
+          { provincia: 'SANTA CRUZ DE TENERIFE', count: 1301 },
+          { provincia: 'MADRID', count: 5200 },
+        ],
+        comunidades: [
+          { comunidad: 'CASTILLA-LA MANCHA', count: 2450 },
+          { comunidad: 'COMUNIDAD FORAL DE NAVARRA', count: 810 },
+        ],
+        selectedProvinces: [],
+        selectedComunidades: [],
+        onToggleProvince: () => {},
+        onToggleComunidad: () => {},
+        onClearProvinces: () => {},
+        onClearComunidades: () => {},
+        isMobileView: true,
+      }),
+    );
+
+    expect(longProvHtml).toContain(
+      `<span class="region-modal-option-name">SANTA CRUZ DE TENERIFE</span><span class="region-modal-option-count mono">(${(1301).toLocaleString('es-ES')})</span>`,
+    );
+
+    const longCcaaHtml = renderToStaticMarkup(
+      createElement(RegionFilterModal, {
+        isOpen: true,
+        onClose: () => {},
+        provinces: [],
+        comunidades: [
+          { comunidad: 'CASTILLA-LA MANCHA', count: 2450 },
+          { comunidad: 'COMUNIDAD FORAL DE NAVARRA', count: 810 },
+        ],
+        selectedProvinces: [],
+        selectedComunidades: ['CASTILLA-LA MANCHA'],
+        onToggleProvince: () => {},
+        onToggleComunidad: () => {},
+        onClearProvinces: () => {},
+        onClearComunidades: () => {},
+        isMobileView: true,
+      }),
+    );
+
+    expect(longCcaaHtml).toContain(
+      `<span class="region-modal-option-name">CASTILLA-LA MANCHA</span><span class="region-modal-option-count mono">(${(2450).toLocaleString('es-ES')})</span>`,
+    );
+    expect(longCcaaHtml).toContain(
+      '<span class="region-modal-option-name">COMUNIDAD FORAL DE NAVARRA</span><span class="region-modal-option-count mono">(810)</span>',
+    );
+  });
+
+  it('verifica en src/styles/index.css las reglas CSS de las 4 mejoras (Modal Región, Reset neutro/neón, contador verde en Filtros y BANDAS subrayado)', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const indexCssSource = readFileSync(
+      new URL('../styles/index.css', import.meta.url),
+      'utf-8',
+    );
+
+    // 1. Modal Región: nombres en hasta 2 líneas, checkbox y contador centrados verticalmente, y fuentes móviles ampliadas en los 3 bloques + pantallas estrechas
+    expect(indexCssSource).toMatch(
+      /\.region-modal-option\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.region-modal-option-name\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*break-word;[^}]*display:\s*-webkit-box;[^}]*-webkit-line-clamp:\s*2;[^}]*-webkit-box-orient:\s*vertical;/s,
+    );
+    expect(indexCssSource).not.toMatch(
+      /\.region-modal-option-name\s*\{[^}]*white-space:\s*nowrap;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.region-modal-option-count\s*\{[^}]*flex:\s*0\s+0\s+auto;[^}]*flex-shrink:\s*0;[^}]*white-space:\s*nowrap;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.region-modal-backdrop\.is-mobile\s+\.region-modal-option\s*\{[^}]*font-size:\s*12\.5px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.region-modal-backdrop\.is-mobile\s+\.region-modal-grid\.is-comunidades\s+\.region-modal-option\s*\{[^}]*font-size:\s*13\.5px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.region-modal-backdrop\.is-mobile\s+\.region-modal-option-count\s*\{[^}]*font-size:\s*11\.5px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /@media\s*\(max-width:\s*860px\)\s*\{[\s\S]*?\.region-modal-option\s*\{[^}]*font-size:\s*12\.5px;[\s\S]*?\.region-modal-grid\.is-comunidades\s+\.region-modal-option\s*\{[^}]*font-size:\s*13\.5px;[\s\S]*?\.region-modal-option-count\s*\{[^}]*font-size:\s*11\.5px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /html\[data-view-mode='mobile'\]\s+\.region-modal-option\s*\{[^}]*font-size:\s*12\.5px;[\s\S]*?html\[data-view-mode='mobile'\]\s+\.region-modal-grid\.is-comunidades\s+\.region-modal-option\s*\{[^}]*font-size:\s*13\.5px;[\s\S]*?html\[data-view-mode='mobile'\]\s+\.region-modal-option-count\s*\{[^}]*font-size:\s*11\.5px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /@media\s*\(max-width:\s*375px\)\s*\{[\s\S]*?\.region-modal-option,\s*\.region-modal-backdrop\.is-mobile\s+\.region-modal-option\s*\{[^}]*font-size:\s*11\.5px;[\s\S]*?\.region-modal-option-count,\s*\.region-modal-backdrop\.is-mobile\s+\.region-modal-option-count\s*\{[^}]*font-size:\s*11px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /@media\s*\(max-width:\s*355px\)\s*\{[\s\S]*?\.region-modal-option,\s*\.region-modal-backdrop\.is-mobile\s+\.region-modal-option\s*\{[^}]*font-size:\s*11px;[\s\S]*?\.region-modal-option-count,\s*\.region-modal-backdrop\.is-mobile\s+\.region-modal-option-count\s*\{[^}]*font-size:\s*10\.5px;/s,
+    );
+
+    // 2. Botón Reset: neutro en reposo (sin neón ni drop-shadow) y neón cian únicamente con .has-active-filters (claro y oscuro)
+    expect(indexCssSource).toMatch(
+      /\.filter-reset-btn\s*\{[^}]*border:\s*2px\s+solid\s+var\(--border-default\);[^}]*background:\s*var\(--bg-surface-subtle\);[^}]*color:\s*var\(--text-muted\);[^}]*box-shadow:\s*none;/s,
+    );
+    expect(indexCssSource).toMatch(/\.filter-reset-btn\s+svg\s*\{\s*filter:\s*none;\s*\}/s);
+    expect(indexCssSource).toMatch(
+      /\.filter-reset-btn:hover\s*\{[^}]*background:\s*var\(--bg-surface-hover\);[^}]*box-shadow:\s*none;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.filter-reset-btn\.has-active-filters\s*\{[^}]*border:\s*2px\s+solid\s+#06b6d4;[^}]*box-shadow:[^}]*rgba\(34,\s*211,\s*238/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.filter-reset-btn\.has-active-filters\s+svg\s*\{[^}]*filter:\s*drop-shadow\(/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.filter-reset-btn\s*\{[^}]*border-color:\s*var\(--border-default\);[^}]*box-shadow:\s*none;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.filter-reset-btn\s+svg\s*\{\s*filter:\s*none;\s*\}/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.filter-reset-btn:hover\s*\{[^}]*box-shadow:\s*none;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.filter-reset-btn\.has-active-filters\s*\{[^}]*border-color:\s*#22d3ee;[^}]*box-shadow:[^}]*rgba\(34,\s*211,\s*238/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.filter-reset-btn\.has-active-filters\s+svg\s*\{[^}]*filter:\s*drop-shadow\(/s,
+    );
+
+    // 3. Número dinámico del botón flotante de Filtros en Mapa (#mobile-open-filters-btn .mono y #sidebar-reopen-btn .mono)
+    expect(indexCssSource).toMatch(
+      /#mobile-open-filters-btn\s+\.mono,\s*#sidebar-reopen-btn\s+\.mono\s*\{[^}]*color:\s*#16c60c;[^}]*font-weight:\s*800;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+#mobile-open-filters-btn\s+\.mono,\s*\[data-theme='dark'\]\s+#sidebar-reopen-btn\s+\.mono\s*\{[^}]*color:\s*#39ff14;/s,
+    );
+    expect(indexCssSource).not.toMatch(
+      /#mobile-open-filters-btn\s+\.mono,\s*#sidebar-reopen-btn\s+\.mono\s*\{[^}]*text-shadow:/s,
+    );
+
+    // 4. Título BANDAS: fuente algo mayor sin aumentar separación vertical y subrayado amarillo en claro y oscuro
+    expect(indexCssSource).toMatch(
+      /\.filter-sidebar\s+\.field-label\.bands-field-label\s*\{[^}]*justify-content:\s*center;[^}]*text-align:\s*center;[^}]*font-size:\s*13px;[^}]*line-height:\s*1\.15;[^}]*margin-bottom:\s*5px;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.filter-sidebar\s+\.field-label\.bands-field-label\s*>\s*span\s*\{[^}]*display:\s*inline-block;[^}]*border-bottom:\s*2px\s+solid\s+#eab308;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.filter-sidebar\s+\.field-label\.bands-field-label\s*>\s*span\s*\{[^}]*border-bottom-color:\s*#facc15;/s,
+    );
   });
 });
 
