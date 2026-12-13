@@ -16,6 +16,7 @@ import { MapOverlays } from '../components/map/MapOverlays';
 import mapOverlaysRawSource from '../components/map/MapOverlays.tsx?raw';
 import { AppHeader } from '../components/ui/AppHeader';
 import { FilterPanel } from '../components/ui/FilterPanel';
+import { RegionFilterModal } from '../components/ui/RegionFilterModal';
 import { NotFoundView, RootLayout } from '../components/ui/RootLayout';
 import { AntennaInfoCard } from '../components/ui/AntennaInfoCard';
 import {
@@ -2283,7 +2284,7 @@ describe('Filtro territorial de 2 desplegables (Comunidad Autónoma + Provincia)
     ).toEqual([]);
   });
 
-  it('renderiza en SSR #map-ccaa-select y #map-province-select sin #map-municipality-select ni botones .region-presets-row / preset-chip', async () => {
+  it('renderiza en SSR el botón unificado #map-region-filter-btn ("Región") sin #map-ccaa-select, #map-province-select, #map-municipality-select ni .region-presets-row / preset-chip', async () => {
     const sample = createSampleCustomDataset();
     const derived = buildDerivedAntenasStructures(sample);
 
@@ -2316,9 +2317,11 @@ describe('Filtro territorial de 2 desplegables (Comunidad Autónoma + Provincia)
       }),
     );
 
-    expect(filterPanelHtml).toContain('id="map-ccaa-select"');
-    expect(filterPanelHtml).toContain('id="map-province-select"');
-    expect(filterPanelHtml).toContain('Todas en País Vasco (1)');
+    expect(filterPanelHtml).toContain('id="map-region-filter-btn"');
+    expect(filterPanelHtml).toContain('>Región<');
+    expect(filterPanelHtml).toContain('<span class="region-filter-trigger-text">País Vasco</span>');
+    expect(filterPanelHtml).not.toContain('id="map-ccaa-select"');
+    expect(filterPanelHtml).not.toContain('id="map-province-select"');
     expect(filterPanelHtml).not.toContain('map-municipality-select');
     expect(filterPanelHtml).not.toContain('region-presets-row');
     expect(filterPanelHtml).not.toContain('preset-chip');
@@ -2359,8 +2362,9 @@ describe('Filtro territorial de 2 desplegables (Comunidad Autónoma + Provincia)
     );
 
     expect(mapaViewHtml).toContain('id="map-search-input"');
-    expect(mapaViewHtml).toContain('id="map-ccaa-select"');
-    expect(mapaViewHtml).toContain('id="map-province-select"');
+    expect(mapaViewHtml).toContain('id="map-region-filter-btn"');
+    expect(mapaViewHtml).not.toContain('id="map-ccaa-select"');
+    expect(mapaViewHtml).not.toContain('id="map-province-select"');
     expect(mapaViewHtml).not.toContain('map-municipality-select');
     expect(mapaViewHtml).not.toContain('region-presets-row');
     expect(mapaViewHtml).not.toContain('preset-chip');
@@ -10785,14 +10789,14 @@ describe('Mapa — FilterPanel: fila compacta "Exclusivamente" + Reset permanent
     expect(activeHtml).toContain('filter-reset-btn has-active-filters');
     expect(activeHtml).not.toContain('Por defecto:');
 
-    // 3. Selects de Ámbito Territorial con clase marrón clarito dentro de .territorial-selects-stack
+    // 3. Botón unificado de Región con clase marrón clarito dentro de la columna izquierda de .territorial-selects-stack
     expect(idleHtml).toContain('class="territorial-selects-stack"');
     expect(idleHtml).toContain(
-      'id="map-ccaa-select" aria-label="Filtrar por comunidad autónoma" class="select-control territorial-select-control"',
+      'id="map-region-filter-btn" class="select-control territorial-select-control region-filter-trigger"',
     );
-    expect(idleHtml).toContain(
-      'id="map-province-select" aria-label="Filtrar por provincia" class="select-control territorial-select-control"',
-    );
+    expect(idleHtml).toContain('<span class="region-filter-trigger-text">Todas</span>');
+    expect(idleHtml).not.toContain('id="map-ccaa-select"');
+    expect(idleHtml).not.toContain('id="map-province-select"');
 
     // 4. Reglas CSS: grid en paralelo de 2 columnas, fondo marrón clarito y botón X en color rojo
     const fsSpecifier = 'node:fs';
@@ -12123,12 +12127,82 @@ describe('Mapa — Selección exclusiva de 1 operadora por defecto y contadores 
     expect(bandCountFromHtml('B3')).toBe('0');
     expect(bandCountFromHtml('B20')).toBe('0');
 
-    // En el desplegable territorial bajo Movistar + N78: Comunidad de Madrid (2), Galicia (1)
-    expect(filteredHtml).toContain('Comunidad de Madrid (2)');
-    expect(filteredHtml).toContain('Galicia (1)');
-    expect(filteredHtml).toContain('MADRID (2)');
-    expect(filteredHtml).toContain('PONTEVEDRA (1)');
-    expect(filteredHtml).toContain('A CORUÑA (0)');
+    // En el selector unificado Región (modal abierto) bajo Movistar + N78:
+    // Por Provincia: MADRID (2), PONTEVEDRA (1), A CORUÑA (0); Por Comunidad: Comunidad de Madrid (2), Galicia (1)
+    expect(filteredHtml).toContain(
+      '<span class="region-filter-trigger-text">MADRID</span>',
+    );
+    const filteredFacets = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      selectedComunidad: '',
+      selectedProvince: 'MADRID',
+      activeOperators: ['movistar'],
+      selectedBands: ['N78'],
+      exclusiveBands: false,
+    });
+    const filteredModalProvHtml = renderToStaticMarkup(
+      createElement(FilterPanel, {
+        derived,
+        filteredAntenas: filteredList,
+        collapsed: false,
+        mobileOpen: false,
+        onCollapseDesktop: () => {},
+        onCloseMobile: () => {},
+        searchQuery: '',
+        onSearchChange: () => {},
+        selectedComunidad: '',
+        onComunidadChange: () => {},
+        selectedProvince: 'MADRID',
+        onProvinceChange: () => {},
+        regionModalOpen: true,
+        selectedBands: ['N78'],
+        onToggleBand: () => {},
+        onClearBands: () => {},
+        exclusiveBands: false,
+        onExclusiveBandsChange: () => {},
+        activeOperators: ['movistar'],
+        onToggleOperator: () => {},
+        onSelectAllOperators: () => {},
+        onClearAllOperators: () => {},
+        hasActiveFilters: true,
+        onResetFilters: () => {},
+        onFlyTo: () => {},
+      }),
+    );
+    expect(filteredModalProvHtml).toContain(
+      '<span class="region-modal-option-name">MADRID</span><span class="region-modal-option-count mono">(2)</span>',
+    );
+    expect(filteredModalProvHtml).toContain(
+      '<span class="region-modal-option-name">PONTEVEDRA</span><span class="region-modal-option-count mono">(1)</span>',
+    );
+    expect(filteredModalProvHtml).toContain(
+      '<span class="region-modal-option-name">A CORUÑA</span><span class="region-modal-option-count mono">(0)</span>',
+    );
+
+    const filteredModalCcaaHtml = renderToStaticMarkup(
+      createElement(RegionFilterModal, {
+        isOpen: true,
+        onClose: () => {},
+        provinces: derived.provincesByAlpha,
+        comunidades: derived.comunidadesByAlpha,
+        provinceCounts: filteredFacets.provinceCounts,
+        comunidadCounts: filteredFacets.comunidadCounts,
+        selectedProvinces: ['MADRID'],
+        selectedComunidades: [],
+        onToggleProvince: () => {},
+        onToggleComunidad: () => {},
+        onClearProvinces: () => {},
+        onClearComunidades: () => {},
+        initialTab: 'comunidad',
+      }),
+    );
+    expect(filteredModalCcaaHtml).toContain(
+      '<span class="region-modal-option-name">Comunidad de Madrid</span><span class="region-modal-option-count mono">(2)</span>',
+    );
+    expect(filteredModalCcaaHtml).toContain(
+      '<span class="region-modal-option-name">Galicia</span><span class="region-modal-option-count mono">(1)</span>',
+    );
 
     // 3. Verificación de integración en código fuente
     const fsSpecifier = 'node:fs';
@@ -12377,8 +12451,8 @@ describe('Mapa — FilterPanel: filtro UNICO 5G compacto a la derecha de "Exclus
   });
 });
 
-describe('Mapa — FilterPanel: eliminación de títulos "Búsqueda o Coordenadas WGS84" y "Ámbito Territorial", bloque unificado sin separación y 4 subtítulos subrayados', () => {
-  it('elimina ambos títulos, une búsqueda y territorio en la misma sección sin separador y subraya los 4 subtítulos .sub-field-label', async () => {
+describe('Mapa — FilterPanel: eliminación de títulos "Búsqueda o Coordenadas WGS84" y "Ámbito Territorial", bloque unificado sin separación y subtítulos subrayados', () => {
+  it('elimina ambos títulos, une búsqueda y territorio ("Región") en la misma sección sin separador y subraya los 3 subtítulos .sub-field-label', async () => {
     const sample = createSampleCustomDataset();
     const derived = buildDerivedAntenasStructures(sample);
 
@@ -12424,17 +12498,17 @@ describe('Mapa — FilterPanel: eliminación de títulos "Búsqueda o Coordenada
     expect(unifiedSection).toContain('class="territorial-selects-stack"');
     expect(unifiedSection).toContain('id="map-search-input"');
     expect(unifiedSection).toContain('id="map-code-search-input"');
-    expect(unifiedSection).toContain('id="map-ccaa-select"');
-    expect(unifiedSection).toContain('id="map-province-select"');
+    expect(unifiedSection).toContain('id="map-region-filter-btn"');
+    expect(unifiedSection).not.toContain('id="map-ccaa-select"');
+    expect(unifiedSection).not.toContain('id="map-province-select"');
     expect(unifiedSection).not.toContain('class="field-label"');
 
-    // 3. Los 4 subtítulos presentes con la clase .sub-field-label
+    // 3. Los 3 subtítulos presentes con la clase .sub-field-label (columna derecha de .territorial-selects-stack reservada vacía)
     const subLabelMatches = unifiedSection.match(/class="sub-field-label"/g) ?? [];
-    expect(subLabelMatches).toHaveLength(4);
+    expect(subLabelMatches).toHaveLength(3);
     expect(unifiedSection).toContain('for="map-search-input" class="sub-field-label">Buscador general</label>');
     expect(unifiedSection).toContain('for="map-code-search-input" class="sub-field-label">Código antena</label>');
-    expect(unifiedSection).toContain('for="map-ccaa-select" class="sub-field-label">Comunidad autónoma</label>');
-    expect(unifiedSection).toContain('for="map-province-select" class="sub-field-label">Provincia</label>');
+    expect(unifiedSection).toContain('for="map-region-filter-btn" class="sub-field-label">Región</label>');
 
     // 4. Reglas CSS: cuadrícula simétrica 2×2 (mismo ancho, alto 34px y gap 8px) y subrayado en .sub-field-label
     const fsSpecifier = 'node:fs';
@@ -16225,5 +16299,296 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
     );
   });
 });
+
+describe('Mapa — FilterPanel & RegionFilterModal: filtro unificado "Región" (multiselección), alto contraste #000000/#ffffff y modal móvil compacto', () => {
+  it('soporta multiselección selectedProvinces / selectedComunidades en filterAntenas y computeMapFilterFacetCounts manteniendo compatibilidad con props simples', () => {
+    const base = createSampleCustomDataset();
+    const dataset: AntenasDataset = {
+      ...base,
+      total: 4,
+      antenas: [
+        { ...base.antenas[0], bandas: ['3500 MHz'] }, // 2800001: MADRID (Comunidad de Madrid), movistar, N78
+        { ...base.antenas[1], bandas: ['1800 MHz'] }, // 2800002: MADRID (Comunidad de Madrid), orange, B3
+        { ...base.antenas[2], bandas: ['3500 MHz'] }, // 0100001: ÁLAVA (País Vasco), movistar, N78
+        {
+          id: 'VODAFONE ESPAÑA, S.A.U. - 4100001',
+          gid: '4100001',
+          op: 'vodafone',
+          opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+          lat: 37.3891,
+          lon: -5.9845,
+          dir: 'AVENIDA CONSTITUCION 10',
+          mun: 'SEVILLA',
+          prov: 'SEVILLA',
+          bandas: ['3500 MHz'],
+        },
+      ],
+    };
+    const derived = buildDerivedAntenasStructures(dataset);
+
+    // 1. Multiselección de provincias (MADRID + SEVILLA -> 3 antenas; excluye ÁLAVA)
+    const twoProvs = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvinces: ['MADRID', 'SEVILLA'],
+      activeOperators: [...OPERATOR_ORDER],
+    });
+    expect(twoProvs.map((a) => a.gid)).toEqual(['2800001', '2800002', '4100001']);
+
+    // 2. Multiselección de comunidades (País Vasco + Andalucía -> 2 antenas; excluye Comunidad de Madrid)
+    const twoCcaas = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedComunidades: ['País Vasco', 'Andalucía'],
+      activeOperators: [...OPERATOR_ORDER],
+    });
+    expect(twoCcaas.map((a) => a.gid)).toEqual(['0100001', '4100001']);
+
+    // 3. Compatibilidad hacia atrás con selectedProvince / selectedComunidad simples
+    expect(
+      filterAntenas({
+        derived,
+        searchQuery: '',
+        selectedProvince: 'ÁLAVA',
+        activeOperators: [...OPERATOR_ORDER],
+      }).map((a) => a.gid),
+    ).toEqual(['0100001']);
+    expect(
+      filterAntenas({
+        derived,
+        searchQuery: '',
+        selectedComunidad: 'Andalucía',
+        activeOperators: [...OPERATOR_ORDER],
+      }).map((a) => a.gid),
+    ).toEqual(['4100001']);
+
+    // 4. computeMapFilterFacetCounts con multiselección:
+    //    operatorCounts / availableBands reflejan las provincias seleccionadas (ÁLAVA + SEVILLA),
+    //    mientras provinceCounts / comunidadCounts muestran los conteos dinámicos de TODAS las regiones bajo los filtros no territoriales (N78)
+    const multiFacets = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      selectedProvinces: ['ÁLAVA', 'SEVILLA'],
+      selectedBands: ['N78'],
+      activeOperators: [...OPERATOR_ORDER],
+    });
+    expect(multiFacets.operatorCounts).toEqual({
+      movistar: 1,
+      orange: 0,
+      vodafone: 1,
+      digi: 0,
+      otros: 0,
+    });
+    expect(multiFacets.provinceCounts.get('MADRID')).toBe(1); // 2800001 tiene N78
+    expect(multiFacets.provinceCounts.get('ÁLAVA')).toBe(1);
+    expect(multiFacets.provinceCounts.get('SEVILLA')).toBe(1);
+    expect(multiFacets.comunidadCounts.get('Comunidad de Madrid')).toBe(1);
+    expect(multiFacets.comunidadCounts.get('País Vasco')).toBe(1);
+    expect(multiFacets.comunidadCounts.get('Andalucía')).toBe(1);
+  });
+
+  it('renderiza la tarjeta unificada "Región" en FilterPanel y el modal RegionFilterModal (Por Provincia / Por Comunidad, sin Fases, contadores cian y botón X)', async () => {
+    const base = createSampleCustomDataset();
+    const derived = buildDerivedAntenasStructures(base);
+    const facets = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      activeOperators: ['movistar'],
+      selectedBands: [],
+    });
+
+    const renderPanel = (overrides: Partial<Parameters<typeof FilterPanel>[0]> = {}) =>
+      renderToStaticMarkup(
+        createElement(FilterPanel, {
+          derived,
+          filteredAntenas: derived.dataset.antenas,
+          collapsed: false,
+          mobileOpen: false,
+          onCollapseDesktop: () => {},
+          onCloseMobile: () => {},
+          searchQuery: '',
+          onSearchChange: () => {},
+          selectedBands: [],
+          onToggleBand: () => {},
+          onClearBands: () => {},
+          exclusiveBands: false,
+          onExclusiveBandsChange: () => {},
+          activeOperators: [...OPERATOR_ORDER],
+          onToggleOperator: () => {},
+          onSelectAllOperators: () => {},
+          onClearAllOperators: () => {},
+          hasActiveFilters: false,
+          onResetFilters: () => {},
+          onFlyTo: () => {},
+          ...overrides,
+        }),
+      );
+
+    // 1. Disparador unificado "Región" en columna izquierda sin selects antiguos
+    const idleHtml = renderPanel();
+    expect(idleHtml).toContain('for="map-region-filter-btn" class="sub-field-label">Región</label>');
+    expect(idleHtml).toContain('id="map-region-filter-btn"');
+    expect(idleHtml).toContain('<span class="region-filter-trigger-text">Todas</span>');
+    expect(idleHtml).not.toContain('id="map-ccaa-select"');
+    expect(idleHtml).not.toContain('id="map-province-select"');
+    expect(idleHtml).not.toContain('id="map-region-filter-modal"');
+
+    const multiProvHtml = renderPanel({
+      selectedProvinces: ['MADRID', 'ÁLAVA'],
+      hasActiveFilters: true,
+    });
+    expect(multiProvHtml).toContain('region-filter-trigger is-filtered has-selection');
+    expect(multiProvHtml).toContain('<span class="region-filter-trigger-text">2 provincias</span>');
+
+    const multiCcaaHtml = renderPanel({
+      selectedComunidades: ['Comunidad de Madrid', 'País Vasco'],
+      hasActiveFilters: true,
+    });
+    expect(multiCcaaHtml).toContain('<span class="region-filter-trigger-text">2 comunidades</span>');
+
+    // 2. RegionFilterModal SSR en pestaña Por Provincia (predeterminada) + móvil (.is-mobile)
+    const modalProvHtml = renderToStaticMarkup(
+      createElement(RegionFilterModal, {
+        isOpen: true,
+        onClose: () => {},
+        provinces: derived.provincesByAlpha,
+        comunidades: derived.comunidadesByAlpha,
+        provinceCounts: facets.provinceCounts,
+        comunidadCounts: facets.comunidadCounts,
+        selectedProvinces: ['MADRID'],
+        selectedComunidades: [],
+        onToggleProvince: () => {},
+        onToggleComunidad: () => {},
+        onClearProvinces: () => {},
+        onClearComunidades: () => {},
+        isMobileView: true,
+      }),
+    );
+    expect(modalProvHtml).toContain('id="map-region-filter-backdrop" class="region-modal-backdrop is-mobile"');
+    expect(modalProvHtml).toContain('id="map-region-filter-modal"');
+    expect(modalProvHtml).toContain('id="region-modal-tab-provincia" class="region-modal-tab is-active"');
+    expect(modalProvHtml).toContain('<span>Por Provincia</span>');
+    expect(modalProvHtml).toContain('<span>Por Comunidad</span>');
+    expect(modalProvHtml).toContain('id="region-modal-close-btn" class="region-modal-close-btn"');
+    expect(modalProvHtml).toContain('lucide-x');
+    expect(modalProvHtml).toContain('Todas las provincias');
+    expect(modalProvHtml).toContain(
+      '<span class="region-modal-option-name">MADRID</span><span class="region-modal-option-count mono">(1)</span>',
+    );
+    expect(modalProvHtml).toContain(
+      '<span class="region-modal-option-name">ÁLAVA</span><span class="region-modal-option-count mono">(1)</span>',
+    );
+    expect(modalProvHtml).not.toMatch(/fases?/i);
+
+    // 3. Auto-apertura en pestaña Por Comunidad cuando solo hay comunidades seleccionadas
+    const modalCcaaHtml = renderToStaticMarkup(
+      createElement(RegionFilterModal, {
+        isOpen: true,
+        onClose: () => {},
+        provinces: derived.provincesByAlpha,
+        comunidades: derived.comunidadesByAlpha,
+        provinceCounts: facets.provinceCounts,
+        comunidadCounts: facets.comunidadCounts,
+        selectedProvinces: [],
+        selectedComunidades: ['País Vasco'],
+        onToggleProvince: () => {},
+        onToggleComunidad: () => {},
+        onClearProvinces: () => {},
+        onClearComunidades: () => {},
+      }),
+    );
+    expect(modalCcaaHtml).toContain('id="region-modal-tab-comunidad" class="region-modal-tab is-active"');
+    expect(modalCcaaHtml).toContain('Todas las comunidades');
+    expect(modalCcaaHtml).toContain(
+      '<span class="region-modal-option-name">Comunidad de Madrid</span><span class="region-modal-option-count mono">(1)</span>',
+    );
+    expect(modalCcaaHtml).toContain(
+      '<span class="region-modal-option-name">País Vasco</span><span class="region-modal-option-count mono">(1)</span>',
+    );
+    expect(modalCcaaHtml).not.toMatch(/fases?/i);
+
+    // 4. Reglas CSS en src/styles/index.css (alto contraste #000000/#ffffff y modal Región móvil 100vw × 100dvh)
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const indexCssSource = readFileSync(
+      new URL('../styles/index.css', import.meta.url),
+      'utf-8',
+    );
+    const workspaceProviderSource = readFileSync(
+      new URL('./WorkspaceProvider.tsx', import.meta.url),
+      'utf-8',
+    );
+    const mapaViewSource = readFileSync(
+      new URL('../views/MapaView.tsx', import.meta.url),
+      'utf-8',
+    );
+
+    // Alto contraste #000000 (claro) / #ffffff (oscuro) en textos y números neutros de .filter-sidebar
+    expect(indexCssSource).toMatch(
+      /\.filter-sidebar\s+\.search-input\s*\{[^}]*color:\s*#000000;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.filter-sidebar\s+\.search-input,\s*\[data-theme='dark'\]\s+\.filter-sidebar\s+\.search-input:hover\s*\{[^}]*color:\s*#ffffff;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.filter-count-prefix\s*\{[^}]*color:\s*#000000;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.filter-count-prefix\s*\{[^}]*color:\s*#ffffff;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.filter-count-total\s*\{[^}]*color:\s*#000000;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.filter-count-unit,\s*\[data-theme='dark'\]\s+\.filter-count-of,\s*\[data-theme='dark'\]\s+\.filter-count-total\s*\{[^}]*color:\s*#ffffff;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.filter-sidebar\s+\.sub-field-label,[\s\S]*?\.filter-sidebar\s+\.operator-pill:not\(\.is-selected\),[\s\S]*?\.filter-sidebar\s+\.band-filter-pill:not\(\.is-active\),[\s\S]*?color:\s*#000000;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.filter-sidebar\s+\.sub-field-label,[\s\S]*?\[data-theme='dark'\]\s+\.filter-sidebar\s+\.operator-pill:not\(\.is-selected\),[\s\S]*?\[data-theme='dark'\]\s+\.filter-sidebar\s+\.band-filter-pill:not\(\.is-active\),[\s\S]*?color:\s*#ffffff;/s,
+    );
+
+    // Disparador "Región" + contador cian del modal sin text-shadow + móvil pantalla completa 100vw × 100dvh
+    expect(indexCssSource).toMatch(
+      /\.filter-sidebar\s+\.region-filter-trigger,\s*\.region-filter-trigger\s*\{[^}]*height:\s*34px;[^}]*border-width:\s*1\.5px;[^}]*color:\s*#000000;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.region-modal-option-count\s*\{[^}]*font-weight:\s*700;[^}]*color:\s*#0891b2;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\[data-theme='dark'\]\s+\.region-modal-option-count\s*\{[^}]*color:\s*#67e8f9;/s,
+    );
+    expect(indexCssSource).not.toMatch(
+      /\.region-modal-option-count\s*\{[^}]*text-shadow:/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.region-modal-backdrop\.is-mobile\s*\{[^}]*width:\s*100vw;[^}]*height:\s*100dvh;[^}]*z-index:\s*120;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /\.region-modal-backdrop\.is-mobile\s+\.region-modal-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/s,
+    );
+    expect(indexCssSource).toMatch(
+      /@media\s*\(max-width:\s*860px\)\s*\{[\s\S]*?\.region-modal-dialog\s*\{[^}]*width:\s*100vw;[^}]*height:\s*100dvh;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /html\[data-view-mode='mobile'\]\s+\.region-modal-dialog\s*\{[^}]*width:\s*100vw;[^}]*height:\s*100dvh;/s,
+    );
+    expect(indexCssSource).toMatch(
+      /html\[data-view-mode='desktop'\]\s+\.region-modal-dialog\s*\{[^}]*max-width:\s*560px;/s,
+    );
+
+    // Cableado de estado multiselección e historial Atrás en WorkspaceProvider y MapaView
+    expect(workspaceProviderSource).toContain('selectedComunidades');
+    expect(workspaceProviderSource).toContain('selectedProvinces');
+    expect(workspaceProviderSource).toContain('syncRegionModalHistory');
+    expect(mapaViewSource).toContain('onToggleComunidad={toggleComunidad}');
+    expect(mapaViewSource).toContain('onToggleProvince={toggleProvince}');
+    expect(mapaViewSource).toContain('onRegionModalOpenChange={handleRegionModalOpenChange}');
+  });
+});
+
 
 

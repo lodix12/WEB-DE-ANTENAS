@@ -116,8 +116,16 @@ export interface WorkspaceContextValue {
   setSearchQuery: (q: string) => void;
   selectedComunidad: string;
   setSelectedComunidad: (ccaa: string) => void;
+  selectedComunidades: string[];
+  setSelectedComunidades: (ccaas: string[]) => void;
+  toggleComunidad: (ccaa: string) => void;
+  clearComunidades: () => void;
   selectedProvince: string;
   setSelectedProvince: (prov: string) => void;
+  selectedProvinces: string[];
+  setSelectedProvinces: (provs: string[]) => void;
+  toggleProvince: (prov: string) => void;
+  clearProvinces: () => void;
   selectedBands: string[];
   toggleBand: (band: string) => void;
   clearBands: () => void;
@@ -199,6 +207,9 @@ export interface WorkspaceContextValue {
   /* Menú deslizable de secciones y apariencia */
   sectionsMenuOpen: boolean;
   setSectionsMenuOpen: (open: boolean) => void;
+
+  /* Coordinación de historial Atrás para el modal de selección territorial ("Región") */
+  syncRegionModalHistory: (isOpen: boolean, onBackClose?: () => void) => void;
 
   /* Acciones cruzadas entre vistas */
   /** `isN78PlusOverride`: la antena es "N78+" (Movistar con N78 compartiendo emplazamiento con DIGI) */

@@ -61,8 +61,14 @@ export function MapaView() {
     setSearchQuery,
     selectedComunidad,
     setSelectedComunidad,
+    selectedComunidades,
+    toggleComunidad,
+    clearComunidades,
     selectedProvince,
     setSelectedProvince,
+    selectedProvinces,
+    toggleProvince,
+    clearProvinces,
     selectedBands,
     toggleBand,
     clearBands,
@@ -117,6 +123,7 @@ export function MapaView() {
     toggleCemeteryMode,
     sectionsMenuOpen,
     setSectionsMenuOpen,
+    syncRegionModalHistory,
     isMobileView,
     focusAntennaOnMap,
   } = useWorkspace();
@@ -159,6 +166,33 @@ export function MapaView() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
   const [novedadesCalendarOpen, setNovedadesCalendarOpen] = useState(false);
+  const [regionModalOpen, setRegionModalOpen] = useState(false);
+  const regionModalOpenRef = useRef(false);
+
+  const handleRegionModalOpenChange = useCallback(
+    (open: boolean) => {
+      if (regionModalOpenRef.current === open) {
+        return;
+      }
+      regionModalOpenRef.current = open;
+      setRegionModalOpen(open);
+      syncRegionModalHistory(open, () => {
+        regionModalOpenRef.current = false;
+        setRegionModalOpen(false);
+      });
+    },
+    [syncRegionModalHistory],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (regionModalOpenRef.current) {
+        regionModalOpenRef.current = false;
+        syncRegionModalHistory(false);
+      }
+    };
+  }, [syncRegionModalHistory]);
+
   const [prevCemeteryMode, setPrevCemeteryMode] = useState(cemeteryMode);
   if (prevCemeteryMode !== cemeteryMode) {
     setPrevCemeteryMode(cemeteryMode);
@@ -343,7 +377,7 @@ export function MapaView() {
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !regionModalOpenRef.current) {
         setMobilePanelOpen(false);
       }
     };
@@ -387,13 +421,16 @@ export function MapaView() {
         setCemeteryMode(false);
       }
       if (
-        selectedComunidad &&
-        getComunidadAutonomaByProvince(found.prov) !== selectedComunidad
+        selectedComunidades.length > 0 &&
+        !selectedComunidades.includes(getComunidadAutonomaByProvince(found.prov))
       ) {
-        setSelectedComunidad('');
+        clearComunidades();
       }
-      if (selectedProvince && selectedProvince !== found.prov) {
-        setSelectedProvince('');
+      if (
+        selectedProvinces.length > 0 &&
+        !selectedProvinces.includes(found.prov)
+      ) {
+        clearProvinces();
       }
       if (onlyNovedades && !antennaMatchesActiveNovedades(found)) {
         setOnlyNovedades(false);
@@ -448,8 +485,8 @@ export function MapaView() {
     n78PlusAntennaIds,
     cemeteryMode,
     setCemeteryMode,
-    selectedComunidad,
-    selectedProvince,
+    selectedComunidades,
+    selectedProvinces,
     selectedBands,
     exclusiveBands,
     excludeBands,
@@ -462,8 +499,8 @@ export function MapaView() {
     setMicrosMode,
     relaxSubsidyFiltersForAntenna,
     searchQuery,
-    setSelectedComunidad,
-    setSelectedProvince,
+    clearComunidades,
+    clearProvinces,
     clearBands,
     setExclusiveBands,
     setExcludeBands,
@@ -476,7 +513,9 @@ export function MapaView() {
     derived: effectiveDerived,
     searchQuery,
     selectedComunidad,
+    selectedComunidades,
     selectedProvince,
+    selectedProvinces,
     activeOperators,
     selectedBands,
     exclusiveBands,
@@ -602,7 +641,9 @@ export function MapaView() {
     derived: effectiveDerived,
     searchQuery,
     selectedComunidad,
+    selectedComunidades,
     selectedProvince,
+    selectedProvinces,
     activeOperators,
     selectedBands,
     exclusiveBands,
@@ -631,13 +672,18 @@ export function MapaView() {
           toggleOperator(antenna.op);
         }
         if (
-          selectedComunidad &&
-          getComunidadAutonomaByProvince(antenna.prov) !== selectedComunidad
+          selectedComunidades.length > 0 &&
+          !selectedComunidades.includes(
+            getComunidadAutonomaByProvince(antenna.prov),
+          )
         ) {
-          setSelectedComunidad('');
+          clearComunidades();
         }
-        if (selectedProvince && selectedProvince !== antenna.prov) {
-          setSelectedProvince('');
+        if (
+          selectedProvinces.length > 0 &&
+          !selectedProvinces.includes(antenna.prov)
+        ) {
+          clearProvinces();
         }
         if (!cemeteryMode) {
           if (onlyNovedades && !antennaMatchesActiveNovedades(antenna)) {
@@ -693,10 +739,10 @@ export function MapaView() {
       filteredAntenas,
       activeOperators,
       toggleOperator,
-      selectedComunidad,
-      setSelectedComunidad,
-      selectedProvince,
-      setSelectedProvince,
+      selectedComunidades,
+      clearComunidades,
+      selectedProvinces,
+      clearProvinces,
       onlyNovedades,
       antennaMatchesActiveNovedades,
       setOnlyNovedades,
@@ -799,6 +845,7 @@ export function MapaView() {
           className="mobile-backdrop"
           onClick={() => {
             setNovedadesCalendarOpen(false);
+            handleRegionModalOpenChange(false);
             setMobilePanelOpen(false);
           }}
           aria-hidden="true"
@@ -816,18 +863,28 @@ export function MapaView() {
         isMobileView={isMobileView}
         onCollapseDesktop={() => {
           setNovedadesCalendarOpen(false);
+          handleRegionModalOpenChange(false);
           setSidebarCollapsed(true);
         }}
         onCloseMobile={() => {
           setNovedadesCalendarOpen(false);
+          handleRegionModalOpenChange(false);
           setMobilePanelOpen(false);
         }}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         selectedComunidad={selectedComunidad}
         onComunidadChange={setSelectedComunidad}
+        selectedComunidades={selectedComunidades}
+        onToggleComunidad={toggleComunidad}
+        onClearComunidades={clearComunidades}
         selectedProvince={selectedProvince}
         onProvinceChange={setSelectedProvince}
+        selectedProvinces={selectedProvinces}
+        onToggleProvince={toggleProvince}
+        onClearProvinces={clearProvinces}
+        regionModalOpen={regionModalOpen}
+        onRegionModalOpenChange={handleRegionModalOpenChange}
         selectedBands={selectedBands}
         onToggleBand={toggleBand}
         onClearBands={clearBands}
@@ -914,6 +971,7 @@ export function MapaView() {
             className="btn btn-secondary btn-sm"
             onClick={() => {
               setNovedadesCalendarOpen(false);
+              handleRegionModalOpenChange(false);
               setMobilePanelOpen(false);
               setSectionsMenuOpen(true);
             }}

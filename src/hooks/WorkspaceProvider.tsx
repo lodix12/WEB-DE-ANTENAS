@@ -32,12 +32,14 @@ import {
 } from '../types/map';
 import {
   buildPermanentHighlightHistoryState,
+  buildRegionModalHistoryState,
   buildStationCardHistoryState,
   createOverlayHistoryCoordinator,
   createPermanentHighlightTarget,
   isPermanentHighlightedAntenna,
   isSameHighlightedAntennaSite,
   shouldClearPermanentHighlightOnPopState,
+  shouldCloseRegionModalOnPopState,
   shouldCloseStationCardOnPopState,
   type OverlayHistoryCoordinator,
 } from '../utils/codeHighlight';
@@ -130,6 +132,19 @@ function getInitialOsmDark(): boolean {
   return DEFAULT_OSM_DARK_ENABLED;
 }
 
+function normalizeTerritorialSelection(values: readonly string[]): string[] {
+  if (values.length === 0) return [];
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (let i = 0; i < values.length; i++) {
+    const trimmed = values[i].trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    normalized.push(trimmed);
+  }
+  return normalized;
+}
+
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [viewModeOverride, setViewModeOverride] = useState<ViewMode | null>(
@@ -149,8 +164,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     useState<boolean>(getInitialOsmDark);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedComunidad, setSelectedComunidadState] = useState('');
-  const [selectedProvince, setSelectedProvinceState] = useState('');
+  const [selectedComunidades, setSelectedComunidadesState] = useState<string[]>(
+    [],
+  );
+  const [selectedProvinces, setSelectedProvincesState] = useState<string[]>([]);
+  const selectedComunidad = selectedComunidades[0] ?? '';
+  const selectedProvince = selectedProvinces[0] ?? '';
   const [selectedBands, setSelectedBands] = useState<string[]>([]);
   const [exclusiveBands, setExclusiveBands] = useState<boolean>(false);
   const [excludeBands, setExcludeBands] = useState<boolean>(false);
@@ -175,6 +194,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     useState<HighlightedAntennaTarget | null>(null);
   const highlightedAntennaRef = useRef<HighlightedAntennaTarget | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
+  const regionModalOpenRef = useRef<boolean>(false);
+  const regionModalCloseCallbackRef = useRef<(() => void) | null>(null);
   const overlayHistoryRef = useRef<OverlayHistoryCoordinator | null>(null);
   const [flyToTarget, setFlyToTarget] = useState<FlyToTarget | null>(null);
 
@@ -328,27 +349,70 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const setSelectedComunidades = useCallback((ccaas: string[]) => {
+    const next = normalizeTerritorialSelection(ccaas);
+    setSelectedComunidadesState(next);
+    if (next.length > 0) {
+      setSelectedProvincesState((prev) => (prev.length === 0 ? prev : []));
+    }
+  }, []);
+
+  const toggleComunidad = useCallback((ccaa: string) => {
+    const trimmed = ccaa.trim();
+    if (!trimmed) return;
+    setSelectedComunidadesState((prev) =>
+      prev.includes(trimmed)
+        ? prev.filter((item) => item !== trimmed)
+        : [...prev, trimmed],
+    );
+    setSelectedProvincesState((prev) => (prev.length === 0 ? prev : []));
+  }, []);
+
+  const clearComunidades = useCallback(() => {
+    setSelectedComunidadesState((prev) => (prev.length === 0 ? prev : []));
+  }, []);
+
+  const setSelectedProvinces = useCallback((provs: string[]) => {
+    const next = normalizeTerritorialSelection(provs);
+    setSelectedProvincesState(next);
+    if (next.length > 0) {
+      setSelectedComunidadesState((prev) => (prev.length === 0 ? prev : []));
+    }
+  }, []);
+
+  const toggleProvince = useCallback((prov: string) => {
+    const trimmed = prov.trim();
+    if (!trimmed) return;
+    setSelectedProvincesState((prev) =>
+      prev.includes(trimmed)
+        ? prev.filter((item) => item !== trimmed)
+        : [...prev, trimmed],
+    );
+    setSelectedComunidadesState((prev) => (prev.length === 0 ? prev : []));
+  }, []);
+
+  const clearProvinces = useCallback(() => {
+    setSelectedProvincesState((prev) => (prev.length === 0 ? prev : []));
+  }, []);
+
   const setSelectedComunidad = useCallback((ccaa: string) => {
-    setSelectedComunidadState(ccaa);
-    if (!ccaa) {
-      setSelectedProvinceState('');
+    const trimmed = ccaa.trim();
+    if (!trimmed) {
+      setSelectedComunidadesState((prev) => (prev.length === 0 ? prev : []));
       return;
     }
-    setSelectedProvinceState((prevProv) =>
-      prevProv && getComunidadAutonomaByProvince(prevProv) !== ccaa
-        ? ''
-        : prevProv,
-    );
+    setSelectedComunidadesState([trimmed]);
+    setSelectedProvincesState((prev) => (prev.length === 0 ? prev : []));
   }, []);
 
   const setSelectedProvince = useCallback((prov: string) => {
-    setSelectedProvinceState(prov);
-    if (prov) {
-      const provCcaa = getComunidadAutonomaByProvince(prov);
-      setSelectedComunidadState((prevCcaa) =>
-        prevCcaa && prevCcaa !== provCcaa ? provCcaa : prevCcaa,
-      );
+    const trimmed = prov.trim();
+    if (!trimmed) {
+      setSelectedProvincesState((prev) => (prev.length === 0 ? prev : []));
+      return;
     }
+    setSelectedProvincesState([trimmed]);
+    setSelectedComunidadesState((prev) => (prev.length === 0 ? prev : []));
   }, []);
 
   const toggleBand = useCallback((band: string) => {
@@ -379,8 +443,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const resetAllFilters = useCallback(() => {
     setSearchQuery('');
-    setSelectedComunidadState('');
-    setSelectedProvinceState('');
+    setSelectedComunidadesState([]);
+    setSelectedProvincesState([]);
     setSelectedBands([]);
     setExclusiveBands(false);
     setExcludeBands(false);
@@ -395,8 +459,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const hasActiveFilters =
     searchQuery.trim().length > 0 ||
-    selectedComunidad !== '' ||
-    selectedProvince !== '' ||
+    selectedComunidades.length > 0 ||
+    selectedProvinces.length > 0 ||
     selectedBands.length > 0 ||
     exclusiveBands ||
     excludeBands ||
@@ -439,18 +503,38 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             return prev;
           });
         },
+        onCloseRegionModal: () => {
+          regionModalOpenRef.current = false;
+          regionModalCloseCallbackRef.current?.();
+        },
         isStationCardOpenInMobile: () =>
           selectedAntennaRef.current !== null && isMobileViewRef.current,
         isPermanentHighlightActive: () =>
           isPermanentHighlightedAntenna(highlightedAntennaRef.current),
+        isRegionModalOpen: () => regionModalOpenRef.current,
         buildHighlightState: buildPermanentHighlightHistoryState,
         shouldClearHighlightOnPopState: shouldClearPermanentHighlightOnPopState,
         buildCardState: buildStationCardHistoryState,
         shouldCloseCardOnPopState: shouldCloseStationCardOnPopState,
+        buildRegionModalState: buildRegionModalHistoryState,
+        shouldCloseRegionModalOnPopState: shouldCloseRegionModalOnPopState,
       });
     }
     return overlayHistoryRef.current;
   }, [clearHighlightTimer]);
+
+  const syncRegionModalHistory = useCallback(
+    (isOpen: boolean, onBackClose?: () => void) => {
+      regionModalOpenRef.current = isOpen;
+      if (onBackClose) {
+        regionModalCloseCallbackRef.current = onBackClose;
+      } else if (!isOpen) {
+        regionModalCloseCallbackRef.current = null;
+      }
+      getOverlayHistoryCoordinator().syncRegionModalOpen(isOpen);
+    },
+    [getOverlayHistoryCoordinator],
+  );
 
   const setSelectedAntenna = useCallback(
     (ant: AntennaRecord | null) => {
@@ -649,11 +733,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           ? prev
           : OPERATOR_ORDER.filter((key) => prev.includes(key) || key === ant.op),
       );
-      setSelectedComunidadState((prev) =>
-        prev && getComunidadAutonomaByProvince(ant.prov) !== prev ? '' : prev,
+      const antennaCcaa = getComunidadAutonomaByProvince(ant.prov);
+      setSelectedComunidadesState((prev) =>
+        prev.length > 0 && !prev.includes(antennaCcaa) ? [] : prev,
       );
-      setSelectedProvinceState((prev) =>
-        prev && ant.prov !== prev ? '' : prev,
+      setSelectedProvincesState((prev) =>
+        prev.length > 0 && !prev.includes(ant.prov) ? [] : prev,
       );
       if (
         selectedBands.length > 0 &&
@@ -718,8 +803,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setSearchQuery,
       selectedComunidad,
       setSelectedComunidad,
+      selectedComunidades,
+      setSelectedComunidades,
+      toggleComunidad,
+      clearComunidades,
       selectedProvince,
       setSelectedProvince,
+      selectedProvinces,
+      setSelectedProvinces,
+      toggleProvince,
+      clearProvinces,
       selectedBands,
       toggleBand,
       clearBands,
@@ -774,6 +867,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleCemeteryMode,
       sectionsMenuOpen,
       setSectionsMenuOpen,
+      syncRegionModalHistory,
       focusAntennaOnMap,
     }),
     [
@@ -793,8 +887,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       searchQuery,
       selectedComunidad,
       setSelectedComunidad,
+      selectedComunidades,
+      setSelectedComunidades,
+      toggleComunidad,
+      clearComunidades,
       selectedProvince,
       setSelectedProvince,
+      selectedProvinces,
+      setSelectedProvinces,
+      toggleProvince,
+      clearProvinces,
       selectedBands,
       toggleBand,
       clearBands,
@@ -840,6 +942,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleCemeteryMode,
       sectionsMenuOpen,
       setSectionsMenuOpen,
+      syncRegionModalHistory,
       focusAntennaOnMap,
     ],
   );

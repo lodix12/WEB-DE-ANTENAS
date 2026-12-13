@@ -1,15 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildPermanentHighlightHistoryState,
+  buildRegionModalHistoryState,
   buildStationCardHistoryState,
   createOverlayHistoryCoordinator,
+  createRegionModalHistoryToken,
   createStationCardHistoryToken,
+  isRegionModalHistoryState,
   isStationCardHistoryState,
   PERMANENT_HIGHLIGHT_HISTORY_KEY,
   readAnyOverlayHistoryToken,
   readHistoryStateIndex,
   readPermanentHighlightHistoryToken,
+  readRegionModalHistoryToken,
   readStationCardHistoryToken,
+  REGION_MODAL_HISTORY_KEY,
+  shouldCloseRegionModalOnPopState,
   shouldCloseStationCardOnPopState,
   STATION_CARD_HISTORY_KEY,
   STATION_CARD_HISTORY_TOKEN_KEY,
@@ -1324,5 +1330,85 @@ describe('contratos de integración en useEliminacionesData y WorkspaceProvider'
     expect(workspaceSource).toContain('buildStationCardHistoryState');
     expect(workspaceSource).toContain('shouldCloseStationCardOnPopState');
     expect(workspaceSource).toContain('upgradeStationCard: hasOpenMobileCard');
+    expect(workspaceSource).toContain('buildRegionModalHistoryState');
+    expect(workspaceSource).toContain('shouldCloseRegionModalOnPopState');
+    expect(workspaceSource).toContain('syncRegionModalOpen');
   });
 });
+
+describe('OverlayHistoryCoordinator — modal Región (botón Atrás cierra solo el modal sin limpiar selecciones)', () => {
+  it('empuja estado region-modal con __TSR_index+1 y Atrás cierra únicamente el modal sin tocar overlays subyacentes', () => {
+    const token = createRegionModalHistoryToken(1700000000000);
+    const pushed = buildRegionModalHistoryState(
+      { __TSR_index: 2, key: 'k2', __TSR_key: 'k2' },
+      token,
+      'push',
+    );
+    expect(pushed[REGION_MODAL_HISTORY_KEY]).toBe(token);
+    expect(readRegionModalHistoryToken(pushed)).toBe(token);
+    expect(isRegionModalHistoryState(pushed)).toBe(true);
+    expect(readHistoryStateIndex(pushed)).toBe(3);
+    expect(
+      shouldCloseRegionModalOnPopState({ token, index: 3 }, { __TSR_index: 2 }),
+    ).toBe(true);
+    expect(shouldCloseRegionModalOnPopState({ token, index: 3 }, pushed)).toBe(
+      false,
+    );
+
+    const mock = createMockBrowserHistory();
+    let regionModalOpen = false;
+    let highlightActive = false;
+    let regionCloseCalls = 0;
+
+    const coord = createOverlayHistoryCoordinator({
+      getHistory: () => mock.history,
+      getLocationHref: () => mock.getLocationHref(),
+      onCloseStationCard: () => {},
+      onClearPermanentHighlight: () => {
+        highlightActive = false;
+      },
+      onCloseRegionModal: () => {
+        regionModalOpen = false;
+        regionCloseCalls += 1;
+      },
+      isPermanentHighlightActive: () => highlightActive,
+      isRegionModalOpen: () => regionModalOpen,
+    });
+    mock.setOnPopState(() => coord.handlePopState(mock.history.state));
+
+    // 1. Abrir modal Región sobre resaltado permanente activo y pulsar Atrás: cierra SOLO el modal Región
+    highlightActive = true;
+    coord.activatePermanentHighlight('hl-region-test');
+    expect(mock.getCursor()).toBe(1);
+
+    regionModalOpen = true;
+    coord.syncRegionModalOpen(true);
+    expect(mock.getCursor()).toBe(2);
+    expect(isRegionModalHistoryState(mock.history.state)).toBe(true);
+
+    mock.pressBrowserBack();
+    expect(regionModalOpen).toBe(false);
+    expect(regionCloseCalls).toBe(1);
+    expect(highlightActive).toBe(true);
+    expect(mock.getCursor()).toBe(1);
+
+    // 2. Reabrir y cerrar con botón X (programático): hace back limpio sin disparar onCloseRegionModal extra
+    regionModalOpen = true;
+    coord.syncRegionModalOpen(true);
+    expect(mock.getCursor()).toBe(2);
+
+    regionModalOpen = false;
+    coord.syncRegionModalOpen(false);
+    expect(mock.getCursor()).toBe(1);
+    expect(regionCloseCalls).toBe(1);
+    expect(highlightActive).toBe(true);
+
+    // 3. Segundo Atrás limpia el resaltado permanente
+    mock.pressBrowserBack();
+    expect(highlightActive).toBe(false);
+    expect(mock.getCursor()).toBe(0);
+
+    coord.destroy();
+  });
+});
+

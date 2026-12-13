@@ -37,9 +37,15 @@ export interface StationCardHistoryEntry {
   index: number;
 }
 
+export interface RegionModalHistoryEntry {
+  token: string;
+  index: number;
+}
+
 export const PERMANENT_HIGHLIGHT_HISTORY_KEY = '__webAntenasPinnedHighlight';
 export const STATION_CARD_HISTORY_KEY = '__webAntenasStationCard';
 export const STATION_CARD_HISTORY_TOKEN_KEY = '__webAntenasStationCardToken';
+export const REGION_MODAL_HISTORY_KEY = '__webAntenasRegionModal';
 
 export const EMPTY_CODE_HIGHLIGHT_GEOJSON: FeatureCollection<
   Point,
@@ -90,6 +96,15 @@ export function createStationCardHistoryToken(
   now: number = Date.now(),
 ): string {
   return `card-${now}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+/**
+ * Crea un token único para entradas de historial asociadas al modal de selección territorial (Región).
+ */
+export function createRegionModalHistoryToken(
+  now: number = Date.now(),
+): string {
+  return `region-${now}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 /**
@@ -161,8 +176,25 @@ export function readStationCardHistoryToken(state: unknown): string | null {
   return null;
 }
 
+export function readRegionModalHistoryToken(state: unknown): string | null {
+  if (typeof state !== 'object' || state === null) {
+    return null;
+  }
+  const raw = (state as Record<string, unknown>)[REGION_MODAL_HISTORY_KEY];
+  return typeof raw === 'string' && raw.length > 0 ? raw : null;
+}
+
+export function isRegionModalHistoryState(state: unknown): boolean {
+  if (typeof state !== 'object' || state === null) {
+    return false;
+  }
+  const raw = (state as Record<string, unknown>)[REGION_MODAL_HISTORY_KEY];
+  return raw === true || (typeof raw === 'string' && raw.length > 0);
+}
+
 export function readAnyOverlayHistoryToken(state: unknown): string | null {
   return (
+    readRegionModalHistoryToken(state) ??
     readStationCardHistoryToken(state) ??
     readPermanentHighlightHistoryToken(state)
   );
@@ -199,6 +231,7 @@ export function buildPermanentHighlightHistoryState(
   }
   delete base[STATION_CARD_HISTORY_KEY];
   delete base[STATION_CARD_HISTORY_TOKEN_KEY];
+  delete base[REGION_MODAL_HISTORY_KEY];
   base[PERMANENT_HIGHLIGHT_HISTORY_KEY] = token;
   return base;
 }
@@ -225,8 +258,37 @@ export function buildStationCardHistoryState(
     base.__TSR_key = nextKey;
   }
   delete base[PERMANENT_HIGHLIGHT_HISTORY_KEY];
+  delete base[REGION_MODAL_HISTORY_KEY];
   base[STATION_CARD_HISTORY_KEY] = true;
   base[STATION_CARD_HISTORY_TOKEN_KEY] = token;
+  return base;
+}
+
+/**
+ * Construye el objeto `history.state` para el modal de selección territorial ("Región"),
+ * preservando TanStack Router (`__TSR_index`, `key`, `__TSR_key`) y excluyendo marcadores
+ * de otros overlays para que el botón Atrás cierre únicamente el modal sin limpiar selecciones.
+ */
+export function buildRegionModalHistoryState(
+  currentState: unknown,
+  token: string,
+  mode: 'push' | 'replace',
+): Record<string, unknown> {
+  const base =
+    typeof currentState === 'object' && currentState !== null
+      ? { ...(currentState as Record<string, unknown>) }
+      : {};
+  if (mode === 'push') {
+    const prevIndex = readHistoryStateIndex(base) ?? 0;
+    const nextKey = `region-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    base.__TSR_index = prevIndex + 1;
+    base.key = nextKey;
+    base.__TSR_key = nextKey;
+  }
+  delete base[PERMANENT_HIGHLIGHT_HISTORY_KEY];
+  delete base[STATION_CARD_HISTORY_KEY];
+  delete base[STATION_CARD_HISTORY_TOKEN_KEY];
+  base[REGION_MODAL_HISTORY_KEY] = token;
   return base;
 }
 
@@ -281,7 +343,39 @@ export function shouldCloseStationCardOnPopState(
   return true;
 }
 
-export type OverlayHistoryKind = 'station-card' | 'permanent-highlight';
+/**
+ * Evalúa tras un evento `popstate` si se ha retrocedido por debajo de la entrada de historial
+ * asociada al modal de selección territorial ("Región") y, por tanto, debe cerrarse.
+ */
+export function shouldCloseRegionModalOnPopState(
+  entry: RegionModalHistoryEntry | null,
+  currentState: unknown,
+): boolean {
+  if (!entry) {
+    return false;
+  }
+  const currentToken = readRegionModalHistoryToken(currentState);
+  if (currentToken !== null && currentToken === entry.token) {
+    return false;
+  }
+  if (
+    currentToken === null &&
+    entry.token.length === 0 &&
+    isRegionModalHistoryState(currentState)
+  ) {
+    return false;
+  }
+  const currentIndex = readHistoryStateIndex(currentState);
+  if (currentIndex !== null && currentIndex >= entry.index) {
+    return false;
+  }
+  return true;
+}
+
+export type OverlayHistoryKind =
+  | 'station-card'
+  | 'permanent-highlight'
+  | 'region-modal';
 
 interface PendingHistoryPop {
   kind: OverlayHistoryKind;
@@ -305,12 +399,16 @@ export interface OverlayHistoryCoordinatorOptions {
   getLocationHref: () => string;
   onCloseStationCard: () => void;
   onClearPermanentHighlight: () => void;
+  onCloseRegionModal?: () => void;
   isStationCardOpenInMobile?: () => boolean;
   isPermanentHighlightActive?: () => boolean;
+  isRegionModalOpen?: () => boolean;
   buildHighlightState?: typeof buildPermanentHighlightHistoryState;
   shouldClearHighlightOnPopState?: typeof shouldClearPermanentHighlightOnPopState;
   buildCardState?: typeof buildStationCardHistoryState;
   shouldCloseCardOnPopState?: typeof shouldCloseStationCardOnPopState;
+  buildRegionModalState?: typeof buildRegionModalHistoryState;
+  shouldCloseRegionModalOnPopState?: typeof shouldCloseRegionModalOnPopState;
   pendingPopFallbackMs?: number;
   setTimer?: (callback: () => void, ms: number) => ReturnType<typeof setTimeout>;
   clearTimer?: (id: ReturnType<typeof setTimeout>) => void;
@@ -318,6 +416,7 @@ export interface OverlayHistoryCoordinatorOptions {
 
 export interface OverlayHistoryCoordinator {
   syncStationCardOpen(isOpenInMobile: boolean): void;
+  syncRegionModalOpen(isOpen: boolean): void;
   activatePermanentHighlight(
     token: string,
     options?: { upgradeStationCard?: boolean },
@@ -327,11 +426,17 @@ export interface OverlayHistoryCoordinator {
   destroy(): void;
 }
 
+const DEFERRED_PUSH_PRIORITY: Record<OverlayHistoryKind, number> = {
+  'permanent-highlight': 0,
+  'station-card': 1,
+  'region-modal': 2,
+};
+
 /**
  * Coordina de forma determinista la pila del historial del navegador entre la ficha móvil
- * a pantalla completa (`__webAntenasStationCard`) y el resaltado permanente
- * (`__webAntenasPinnedHighlight`), evitando condiciones de carrera con `history.back()`,
- * duplicados al cambiar de antena y entradas huérfanas al sustituir resaltados.
+ * a pantalla completa (`__webAntenasStationCard`), el resaltado permanente
+ * (`__webAntenasPinnedHighlight`) y el modal de selección territorial (`__webAntenasRegionModal`),
+ * evitando condiciones de carrera con `history.back()`, duplicados y entradas huérfanas.
  */
 export function createOverlayHistoryCoordinator(
   options: OverlayHistoryCoordinatorOptions,
@@ -345,6 +450,10 @@ export function createOverlayHistoryCoordinator(
     options.buildCardState ?? buildStationCardHistoryState;
   const shouldCloseCardOnPopState =
     options.shouldCloseCardOnPopState ?? shouldCloseStationCardOnPopState;
+  const buildRegionState =
+    options.buildRegionModalState ?? buildRegionModalHistoryState;
+  const shouldCloseRegionOnPopState =
+    options.shouldCloseRegionModalOnPopState ?? shouldCloseRegionModalOnPopState;
   const pendingPopFallbackMs =
     options.pendingPopFallbackMs ?? DEFAULT_PENDING_POP_FALLBACK_MS;
   const setTimer =
@@ -356,6 +465,7 @@ export function createOverlayHistoryCoordinator(
 
   let stationCard: StationCardHistoryEntry | null = null;
   let permanentHighlight: PermanentHighlightHistoryEntry | null = null;
+  let regionModal: RegionModalHistoryEntry | null = null;
   let pendingPop: PendingHistoryPop | null = null;
   let pendingPopTimer: ReturnType<typeof setTimeout> | null = null;
   let deferredPushes: DeferredHistoryPush[] = [];
@@ -391,15 +501,40 @@ export function createOverlayHistoryCoordinator(
     return stateIndex === null || stateIndex === permanentHighlight.index;
   };
 
+  const isTrackedRegionModalState = (state: unknown): boolean => {
+    if (!regionModal || !isRegionModalHistoryState(state)) {
+      return false;
+    }
+    const token = readRegionModalHistoryToken(state);
+    const tokenMatches =
+      token === regionModal.token ||
+      (token === null && regionModal.token === '');
+    if (!tokenMatches) {
+      return false;
+    }
+    const stateIndex = readHistoryStateIndex(state);
+    return stateIndex === null || stateIndex === regionModal.index;
+  };
+
   const isTrackedOverlayState = (state: unknown): boolean =>
-    isTrackedStationCardState(state) || isTrackedPermanentHighlightState(state);
+    isTrackedStationCardState(state) ||
+    isTrackedPermanentHighlightState(state) ||
+    isTrackedRegionModalState(state);
 
   const isAnyOverlayState = (state: unknown): boolean =>
     isStationCardHistoryState(state) ||
-    readPermanentHighlightHistoryToken(state) !== null;
+    readPermanentHighlightHistoryToken(state) !== null ||
+    isRegionModalHistoryState(state);
 
-  const getOverlayKindFromState = (state: unknown): OverlayHistoryKind =>
-    isStationCardHistoryState(state) ? 'station-card' : 'permanent-highlight';
+  const getOverlayKindFromState = (state: unknown): OverlayHistoryKind => {
+    if (isRegionModalHistoryState(state)) {
+      return 'region-modal';
+    }
+    if (isStationCardHistoryState(state)) {
+      return 'station-card';
+    }
+    return 'permanent-highlight';
+  };
 
   const isUntrackedOverlayAtNonRoot = (state: unknown): boolean => {
     if (!isAnyOverlayState(state) || isTrackedOverlayState(state)) {
@@ -433,10 +568,9 @@ export function createOverlayHistoryCoordinator(
   const enqueueDeferredPush = (kind: OverlayHistoryKind, token: string) => {
     removeDeferredPush(kind);
     deferredPushes.push({ kind, token });
-    deferredPushes.sort((a, b) => {
-      if (a.kind === b.kind) return 0;
-      return a.kind === 'permanent-highlight' ? -1 : 1;
-    });
+    deferredPushes.sort(
+      (a, b) => DEFERRED_PUSH_PRIORITY[a.kind] - DEFERRED_PUSH_PRIORITY[b.kind],
+    );
   };
 
   const applyHistoryPushOrReplace = (
@@ -458,8 +592,30 @@ export function createOverlayHistoryCoordinator(
         if (mode === 'replace' && isTrackedPermanentHighlightState(prevState)) {
           permanentHighlight = null;
         }
+        if (mode === 'replace' && isTrackedRegionModalState(prevState)) {
+          regionModal = null;
+        }
         const nextStateIndex = readHistoryStateIndex(nextState);
         stationCard = {
+          token,
+          index: nextStateIndex ?? (mode === 'push' ? 1 : 0),
+        };
+        lastObservedIndex = nextStateIndex;
+      } else if (kind === 'region-modal') {
+        const nextState = buildRegionState(prevState, token, mode);
+        if (mode === 'replace') {
+          history.replaceState(nextState, '', href);
+        } else {
+          history.pushState(nextState, '', href);
+        }
+        if (mode === 'replace' && isTrackedPermanentHighlightState(prevState)) {
+          permanentHighlight = null;
+        }
+        if (mode === 'replace' && isTrackedStationCardState(prevState)) {
+          stationCard = null;
+        }
+        const nextStateIndex = readHistoryStateIndex(nextState);
+        regionModal = {
           token,
           index: nextStateIndex ?? (mode === 'push' ? 1 : 0),
         };
@@ -474,6 +630,9 @@ export function createOverlayHistoryCoordinator(
         if (mode === 'replace' && isTrackedStationCardState(prevState)) {
           stationCard = null;
         }
+        if (mode === 'replace' && isTrackedRegionModalState(prevState)) {
+          regionModal = null;
+        }
         const nextStateIndex = readHistoryStateIndex(nextState);
         permanentHighlight = {
           token,
@@ -485,6 +644,8 @@ export function createOverlayHistoryCoordinator(
     } catch {
       if (kind === 'station-card') {
         stationCard = null;
+      } else if (kind === 'region-modal') {
+        regionModal = null;
       } else {
         permanentHighlight = null;
       }
@@ -526,6 +687,27 @@ export function createOverlayHistoryCoordinator(
           applyHistoryPushOrReplace(
             history,
             'permanent-highlight',
+            item.token,
+            effectiveMode,
+          )
+        ) {
+          appliedAny = true;
+          mode = 'push';
+        }
+      } else if (item.kind === 'region-modal') {
+        if (options.isRegionModalOpen && !options.isRegionModalOpen()) {
+          continue;
+        }
+        const effectiveMode =
+          mode === 'replace' ||
+          isUntrackedOverlayAtNonRoot(history.state) ||
+          isTrackedRegionModalState(history.state)
+            ? 'replace'
+            : 'push';
+        if (
+          applyHistoryPushOrReplace(
+            history,
+            'region-modal',
             item.token,
             effectiveMode,
           )
@@ -664,6 +846,57 @@ export function createOverlayHistoryCoordinator(
     );
   };
 
+  const syncRegionModalOpen = (isOpen: boolean) => {
+    if (!isOpen) {
+      removeDeferredPush('region-modal');
+      const entry = regionModal;
+      if (!entry) {
+        return;
+      }
+      const history = options.getHistory();
+      const modalOnTop =
+        history !== null && isTrackedRegionModalState(history.state);
+      regionModal = null;
+      if (history && modalOnTop && pendingPop === null) {
+        startProgrammaticBack(history, 'region-modal', entry.token);
+      }
+      return;
+    }
+
+    if (pendingPop !== null) {
+      const alreadyDeferred = deferredPushes.some(
+        (item) => item.kind === 'region-modal',
+      );
+      if (!alreadyDeferred) {
+        enqueueDeferredPush('region-modal', createRegionModalHistoryToken());
+      }
+      return;
+    }
+
+    const history = options.getHistory();
+    if (!history) {
+      return;
+    }
+
+    if (isTrackedRegionModalState(history.state)) {
+      return;
+    }
+
+    if (regionModal !== null) {
+      regionModal = null;
+    }
+
+    const nextToken = createRegionModalHistoryToken();
+    const shouldReplace = isUntrackedOverlayAtNonRoot(history.state);
+
+    applyHistoryPushOrReplace(
+      history,
+      'region-modal',
+      nextToken,
+      shouldReplace ? 'replace' : 'push',
+    );
+  };
+
   const activatePermanentHighlight = (
     token: string,
     activateOptions?: { upgradeStationCard?: boolean },
@@ -754,6 +987,14 @@ export function createOverlayHistoryCoordinator(
     lastObservedIndex = currentIndex;
 
     if (
+      regionModal !== null &&
+      shouldCloseRegionOnPopState(regionModal, currentState)
+    ) {
+      regionModal = null;
+      options.onCloseRegionModal?.();
+    }
+
+    if (
       stationCard !== null &&
       shouldCloseCardOnPopState(stationCard, currentState)
     ) {
@@ -798,6 +1039,7 @@ export function createOverlayHistoryCoordinator(
 
   return {
     syncStationCardOpen,
+    syncRegionModalOpen,
     activatePermanentHighlight,
     deactivatePermanentHighlight,
     handlePopState,

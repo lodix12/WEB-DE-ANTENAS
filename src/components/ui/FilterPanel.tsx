@@ -8,6 +8,7 @@ import {
 } from 'react';
 import {
   CalendarDays,
+  ChevronDown,
   Crosshair,
   LocateFixed,
   MapPin,
@@ -50,9 +51,13 @@ import {
 } from '../../utils/novedadesMapFilter';
 import { NovedadesDateRangePopover } from './NovedadesDateRangePopover';
 import { OperatorLogo } from './OperatorLogo';
+import { RegionFilterModal } from './RegionFilterModal';
 import { PrtrIcon } from '../map/MapLayerIcons';
 
 const EMPTY_NOVEDADES_DATES: ReadonlySet<string> = new Set<string>();
+const EMPTY_PROVINCES: ReadonlyArray<{ provincia: string; count: number }> = [];
+const EMPTY_COMUNIDADES: ReadonlyArray<{ comunidad: string; count: number }> =
+  [];
 
 const EU_FLAG_STARS_PATH =
   'M12.00,1.65L12.26,2.44L13.09,2.44L12.43,2.94L12.68,3.73L12.00,3.25L11.32,3.73L11.57,2.94L10.91,2.44L11.74,2.44Z ' +
@@ -85,10 +90,18 @@ export interface FilterPanelProps {
 
   searchQuery: string;
   onSearchChange: (q: string) => void;
-  selectedComunidad: string;
-  onComunidadChange: (ccaa: string) => void;
-  selectedProvince: string;
-  onProvinceChange: (prov: string) => void;
+  selectedComunidad?: string;
+  onComunidadChange?: (ccaa: string) => void;
+  selectedProvince?: string;
+  onProvinceChange?: (prov: string) => void;
+  selectedComunidades?: string[];
+  selectedProvinces?: string[];
+  onToggleComunidad?: (ccaa: string) => void;
+  onToggleProvince?: (prov: string) => void;
+  onClearComunidades?: () => void;
+  onClearProvinces?: () => void;
+  regionModalOpen?: boolean;
+  onRegionModalOpenChange?: (open: boolean) => void;
   selectedBands: string[];
   onToggleBand: (band: string) => void;
   onClearBands: () => void;
@@ -148,10 +161,18 @@ export function FilterPanel({
   onCloseMobile,
   searchQuery,
   onSearchChange,
-  selectedComunidad,
+  selectedComunidad = '',
   onComunidadChange,
-  selectedProvince,
+  selectedProvince = '',
   onProvinceChange,
+  selectedComunidades,
+  selectedProvinces,
+  onToggleComunidad,
+  onToggleProvince,
+  onClearComunidades,
+  onClearProvinces,
+  regionModalOpen,
+  onRegionModalOpenChange,
   selectedBands,
   onToggleBand,
   exclusiveBands,
@@ -206,6 +227,7 @@ export function FilterPanel({
   >(null);
   const codeSearchSectionRef = useRef<HTMLDivElement | null>(null);
   const [internalCalendarOpen, setInternalCalendarOpen] = useState(false);
+  const [internalRegionModalOpen, setInternalRegionModalOpen] = useState(false);
   const novedadesCardRef = useRef<HTMLDivElement | null>(null);
   const novedadesCalendarBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -218,6 +240,16 @@ export function FilterPanel({
       onNovedadesCalendarOpenChange(nextOpen);
     } else {
       setInternalCalendarOpen(nextOpen);
+    }
+  };
+
+  const isRegionModalOpen =
+    regionModalOpen !== undefined ? regionModalOpen : internalRegionModalOpen;
+  const setRegionModalOpen = (nextOpen: boolean) => {
+    if (onRegionModalOpenChange) {
+      onRegionModalOpenChange(nextOpen);
+    } else {
+      setInternalRegionModalOpen(nextOpen);
     }
   };
   const hasCustomNovedadesRange = novedadesDateRange !== null;
@@ -481,13 +513,19 @@ export function FilterPanel({
     }
   }
 
-  const availableProvinces = useMemo(() => {
-    if (!derived) return [];
-    if (selectedComunidad) {
-      return derived.provincesByComunidad.get(selectedComunidad) ?? [];
+  const effectiveSelectedComunidades = useMemo<string[]>(() => {
+    if (selectedComunidades !== undefined) {
+      return selectedComunidades;
     }
-    return derived.provincesByAlpha;
-  }, [derived, selectedComunidad]);
+    return selectedComunidad ? [selectedComunidad] : [];
+  }, [selectedComunidades, selectedComunidad]);
+
+  const effectiveSelectedProvinces = useMemo<string[]>(() => {
+    if (selectedProvinces !== undefined) {
+      return selectedProvinces;
+    }
+    return selectedProvince ? [selectedProvince] : [];
+  }, [selectedProvinces, selectedProvince]);
 
   const fallbackFacetCounts = useMemo(
     () =>
@@ -498,6 +536,8 @@ export function FilterPanel({
             searchQuery,
             selectedComunidad,
             selectedProvince,
+            selectedComunidades: effectiveSelectedComunidades,
+            selectedProvinces: effectiveSelectedProvinces,
             activeOperators,
             selectedBands,
             exclusiveBands,
@@ -526,6 +566,8 @@ export function FilterPanel({
       searchQuery,
       selectedComunidad,
       selectedProvince,
+      effectiveSelectedComunidades,
+      effectiveSelectedProvinces,
       activeOperators,
       selectedBands,
       exclusiveBands,
@@ -608,6 +650,7 @@ export function FilterPanel({
 
   function handleClosePanel() {
     setNovedadesCalendarOpen(false);
+    setRegionModalOpen(false);
     const effectiveMobile =
       isMobileView ??
       (typeof window !== 'undefined' &&
@@ -626,35 +669,71 @@ export function FilterPanel({
     lastEmittedSearchRef.current = '';
     handleClearCodeSearch();
     setNovedadesCalendarOpen(false);
+    setRegionModalOpen(false);
     onClearHighlightedAntenna?.();
     onResetFilters();
   }
 
-  function handleComunidadSelect(ccaa: string) {
-    onComunidadChange(ccaa);
-    if (ccaa && derived) {
-      const centroid = derived.comunidadCentroids.get(ccaa);
-      if (centroid) {
-        const zoom =
-          ccaa === 'Canarias'
-            ? 7.3
-            : (derived.provincesByComunidad.get(ccaa)?.length ?? 1) > 1
-              ? 7.2
-              : 8.2;
-        onFlyTo(centroid.lat, centroid.lon, zoom);
-      }
+  function handleToggleProvince(prov: string) {
+    if (onToggleProvince) {
+      onToggleProvince(prov);
+      return;
+    }
+    if (onProvinceChange) {
+      onProvinceChange(selectedProvince === prov ? '' : prov);
     }
   }
 
-  function handleProvinceSelect(prov: string) {
-    onProvinceChange(prov);
-    if (prov && derived) {
-      const centroid = derived.provinceCentroids.get(prov);
-      if (centroid) {
-        onFlyTo(centroid.lat, centroid.lon, 8.3);
-      }
+  function handleToggleComunidad(ccaa: string) {
+    if (onToggleComunidad) {
+      onToggleComunidad(ccaa);
+      return;
+    }
+    if (onComunidadChange) {
+      onComunidadChange(selectedComunidad === ccaa ? '' : ccaa);
     }
   }
+
+  function handleClearProvinces() {
+    if (onClearProvinces) {
+      onClearProvinces();
+      return;
+    }
+    onProvinceChange?.('');
+  }
+
+  function handleClearComunidades() {
+    if (onClearComunidades) {
+      onClearComunidades();
+      return;
+    }
+    onComunidadChange?.('');
+  }
+
+  const selectedProvCount = effectiveSelectedProvinces.length;
+  const selectedCcaaCount = effectiveSelectedComunidades.length;
+  const totalSelectedRegions = selectedProvCount + selectedCcaaCount;
+  const hasRegionSelection = totalSelectedRegions > 0;
+
+  let regionTriggerLabel = 'Todas';
+  if (selectedProvCount === 1 && selectedCcaaCount === 0) {
+    regionTriggerLabel = effectiveSelectedProvinces[0];
+  } else if (selectedCcaaCount === 1 && selectedProvCount === 0) {
+    regionTriggerLabel = effectiveSelectedComunidades[0];
+  } else if (selectedProvCount > 1 && selectedCcaaCount === 0) {
+    regionTriggerLabel = `${selectedProvCount} provincias`;
+  } else if (selectedCcaaCount > 1 && selectedProvCount === 0) {
+    regionTriggerLabel = `${selectedCcaaCount} comunidades`;
+  } else if (totalSelectedRegions > 0) {
+    regionTriggerLabel = `${totalSelectedRegions} regiones`;
+  }
+
+  const regionTriggerTitle = hasRegionSelection
+    ? `Región seleccionada: ${[
+        ...effectiveSelectedComunidades,
+        ...effectiveSelectedProvinces,
+      ].join(', ')}`
+    : 'Filtrar por provincia o comunidad autónoma';
 
   const isUnicoDisabled =
     cemeteryMode || unicoStatus === 'loading' || unicoStatus === 'error';
@@ -1266,60 +1345,36 @@ export function FilterPanel({
           </div>
 
           <div className="territorial-selects-stack">
-            <div className="territorial-select-field">
-              <label htmlFor="map-ccaa-select" className="sub-field-label">
-                Comunidad autónoma
-              </label>
-              <select
-                id="map-ccaa-select"
-                aria-label="Filtrar por comunidad autónoma"
-                className="select-control territorial-select-control"
-                value={selectedComunidad}
-                onChange={(e) => handleComunidadSelect(e.target.value)}
+            <div className="territorial-select-field region-filter-field">
+              <label
+                htmlFor="map-region-filter-btn"
+                className="sub-field-label"
               >
-                <option value="">
-                  Todas las comunidades ({derived?.comunidadesByAlpha.length ?? 19})
-                </option>
-                {derived?.comunidadesByAlpha.map((c) => {
-                  const count = resolvedFacetCounts
-                    ? (resolvedFacetCounts.comunidadCounts.get(c.comunidad) ?? 0)
-                    : c.count;
-                  return (
-                    <option key={c.comunidad} value={c.comunidad}>
-                      {c.comunidad} ({count.toLocaleString('es-ES')})
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
-
-            <div className="territorial-select-field">
-              <label htmlFor="map-province-select" className="sub-field-label">
-                Provincia
+                Región
               </label>
-              <select
-                id="map-province-select"
-                aria-label="Filtrar por provincia"
-                className="select-control territorial-select-control"
-                value={selectedProvince}
-                onChange={(e) => handleProvinceSelect(e.target.value)}
+              <button
+                type="button"
+                id="map-region-filter-btn"
+                className={`select-control territorial-select-control region-filter-trigger${
+                  hasRegionSelection ? ' is-filtered has-selection' : ''
+                }${isRegionModalOpen ? ' is-open' : ''}`}
+                onClick={() => setRegionModalOpen(true)}
+                aria-label="Filtrar por región (provincia o comunidad autónoma)"
+                aria-haspopup="dialog"
+                aria-expanded={isRegionModalOpen}
+                aria-controls="map-region-filter-modal"
+                title={regionTriggerTitle}
               >
-                <option value="">
-                  {selectedComunidad
-                    ? `Todas en ${selectedComunidad} (${availableProvinces.length})`
-                    : `Todas las provincias (${availableProvinces.length || 52})`}
-                </option>
-                {availableProvinces.map((p) => {
-                  const count = resolvedFacetCounts
-                    ? (resolvedFacetCounts.provinceCounts.get(p.provincia) ?? 0)
-                    : p.count;
-                  return (
-                    <option key={p.provincia} value={p.provincia}>
-                      {p.provincia} ({count.toLocaleString('es-ES')})
-                    </option>
-                  );
-                })}
-              </select>
+                <span className="region-filter-trigger-text">
+                  {regionTriggerLabel}
+                </span>
+                <ChevronDown
+                  size={14}
+                  strokeWidth={2.25}
+                  className="region-filter-trigger-chevron"
+                  aria-hidden="true"
+                />
+              </button>
             </div>
           </div>
         </section>
@@ -1632,6 +1687,24 @@ export function FilterPanel({
             }
           }}
           onClose={() => setNovedadesCalendarOpen(false)}
+        />
+      )}
+
+      {isRegionModalOpen && (
+        <RegionFilterModal
+          isOpen={isRegionModalOpen}
+          onClose={() => setRegionModalOpen(false)}
+          provinces={derived?.provincesByAlpha ?? EMPTY_PROVINCES}
+          comunidades={derived?.comunidadesByAlpha ?? EMPTY_COMUNIDADES}
+          provinceCounts={resolvedFacetCounts?.provinceCounts}
+          comunidadCounts={resolvedFacetCounts?.comunidadCounts}
+          selectedProvinces={effectiveSelectedProvinces}
+          selectedComunidades={effectiveSelectedComunidades}
+          onToggleProvince={handleToggleProvince}
+          onToggleComunidad={handleToggleComunidad}
+          onClearProvinces={handleClearProvinces}
+          onClearComunidades={handleClearComunidades}
+          isMobileView={isMobileView}
         />
       )}
     </aside>

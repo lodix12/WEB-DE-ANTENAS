@@ -3130,7 +3130,9 @@ export interface AntenasFilterInput {
   derived: DerivedAntenasStructures | null;
   searchQuery: string;
   selectedComunidad?: string;
-  selectedProvince: string;
+  selectedComunidades?: readonly string[];
+  selectedProvince?: string;
+  selectedProvinces?: readonly string[];
   selectedMunicipality?: string;
   activeOperators: OperatorKey[];
   selectedBand?: string;
@@ -3152,6 +3154,26 @@ export interface AntenasFilterInput {
   showCarteles5g?: boolean;
   /** Modo de filtrado de antenas "Micro" ('hide' | 'show' | 'exclusive'). Por defecto `'show'`. */
   microsMode?: MicrosMode;
+}
+
+function resolveTerritorialSelectionSet(
+  multi: readonly string[] | undefined,
+  single: string | undefined,
+): Set<string> | null {
+  if (multi && multi.length > 0) {
+    const set = new Set<string>();
+    for (let i = 0; i < multi.length; i++) {
+      const value = multi[i]?.trim();
+      if (value) {
+        set.add(value);
+      }
+    }
+    if (set.size > 0) {
+      return set;
+    }
+  }
+  const singleTrimmed = single?.trim();
+  return singleTrimmed ? new Set<string>([singleTrimmed]) : null;
 }
 
 function resolveCarteles5gFilterMode(
@@ -3231,7 +3253,9 @@ export function filterAntenas({
   derived,
   searchQuery,
   selectedComunidad = '',
-  selectedProvince,
+  selectedComunidades,
+  selectedProvince = '',
+  selectedProvinces,
   selectedMunicipality = '',
   activeOperators,
   selectedBand = '',
@@ -3252,7 +3276,14 @@ export function filterAntenas({
 
   const allOpsSelected = activeOperators.length === OPERATOR_ORDER.length;
   const opSet = allOpsSelected ? null : new Set<OperatorKey>(activeOperators);
-  const targetComunidad = selectedComunidad.trim();
+  const targetComunidades = resolveTerritorialSelectionSet(
+    selectedComunidades,
+    selectedComunidad,
+  );
+  const targetProvinces = resolveTerritorialSelectionSet(
+    selectedProvinces,
+    selectedProvince,
+  );
 
   const rawBands =
     selectedBands !== undefined
@@ -3282,8 +3313,8 @@ export function filterAntenas({
 
   if (
     allOpsSelected &&
-    !targetComunidad &&
-    !selectedProvince &&
+    targetComunidades === null &&
+    targetProvinces === null &&
     !selectedMunicipality &&
     selectedBandsMask === 0 &&
     matchers.length === 0 &&
@@ -3338,10 +3369,10 @@ export function filterAntenas({
     }
     if (applyNovedadesFilter && !novedadesMatchedIds.has(ant.id)) continue;
     if (opSet && !opSet.has(ant.op)) continue;
-    if (selectedProvince && ant.prov !== selectedProvince) continue;
+    if (targetProvinces !== null && !targetProvinces.has(ant.prov)) continue;
     if (
-      targetComunidad &&
-      getComunidadAutonomaByProvince(ant.prov) !== targetComunidad
+      targetComunidades !== null &&
+      !targetComunidades.has(getComunidadAutonomaByProvince(ant.prov))
     ) {
       continue;
     }
@@ -3399,7 +3430,9 @@ export function useFilteredAntenas({
   derived,
   searchQuery,
   selectedComunidad = '',
-  selectedProvince,
+  selectedComunidades,
+  selectedProvince = '',
+  selectedProvinces,
   selectedMunicipality = '',
   activeOperators,
   selectedBand = '',
@@ -3419,7 +3452,9 @@ export function useFilteredAntenas({
         derived,
         searchQuery,
         selectedComunidad,
+        selectedComunidades,
         selectedProvince,
+        selectedProvinces,
         selectedMunicipality,
         activeOperators,
         selectedBand,
@@ -3437,7 +3472,9 @@ export function useFilteredAntenas({
       derived,
       searchQuery,
       selectedComunidad,
+      selectedComunidades,
       selectedProvince,
+      selectedProvinces,
       selectedMunicipality,
       activeOperators,
       selectedBand,
@@ -3503,7 +3540,9 @@ export function computeMapFilterFacetCounts({
   derived,
   searchQuery,
   selectedComunidad = '',
-  selectedProvince,
+  selectedComunidades,
+  selectedProvince = '',
+  selectedProvinces,
   selectedMunicipality = '',
   activeOperators,
   selectedBand = '',
@@ -3552,7 +3591,14 @@ export function computeMapFilterFacetCounts({
   const opSet =
     allOpsSelected || noOpsSelected ? null : new Set<OperatorKey>(activeOperators);
 
-  const targetComunidad = selectedComunidad.trim();
+  const targetComunidades = resolveTerritorialSelectionSet(
+    selectedComunidades,
+    selectedComunidad,
+  );
+  const targetProvinces = resolveTerritorialSelectionSet(
+    selectedProvinces,
+    selectedProvince,
+  );
   const rawBands =
     selectedBands !== undefined
       ? selectedBands
@@ -3587,8 +3633,8 @@ export function computeMapFilterFacetCounts({
     effectiveCarteles5gMode !== 'show' || effectiveMicrosMode !== 'show';
 
   const hasNonOperatorFilters = Boolean(
-    targetComunidad ||
-      selectedProvince ||
+    targetComunidades !== null ||
+      targetProvinces !== null ||
       selectedMunicipality ||
       selectedBandsMask !== 0 ||
       matchers.length > 0 ||
@@ -3598,8 +3644,8 @@ export function computeMapFilterFacetCounts({
   );
   const hasNonBandFilters = Boolean(
     !allOpsSelected ||
-      targetComunidad ||
-      selectedProvince ||
+      targetComunidades !== null ||
+      targetProvinces !== null ||
       selectedMunicipality ||
       matchers.length > 0 ||
       applySubsidyFilter ||
@@ -3742,11 +3788,12 @@ export function computeMapFilterFacetCounts({
     }
 
     let antComunidad: string | undefined;
-    const matchesProvince = !selectedProvince || ant.prov === selectedProvince;
+    const matchesProvince =
+      targetProvinces === null || targetProvinces.has(ant.prov);
     let matchesComunidad = true;
-    if (targetComunidad) {
+    if (targetComunidades !== null) {
       antComunidad = getComunidadAutonomaByProvince(ant.prov);
-      matchesComunidad = antComunidad === targetComunidad;
+      matchesComunidad = targetComunidades.has(antComunidad);
     }
     const matchesTerritory = matchesProvince && matchesComunidad;
 
@@ -3841,7 +3888,9 @@ export function useMapFilterFacetCounts({
   derived,
   searchQuery,
   selectedComunidad = '',
-  selectedProvince,
+  selectedComunidades,
+  selectedProvince = '',
+  selectedProvinces,
   selectedMunicipality = '',
   activeOperators,
   selectedBand = '',
@@ -3865,7 +3914,9 @@ export function useMapFilterFacetCounts({
         derived,
         searchQuery,
         selectedComunidad,
+        selectedComunidades,
         selectedProvince,
+        selectedProvinces,
         selectedMunicipality,
         activeOperators,
         selectedBand,
@@ -3887,7 +3938,9 @@ export function useMapFilterFacetCounts({
       derived,
       searchQuery,
       selectedComunidad,
+      selectedComunidades,
       selectedProvince,
+      selectedProvinces,
       selectedMunicipality,
       activeOperators,
       selectedBand,
