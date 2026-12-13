@@ -570,6 +570,72 @@ export function computeAntennaRfBandMask(
   return computeAntennaRfBandMaskRaw(ant) & RF_BAND_BITS_MASK;
 }
 
+const ELIGIBLE_5G_DECLARATION_BANDS_MASK =
+  BIT_N28 | BIT_N28_PLUS | BIT_N78;
+const CONCESSION_DECLARATION_YEAR_RE = /-(\d{2})\d*$/;
+
+/**
+ * Extrae el año de primera declaración en formato de 4 dígitos a partir de los 2 primeros
+ * dígitos tras el último guion del código de concesión MINETUR
+ * (ej. `"M M -2500568"` → `2025`, `"MM-0436756"` → `2004`).
+ * Espejo exacto de `extract_concession_declaration_year` en `scripts/build_unico_5g.py`.
+ */
+export function extractConcessionDeclarationYear(
+  rawRef: string | undefined | null,
+): number | null {
+  if (typeof rawRef !== 'string') {
+    return null;
+  }
+  const normalized = rawRef.replace(/\s+/g, '');
+  if (!normalized) {
+    return null;
+  }
+  const match = CONCESSION_DECLARATION_YEAR_RE.exec(normalized);
+  if (!match) {
+    return null;
+  }
+  const yy = Number(match[1]);
+  if (!Number.isInteger(yy) || yy < 0 || yy > 99) {
+    return null;
+  }
+  return yy >= 80 ? 1900 + yy : 2000 + yy;
+}
+
+/**
+ * Comprueba si una estación real dispone de al menos una concesión activa de banda 5G
+ * elegible (`N28`, `N28+` o `N78`) cuyo código de frecuencia (`ref`) tenga un año de
+ * declaración comprendido en `[minYear, maxYear]` (inclusive).
+ * Espejo exacto de `has_eligible_5g_declaration_in_year_range` en `scripts/build_unico_5g.py`.
+ */
+export function hasEligible5gDeclarationInYearRange(
+  ant: Pick<AntennaRecord, 'concesiones'> | null | undefined,
+  minYear: number,
+  maxYear: number,
+): boolean {
+  const concesiones = ant?.concesiones;
+  if (!Array.isArray(concesiones) || concesiones.length === 0) {
+    return false;
+  }
+  for (let i = 0; i < concesiones.length; i++) {
+    const item = concesiones[i];
+    if (!item || typeof item.freq !== 'string') {
+      continue;
+    }
+    if (
+      (classifyFrequencyRangeBits(item.freq) &
+        ELIGIBLE_5G_DECLARATION_BANDS_MASK) ===
+      0
+    ) {
+      continue;
+    }
+    const year = extractConcessionDeclarationYear(item.ref);
+    if (year !== null && year >= minYear && year <= maxYear) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const DIGI_WORD_RE = /\bDIGI\b/;
 
 interface ClassifiedOperatorText {

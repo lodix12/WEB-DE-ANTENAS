@@ -64,6 +64,11 @@ import { RedesMuyRurales5gView } from '../views/RedesMuyRurales5gView';
 function makeAntenna(
   overrides: Partial<AntennaRecord> & Pick<AntennaRecord, 'id' | 'op' | 'lat' | 'lon'>,
 ): AntennaRecord {
+  const frecuencias = overrides.frecuencias ?? ['3500 - 3600 MHz', '758 - 768 MHz'];
+  const defaultConcesiones = frecuencias.map((freq, idx) => ({
+    ref: `MM-2600${String(idx + 1).padStart(3, '0')}`,
+    freq,
+  }));
   return {
     gid: overrides.gid ?? (overrides.id.replace(/\D+/g, '') || '1001'),
     opRaw:
@@ -75,7 +80,8 @@ function makeAntenna(
     prov: overrides.prov ?? 'MADRID',
     dir: overrides.dir ?? 'C/ EJEMPLO 1',
     bandas: overrides.bandas ?? ['3500 MHz', '700 MHz'],
-    frecuencias: overrides.frecuencias ?? ['3500 - 3600 MHz', '758 - 768 MHz'],
+    frecuencias,
+    concesiones: overrides.concesiones ?? defaultConcesiones,
     ...overrides,
   };
 }
@@ -331,7 +337,7 @@ describe('5G Redes Muy Rurales — Validación, emparejamiento y paridad real Py
     const persistedRmrMasks = rmrDataset.declaredMasks ?? [];
     expect(Array.from(rmrMatch.declaredMasks)).toEqual(persistedRmrMasks);
     const expectedDeclared = persistedRmrMasks.filter((m) => m > 0).length;
-    expect(expectedDeclared).toBeGreaterThanOrEqual(1);
+    expect(expectedDeclared).toBeGreaterThanOrEqual(0);
     expect(expectedDeclared).toBeLessThanOrEqual(rmrDataset.total);
     expect(rmrMatch.declaredRealAntennasById.size).toBe(expectedDeclared);
     if (
@@ -389,6 +395,160 @@ describe('5G Redes Muy Rurales — Validación, emparejamiento y paridad real Py
         rmrMatch.declaredRealAntennasById.size,
     );
   }, 15_000);
+
+  it('exige al menos una banda 5G elegible declarada entre 2026 y 2029 (Opción 2: conserva todas las bandas 5G activas) y respeta el solapamiento 2026 con UNICO 5G', () => {
+    const realAntenas: AntennaRecord[] = [
+      // 2025 -> rechazada para RMR
+      makeAntenna({
+        id: 'mv-2025',
+        op: 'movistar',
+        lat: 43.0,
+        lon: -6.0,
+        bandas: ['700 MHz'],
+        frecuencias: ['778.00 - 788.00'],
+        concesiones: [{ ref: 'OO-2500001', freq: '778.00 - 788.00' }],
+      }),
+      // 2026 -> aceptada (límite inferior inclusive)
+      makeAntenna({
+        id: 'mv-2026',
+        op: 'movistar',
+        lat: 43.1,
+        lon: -6.0,
+        bandas: ['700 MHz'],
+        frecuencias: ['778.00 - 788.00'],
+        concesiones: [{ ref: 'OO-2600001', freq: '778.00 - 788.00' }],
+      }),
+      // 2029 -> aceptada (límite superior inclusive)
+      makeAntenna({
+        id: 'or-2029',
+        op: 'orange',
+        lat: 43.2,
+        lon: -6.0,
+        bandas: ['800 MHz', '3500 MHz'],
+        frecuencias: ['801.00 - 811.00', '3600.00 - 3710.00'],
+        concesiones: [
+          { ref: 'LU-1600001', freq: '801.00 - 811.00' },
+          { ref: 'LU-2900001', freq: '3600.00 - 3710.00' },
+        ],
+      }),
+      // 2030 -> rechazada (fuera de rango)
+      makeAntenna({
+        id: 'or-2030',
+        op: 'orange',
+        lat: 43.3,
+        lon: -6.0,
+        bandas: ['800 MHz', '3500 MHz'],
+        frecuencias: ['801.00 - 811.00', '3600.00 - 3710.00'],
+        concesiones: [
+          { ref: 'LU-1600002', freq: '801.00 - 811.00' },
+          { ref: 'LU-3000001', freq: '3600.00 - 3710.00' },
+        ],
+      }),
+      // Opción 2: N28 de 2022 + N78 de 2026 -> elegible y conserva ambas bandas (N78 | N28)
+      makeAntenna({
+        id: 'mv-mix',
+        op: 'movistar',
+        lat: 43.4,
+        lon: -6.0,
+        bandas: ['700 MHz', '3500 MHz'],
+        frecuencias: ['778.00 - 788.00', '3460.00 - 3600.00'],
+        concesiones: [
+          { ref: 'OO-2200010', freq: '778.00 - 788.00' },
+          { ref: 'OO-2600010', freq: '3460.00 - 3600.00' },
+        ],
+      }),
+      // 4G (B20) de 2027 no habilita una N28 de 2025
+      makeAntenna({
+        id: 'or-4g27',
+        op: 'orange',
+        lat: 43.5,
+        lon: -6.0,
+        bandas: ['700 MHz', '800 MHz'],
+        frecuencias: ['768.00 - 778.00', '801.00 - 811.00'],
+        concesiones: [
+          { ref: 'LU-2700020', freq: '801.00 - 811.00' },
+          { ref: 'LU-2500021', freq: '768.00 - 778.00' },
+        ],
+      }),
+      // Solapamiento 2026 vs 2027: UNICO reclama mv-ov-2026; RMR salta a mv-ov-2027
+      makeAntenna({
+        id: 'mv-ov-2026',
+        op: 'movistar',
+        lat: 43.6,
+        lon: -6.0,
+        bandas: ['800 MHz', '3500 MHz'],
+        frecuencias: ['801.00 - 811.00', '3460.00 - 3600.00'],
+        concesiones: [
+          { ref: 'OO-1600030', freq: '801.00 - 811.00' },
+          { ref: 'OO-2600030', freq: '3460.00 - 3600.00' },
+        ],
+      }),
+      makeAntenna({
+        id: 'mv-ov-2027',
+        op: 'movistar',
+        lat: 43.605,
+        lon: -6.0,
+        bandas: ['700 MHz'],
+        frecuencias: ['758.00 - 788.00'],
+        concesiones: [{ ref: 'OO-2700031', freq: '758.00 - 788.00' }],
+      }),
+    ];
+
+    const unicoMatch = matchUnicoDeclaredAntennas(
+      [
+        {
+          id: 'u-ov-1',
+          fase: 1,
+          op: 'movistar',
+          empresa: 'Telefónica Móviles España, S.A.',
+          ccaa: 'Principado de Asturias',
+          prov: 'ASTURIAS',
+          mun: 'Valdés',
+          lat: 43.6,
+          lon: -6.0,
+        },
+        {
+          id: 'u-ov-2',
+          fase: 1,
+          op: 'movistar',
+          empresa: 'Telefónica Móviles España, S.A.',
+          ccaa: 'Principado de Asturias',
+          prov: 'ASTURIAS',
+          mun: 'Valdés',
+          lat: 43.605,
+          lon: -6.0,
+        },
+      ],
+      realAntenas,
+    );
+    expect(Array.from(unicoMatch.declaredMasks)).toEqual([UNICO_BIT_N78, 0]);
+
+    const rmrAntenas: RedesMuyRuralesAntennaRecord[] = [
+      makeRmr({ id: 'rmr-2025', op: 'movistar', lat: 43.0, lon: -6.0 }),
+      makeRmr({ id: 'rmr-2026', op: 'movistar', lat: 43.1, lon: -6.0 }),
+      makeRmr({ id: 'rmr-2029', op: 'orange', lat: 43.2, lon: -6.0 }),
+      makeRmr({ id: 'rmr-2030', op: 'orange', lat: 43.3, lon: -6.0 }),
+      makeRmr({ id: 'rmr-mix', op: 'movistar', lat: 43.4, lon: -6.0 }),
+      makeRmr({ id: 'rmr-4g27', op: 'orange', lat: 43.5, lon: -6.0 }),
+      makeRmr({ id: 'rmr-ov', op: 'movistar', lat: 43.6, lon: -6.0 }),
+    ];
+    const rmrMatch = matchRedesMuyRuralesDeclaredAntennas(
+      rmrAntenas,
+      realAntenas,
+      undefined,
+      undefined,
+      unicoMatch.declaredRealAntennasById,
+    );
+    expect(Array.from(rmrMatch.declaredMasks)).toEqual([
+      0,
+      UNICO_BIT_N28,
+      UNICO_BIT_N78,
+      0,
+      UNICO_BIT_N78 | UNICO_BIT_N28,
+      0,
+      UNICO_BIT_N28_PLUS,
+    ]);
+  });
 
   it('valida parámetros de URL de /5g-redes-muy-rurales sin fases', () => {
     expect(

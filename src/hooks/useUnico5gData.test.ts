@@ -55,12 +55,18 @@ import {
 } from './useAntenasData';
 import type { LiveScanMergedDelta } from './useScanProgress';
 import {
+  extractConcessionDeclarationYear,
+  hasEligible5gDeclarationInYearRange,
+} from '../utils/rfBands';
+import {
   UNICO_5G_QUERY_KEY,
   UNICO_BIT_N28,
   UNICO_BIT_N28_PLUS,
   UNICO_BIT_N78,
   UNICO_COMUNIDAD_LIST,
   UNICO_DECLARED_ANY_MASK,
+  UNICO_ELIGIBLE_5G_MAX_YEAR,
+  UNICO_ELIGIBLE_5G_MIN_YEAR,
   UNICO_MAX_MATCH_DISTANCE_KM,
   UNICO_PREFERRED_BAND_MASK,
   UNICO_PROVINCE_LABELS,
@@ -132,6 +138,17 @@ function makeUnicoAntenna(
 function makeRealAntenna(
   overrides: Partial<AntennaRecord> & Pick<AntennaRecord, 'id' | 'gid'>,
 ): AntennaRecord {
+  const defaultSourceFreqs =
+    overrides.concesiones === undefined
+      ? (overrides.frecuencias ?? overrides.bandas)
+      : undefined;
+  const defaultConcesiones =
+    defaultSourceFreqs && defaultSourceFreqs.length > 0
+      ? defaultSourceFreqs.map((freq, idx) => ({
+          ref: `MM-2400${String(idx + 1).padStart(3, '0')}`,
+          freq,
+        }))
+      : undefined;
   return {
     op: 'movistar',
     opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
@@ -140,6 +157,9 @@ function makeRealAntenna(
     dir: 'CL PRUEBA 1',
     mun: 'MADRID',
     prov: 'MADRID',
+    ...(defaultConcesiones !== undefined
+      ? { concesiones: defaultConcesiones }
+      : {}),
     ...overrides,
   };
 }
@@ -1295,7 +1315,10 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
       gid: '700001',
       bandas: ['700 MHz', '800 MHz'],
       frecuencias: ['758.00 - 788.00', '791.00 - 801.00'],
-      concesiones: [],
+      concesiones: [
+        { ref: 'MM-2400001', freq: '758.00 - 788.00' },
+        { ref: 'MM-1600001', freq: '791.00 - 801.00' },
+      ],
       bandsScannedAt: '2026-11-24T17:15:00Z',
     };
     const deltaBandPatch = makeLiveDelta({
@@ -3693,8 +3716,8 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
         lat: 40.5,
         lon: -3.6,
         concesiones: [
-          { ref: 'C-B3', freq: '1825.00 - 1845.00' },
-          { ref: 'C-N78', freq: '3600.00 - 3700.00' },
+          { ref: 'MM-2400001', freq: '1825.00 - 1845.00' },
+          { ref: 'MM-2400002', freq: '3600.00 - 3700.00' },
         ],
       }),
       makeRealAntenna({
@@ -3703,7 +3726,7 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
         op: 'movistar',
         lat: 40.505,
         lon: -3.6,
-        concesiones: [{ ref: 'C-N28', freq: '758.00 - 768.00' }],
+        concesiones: [{ ref: 'MM-2400003', freq: '758.00 - 768.00' }],
       }),
       makeRealAntenna({
         id: 'MV-CARTEL-N78-B7',
@@ -3721,9 +3744,9 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
         lat: 40.7,
         lon: -3.6,
         concesiones: [
-          { ref: 'C-1500', freq: '1452.00 - 1492.00' },
-          { ref: 'C-B3', freq: '1825.00 - 1845.00' },
-          { ref: 'C-N78', freq: '3600.00 - 3700.00' },
+          { ref: 'MM-2400004', freq: '1452.00 - 1492.00' },
+          { ref: 'MM-2400005', freq: '1825.00 - 1845.00' },
+          { ref: 'MM-2400006', freq: '3600.00 - 3700.00' },
         ],
       }),
       makeRealAntenna({
@@ -3733,8 +3756,8 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
         lat: 40.8,
         lon: -3.6,
         concesiones: [
-          { ref: 'C-B7P', freq: '2680.00 - 2690.00' },
-          { ref: 'C-N78', freq: '3600.00 - 3700.00' },
+          { ref: 'MM-2400007', freq: '2680.00 - 2690.00' },
+          { ref: 'MM-2400008', freq: '3600.00 - 3700.00' },
         ],
       }),
       makeRealAntenna({
@@ -3744,8 +3767,8 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
         lat: 40.9,
         lon: -3.6,
         concesiones: [
-          { ref: 'C-B38', freq: '2575.00 - 2615.00' },
-          { ref: 'C-N78', freq: '3600.00 - 3700.00' },
+          { ref: 'MM-2400009', freq: '2575.00 - 2615.00' },
+          { ref: 'MM-2400010', freq: '3600.00 - 3700.00' },
         ],
       }),
       makeRealAntenna({
@@ -3755,9 +3778,9 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
         lat: 41.0,
         lon: -3.6,
         concesiones: [
-          { ref: 'C-B3', freq: '1825.00 - 1845.00' },
-          { ref: 'C-B7', freq: '2620.00 - 2640.00' },
-          { ref: 'C-N78', freq: '3600.00 - 3700.00' },
+          { ref: 'MM-2400011', freq: '1825.00 - 1845.00' },
+          { ref: 'MM-2400012', freq: '2620.00 - 2640.00' },
+          { ref: 'MM-2400013', freq: '3600.00 - 3700.00' },
         ],
       }),
       makeRealAntenna({
@@ -3768,8 +3791,8 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
         lat: 41.1,
         lon: -3.6,
         concesiones: [
-          { ref: 'O-B7', freq: '2620.00 - 2640.00' },
-          { ref: 'O-N78', freq: '3500.00 - 3600.00' },
+          { ref: 'MM-2400014', freq: '2620.00 - 2640.00' },
+          { ref: 'MM-2400015', freq: '3500.00 - 3600.00' },
         ],
       }),
       makeRealAntenna({
@@ -3780,8 +3803,8 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
         lat: 41.2,
         lon: -3.6,
         concesiones: [
-          { ref: 'V-B3', freq: '1805.00 - 1825.00' },
-          { ref: 'V-N78', freq: '3700.00 - 3790.00' },
+          { ref: 'MM-2400016', freq: '1805.00 - 1825.00' },
+          { ref: 'MM-2400017', freq: '3700.00 - 3790.00' },
         ],
       }),
       makeRealAntenna({
@@ -3792,9 +3815,9 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
         lat: 41.3,
         lon: -3.6,
         concesiones: [
-          { ref: 'O-B20', freq: '791.00 - 801.00' },
-          { ref: 'O-B7', freq: '2620.00 - 2640.00' },
-          { ref: 'O-N78', freq: '3500.00 - 3600.00' },
+          { ref: 'MM-1600018', freq: '791.00 - 801.00' },
+          { ref: 'MM-2400019', freq: '2620.00 - 2640.00' },
+          { ref: 'MM-2400020', freq: '3500.00 - 3600.00' },
         ],
       }),
       makeRealAntenna({
@@ -3805,9 +3828,9 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
         lat: 41.4,
         lon: -3.6,
         concesiones: [
-          { ref: 'V-B20', freq: '801.00 - 811.00' },
-          { ref: 'V-B3', freq: '1805.00 - 1825.00' },
-          { ref: 'V-N78', freq: '3700.00 - 3790.00' },
+          { ref: 'MM-1600021', freq: '801.00 - 811.00' },
+          { ref: 'MM-2400022', freq: '1805.00 - 1825.00' },
+          { ref: 'MM-2400023', freq: '3700.00 - 3790.00' },
         ],
       }),
     ];
@@ -3894,7 +3917,9 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
     const idx6822 = realUnico.antenas.findIndex((a) => a.id === 'u5g-6822');
     expect(idx5268).toBeGreaterThanOrEqual(0);
     expect(idx6822).toBeGreaterThanOrEqual(0);
-    expect(realMatch.declaredMasks[idx5268]).toBe(UNICO_BIT_N28);
+    // u5g-5268: el Cartel 5G 0807942 (2024) se excluye y el respaldo 0802999 solo tiene N28 de 2022 (< 2023) -> 0
+    expect(realMatch.declaredMasks[idx5268]).toBe(0);
+    // u5g-6822: salta los Carteles 5G más cercanos y declara con 4601156 (N28 2022 + N78 2024 -> Opción 2 conserva N78 | N28)
     expect(realMatch.declaredMasks[idx6822]).toBe(
       UNICO_BIT_N78 | UNICO_BIT_N28,
     );
@@ -3903,7 +3928,153 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       expect(ant).toBeDefined();
       expect(isCartel5gAntenna(ant!)).toBe(false);
       expect(isMicroAntenna(ant!)).toBe(false);
+      expect(
+        hasEligible5gDeclarationInYearRange(
+          ant!,
+          UNICO_ELIGIBLE_5G_MIN_YEAR,
+          UNICO_ELIGIBLE_5G_MAX_YEAR,
+        ),
+      ).toBe(true);
     }
   }, 15_000);
+
+  it('exige al menos una banda 5G elegible declarada entre 2023 y 2026 según el código de concesión (Opción 2: conserva todas las bandas 5G activas)', () => {
+    expect(UNICO_ELIGIBLE_5G_MIN_YEAR).toBe(2023);
+    expect(UNICO_ELIGIBLE_5G_MAX_YEAR).toBe(2026);
+    expect(extractConcessionDeclarationYear('M M -2300568')).toBe(2023);
+    expect(extractConcessionDeclarationYear('H H -2600224')).toBe(2026);
+    expect(extractConcessionDeclarationYear('MM-9912345')).toBe(1999);
+    expect(extractConcessionDeclarationYear('C-1')).toBeNull();
+    expect(extractConcessionDeclarationYear('')).toBeNull();
+    expect(extractConcessionDeclarationYear(null)).toBeNull();
+
+    const unicoAntenas: UnicoAntennaRecord[] = [
+      makeUnicoAntenna({ id: 'u-2022', op: 'movistar', lat: 40.0, lon: -3.0 }),
+      makeUnicoAntenna({ id: 'u-2023', op: 'movistar', lat: 40.1, lon: -3.0 }),
+      makeUnicoAntenna({ id: 'u-2026', op: 'movistar', lat: 40.2, lon: -3.0 }),
+      makeUnicoAntenna({ id: 'u-2027', op: 'movistar', lat: 40.3, lon: -3.0 }),
+      makeUnicoAntenna({ id: 'u-mix-1', op: 'orange', lat: 40.4, lon: -3.0 }),
+      makeUnicoAntenna({ id: 'u-mix-2', op: 'orange', lat: 40.5, lon: -3.0 }),
+      makeUnicoAntenna({ id: 'u-4g-new', op: 'vodafone', lat: 40.6, lon: -3.0 }),
+      makeUnicoAntenna({ id: 'u-fallback', op: 'movistar', lat: 40.7, lon: -3.0 }),
+    ];
+    const realAntenas: AntennaRecord[] = [
+      makeRealAntenna({
+        id: 'MV-2022',
+        gid: '8800001',
+        op: 'movistar',
+        lat: 40.0,
+        lon: -3.0,
+        concesiones: [{ ref: 'MM-2200001', freq: '778.00 - 788.00' }],
+      }),
+      makeRealAntenna({
+        id: 'MV-2023',
+        gid: '8800002',
+        op: 'movistar',
+        lat: 40.1,
+        lon: -3.0,
+        concesiones: [{ ref: 'MM-2300001', freq: '778.00 - 788.00' }],
+      }),
+      makeRealAntenna({
+        id: 'MV-2026',
+        gid: '8800003',
+        op: 'movistar',
+        lat: 40.2,
+        lon: -3.0,
+        concesiones: [
+          { ref: 'MM-1600001', freq: '801.00 - 811.00' },
+          { ref: 'MM-2600001', freq: '3460.00 - 3600.00' },
+        ],
+      }),
+      makeRealAntenna({
+        id: 'MV-2027',
+        gid: '8800004',
+        op: 'movistar',
+        lat: 40.3,
+        lon: -3.0,
+        concesiones: [
+          { ref: 'MM-1600002', freq: '801.00 - 811.00' },
+          { ref: 'MM-2700001', freq: '3460.00 - 3600.00' },
+        ],
+      }),
+      // Opción 2: N28 de 2022 + N78 de 2024 -> elegible y conserva ambas bandas (N78 | N28)
+      makeRealAntenna({
+        id: 'OR-MIX-1',
+        gid: '8800005',
+        op: 'orange',
+        opRaw: 'ORANGE ESPAGNE, S.A.U.',
+        lat: 40.4,
+        lon: -3.0,
+        concesiones: [
+          { ref: 'MM-2200010', freq: '768.00 - 778.00' },
+          { ref: 'MM-2400010', freq: '3600.00 - 3710.00' },
+        ],
+      }),
+      // Opción 2: N78 de 2021 + N28 de 2025 -> elegible y conserva ambas bandas (N78 | N28)
+      makeRealAntenna({
+        id: 'OR-MIX-2',
+        gid: '8800006',
+        op: 'orange',
+        opRaw: 'ORANGE ESPAGNE, S.A.U.',
+        lat: 40.5,
+        lon: -3.0,
+        concesiones: [
+          { ref: 'MM-2100020', freq: '3600.00 - 3710.00' },
+          { ref: 'MM-2500020', freq: '768.00 - 778.00' },
+        ],
+      }),
+      // 4G (B20) y N258 (26 GHz) de 2025 NO habilitan una N28 de 2022
+      makeRealAntenna({
+        id: 'VF-4G25-5G22',
+        gid: '8800007',
+        op: 'vodafone',
+        opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+        lat: 40.6,
+        lon: -3.0,
+        concesiones: [
+          { ref: 'MM-2500030', freq: '791.00 - 801.00' },
+          { ref: 'MM-2500031', freq: '26.50 - 27.50 GHz' },
+          { ref: 'MM-2200032', freq: '758.00 - 768.00' },
+        ],
+      }),
+      // Salto por año: la cercana (0 m) es de 2022 -> se salta y declara con la de 2024 (~556 m)
+      makeRealAntenna({
+        id: 'MV-OLD-NEAR',
+        gid: '8800008',
+        op: 'movistar',
+        lat: 40.7,
+        lon: -3.0,
+        concesiones: [
+          { ref: 'MM-2200040', freq: '778.00 - 788.00' },
+          { ref: 'MM-2200041', freq: '3460.00 - 3600.00' },
+        ],
+      }),
+      makeRealAntenna({
+        id: 'MV-NEW-FAR',
+        gid: '8800009',
+        op: 'movistar',
+        lat: 40.705,
+        lon: -3.0,
+        concesiones: [{ ref: 'MM-2400042', freq: '758.00 - 788.00' }],
+      }),
+    ];
+
+    const res = matchUnicoDeclaredAntennas(unicoAntenas, realAntenas);
+    expect(Array.from(res.declaredMasks)).toEqual([
+      0,
+      UNICO_BIT_N28,
+      UNICO_BIT_N78,
+      0,
+      UNICO_BIT_N78 | UNICO_BIT_N28,
+      UNICO_BIT_N78 | UNICO_BIT_N28,
+      0,
+      UNICO_BIT_N28_PLUS,
+    ]);
+    expect(res.declaredRealAntennasById.has('MV-2022')).toBe(false);
+    expect(res.declaredRealAntennasById.has('MV-2027')).toBe(false);
+    expect(res.declaredRealAntennasById.has('VF-4G25-5G22')).toBe(false);
+    expect(res.declaredRealAntennasById.has('MV-OLD-NEAR')).toBe(false);
+    expect(res.declaredRealAntennasById.has('MV-NEW-FAR')).toBe(true);
+  });
 });
 

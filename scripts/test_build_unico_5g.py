@@ -262,35 +262,44 @@ class TestBuildUnico5g(unittest.TestCase):
                 "op": "vodafone",
                 "lat": 40.0,
                 "lon": -3.0,
-                "frecuencias": ["758.00 - 788.00"],
+                "concesiones": [{"ref": "MM-2400001", "freq": "758.00 - 788.00"}],
             },
             # Movistar within 1.2 km (~1.145 km) of u-0 with N78 (macro B20+N78)
             {
                 "op": "movistar",
                 "lat": 40.0103,
                 "lon": -3.0,
-                "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"],
+                "concesiones": [
+                    {"ref": "MM-1600001", "freq": "801.00 - 811.00"},
+                    {"ref": "MM-2400002", "freq": "3600.00 - 3700.00"},
+                ],
             },
             # Movistar > 1.2 km (~1.279 km) from u-1 (macro B20+N78)
             {
                 "op": "movistar",
                 "lat": 40.2115,
                 "lon": -3.0,
-                "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"],
+                "concesiones": [
+                    {"ref": "MM-1600002", "freq": "801.00 - 811.00"},
+                    {"ref": "MM-2400003", "freq": "3600.00 - 3700.00"},
+                ],
             },
             # Vodafone invalid #1: 4G-only closer (~111 m) to u-2
             {
                 "op": "vodafone",
                 "lat": 40.401,
                 "lon": -3.0,
-                "frecuencias": ["801.00 - 811.00"],
+                "concesiones": [{"ref": "MM-2400004", "freq": "801.00 - 811.00"}],
             },
             # Vodafone invalid #2: non-UNICO bands (~334 m) to u-2
             {
                 "op": "vodafone",
                 "lat": 40.403,
                 "lon": -3.0,
-                "frecuencias": ["2620.00 - 2640.00", "26.5 - 27.5 GHz"],
+                "concesiones": [
+                    {"ref": "MM-2400005", "freq": "2620.00 - 2640.00"},
+                    {"ref": "MM-2400006", "freq": "26.5 - 27.5 GHz"},
+                ],
             },
             # Vodafone invalid #3: sin frecuencias (~445 m) to u-2
             {
@@ -298,34 +307,38 @@ class TestBuildUnico5g(unittest.TestCase):
                 "lat": 40.404,
                 "lon": -3.0,
                 "frecuencias": [],
+                "concesiones": [],
             },
             # Vodafone solo N28 closer (~556 m) -> secondary tier when N78/N28+ exists <= 1.2 km
             {
                 "op": "vodafone",
                 "lat": 40.405,
                 "lon": -3.0,
-                "frecuencias": ["758.00 - 768.00"],
+                "concesiones": [{"ref": "MM-2400007", "freq": "758.00 - 768.00"}],
             },
             # Vodafone preferred #1: N78 macro (~1.000 m) -> MUST win over closer solo N28 (~556 m)
             {
                 "op": "vodafone",
                 "lat": 40.409,
                 "lon": -3.0,
-                "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"],
+                "concesiones": [
+                    {"ref": "MM-1600003", "freq": "801.00 - 811.00"},
+                    {"ref": "MM-2400008", "freq": "3600.00 - 3700.00"},
+                ],
             },
             # Vodafone preferred #2: N28+ farther (~1.145 m) -> loses by distance against N78 (~1.000 m)
             {
                 "op": "vodafone",
                 "lat": 40.4103,
                 "lon": -3.0,
-                "frecuencias": ["758.00 - 788.00"],
+                "concesiones": [{"ref": "MM-2400009", "freq": "758.00 - 788.00"}],
             },
             # Legacy masmovil across 0.02 grid boundary from u-3 with N28+
             {
                 "op": "masmovil",
                 "lat": 40.0201,
                 "lon": -3.5,
-                "frecuencias": ["758.00 - 788.00"],
+                "concesiones": [{"ref": "MM-2400010", "freq": "758.00 - 788.00"}],
             },
             # AVATEL station at u-4 with N28 + N78
             {
@@ -333,7 +346,10 @@ class TestBuildUnico5g(unittest.TestCase):
                 "opRaw": "AVATEL TELECOM S.A.",
                 "lat": 41.0005,
                 "lon": -2.0,
-                "frecuencias": ["758.00 - 768.00", "3500.00 - 3600.00"],
+                "concesiones": [
+                    {"ref": "MM-2400011", "freq": "758.00 - 768.00"},
+                    {"ref": "MM-2400012", "freq": "3500.00 - 3600.00"},
+                ],
             },
         ]
 
@@ -361,21 +377,24 @@ class TestBuildUnico5g(unittest.TestCase):
                 "op": "movistar",
                 "lat": 40.0,
                 "lon": -3.5,
-                "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"],
+                "concesiones": [
+                    {"ref": "MM-1600001", "freq": "801.00 - 811.00"},
+                    {"ref": "MM-2400001", "freq": "3600.00 - 3700.00"},
+                ],
             },
             {
                 "id": "MV-2",
                 "op": "movistar",
                 "lat": 40.007,
                 "lon": -3.5,
-                "frecuencias": ["758.00 - 768.00"],
+                "concesiones": [{"ref": "MM-2400002", "freq": "758.00 - 768.00"}],
             },
             {
                 "id": "VF-SHARED",
                 "op": "vodafone",
                 "lat": 40.00003,
                 "lon": -3.5,
-                "frecuencias": ["758.00 - 788.00"],
+                "concesiones": [{"ref": "MM-2400003", "freq": "758.00 - 788.00"}],
             },
         ]
 
@@ -396,9 +415,9 @@ class TestBuildUnico5g(unittest.TestCase):
             {"id": "u-c3", "op": "orange", "lat": 41.0025, "lon": -2.0},
         ]
         cascade_real = [
-            {"id": "OR-1", "op": "orange", "lat": 41.0000, "lon": -2.0, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
-            {"id": "OR-2", "op": "orange", "lat": 41.0030, "lon": -2.0, "frecuencias": ["758.00 - 768.00"]},
-            {"id": "OR-3", "op": "orange", "lat": 41.0060, "lon": -2.0, "frecuencias": ["758.00 - 788.00"]},
+            {"id": "OR-1", "op": "orange", "lat": 41.0000, "lon": -2.0, "concesiones": [{"ref": "MM-1600001", "freq": "801.00 - 811.00"}, {"ref": "MM-2400001", "freq": "3600.00 - 3700.00"}]},
+            {"id": "OR-2", "op": "orange", "lat": 41.0030, "lon": -2.0, "concesiones": [{"ref": "MM-2400002", "freq": "758.00 - 768.00"}]},
+            {"id": "OR-3", "op": "orange", "lat": 41.0060, "lon": -2.0, "concesiones": [{"ref": "MM-2400003", "freq": "758.00 - 788.00"}]},
         ]
         cascade_masks = match_unico_declared_antennas_masks(cascade_unico, cascade_real)
         self.assertEqual(cascade_masks, [BIT_N78, BIT_N28, BIT_N28_PLUS])
@@ -413,13 +432,13 @@ class TestBuildUnico5g(unittest.TestCase):
             {"id": "u-pref-3", "op": "vodafone", "lat": 42.4, "lon": -2.5},
         ]
         pref_real = [
-            {"id": "MV-P1-N28", "op": "movistar", "lat": 42.00045, "lon": -2.5, "frecuencias": ["758.00 - 768.00"]},
-            {"id": "MV-P1-N28P", "op": "movistar", "lat": 42.0103, "lon": -2.5, "frecuencias": ["758.00 - 788.00"]},
-            {"id": "OR-P2-N28", "op": "orange", "lat": 42.20045, "lon": -2.5, "frecuencias": ["758.00 - 768.00"]},
-            {"id": "OR-P2-N28P", "op": "orange", "lat": 42.2036, "lon": -2.5, "frecuencias": ["758.00 - 788.00"]},
-            {"id": "OR-P2-N78", "op": "orange", "lat": 42.2081, "lon": -2.5, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
-            {"id": "VF-P3-N28", "op": "vodafone", "lat": 42.40045, "lon": -2.5, "frecuencias": ["758.00 - 768.00"]},
-            {"id": "VF-P3-N78-OUT", "op": "vodafone", "lat": 42.4115, "lon": -2.5, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
+            {"id": "MV-P1-N28", "op": "movistar", "lat": 42.00045, "lon": -2.5, "concesiones": [{"ref": "MM-2400001", "freq": "758.00 - 768.00"}]},
+            {"id": "MV-P1-N28P", "op": "movistar", "lat": 42.0103, "lon": -2.5, "concesiones": [{"ref": "MM-2400002", "freq": "758.00 - 788.00"}]},
+            {"id": "OR-P2-N28", "op": "orange", "lat": 42.20045, "lon": -2.5, "concesiones": [{"ref": "MM-2400003", "freq": "758.00 - 768.00"}]},
+            {"id": "OR-P2-N28P", "op": "orange", "lat": 42.2036, "lon": -2.5, "concesiones": [{"ref": "MM-2400004", "freq": "758.00 - 788.00"}]},
+            {"id": "OR-P2-N78", "op": "orange", "lat": 42.2081, "lon": -2.5, "concesiones": [{"ref": "MM-1600001", "freq": "801.00 - 811.00"}, {"ref": "MM-2400005", "freq": "3600.00 - 3700.00"}]},
+            {"id": "VF-P3-N28", "op": "vodafone", "lat": 42.40045, "lon": -2.5, "concesiones": [{"ref": "MM-2400006", "freq": "758.00 - 768.00"}]},
+            {"id": "VF-P3-N78-OUT", "op": "vodafone", "lat": 42.4115, "lon": -2.5, "concesiones": [{"ref": "MM-1600002", "freq": "801.00 - 811.00"}, {"ref": "MM-2400007", "freq": "3600.00 - 3700.00"}]},
         ]
         self.assertEqual(
             match_unico_declared_antennas_masks(pref_unico, pref_real),
@@ -432,8 +451,8 @@ class TestBuildUnico5g(unittest.TestCase):
             {"id": "u-t1", "op": "movistar", "lat": 39.5, "lon": -3.0},
         ]
         tie_real = [
-            {"id": "T-A", "op": "movistar", "lat": 39.501, "lon": -3.0, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
-            {"id": "T-B", "op": "movistar", "lat": 39.499, "lon": -3.0, "frecuencias": ["758.00 - 768.00"]},
+            {"id": "T-A", "op": "movistar", "lat": 39.501, "lon": -3.0, "concesiones": [{"ref": "MM-1600001", "freq": "801.00 - 811.00"}, {"ref": "MM-2400001", "freq": "3600.00 - 3700.00"}]},
+            {"id": "T-B", "op": "movistar", "lat": 39.499, "lon": -3.0, "concesiones": [{"ref": "MM-2400002", "freq": "758.00 - 768.00"}]},
         ]
         self.assertEqual(match_unico_declared_antennas_masks(tie_unico, tie_real), [BIT_N78, BIT_N28])
 
@@ -449,13 +468,13 @@ class TestBuildUnico5g(unittest.TestCase):
             {"id": "u-fb-2", "op": "orange", "lat": 39.201, "lon": -2.0},
         ]
         fourg_real = [
-            {"id": "VF-4G", "op": "vodafone", "lat": 39.1001, "lon": -2.0, "frecuencias": ["791.00 - 801.00"]},
-            {"id": "VF-5G", "op": "vodafone", "lat": 39.105, "lon": -2.0, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
-            {"id": "VF-5G-2", "op": "vodafone", "lat": 39.110, "lon": -2.0, "frecuencias": ["758.00 - 788.00"]},
-            {"id": "OR-5G-1", "op": "orange", "lat": 39.2, "lon": -2.0, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
-            {"id": "OR-4G-2", "op": "orange", "lat": 39.203, "lon": -2.0, "frecuencias": ["791.00 - 801.00"]},
-            {"id": "OR-4G-3", "op": "orange", "lat": 39.206, "lon": -2.0, "frecuencias": ["1805.00 - 1825.00"]},
-            {"id": "OR-5G-4", "op": "orange", "lat": 39.211, "lon": -2.0, "frecuencias": ["758.00 - 768.00"]},
+            {"id": "VF-4G", "op": "vodafone", "lat": 39.1001, "lon": -2.0, "concesiones": [{"ref": "MM-2400001", "freq": "791.00 - 801.00"}]},
+            {"id": "VF-5G", "op": "vodafone", "lat": 39.105, "lon": -2.0, "concesiones": [{"ref": "MM-1600001", "freq": "801.00 - 811.00"}, {"ref": "MM-2400002", "freq": "3600.00 - 3700.00"}]},
+            {"id": "VF-5G-2", "op": "vodafone", "lat": 39.110, "lon": -2.0, "concesiones": [{"ref": "MM-2400003", "freq": "758.00 - 788.00"}]},
+            {"id": "OR-5G-1", "op": "orange", "lat": 39.2, "lon": -2.0, "concesiones": [{"ref": "MM-1600002", "freq": "801.00 - 811.00"}, {"ref": "MM-2400004", "freq": "3600.00 - 3700.00"}]},
+            {"id": "OR-4G-2", "op": "orange", "lat": 39.203, "lon": -2.0, "concesiones": [{"ref": "MM-2400005", "freq": "791.00 - 801.00"}]},
+            {"id": "OR-4G-3", "op": "orange", "lat": 39.206, "lon": -2.0, "concesiones": [{"ref": "MM-2400006", "freq": "1805.00 - 1825.00"}]},
+            {"id": "OR-5G-4", "op": "orange", "lat": 39.211, "lon": -2.0, "concesiones": [{"ref": "MM-2400007", "freq": "758.00 - 768.00"}]},
         ]
         self.assertEqual(
             match_unico_declared_antennas_masks(fourg_unico, fourg_real),
@@ -471,10 +490,10 @@ class TestBuildUnico5g(unittest.TestCase):
             "not-a-dict",
         ]
         dup_real = [
-            {"id": "MV-DUP", "op": "movistar", "lat": 39.3001, "lon": -2.5, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
-            {"id": "MV-DUP", "op": "movistar", "lat": 39.3035, "lon": -2.5, "frecuencias": ["758.00 - 768.00"]},
-            {"id": "MV-INF", "op": "movistar", "lat": float("inf"), "lon": -2.5, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
-            {"id": "MV-BOOL", "op": "movistar", "lat": True, "lon": False, "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"]},
+            {"id": "MV-DUP", "op": "movistar", "lat": 39.3001, "lon": -2.5, "concesiones": [{"ref": "MM-1600001", "freq": "801.00 - 811.00"}, {"ref": "MM-2400001", "freq": "3600.00 - 3700.00"}]},
+            {"id": "MV-DUP", "op": "movistar", "lat": 39.3035, "lon": -2.5, "concesiones": [{"ref": "MM-2400002", "freq": "758.00 - 768.00"}]},
+            {"id": "MV-INF", "op": "movistar", "lat": float("inf"), "lon": -2.5, "concesiones": [{"ref": "MM-1600002", "freq": "801.00 - 811.00"}, {"ref": "MM-2400003", "freq": "3600.00 - 3700.00"}]},
+            {"id": "MV-BOOL", "op": "movistar", "lat": True, "lon": False, "concesiones": [{"ref": "MM-1600003", "freq": "801.00 - 811.00"}, {"ref": "MM-2400004", "freq": "3600.00 - 3700.00"}]},
         ]
         self.assertEqual(
             match_unico_declared_antennas_masks(dup_unico, dup_real),  # type: ignore[arg-type]
@@ -495,6 +514,10 @@ class TestBuildUnico5g(unittest.TestCase):
                     "lat": 40.4170,
                     "lon": -3.7038,
                     "frecuencias": ["758.00 - 768.00", "3600.00 - 3700.00"],
+                    "concesiones": [
+                        {"ref": "MM-2400001", "freq": "758.00 - 768.00"},
+                        {"ref": "MM-2400002", "freq": "3600.00 - 3700.00"},
+                    ],
                 },
                 {
                     "id": "A-1",
@@ -504,6 +527,9 @@ class TestBuildUnico5g(unittest.TestCase):
                     "lat": 40.4820,
                     "lon": -3.3635,
                     "frecuencias": ["758.00 - 788.00"],
+                    "concesiones": [
+                        {"ref": "MM-2400003", "freq": "758.00 - 788.00"},
+                    ],
                 },
             ],
         }
@@ -588,8 +614,8 @@ class TestBuildUnico5g(unittest.TestCase):
                     "bandas": ["800 MHz", "3500 MHz"],
                     "frecuencias": ["801.00 - 811.00", "3600.00 - 3700.00"],
                     "concesiones": [
-                        {"ref": "C-0", "freq": "801.00 - 811.00"},
-                        {"ref": "C-1", "freq": "3600.00 - 3700.00"},
+                        {"ref": "MM-1600001", "freq": "801.00 - 811.00"},
+                        {"ref": "MM-2400001", "freq": "3600.00 - 3700.00"},
                     ],
                     "bandsScannedAt": "2026-11-24T15:00:00Z",
                 }
@@ -782,6 +808,10 @@ class TestBuildUnico5g(unittest.TestCase):
                     "lat": 40.4170,
                     "lon": -3.7038,
                     "frecuencias": ["758.00 - 768.00", "3600.00 - 3700.00"],
+                    "concesiones": [
+                        {"ref": "MM-2400001", "freq": "758.00 - 768.00"},
+                        {"ref": "MM-2400002", "freq": "3600.00 - 3700.00"},
+                    ],
                 },
                 {
                     "id": "A-1",
@@ -791,6 +821,9 @@ class TestBuildUnico5g(unittest.TestCase):
                     "lat": 40.4820,
                     "lon": -3.3635,
                     "frecuencias": ["758.00 - 788.00"],
+                    "concesiones": [
+                        {"ref": "MM-2400003", "freq": "758.00 - 788.00"},
+                    ],
                 },
             ],
         }
@@ -1021,8 +1054,8 @@ class TestBuildUnico5g(unittest.TestCase):
                     "bandas": ["700 MHz", "3500 MHz"],
                     "frecuencias": ["758.00 - 768.00", "3600.00 - 3700.00"],
                     "concesiones": [
-                        {"ref": "M-700", "freq": "758.00 - 768.00"},
-                        {"ref": "M-N78", "freq": "3600.00 - 3700.00"},
+                        {"ref": "MM-2400001", "freq": "758.00 - 768.00"},
+                        {"ref": "MM-2400002", "freq": "3600.00 - 3700.00"},
                     ],
                     "bandsScannedAt": prior_ts,
                 },
@@ -1036,7 +1069,7 @@ class TestBuildUnico5g(unittest.TestCase):
                     "bandas": ["700 MHz"],
                     "frecuencias": ["758.00 - 788.00"],
                     "concesiones": [
-                        {"ref": "A-700", "freq": "758.00 - 788.00"},
+                        {"ref": "MM-2400003", "freq": "758.00 - 788.00"},
                     ],
                     "bandsScannedAt": prior_ts,
                 },
@@ -1130,8 +1163,8 @@ class TestBuildUnico5g(unittest.TestCase):
                         "lat": 41.3852,
                         "lon": 2.1735,
                         "concesiones": [
-                            {"ref": "V-B20", "freq": "801.00 - 811.00"},
-                            {"ref": "V-N78", "freq": "3500.00 - 3600.00"},
+                            {"ref": "MM-1600001", "freq": "801.00 - 811.00"},
+                            {"ref": "MM-2400004", "freq": "3500.00 - 3600.00"},
                         ],
                     },
                 ],
@@ -1169,8 +1202,8 @@ class TestBuildUnico5g(unittest.TestCase):
             "lat": 40.5000,
             "lon": -3.6000,
             "concesiones": [
-                {"ref": "C-B3", "freq": "1825.00 - 1845.00"},
-                {"ref": "C-N78", "freq": "3600.00 - 3700.00"},
+                {"ref": "MM-2400001", "freq": "1825.00 - 1845.00"},
+                {"ref": "MM-2400002", "freq": "3600.00 - 3700.00"},
             ],
         }
         cartel_b7_v1 = {
@@ -1189,9 +1222,9 @@ class TestBuildUnico5g(unittest.TestCase):
             "lat": 40.7000,
             "lon": -3.6000,
             "concesiones": [
-                {"ref": "C-1500", "freq": "1452.00 - 1492.00"},
-                {"ref": "C-B3", "freq": "1825.00 - 1845.00"},
-                {"ref": "C-N78", "freq": "3600.00 - 3700.00"},
+                {"ref": "MM-2400003", "freq": "1452.00 - 1492.00"},
+                {"ref": "MM-2400004", "freq": "1825.00 - 1845.00"},
+                {"ref": "MM-2400005", "freq": "3600.00 - 3700.00"},
             ],
         }
         mv_b7_plus = {
@@ -1201,8 +1234,8 @@ class TestBuildUnico5g(unittest.TestCase):
             "lat": 40.8000,
             "lon": -3.6000,
             "concesiones": [
-                {"ref": "C-B7P", "freq": "2680.00 - 2690.00"},
-                {"ref": "C-N78", "freq": "3600.00 - 3700.00"},
+                {"ref": "MM-2400006", "freq": "2680.00 - 2690.00"},
+                {"ref": "MM-2400007", "freq": "3600.00 - 3700.00"},
             ],
         }
         mv_b38 = {
@@ -1212,8 +1245,8 @@ class TestBuildUnico5g(unittest.TestCase):
             "lat": 40.9000,
             "lon": -3.6000,
             "concesiones": [
-                {"ref": "C-B38", "freq": "2575.00 - 2615.00"},
-                {"ref": "C-N78", "freq": "3600.00 - 3700.00"},
+                {"ref": "MM-2400008", "freq": "2575.00 - 2615.00"},
+                {"ref": "MM-2400009", "freq": "3600.00 - 3700.00"},
             ],
         }
         mv_b3_and_b7 = {
@@ -1223,9 +1256,9 @@ class TestBuildUnico5g(unittest.TestCase):
             "lat": 41.0000,
             "lon": -3.6000,
             "concesiones": [
-                {"ref": "C-B3", "freq": "1825.00 - 1845.00"},
-                {"ref": "C-B7", "freq": "2620.00 - 2640.00"},
-                {"ref": "C-N78", "freq": "3600.00 - 3700.00"},
+                {"ref": "MM-2400010", "freq": "1825.00 - 1845.00"},
+                {"ref": "MM-2400011", "freq": "2620.00 - 2640.00"},
+                {"ref": "MM-2400012", "freq": "3600.00 - 3700.00"},
             ],
         }
         or_n78_b7 = {
@@ -1235,8 +1268,8 @@ class TestBuildUnico5g(unittest.TestCase):
             "lat": 41.1000,
             "lon": -3.6000,
             "concesiones": [
-                {"ref": "O-B7", "freq": "2620.00 - 2640.00"},
-                {"ref": "O-N78", "freq": "3500.00 - 3600.00"},
+                {"ref": "MM-2400013", "freq": "2620.00 - 2640.00"},
+                {"ref": "MM-2400014", "freq": "3500.00 - 3600.00"},
             ],
         }
         vf_n78_b3 = {
@@ -1246,8 +1279,8 @@ class TestBuildUnico5g(unittest.TestCase):
             "lat": 41.2000,
             "lon": -3.6000,
             "concesiones": [
-                {"ref": "V-B3", "freq": "1805.00 - 1825.00"},
-                {"ref": "V-N78", "freq": "3700.00 - 3790.00"},
+                {"ref": "MM-2400015", "freq": "1805.00 - 1825.00"},
+                {"ref": "MM-2400016", "freq": "3700.00 - 3790.00"},
             ],
         }
 
@@ -1300,7 +1333,7 @@ class TestBuildUnico5g(unittest.TestCase):
                 "opRaw": "TELEFONICA MOVILES ESPAÑA, S.A.U.",
                 "lat": 40.5050,
                 "lon": -3.6000,
-                "concesiones": [{"ref": "C-N28", "freq": "758.00 - 768.00"}],
+                "concesiones": [{"ref": "MM-2400017", "freq": "758.00 - 768.00"}],
             },
             cartel_b7_v1,
             mv_extra_unknown_1500,
@@ -1652,9 +1685,9 @@ class TestBuildUnico5g(unittest.TestCase):
                 "lat": 40.0000,
                 "lon": -3.0000,
                 "concesiones": [
-                    {"ref": "M1", "freq": "1805.10 - 1825.10"},
-                    {"ref": "M2", "freq": "1910.00 - 1915.00"},
-                    {"ref": "M3", "freq": "3460.00 - 3600.00"},
+                    {"ref": "MM-2400001", "freq": "1805.10 - 1825.10"},
+                    {"ref": "MM-2400002", "freq": "1910.00 - 1915.00"},
+                    {"ref": "MM-2400003", "freq": "3460.00 - 3600.00"},
                 ],
             },
             # Respaldo macro Movistar N28 a ~556 m -> seleccionada
@@ -1663,7 +1696,7 @@ class TestBuildUnico5g(unittest.TestCase):
                 "op": "movistar",
                 "lat": 40.0050,
                 "lon": -3.0000,
-                "concesiones": [{"ref": "M4", "freq": "778.00 - 788.00"}],
+                "concesiones": [{"ref": "MM-2400004", "freq": "778.00 - 788.00"}],
             },
             # Micro Movistar N78+B7+B1+B3+G9 sola a 0 m -> excluida (0)
             {
@@ -1672,11 +1705,11 @@ class TestBuildUnico5g(unittest.TestCase):
                 "lat": 40.1000,
                 "lon": -3.0000,
                 "concesiones": [
-                    {"ref": "M5", "freq": "935.10 - 949.90"},
-                    {"ref": "M6", "freq": "1805.10 - 1825.10"},
-                    {"ref": "M7", "freq": "2110.00 - 2120.00"},
-                    {"ref": "M8", "freq": "2620.00 - 2640.00"},
-                    {"ref": "M9", "freq": "3460.00 - 3600.00"},
+                    {"ref": "MM-2400005", "freq": "935.10 - 949.90"},
+                    {"ref": "MM-2400006", "freq": "1805.10 - 1825.10"},
+                    {"ref": "MM-2400007", "freq": "2110.00 - 2120.00"},
+                    {"ref": "MM-2400008", "freq": "2620.00 - 2640.00"},
+                    {"ref": "MM-2400009", "freq": "3460.00 - 3600.00"},
                 ],
             },
             # Micro Orange N78 sola a 0 m -> excluida, cae a macro Orange N28+ a ~445 m
@@ -1685,14 +1718,14 @@ class TestBuildUnico5g(unittest.TestCase):
                 "op": "orange",
                 "lat": 40.2000,
                 "lon": -3.0000,
-                "concesiones": [{"ref": "O1", "freq": "3600.00 - 3710.00"}],
+                "concesiones": [{"ref": "MM-2400010", "freq": "3600.00 - 3710.00"}],
             },
             {
                 "id": "OR-MACRO-N28P",
                 "op": "orange",
                 "lat": 40.2040,
                 "lon": -3.0000,
-                "concesiones": [{"ref": "O2", "freq": "758.00 - 788.00"}],
+                "concesiones": [{"ref": "MM-2400011", "freq": "758.00 - 788.00"}],
             },
             # Micro Vodafone N78+B3+G9 sola a 0 m -> excluida (0)
             {
@@ -1701,9 +1734,9 @@ class TestBuildUnico5g(unittest.TestCase):
                 "lat": 40.3000,
                 "lon": -3.0000,
                 "concesiones": [
-                    {"ref": "V1", "freq": "935.10 - 949.90"},
-                    {"ref": "V2", "freq": "1805.10 - 1825.10"},
-                    {"ref": "V3", "freq": "3700.00 - 3790.00"},
+                    {"ref": "MM-2400012", "freq": "935.10 - 949.90"},
+                    {"ref": "MM-2400013", "freq": "1805.10 - 1825.10"},
+                    {"ref": "MM-2400014", "freq": "3700.00 - 3790.00"},
                 ],
             },
         ]
@@ -1733,6 +1766,141 @@ class TestBuildUnico5g(unittest.TestCase):
                 if idx in claimed_all:
                     self.assertFalse(is_c, msg=f"Cartel 5G reclamado por UNICO: {ant.get('id')}")
                     self.assertFalse(is_m, msg=f"Micro reclamada por UNICO: {ant.get('id')}")
+                    self.assertTrue(
+                        bu.has_eligible_5g_declaration_in_year_range(
+                            ant, bu.UNICO_ELIGIBLE_5G_MIN_YEAR, bu.UNICO_ELIGIBLE_5G_MAX_YEAR
+                        ),
+                        msg=f"Estación UNICO fuera de 2023-2026: {ant.get('id')}",
+                    )
+
+    def test_unico_5g_declaration_year_2023_2026_eligibility_option2(self) -> None:
+        # 1) Extracción de año desde código de concesión MINETUR
+        self.assertEqual(bu.extract_concession_declaration_year("M M -2300568"), 2023)
+        self.assertEqual(bu.extract_concession_declaration_year("H H -2600224"), 2026)
+        self.assertEqual(bu.extract_concession_declaration_year("MM-0436756"), 2004)
+        self.assertEqual(bu.extract_concession_declaration_year("MM-9912345"), 1999)
+        self.assertIsNone(bu.extract_concession_declaration_year("C-1"))
+        self.assertIsNone(bu.extract_concession_declaration_year("SIN-CODIGO"))
+        self.assertIsNone(bu.extract_concession_declaration_year(""))
+        self.assertIsNone(bu.extract_concession_declaration_year(None))
+
+        # 2) Fronteras exactas 2022 / 2023 / 2026 / 2027, Opción 2 (conserva todas las bandas 5G activas)
+        #    y rechazo de 4G/N258 recientes cuando las bandas 5G elegibles son anteriores a 2023.
+        unico = [
+            {"id": "u-2022", "op": "movistar", "lat": 40.00, "lon": -3.0},
+            {"id": "u-2023", "op": "movistar", "lat": 40.10, "lon": -3.0},
+            {"id": "u-2026", "op": "movistar", "lat": 40.20, "lon": -3.0},
+            {"id": "u-2027", "op": "movistar", "lat": 40.30, "lon": -3.0},
+            {"id": "u-opt2-n28old-n78new", "op": "orange", "lat": 40.40, "lon": -3.0},
+            {"id": "u-opt2-n78old-n28new", "op": "orange", "lat": 40.50, "lon": -3.0},
+            {"id": "u-4g-new-5g-old", "op": "vodafone", "lat": 40.60, "lon": -3.0},
+            {"id": "u-fallback", "op": "movistar", "lat": 40.70, "lon": -3.0},
+        ]
+        real = [
+            # 2022 -> excluida
+            {
+                "id": "MV-2022",
+                "op": "movistar",
+                "lat": 40.00,
+                "lon": -3.0,
+                "concesiones": [{"ref": "MM-2200001", "freq": "778.00 - 788.00"}],
+            },
+            # 2023 -> elegible (límite inferior inclusive)
+            {
+                "id": "MV-2023",
+                "op": "movistar",
+                "lat": 40.10,
+                "lon": -3.0,
+                "concesiones": [{"ref": "MM-2300001", "freq": "778.00 - 788.00"}],
+            },
+            # 2026 -> elegible (límite superior inclusive)
+            {
+                "id": "MV-2026",
+                "op": "movistar",
+                "lat": 40.20,
+                "lon": -3.0,
+                "concesiones": [
+                    {"ref": "MM-1600001", "freq": "801.00 - 811.00"},
+                    {"ref": "MM-2600001", "freq": "3460.00 - 3600.00"},
+                ],
+            },
+            # 2027 -> excluida (fuera de 2023-2026)
+            {
+                "id": "MV-2027",
+                "op": "movistar",
+                "lat": 40.30,
+                "lon": -3.0,
+                "concesiones": [
+                    {"ref": "MM-1600002", "freq": "801.00 - 811.00"},
+                    {"ref": "MM-2700001", "freq": "3460.00 - 3600.00"},
+                ],
+            },
+            # Opción 2: N28 de 2022 + N78 de 2024 -> elegible y conserva AMBAS bandas (N78 | N28)
+            {
+                "id": "OR-MIX-1",
+                "op": "orange",
+                "lat": 40.40,
+                "lon": -3.0,
+                "concesiones": [
+                    {"ref": "MM-2200010", "freq": "768.00 - 778.00"},
+                    {"ref": "MM-2400010", "freq": "3600.00 - 3710.00"},
+                ],
+            },
+            # Opción 2: N78 de 2021 + N28 de 2025 -> elegible y conserva AMBAS bandas (N78 | N28)
+            {
+                "id": "OR-MIX-2",
+                "op": "orange",
+                "lat": 40.50,
+                "lon": -3.0,
+                "concesiones": [
+                    {"ref": "MM-2100020", "freq": "3600.00 - 3710.00"},
+                    {"ref": "MM-2500020", "freq": "768.00 - 778.00"},
+                ],
+            },
+            # 4G (B20) y N258 (26 GHz) de 2025 NO habilitan una N28 de 2022
+            {
+                "id": "VF-4G25-5G22",
+                "op": "vodafone",
+                "lat": 40.60,
+                "lon": -3.0,
+                "concesiones": [
+                    {"ref": "MM-2500030", "freq": "791.00 - 801.00"},
+                    {"ref": "MM-2500031", "freq": "26.50 - 27.50 GHz"},
+                    {"ref": "MM-2200032", "freq": "758.00 - 768.00"},
+                ],
+            },
+            # Salto por año: la cercana (0 m) tiene N78+N28 de 2022 -> se salta y declara la de 2024 (~556 m)
+            {
+                "id": "MV-OLD-NEAR",
+                "op": "movistar",
+                "lat": 40.70,
+                "lon": -3.0,
+                "concesiones": [
+                    {"ref": "MM-2200040", "freq": "778.00 - 788.00"},
+                    {"ref": "MM-2200041", "freq": "3460.00 - 3600.00"},
+                ],
+            },
+            {
+                "id": "MV-NEW-FAR",
+                "op": "movistar",
+                "lat": 40.705,
+                "lon": -3.0,
+                "concesiones": [{"ref": "MM-2400042", "freq": "758.00 - 788.00"}],
+            },
+        ]
+        self.assertEqual(
+            match_unico_declared_antennas_masks(unico, real),
+            [
+                0,
+                BIT_N28,
+                BIT_N78,
+                0,
+                BIT_N78 | BIT_N28,
+                BIT_N78 | BIT_N28,
+                0,
+                BIT_N28_PLUS,
+            ],
+        )
 
     def test_madrid_g9_and_b3_g9_proximity_micro_rules(self) -> None:
         self.assertEqual(MICRO_CONFIRMABLE_B3_G9_MASK, BIT_B3 | BIT_G9)

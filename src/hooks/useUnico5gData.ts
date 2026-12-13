@@ -28,6 +28,7 @@ import {
 } from '../utils/datasetCache';
 import { normalizeSearchText } from '../utils/export';
 import { formatDistance, haversineDistanceKm } from '../utils/geo';
+import { hasEligible5gDeclarationInYearRange } from '../utils/rfBands';
 import {
   computeAntennaRfBandMaskRaw,
   isCartel5gAntenna,
@@ -46,6 +47,10 @@ const VALID_UNICO_OPERATORS = new Set<string>(UNICO_OPERATOR_ORDER);
 
 /** Radio máximo en kilómetros (1200 metros) para considerar una antena real como correspondiente a la coordenada oficial UNICO 5G */
 export const UNICO_MAX_MATCH_DISTANCE_KM = 1.2;
+
+/** Rango de años de declaración elegible (inclusive) para al menos una banda 5G en UNICO 5G */
+export const UNICO_ELIGIBLE_5G_MIN_YEAR = 2023;
+export const UNICO_ELIGIBLE_5G_MAX_YEAR = 2026;
 
 /** Bits RF alineados con computeAntennaRfBandMask en useAntenasData.ts */
 export const UNICO_BIT_N28 = 1 << 0;
@@ -569,7 +574,10 @@ export function formatUnicoFasesLabel(fases: readonly UnicoFase[]): string {
 /**
  * Emparejamiento 1-a-1 por operadora entre coordenadas oficiales UNICO 5G y antenas reales:
  * - Cada ubicación UNICO 5G solo puede coincidir con 1 antena real válida (con bandas requeridas
- *   `N28`, `N28+` o `N78`) de su misma operadora en <= 1.200 m.
+ *   `N28`, `N28+` o `N78` y al menos una de esas bandas 5G declarada entre 2023 y 2026 según el
+ *   código de concesión `ref`) de su misma operadora en <= 1.200 m.
+ * - Una vez elegible la estación, se conservan todas sus bandas 5G activas (`N28`, `N28+`, `N78`)
+ *   en la máscara declarada y en la prioridad de bandas.
  * - Un "Cartel 5G" de Telefónica/Movistar (small cell exclusiva `N78 + B3` o `N78 + B7`) y
  *   cualquier antena "Micro" (`isMicroAntenna`) nunca pueden ser seleccionados como declaración
  *   de una antena UNICO 5G.
@@ -577,9 +585,10 @@ export function formatUnicoFasesLabel(fases: readonly UnicoFase[]): string {
  *   antena que tenga solo `N28` (nivel 1), aunque la de `N78`/`N28+` esté más lejos dentro de <= 1.200 m.
  * - Dentro de cada nivel de prioridad, las asignaciones se resuelven de más cercano a lejano
  *   (distancia mínima global creciente).
- * - Si la antena real más próxima no es válida (carece de N28/N28+/N78, es un Cartel 5G o es una Micro)
- *   o ya ha sido elegida como declarada por otro proyecto del mismo operador, se permiten los saltos
- *   necesarios para buscar la siguiente antena real válida disponible dentro de <= 1.200 m.
+ * - Si la antena real más próxima no es válida (carece de N28/N28+/N78 con declaración 2023–2026,
+ *   es un Cartel 5G o es una Micro) o ya ha sido elegida como declarada por otro proyecto del mismo
+ *   operador, se permiten los saltos necesarios para buscar la siguiente antena real válida
+ *   disponible dentro de <= 1.200 m.
  * - Dos proyectos UNICO de operadoras distintas que coinciden en un emplazamiento real compartido
  *   se resuelven de forma independiente por operadora y ambos pueden quedar declarados.
  *
@@ -648,6 +657,16 @@ export function matchUnicoDeclaredAntennas(
           ? isMicroBandMask(rawMask) && isMicroAntenna(ant)
           : isMicroAntenna(ant, rawMask);
     if (isMicro) continue;
+
+    if (
+      !hasEligible5gDeclarationInYearRange(
+        ant,
+        UNICO_ELIGIBLE_5G_MIN_YEAR,
+        UNICO_ELIGIBLE_5G_MAX_YEAR,
+      )
+    ) {
+      continue;
+    }
 
     const priorityTier: 0 | 1 =
       (declaredBits & UNICO_PREFERRED_BAND_MASK) !== 0 ? 0 : 1;

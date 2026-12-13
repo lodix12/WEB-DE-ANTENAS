@@ -46,6 +46,7 @@ try:
         _safe_nonneg_int,
         _write_compact_json_atomic,
         compute_antenna_rf_band_mask_raw,
+        has_eligible_5g_declaration_in_year_range,
         haversine_distance_km,
         is_cartel_5g_band_mask,
         is_micro_antenna,
@@ -72,6 +73,7 @@ except ImportError:
         _safe_nonneg_int,
         _write_compact_json_atomic,
         compute_antenna_rf_band_mask_raw,
+        has_eligible_5g_declaration_in_year_range,
         haversine_distance_km,
         is_cartel_5g_band_mask,
         is_micro_antenna,
@@ -85,6 +87,8 @@ except ImportError:
 
 RMR_PROGRAM_NAME = "5G Redes Muy Rurales"
 RMR_OPERATOR_ORDER: tuple[str, ...] = ("movistar", "orange")
+RMR_ELIGIBLE_5G_MIN_YEAR = 2026
+RMR_ELIGIBLE_5G_MAX_YEAR = 2029
 
 INE_PROVINCE_CODE_TO_CANONICAL: dict[str, str] = {
     "01": "ÁLAVA",
@@ -426,7 +430,9 @@ def match_rmr_declared_antennas_masks(
     """
     Emparejamiento 1-a-1 por operadora entre emplazamientos de 5G Redes Muy Rurales
     y antenas reales (`antenas.json`), aplicando:
-    - Radio máximo <= 1.200 m (Haversine) y bandas requeridas `N28`, `N28+` o `N78`.
+    - Radio máximo <= 1.200 m (Haversine) y bandas requeridas `N28`, `N28+` o `N78`,
+      exigiendo al menos una concesión de esas bandas 5G declarada entre 2026 y 2029
+      según el código de concesión `ref` (conservando todas sus bandas 5G activas).
     - Prioridad `N78`/`N28+` (nivel 0) frente a solo `N28` (nivel 1) y distancia mínima global.
     - Exclusión de Carteles 5G de Movistar (`N78 + B3` o `N78 + B7` exclusivos) y de
       cualquier antena "Micro" (`is_micro_antenna`) en todas las operadoras elegibles.
@@ -489,6 +495,10 @@ def match_rmr_declared_antennas_masks(
         if target_op == "movistar" and is_cartel_5g_band_mask(raw_mask):
             continue
         if is_micro_antenna(ant, raw_mask):
+            continue
+        if not has_eligible_5g_declaration_in_year_range(
+            ant, RMR_ELIGIBLE_5G_MIN_YEAR, RMR_ELIGIBLE_5G_MAX_YEAR
+        ):
             continue
 
         priority_tier = 0 if (declared_bits & UNICO_PREFERRED_BAND_MASK) != 0 else 1

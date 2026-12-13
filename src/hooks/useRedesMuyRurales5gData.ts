@@ -27,6 +27,7 @@ import {
 } from '../utils/datasetCache';
 import { normalizeSearchText } from '../utils/export';
 import { haversineDistanceKm } from '../utils/geo';
+import { hasEligible5gDeclarationInYearRange } from '../utils/rfBands';
 import {
   computeAntennaRfBandMaskRaw,
   isCartel5gAntenna,
@@ -48,6 +49,10 @@ import {
 } from './useUnico5gData';
 
 const VALID_RMR_OPERATORS = new Set<string>(RMR_OPERATOR_ORDER);
+
+/** Rango de años de declaración elegible (inclusive) para al menos una banda 5G en 5G Redes Muy Rurales */
+export const RMR_ELIGIBLE_5G_MIN_YEAR = 2026;
+export const RMR_ELIGIBLE_5G_MAX_YEAR = 2029;
 
 export function isRedesMuyRuralesOperatorKey(
   value: unknown,
@@ -444,7 +449,9 @@ function resolveRealStationRmrOp(
 /**
  * Emparejamiento 1-a-1 por operadora entre coordenadas oficiales de 5G Redes Muy Rurales
  * y antenas reales con paridad exacta respecto a `matchUnicoDeclaredAntennas`:
- * - Radio máximo `<= 1.200 m` (`1,2 km`), excluyendo "Carteles 5G" de Telefónica y antenas "Micro".
+ * - Radio máximo `<= 1.200 m` (`1,2 km`), exigiendo al menos una concesión de banda 5G elegible
+ *   (`N28`, `N28+` o `N78`) declarada entre 2026 y 2029 según `ref` (conservando todas sus bandas
+ *   5G activas) y excluyendo "Carteles 5G" de Telefónica y antenas "Micro".
  * - Prioridad de banda: `N78` o `N28+` (nivel 0) > solo `N28` (nivel 1), resuelto por
  *   distancia mínima global creciente (min-heap).
  * - Exclusión entre programas: si se proporciona `excludedUnicoById`, toda antena real
@@ -519,6 +526,16 @@ export function matchRedesMuyRuralesDeclaredAntennas(
           ? isMicroBandMask(rawMask) && isMicroAntenna(ant)
           : isMicroAntenna(ant, rawMask);
     if (isMicro) continue;
+
+    if (
+      !hasEligible5gDeclarationInYearRange(
+        ant,
+        RMR_ELIGIBLE_5G_MIN_YEAR,
+        RMR_ELIGIBLE_5G_MAX_YEAR,
+      )
+    ) {
+      continue;
+    }
 
     const priorityTier: 0 | 1 =
       (declaredBits & UNICO_PREFERRED_BAND_MASK) !== 0 ? 0 : 1;

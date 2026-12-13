@@ -268,8 +268,8 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "lat": base_lat,
                 "lon": base_lon,
                 "concesiones": [
-                    {"ref": "C1", "freq": "778.00 - 788.00"},
-                    {"ref": "C2", "freq": "3460.00 - 3600.00"},
+                    {"ref": "HH-2600001", "freq": "778.00 - 788.00"},
+                    {"ref": "HH-2600002", "freq": "3460.00 - 3600.00"},
                 ],
             },
             {
@@ -277,7 +277,7 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "op": "movistar",
                 "lat": base_lat + 0.008,  # ~890m
                 "lon": base_lon,
-                "concesiones": [{"ref": "C3", "freq": "778.00 - 788.00"}],
+                "concesiones": [{"ref": "HH-2600003", "freq": "778.00 - 788.00"}],
             },
             {
                 "id": "ORA-SHARED-TOWER",
@@ -285,8 +285,8 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "lat": base_lat,
                 "lon": base_lon,
                 "concesiones": [
-                    {"ref": "C4", "freq": "768.00 - 778.00"},
-                    {"ref": "C5", "freq": "3600.00 - 3710.00"},
+                    {"ref": "HH-2600004", "freq": "768.00 - 778.00"},
+                    {"ref": "HH-2600005", "freq": "3600.00 - 3710.00"},
                 ],
             },
         ]
@@ -327,8 +327,8 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "lat": base_lat,
                 "lon": base_lon,
                 "concesiones": [
-                    {"ref": "C0", "freq": "801.00 - 811.00"},
-                    {"ref": "C1", "freq": "3460.00 - 3600.00"},
+                    {"ref": "HH-1600001", "freq": "801.00 - 811.00"},
+                    {"ref": "HH-2600001", "freq": "3460.00 - 3600.00"},
                 ],
             },
             {
@@ -337,8 +337,8 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "lat": base_lat,
                 "lon": base_lon,
                 "concesiones": [
-                    {"ref": "C0B", "freq": "801.00 - 811.00"},
-                    {"ref": "C2", "freq": "3600.00 - 3710.00"},
+                    {"ref": "HH-1600002", "freq": "801.00 - 811.00"},
+                    {"ref": "HH-2600002", "freq": "3600.00 - 3710.00"},
                 ],
             },
         ]
@@ -370,8 +370,8 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "lat": lat + 0.0001,
                 "lon": lon,
                 "concesiones": [
-                    {"ref": "R1", "freq": "1805.10 - 1825.10"},
-                    {"ref": "R2", "freq": "3460.00 - 3600.00"},
+                    {"ref": "MM-2600001", "freq": "1805.10 - 1825.10"},
+                    {"ref": "MM-2600002", "freq": "3460.00 - 3600.00"},
                 ],
             },
             {
@@ -380,8 +380,8 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "lat": lat + 0.0002,
                 "lon": lon,
                 "concesiones": [
-                    {"ref": "R3", "freq": "2620.00 - 2640.00"},
-                    {"ref": "R4", "freq": "3460.00 - 3600.00"},
+                    {"ref": "MM-2600003", "freq": "2620.00 - 2640.00"},
+                    {"ref": "MM-2600004", "freq": "3460.00 - 3600.00"},
                 ],
             },
             {
@@ -389,7 +389,7 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "op": "movistar",
                 "lat": lat + 0.006,
                 "lon": lon,
-                "concesiones": [{"ref": "R5", "freq": "778.00 - 788.00"}],
+                "concesiones": [{"ref": "MM-2600005", "freq": "778.00 - 788.00"}],
             },
             # Orange N78+B3 NO es Cartel 5G pero SÍ es Micro -> también excluida de RMR 5G
             {
@@ -398,8 +398,8 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "lat": lat + 0.0001,
                 "lon": lon,
                 "concesiones": [
-                    {"ref": "R6", "freq": "1825.10 - 1845.10"},
-                    {"ref": "R7", "freq": "3600.00 - 3710.00"},
+                    {"ref": "MM-2600006", "freq": "1825.10 - 1845.10"},
+                    {"ref": "MM-2600007", "freq": "3600.00 - 3710.00"},
                 ],
             },
             # Orange N78+B3+B20 (macro) a ~556 m -> SÍ es seleccionada tras saltar la Micro
@@ -409,9 +409,9 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "lat": lat + 0.005,
                 "lon": lon,
                 "concesiones": [
-                    {"ref": "R8", "freq": "801.00 - 811.00"},
-                    {"ref": "R9", "freq": "1825.10 - 1845.10"},
-                    {"ref": "R10", "freq": "3600.00 - 3710.00"},
+                    {"ref": "MM-1600008", "freq": "801.00 - 811.00"},
+                    {"ref": "MM-2600009", "freq": "1825.10 - 1845.10"},
+                    {"ref": "MM-2600010", "freq": "3600.00 - 3710.00"},
                 ],
             },
         ]
@@ -434,12 +434,12 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
             (
                 "N78",
                 [
-                    {"ref": "R0", "freq": "801.00 - 811.00"},
-                    {"ref": "R2", "freq": "3460.00 - 3600.00"},
+                    {"ref": "MM-1600000", "freq": "801.00 - 811.00"},
+                    {"ref": "MM-2600002", "freq": "3460.00 - 3600.00"},
                 ],
                 BIT_N78,
             ),
-            ("N28+", [{"ref": "R2", "freq": "758.00 - 788.00"}], BIT_N28_PLUS),
+            ("N28+", [{"ref": "MM-2600002", "freq": "758.00 - 788.00"}], BIT_N28_PLUS),
         ):
             with self.subTest(preferred=pref_name):
                 real_prio = [
@@ -448,7 +448,7 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                         "op": "movistar",
                         "lat": lat + 0.0004,
                         "lon": lon,
-                        "concesiones": [{"ref": "R1", "freq": "778.00 - 788.00"}],
+                        "concesiones": [{"ref": "MM-2600001", "freq": "778.00 - 788.00"}],
                     },
                     {
                         "id": f"FAR-{pref_name}",
@@ -480,9 +480,9 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "lat": lat,
                 "lon": lon,
                 "concesiones": [
-                    {"ref": "C1", "freq": "1805.10 - 1825.10"},
-                    {"ref": "C2", "freq": "1910.00 - 1915.00"},
-                    {"ref": "C3", "freq": "3460.00 - 3600.00"},
+                    {"ref": "MM-2600001", "freq": "1805.10 - 1825.10"},
+                    {"ref": "MM-2600002", "freq": "1910.00 - 1915.00"},
+                    {"ref": "MM-2600003", "freq": "3460.00 - 3600.00"},
                 ],
             },
             # Movistar Micro N78+B7+B3 a 0 m + macro N28 a ~556 m -> salta la Micro y declara N28
@@ -492,9 +492,9 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "lat": lat + 0.1,
                 "lon": lon,
                 "concesiones": [
-                    {"ref": "C4", "freq": "1805.10 - 1825.10"},
-                    {"ref": "C5", "freq": "2620.00 - 2640.00"},
-                    {"ref": "C6", "freq": "3460.00 - 3600.00"},
+                    {"ref": "MM-2600004", "freq": "1805.10 - 1825.10"},
+                    {"ref": "MM-2600005", "freq": "2620.00 - 2640.00"},
+                    {"ref": "MM-2600006", "freq": "3460.00 - 3600.00"},
                 ],
             },
             {
@@ -502,7 +502,7 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "op": "movistar",
                 "lat": lat + 0.105,
                 "lon": lon,
-                "concesiones": [{"ref": "C7", "freq": "778.00 - 788.00"}],
+                "concesiones": [{"ref": "MM-2600007", "freq": "778.00 - 788.00"}],
             },
             # Orange Micro N78 sola a 0 m -> excluida
             {
@@ -510,7 +510,7 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "op": "orange",
                 "lat": lat + 0.2,
                 "lon": lon,
-                "concesiones": [{"ref": "C8", "freq": "3600.00 - 3710.00"}],
+                "concesiones": [{"ref": "MM-2600008", "freq": "3600.00 - 3710.00"}],
             },
             # Orange Micro N78+B7 a 0 m + macro N28+ a ~556 m -> salta la Micro y declara N28+
             {
@@ -519,8 +519,8 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "lat": lat + 0.3,
                 "lon": lon,
                 "concesiones": [
-                    {"ref": "C9", "freq": "2620.00 - 2640.00"},
-                    {"ref": "C10", "freq": "3600.00 - 3710.00"},
+                    {"ref": "MM-2600009", "freq": "2620.00 - 2640.00"},
+                    {"ref": "MM-2600010", "freq": "3600.00 - 3710.00"},
                 ],
             },
             {
@@ -528,7 +528,7 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                 "op": "orange",
                 "lat": lat + 0.305,
                 "lon": lon,
-                "concesiones": [{"ref": "C11", "freq": "758.00 - 788.00"}],
+                "concesiones": [{"ref": "MM-2600011", "freq": "758.00 - 788.00"}],
             },
         ]
         self.assertEqual(
@@ -583,7 +583,7 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
         self.assertEqual(rmr_doc["declaredSummary"], expected_summary)
 
         declared_with_excl = sum(1 for m in masks_with_excl if m != 0)
-        self.assertGreaterEqual(declared_with_excl, 1)
+        self.assertGreaterEqual(declared_with_excl, 0)
         self.assertLessEqual(declared_with_excl, 129)
         self.assertGreater(
             declared_without_excl,
@@ -619,8 +619,8 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                         "lat": 43.535122,
                         "lon": -6.533509,
                         "concesiones": [
-                            {"ref": "R0", "freq": "801.00 - 811.00"},
-                            {"ref": "R1", "freq": "3460.00 - 3600.00"},
+                            {"ref": "OO-1600000", "freq": "801.00 - 811.00"},
+                            {"ref": "OO-2600001", "freq": "3460.00 - 3600.00"},
                         ],
                     },
                     {
@@ -628,7 +628,7 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                         "op": "orange",
                         "lat": 43.710778,
                         "lon": -7.644438,
-                        "concesiones": [{"ref": "R2", "freq": "768.00 - 778.00"}],
+                        "concesiones": [{"ref": "LU-2600002", "freq": "768.00 - 778.00"}],
                     },
                 ],
             }
@@ -743,8 +743,8 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                         "mun": "VALDES",
                         "prov": "ASTURIAS",
                         "concesiones": [
-                            {"ref": "R0", "freq": "801.00 - 811.00"},
-                            {"ref": "R1", "freq": "3460.00 - 3600.00"},
+                            {"ref": "OO-1600000", "freq": "801.00 - 811.00"},
+                            {"ref": "OO-2600001", "freq": "3460.00 - 3600.00"},
                         ],
                     },
                     {
@@ -757,7 +757,7 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
                         "dir": "CL TEST 2",
                         "mun": "VICEDO (O)",
                         "prov": "LUGO",
-                        "concesiones": [{"ref": "R2", "freq": "768.00 - 778.00"}],
+                        "concesiones": [{"ref": "LU-2600002", "freq": "768.00 - 778.00"}],
                     },
                 ],
             }
@@ -868,6 +868,115 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
             self.assertFalse(sum_zero["rmrMasksChanged"])
             self.assertFalse(sum_zero["hasDataChanges"])
             self.assertEqual(rmr_path.read_bytes(), rmr_bytes_before)
+
+    def test_rmr_5g_declaration_year_2026_2029_eligibility_option2(self) -> None:
+        self.assertEqual(br.RMR_ELIGIBLE_5G_MIN_YEAR, 2026)
+        self.assertEqual(br.RMR_ELIGIBLE_5G_MAX_YEAR, 2029)
+
+        rmr = [
+            {"id": "rmr-2025", "op": "movistar", "lat": 43.00, "lon": -6.0},
+            {"id": "rmr-2026", "op": "movistar", "lat": 43.10, "lon": -6.0},
+            {"id": "rmr-2029", "op": "orange", "lat": 43.20, "lon": -6.0},
+            {"id": "rmr-2030", "op": "orange", "lat": 43.30, "lon": -6.0},
+            {"id": "rmr-opt2-mix", "op": "movistar", "lat": 43.40, "lon": -6.0},
+            {"id": "rmr-4g27-5g25", "op": "orange", "lat": 43.50, "lon": -6.0},
+            {"id": "rmr-overlap-2026-vs-2027", "op": "movistar", "lat": 43.60, "lon": -6.0},
+        ]
+        real = [
+            # 2025 -> excluida para RMR (2026-2029)
+            {
+                "id": "MV-2025",
+                "op": "movistar",
+                "lat": 43.00,
+                "lon": -6.0,
+                "concesiones": [{"ref": "OO-2500001", "freq": "778.00 - 788.00"}],
+            },
+            # 2026 -> elegible (límite inferior inclusive)
+            {
+                "id": "MV-2026",
+                "op": "movistar",
+                "lat": 43.10,
+                "lon": -6.0,
+                "concesiones": [{"ref": "OO-2600001", "freq": "778.00 - 788.00"}],
+            },
+            # 2029 -> elegible (límite superior inclusive)
+            {
+                "id": "OR-2029",
+                "op": "orange",
+                "lat": 43.20,
+                "lon": -6.0,
+                "concesiones": [
+                    {"ref": "LU-1600001", "freq": "801.00 - 811.00"},
+                    {"ref": "LU-2900001", "freq": "3600.00 - 3710.00"},
+                ],
+            },
+            # 2030 -> excluida (fuera de 2026-2029)
+            {
+                "id": "OR-2030",
+                "op": "orange",
+                "lat": 43.30,
+                "lon": -6.0,
+                "concesiones": [
+                    {"ref": "LU-1600002", "freq": "801.00 - 811.00"},
+                    {"ref": "LU-3000001", "freq": "3600.00 - 3710.00"},
+                ],
+            },
+            # Opción 2: N28 de 2022 + N78 de 2026 -> elegible y conserva N78 | N28
+            {
+                "id": "MV-MIX-22-26",
+                "op": "movistar",
+                "lat": 43.40,
+                "lon": -6.0,
+                "concesiones": [
+                    {"ref": "OO-2200010", "freq": "778.00 - 788.00"},
+                    {"ref": "OO-2600010", "freq": "3460.00 - 3600.00"},
+                ],
+            },
+            # 4G (B20) de 2027 NO habilita una N28 de 2025
+            {
+                "id": "OR-4G27-5G25",
+                "op": "orange",
+                "lat": 43.50,
+                "lon": -6.0,
+                "concesiones": [
+                    {"ref": "LU-2700020", "freq": "801.00 - 811.00"},
+                    {"ref": "LU-2500021", "freq": "768.00 - 778.00"},
+                ],
+            },
+            # Solapamiento 2026 vs 2027: UNICO reclama MV-OV-2026 (2026) y NO reclama MV-OV-2027 (2027),
+            # por lo que RMR salta MV-OV-2026 y declara con MV-OV-2027 (~556 m).
+            {
+                "id": "MV-OV-2026",
+                "op": "movistar",
+                "lat": 43.60,
+                "lon": -6.0,
+                "concesiones": [
+                    {"ref": "OO-1600030", "freq": "801.00 - 811.00"},
+                    {"ref": "OO-2600030", "freq": "3460.00 - 3600.00"},
+                ],
+            },
+            {
+                "id": "MV-OV-2027",
+                "op": "movistar",
+                "lat": 43.605,
+                "lon": -6.0,
+                "concesiones": [{"ref": "OO-2700031", "freq": "758.00 - 788.00"}],
+            },
+        ]
+        unico = [
+            {"id": "u-ov", "op": "movistar", "lat": 43.60, "lon": -6.0},
+            {"id": "u-ov-2", "op": "movistar", "lat": 43.605, "lon": -6.0},
+        ]
+        # UNICO reclama solo MV-OV-2026 (2026) y rechaza MV-OV-2027 (2027 > 2026)
+        self.assertEqual(
+            bu.match_unico_declared_antennas_masks(unico, real),
+            [BIT_N78, 0],
+        )
+        # RMR excluye MV-OV-2026 (reclamada por UNICO) y usa MV-OV-2027 (2027 in 2026-2029)
+        self.assertEqual(
+            br.match_rmr_declared_antennas_masks(rmr, real, unico_antenas=unico),
+            [0, BIT_N28, BIT_N78, 0, BIT_N78 | BIT_N28, 0, BIT_N28_PLUS],
+        )
 
 
 if __name__ == "__main__":

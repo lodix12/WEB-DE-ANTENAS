@@ -69,6 +69,8 @@ RF_BAND_BITS_MASK = 0x7FF
 RF_BAND_RAW_BITS_MASK = RF_BAND_BITS_MASK | BIT_HAS_ANY_UNKNOWN_BAND
 UNICO_PREFERRED_BAND_MASK = BIT_N28_PLUS | BIT_N78
 UNICO_DECLARED_ANY_MASK = BIT_N28 | BIT_N28_PLUS | BIT_N78
+UNICO_ELIGIBLE_5G_MIN_YEAR = 2023
+UNICO_ELIGIBLE_5G_MAX_YEAR = 2026
 
 MICRO_BAND_MASKS: frozenset[int] = frozenset(
     {
@@ -95,6 +97,8 @@ FREQ_NUM_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)?", re.ASCII)
 GHZ_UNIT_RE = re.compile(r"ghz", re.IGNORECASE)
 PLUS_COLLAPSE_RE = re.compile(r"\s*\+\s*")
 DIGI_WORD_RE = re.compile(r"\bDIGI\b")
+CONCESSION_YEAR_RE = re.compile(r"-(\d{2})\d*$")
+CONCESSION_WS_RE = re.compile(r"\s+")
 
 DIRECT_BAND_CODE_BITS: dict[str, int] = {
     "n258": BIT_N258,
@@ -1007,6 +1011,57 @@ def compute_antenna_unico_5g_mask(ant: dict[str, Any]) -> int:
     return compute_antenna_rf_band_mask(ant) & UNICO_DECLARED_ANY_MASK
 
 
+def extract_concession_declaration_year(raw_ref: Any) -> int | None:
+    """
+    Extrae el año de primera declaración en formato de 4 dígitos a partir de los 2 primeros
+    dígitos tras el último guion del código de concesión MINETUR
+    (ej. `"M M -2500568"` -> `2025`, `"MM-0436756"` -> `2004`).
+    Espejo exacto de `extractConcessionDeclarationYear` en `src/utils/rfBands.ts`.
+    """
+    if not isinstance(raw_ref, str):
+        return None
+    normalized = CONCESSION_WS_RE.sub("", raw_ref)
+    if not normalized:
+        return None
+    match = CONCESSION_YEAR_RE.search(normalized)
+    if match is None:
+        return None
+    yy = int(match.group(1))
+    if not (0 <= yy <= 99):
+        return None
+    return 1900 + yy if yy >= 80 else 2000 + yy
+
+
+def has_eligible_5g_declaration_in_year_range(
+    ant: dict[str, Any],
+    min_year: int,
+    max_year: int,
+) -> bool:
+    """
+    Comprueba si una estación real dispone de al menos una concesión activa de banda 5G
+    elegible (`N28`, `N28+` o `N78`) cuyo código de frecuencia (`ref`) tenga un año de
+    declaración comprendido en `[min_year, max_year]` (inclusive).
+    Espejo exacto de `hasEligible5gDeclarationInYearRange` en `src/utils/rfBands.ts`.
+    """
+    if not isinstance(ant, dict):
+        return False
+    concesiones = ant.get("concesiones")
+    if not isinstance(concesiones, list) or not concesiones:
+        return False
+    for item in concesiones:
+        if not isinstance(item, dict):
+            continue
+        freq = item.get("freq")
+        if not isinstance(freq, str):
+            continue
+        if (classify_frequency_range_bits(freq) & UNICO_DECLARED_ANY_MASK) == 0:
+            continue
+        year = extract_concession_declaration_year(item.get("ref"))
+        if year is not None and min_year <= year <= max_year:
+            return True
+    return False
+
+
 def haversine_distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Distancia geodésica Haversine en kilómetros idéntica a `src/utils/geo.ts`."""
     d_lat = (lat2 - lat1) * DEG_TO_RAD
@@ -1056,7 +1111,10 @@ def match_unico_declared_antennas_detailed(
     Emparejamiento 1-a-1 por operadora entre coordenadas oficiales UNICO 5G y antenas reales,
     devolviendo `(declared_masks, claimed_station_indices_by_op, claimed_antenna_ids_by_op)`:
     - Cada ubicación UNICO 5G solo puede coincidir con 1 antena real válida (con bandas requeridas
-      `N28`, `N28+` o `N78`) de su misma operadora en <= 1.200 m.
+      `N28`, `N28+` o `N78` y al menos una de esas bandas 5G declarada entre 2023 y 2026 según el
+      código de concesión `ref`) de su misma operadora en <= 1.200 m.
+    - Una vez elegible la estación, se conservan todas sus bandas 5G activas (`N28`, `N28+`, `N78`)
+      en la máscara declarada y en la prioridad de bandas.
     - Un "Cartel 5G" de Telefónica/Movistar (small cell exclusiva `N78 + B3` o `N78 + B7`) y
       cualquier antena "Micro" (`is_micro_antenna`) nunca pueden ser seleccionados como declaración
       de una antena UNICO 5G.
@@ -1064,9 +1122,10 @@ def match_unico_declared_antennas_detailed(
       antena que tenga solo `N28` (nivel 1), aunque la de `N78`/`N28+` esté más lejos dentro de <= 1.200 m.
     - Dentro de cada nivel de prioridad, las asignaciones se resuelven de más cercano a lejano
       (distancia mínima global creciente).
-    - Si la antena real más próxima no es válida (carece de N28/N28+/N78, es un Cartel 5G o es una Micro)
-      o ya ha sido elegida como declarada por otro proyecto del mismo operador, se permiten los saltos
-      necesarios para buscar la siguiente antena real válida disponible dentro de <= 1.200 m.
+    - Si la antena real más próxima no es válida (carece de N28/N28+/N78 con declaración 2023–2026,
+      es un Cartel 5G o es una Micro) o ya ha sido elegida como declarada por otro proyecto del mismo
+      operador, se permiten los saltos necesarios para buscar la siguiente antena real válida
+      disponible dentro de <= 1.200 m.
     - Dos proyectos UNICO de operadoras distintas que coinciden en un emplazamiento real compartido
       se resuelven de forma independiente por operadora y ambos pueden quedar declarados.
     Espejo bit a bit de `matchUnicoDeclaredAntennasMasks` en `src/hooks/useUnico5gData.ts`.
@@ -1113,6 +1172,10 @@ def match_unico_declared_antennas_detailed(
         if target_op == "movistar" and is_cartel_5g_band_mask(raw_mask):
             continue
         if is_micro_antenna(ant, raw_mask):
+            continue
+        if not has_eligible_5g_declaration_in_year_range(
+            ant, UNICO_ELIGIBLE_5G_MIN_YEAR, UNICO_ELIGIBLE_5G_MAX_YEAR
+        ):
             continue
 
         priority_tier = 0 if (declared_bits & UNICO_PREFERRED_BAND_MASK) != 0 else 1
