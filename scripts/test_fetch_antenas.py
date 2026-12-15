@@ -8734,7 +8734,14 @@ class FetchAntenasUnitTests(unittest.TestCase):
         )
         self.assertRegex(
             on_block,
-            r"max_band_rps:[\s\S]*?type:\s*choice[\s\S]*?default:\s*'auto'[\s\S]*?-\s*auto[\s\S]*?-\s*'85'[\s\S]*?-\s*'75'[\s\S]*?-\s*'60'",
+            r"max_band_rps:[\s\S]*?type:\s*choice[\s\S]*?default:\s*'auto'[\s\S]*?options:\s*\n"
+            r"\s*-\s*auto\s*\n"
+            r"\s*-\s*'140'\s*\n"
+            r"\s*-\s*'110'\s*\n"
+            r"\s*-\s*'90'\s*\n"
+            r"\s*-\s*'85'\s*\n"
+            r"\s*-\s*'75'\s*\n"
+            r"\s*-\s*'60'\s*(?:\n|$)",
         )
 
         self.assertIn("infoantenas-scan-workflow", workflow_conc_block)
@@ -8777,9 +8784,11 @@ class FetchAntenasUnitTests(unittest.TestCase):
         self.assertIn("--interval 60", p1_block)
         self.assertNotIn("--interval 30", p1_block)
         self.assertNotIn("--interval 15", p1_block)
-        self.assertIn("--workers 24", p1_block)
+        self.assertIn('--workers "$BAND_WORKERS"', p1_block)
+        self.assertNotIn("--workers 24", p1_block)
         self.assertIn("--delay 0.0", p1_block)
         self.assertIn("--max-census-rps 25", p1_block)
+        self.assertIn("--census-workers 12", p1_block)
         self.assertIn("--disable-aimd", p1_block)
         self.assertIn("uses: actions/upload-artifact@v7", p1_block)
         self.assertIn("if: steps.scan_summary.outputs.has_more == 'true'", p1_block)
@@ -8815,6 +8824,9 @@ class FetchAntenasUnitTests(unittest.TestCase):
         self.assertIn("--interval 60", p2_block)
         self.assertNotIn("--interval 30", p2_block)
         self.assertNotIn("--interval 15", p2_block)
+        self.assertIn('--workers "$BAND_WORKERS"', p2_block)
+        self.assertNotIn("--workers 24", p2_block)
+        self.assertIn("--disable-aimd", p2_block)
         self.assertIn("--enrich-bands-only", p2_block)
         self.assertIn("id: scan_summary", p2_block)
         self.assertNotIn("check_remaining", p2_block)
@@ -8824,6 +8836,162 @@ class FetchAntenasUnitTests(unittest.TestCase):
         self.assertIn('--no-changes "$OVERALL_NO_CHANGES"', p2_block)
         self.assertIn("GITHUB_STEP_SUMMARY", p2_block)
         self.assertIn("except (OSError, json.JSONDecodeError)", p2_block)
+
+        # 2b) Mapeo exacto e idéntico de max_band_rps -> BAND_WORKERS + EXTRA_ARGS en Parte 1 y Parte 2
+        import shutil
+        import textwrap
+
+        case_re = re.compile(
+            r"(BAND_WORKERS=\d+\n\s*case \"\$\{MAX_BAND_RPS:-auto\}\" in[\s\S]*?\besac)"
+        )
+        p1_case_m = case_re.search(p1_block)
+        p2_case_m = case_re.search(p2_block)
+        self.assertIsNotNone(p1_case_m)
+        self.assertIsNotNone(p2_case_m)
+        assert p1_case_m is not None and p2_case_m is not None
+        p1_case = textwrap.dedent(p1_case_m.group(1))
+        p2_case = textwrap.dedent(p2_case_m.group(1))
+        self.assertEqual(p1_case, p2_case)
+
+        expected_rps_cases = {
+            "auto": ("40", ["--max-band-rps", "120", "--aimd-start-rps", "75"]),
+            "": ("40", ["--max-band-rps", "120", "--aimd-start-rps", "75"]),
+            "140": ("48", ["--max-band-rps", "140", "--aimd-start-rps", "75"]),
+            "110": ("40", ["--max-band-rps", "110", "--aimd-start-rps", "70"]),
+            "90": ("36", ["--max-band-rps", "90", "--aimd-start-rps", "60"]),
+            "85": ("36", ["--max-band-rps", "85", "--aimd-start-rps", "60"]),
+            "75": ("24", ["--max-band-rps", "75", "--disable-aimd"]),
+            "60": ("24", ["--max-band-rps", "60", "--disable-aimd"]),
+            "unexpected": ("40", ["--max-band-rps", "120", "--aimd-start-rps", "75"]),
+        }
+        bash_bin = shutil.which("bash")
+        self.assertIsNotNone(bash_bin)
+        assert bash_bin is not None
+        for raw_choice, (exp_workers, exp_extra) in expected_rps_cases.items():
+            with self.subTest(max_band_rps=raw_choice):
+                probe = subprocess.run(
+                    [
+                        bash_bin,
+                        "-euo",
+                        "pipefail",
+                        "-c",
+                        f'EXTRA_ARGS=()\n{p1_case}\nprintf "%s|%s\\n" "$BAND_WORKERS" "${{EXTRA_ARGS[*]}}"',
+                    ],
+                    env={"MAX_BAND_RPS": raw_choice},
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                got_workers, got_extra = probe.stdout.strip().split("|", 1)
+                self.assertEqual(got_workers, exp_workers)
+                self.assertEqual(got_extra.split(), exp_extra)
+                parsed_cli = fa.parse_args(["--workers", got_workers, *got_extra.split()])
+                self.assertEqual(parsed_cli.workers, int(exp_workers))
+                self.assertEqual(parsed_cli.disable_aimd, raw_choice in ("75", "60"))
+
+        # 2c) Impresión en stdout de salud y telemetría AIMD (además de GITHUB_STEP_SUMMARY) en Parte 1/2 y Parte 2/2
+        summary_step_re = re.compile(
+            r"Publicar resumen de salud del escaneo en Step Summary \((Parte [12]/2)\)[\s\S]*?"
+            r"python3 - <<'PY'\n([\s\S]*?)\n\s*PY"
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            summary_json = tmp_path / "scan-summary.json"
+            missing_json = tmp_path / "missing-summary.json"
+            for part_label, block in (("Parte 1/2", p1_block), ("Parte 2/2", p2_block)):
+                with self.subTest(step_summary=part_label):
+                    step_m = summary_step_re.search(block)
+                    self.assertIsNotNone(step_m)
+                    assert step_m is not None
+                    self.assertEqual(step_m.group(1), part_label)
+                    py_code = textwrap.dedent(step_m.group(2))
+                    compile(py_code, f"step-summary-{part_label}", "exec")
+                    self.assertIn(f"Telemetría AIMD ({part_label}):", py_code)
+                    self.assertIn(f"Salud {part_label}:", py_code)
+
+                    patched = py_code.replace(
+                        'Path("/tmp/scan-live/scan-summary.json")',
+                        f"Path({str(summary_json)!r})",
+                    )
+                    summary_json.write_text(
+                        json.dumps(
+                            {
+                                "scanMode": "completo",
+                                "durationSeconds": 640.5,
+                                "totalAntennas": 67442,
+                                "bandsPopulatedCount": 67442,
+                                "requestsCount": 196,
+                                "bandRequestsCount": 67448,
+                                "requestsPerSecond": 105.3,
+                                "aimdEnabled": True,
+                                "aimdStartRps": 75.0,
+                                "aimdPeakRps": 120.0,
+                                "aimdMinRps": 75.0,
+                                "aimdFinalRps": 120.0,
+                                "aimdEffectiveCeilingRps": 120.0,
+                                "aimdThrottleEvents": 0,
+                                "failedGidsCount": 0,
+                                "cappedAtMaxDepthBoxes": 0,
+                                "anomalousResponsesCount": 1,
+                                "verifiedEmptyRemovalsCount": 0,
+                                "stopReason": "completed",
+                                "hasMore": False,
+                                "remainingPendingAntennas": 0,
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                    out_md = tmp_path / f"summary-{part_label[6]}.md"
+                    run_on = subprocess.run(
+                        [sys.executable, "-c", patched],
+                        env={"JOB_STATUS": "success", "GITHUB_STEP_SUMMARY": str(out_md)},
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                    )
+                    self.assertIn(f"Salud {part_label}: status=success mode=completo", run_on.stdout)
+                    self.assertIn(
+                        f"Telemetría AIMD ({part_label}): activo (start=75.0, peak=120.0, min=75.0, final=120.0, ceiling=120.0, throttles=0)",
+                        run_on.stdout,
+                    )
+                    self.assertIn("Telemetría AIMD", out_md.read_text(encoding="utf-8"))
+
+                    summary_json.write_text(
+                        json.dumps(
+                            {
+                                "scanMode": "rapido",
+                                "aimdEnabled": False,
+                                "aimdEffectiveCeilingRps": 75.0,
+                                "stopReason": "completed",
+                                "hasMore": False,
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                    run_off = subprocess.run(
+                        [sys.executable, "-c", patched],
+                        env={"JOB_STATUS": "success"},
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                    )
+                    self.assertIn(
+                        f"Telemetría AIMD ({part_label}): desactivado (ceiling=75.0)",
+                        run_off.stdout,
+                    )
+
+                    patched_missing = py_code.replace(
+                        'Path("/tmp/scan-live/scan-summary.json")',
+                        f"Path({str(missing_json)!r})",
+                    )
+                    run_missing = subprocess.run(
+                        [sys.executable, "-c", patched_missing],
+                        env={"JOB_STATUS": "failure"},
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                    )
+                    self.assertIn(f"Salud {part_label}: No se generó", run_missing.stdout)
 
         # build-and-deploy: compuerta corregida (scan-part-2 skipped|success y has_data_changes == true), Python 3.12 pin, validador, 4 suites Python, oxlint, Vitest, build, Node 24 y Step Summary
         self.assertIn("needs: [scan-part-1, scan-part-2]", build_block)
@@ -9773,6 +9941,26 @@ class FetchAntenasUnitTests(unittest.TestCase):
             ratchet_client._record_success_latency(0.12)
         self.assertAlmostEqual(ratchet_client.get_current_rps(), expected_ceiling, places=4)
 
+        # Ratchet proporcional también con techos graduales altos (110/120/140); en 75.0 no recorta el techo
+        for high_ceiling in (110.0, 120.0, 140.0):
+            hc = fa._ThreadLocalKeepAliveClient(
+                aimd_enabled=True,
+                aimd_start_rps=high_ceiling,
+                aimd_min_rps=20.0,
+                aimd_max_rps=high_ceiling,
+            )
+            hc.record_soft_anomaly(clock_fn=clock.time, source_key="g1")
+            hc.record_soft_anomaly(clock_fn=clock.time, source_key="g2")
+            self.assertAlmostEqual(hc._effective_ceiling_rps, high_ceiling * 0.85, places=4)
+            self.assertAlmostEqual(hc.get_current_rps(), high_ceiling * 0.70, places=4)
+        at_75 = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True, aimd_start_rps=75.0, aimd_min_rps=20.0, aimd_max_rps=120.0
+        )
+        at_75.record_soft_anomaly(clock_fn=clock.time, source_key="g1")
+        at_75.record_soft_anomaly(clock_fn=clock.time, source_key="g2")
+        self.assertAlmostEqual(at_75._effective_ceiling_rps, 120.0, places=4)
+        self.assertAlmostEqual(at_75.get_current_rps(), 75.0 * 0.70, places=4)
+
         # 7) Telemetría get_aimd_stats y modo rollback --disable-aimd en BandEnricher
         stats = ratchet_client.get_aimd_stats()
         self.assertTrue(stats["aimdEnabled"])
@@ -10402,7 +10590,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
         # 5) BandEnricher(delay_seconds=0.0) sin fetch_fn mantiene activo max_requests_per_second=90.0
         enr_zero_delay = fa.BandEnricher(delay_seconds=0.0)
         self.assertEqual(enr_zero_delay.max_requests_per_second, 90.0)
-        self.assertEqual(fa.CONNECT_STAGGER_SECONDS, 0.50)
+        self.assertEqual(fa.CONNECT_STAGGER_SECONDS, 0.30)
 
     def test_presubdivided_census_grid_196_leaves_zero_gaps(self) -> None:
         boxes = fa.build_initial_grid("all")

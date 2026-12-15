@@ -17,7 +17,7 @@ on:
         type: boolean
         default: true
       scan_mode:
-        description: 'Modo de escaneo (rapido: solo nuevas/cambios ~1 min; completo: 100% bandas ~14 min)'
+        description: 'Modo de escaneo (rapido: solo nuevas/cambios ~1 min; completo: 100% bandas ~10-14 min)'
         required: false
         type: choice
         default: 'rapido'
@@ -30,12 +30,15 @@ on:
         type: boolean
         default: true
       max_band_rps:
-        description: 'Control RPS hacia MINETUR (auto: AIMD 60->90; 85: AIMD 60->85; 75/60: tope fijo rollback)'
+        description: 'Control RPS hacia MINETUR (auto: AIMD 75->120/40h; 140: 75->140/48h; 110: 70->110/40h; 90: 60->90/36h; 85: 60->85/36h; 75/60: tope fijo/24h rollback)'
         required: false
         type: choice
         default: 'auto'
         options:
           - auto
+          - '140'
+          - '110'
+          - '90'
           - '85'
           - '75'
           - '60'
@@ -122,18 +125,35 @@ jobs:
           if [ "$RECORD_NOVEDADES" = "false" ]; then
             EXTRA_ARGS+=(--skip-novedades)
           fi
+          BAND_WORKERS=40
           case "${MAX_BAND_RPS:-auto}" in
             auto)
-              EXTRA_ARGS+=(--max-band-rps 90)
+              BAND_WORKERS=40
+              EXTRA_ARGS+=(--max-band-rps 120 --aimd-start-rps 75)
+              ;;
+            140)
+              BAND_WORKERS=48
+              EXTRA_ARGS+=(--max-band-rps 140 --aimd-start-rps 75)
+              ;;
+            110)
+              BAND_WORKERS=40
+              EXTRA_ARGS+=(--max-band-rps 110 --aimd-start-rps 70)
+              ;;
+            90)
+              BAND_WORKERS=36
+              EXTRA_ARGS+=(--max-band-rps 90 --aimd-start-rps 60)
               ;;
             85)
-              EXTRA_ARGS+=(--max-band-rps 85)
+              BAND_WORKERS=36
+              EXTRA_ARGS+=(--max-band-rps 85 --aimd-start-rps 60)
               ;;
             75|60)
+              BAND_WORKERS=24
               EXTRA_ARGS+=(--max-band-rps "$MAX_BAND_RPS" --disable-aimd)
               ;;
             *)
-              EXTRA_ARGS+=(--max-band-rps 90)
+              BAND_WORKERS=40
+              EXTRA_ARGS+=(--max-band-rps 120 --aimd-start-rps 75)
               ;;
           esac
 
@@ -141,9 +161,9 @@ jobs:
             --output public/data/antenas.json \
             --scan-mode "$SCAN_MODE" \
             --delay 0.0 \
-            --workers 24 \
+            --workers "$BAND_WORKERS" \
             --max-census-rps 25 \
-            --census-workers 8 \
+            --census-workers 12 \
             --preserve-from public/data/antenas.json \
             --fetch-bands \
             --max-band-seconds 18000 \
@@ -351,11 +371,9 @@ jobs:
           from pathlib import Path
 
           summary_out = os.environ.get("GITHUB_STEP_SUMMARY")
-          if not summary_out:
-              raise SystemExit(0)
-
+          job_status = os.environ.get("JOB_STATUS", "unknown")
           summary_path = Path("/tmp/scan-live/scan-summary.json")
-          lines = [f"## Escaneo Nacional MINETUR (Parte 1/2) — `{os.environ.get('JOB_STATUS', 'unknown')}`", ""]
+          lines = [f"## Escaneo Nacional MINETUR (Parte 1/2) — `{job_status}`", ""]
           s = None
           if not summary_path.exists():
               lines.append("_No se generó `/tmp/scan-live/scan-summary.json` (el escaneo terminó antes del cierre)._")
@@ -382,6 +400,20 @@ jobs:
                   if s.get("aimdEnabled")
                   else f"desactivado (`ceiling={s.get('aimdEffectiveCeilingRps')}`)"
               )
+              print(
+                  f"Salud Parte 1/2: status={job_status} mode={s.get('scanMode')} "
+                  f"duration={s.get('durationSeconds')}s "
+                  f"antenas={s.get('totalAntennas')}/{s.get('bandsPopulatedCount')} "
+                  f"reqs={s.get('requestsCount')}/{s.get('bandRequestsCount')} "
+                  f"({s.get('requestsPerSecond')} req/s) "
+                  f"failed={s.get('failedGidsCount', 0)} "
+                  f"capped={s.get('cappedAtMaxDepthBoxes', 0)} "
+                  f"anomalies={s.get('anomalousResponsesCount', 0)} "
+                  f"verified_empty={s.get('verifiedEmptyRemovalsCount', 0)} "
+                  f"stop_reason={s.get('stopReason')} has_more={s.get('hasMore')} "
+                  f"pending={s.get('remainingPendingAntennas', 0)}"
+              )
+              print(f"Telemetría AIMD (Parte 1/2): {aimd_str.replace('`', '')}")
               lines.extend([
                   "| Métrica | Valor |",
                   "| :--- | :--- |",
@@ -397,9 +429,12 @@ jobs:
                   f"| Anomalías HTML / vaciados verificados | `{s.get('anomalousResponsesCount', 0)}` / `{s.get('verifiedEmptyRemovalsCount', 0)}` |",
                   f"| `stopReason` / `hasMore` | `{s.get('stopReason')}` / `{s.get('hasMore')}` (pendientes=`{s.get('remainingPendingAntennas', 0)}`) |",
               ])
+          else:
+              print(f"Salud Parte 1/2: {lines[-1].strip('_')}")
           lines.append("")
-          with open(summary_out, "a", encoding="utf-8") as fh:
-              fh.write("\n".join(lines))
+          if summary_out:
+              with open(summary_out, "a", encoding="utf-8") as fh:
+                  fh.write("\n".join(lines))
           PY
 
   scan-part-2:
@@ -476,18 +511,35 @@ jobs:
           if [ "$RECORD_NOVEDADES" = "false" ]; then
             EXTRA_ARGS+=(--skip-novedades)
           fi
+          BAND_WORKERS=40
           case "${MAX_BAND_RPS:-auto}" in
             auto)
-              EXTRA_ARGS+=(--max-band-rps 90)
+              BAND_WORKERS=40
+              EXTRA_ARGS+=(--max-band-rps 120 --aimd-start-rps 75)
+              ;;
+            140)
+              BAND_WORKERS=48
+              EXTRA_ARGS+=(--max-band-rps 140 --aimd-start-rps 75)
+              ;;
+            110)
+              BAND_WORKERS=40
+              EXTRA_ARGS+=(--max-band-rps 110 --aimd-start-rps 70)
+              ;;
+            90)
+              BAND_WORKERS=36
+              EXTRA_ARGS+=(--max-band-rps 90 --aimd-start-rps 60)
               ;;
             85)
-              EXTRA_ARGS+=(--max-band-rps 85)
+              BAND_WORKERS=36
+              EXTRA_ARGS+=(--max-band-rps 85 --aimd-start-rps 60)
               ;;
             75|60)
+              BAND_WORKERS=24
               EXTRA_ARGS+=(--max-band-rps "$MAX_BAND_RPS" --disable-aimd)
               ;;
             *)
-              EXTRA_ARGS+=(--max-band-rps 90)
+              BAND_WORKERS=40
+              EXTRA_ARGS+=(--max-band-rps 120 --aimd-start-rps 75)
               ;;
           esac
 
@@ -497,7 +549,7 @@ jobs:
             --output public/data/antenas.json \
             --scan-mode "$SCAN_MODE" \
             --delay 0.0 \
-            --workers 24 \
+            --workers "$BAND_WORKERS" \
             --max-census-rps 25 \
             --max-band-seconds 18000 \
             --rescan-since "$SCAN_STARTED_AT" \
@@ -720,11 +772,9 @@ jobs:
           from pathlib import Path
 
           summary_out = os.environ.get("GITHUB_STEP_SUMMARY")
-          if not summary_out:
-              raise SystemExit(0)
-
+          job_status = os.environ.get("JOB_STATUS", "unknown")
           summary_path = Path("/tmp/scan-live/scan-summary.json")
-          lines = [f"## Escaneo Nacional MINETUR (Parte 2/2) — `{os.environ.get('JOB_STATUS', 'unknown')}`", ""]
+          lines = [f"## Escaneo Nacional MINETUR (Parte 2/2) — `{job_status}`", ""]
           s = None
           if not summary_path.exists():
               lines.append("_No se generó `/tmp/scan-live/scan-summary.json` (el escaneo terminó antes del cierre)._")
@@ -751,6 +801,20 @@ jobs:
                   if s.get("aimdEnabled")
                   else f"desactivado (`ceiling={s.get('aimdEffectiveCeilingRps')}`)"
               )
+              print(
+                  f"Salud Parte 2/2: status={job_status} mode={s.get('scanMode')} "
+                  f"duration={s.get('durationSeconds')}s "
+                  f"antenas={s.get('totalAntennas')}/{s.get('bandsPopulatedCount')} "
+                  f"reqs={s.get('requestsCount')}/{s.get('bandRequestsCount')} "
+                  f"({s.get('requestsPerSecond')} req/s) "
+                  f"failed={s.get('failedGidsCount', 0)} "
+                  f"capped={s.get('cappedAtMaxDepthBoxes', 0)} "
+                  f"anomalies={s.get('anomalousResponsesCount', 0)} "
+                  f"verified_empty={s.get('verifiedEmptyRemovalsCount', 0)} "
+                  f"stop_reason={s.get('stopReason')} has_more={s.get('hasMore')} "
+                  f"pending={s.get('remainingPendingAntennas', 0)}"
+              )
+              print(f"Telemetría AIMD (Parte 2/2): {aimd_str.replace('`', '')}")
               lines.extend([
                   "| Métrica | Valor |",
                   "| :--- | :--- |",
@@ -766,9 +830,12 @@ jobs:
                   f"| Anomalías HTML / vaciados verificados | `{s.get('anomalousResponsesCount', 0)}` / `{s.get('verifiedEmptyRemovalsCount', 0)}` |",
                   f"| `stopReason` / `hasMore` | `{s.get('stopReason')}` / `{s.get('hasMore')}` (pendientes=`{s.get('remainingPendingAntennas', 0)}`) |",
               ])
+          else:
+              print(f"Salud Parte 2/2: {lines[-1].strip('_')}")
           lines.append("")
-          with open(summary_out, "a", encoding="utf-8") as fh:
-              fh.write("\n".join(lines))
+          if summary_out:
+              with open(summary_out, "a", encoding="utf-8") as fh:
+                  fh.write("\n".join(lines))
           PY
 
   build-and-deploy:
