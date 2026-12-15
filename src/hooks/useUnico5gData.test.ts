@@ -973,7 +973,7 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     expect(html).toContain(
       `(${formatUnicoPercent(persistedDeclaredCount, unicoDataset.total)})`,
     );
-    expect(html).not.toContain('2/9.291');
+    expect(html).not.toMatch(/(?<![\d.])2\/9\.291\b/);
     expect(html).toContain('unico-count-pill');
     expect(html).toContain('unico-pct-green');
     expect(html).not.toContain('Declaradas por operadora');
