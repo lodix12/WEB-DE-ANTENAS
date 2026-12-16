@@ -78,6 +78,7 @@ ADAPTIVE_LATENCY_RECOVER_S = 0.6
 ADAPTIVE_MAX_EXTRA_DELAY_S = 0.5
 SOFT_ANOMALY_WINDOW_S = 15.0
 SOFT_ANOMALY_BURST_THRESHOLD = 3
+SOFT_ANOMALY_BURST_MD_COALESCE_SECONDS = 5.0
 TIMEOUT_BURST_MD_COALESCE_SECONDS = 5.0
 MAX_CONSECUTIVE_BAND_FAILURES = 32
 ISOLATED_FAILED_GIDS_MAX = 20
@@ -1004,6 +1005,7 @@ class _ThreadLocalKeepAliveClient:
         self._hold_windows_remaining: int = 0
         self._timeout_ts: deque[float] = deque()
         self._last_timeout_burst_md_ts: float | None = None
+        self._last_soft_anomaly_burst_md_ts: float | None = None
         self.aimd_peak_rps: float = start_rps_clean
         self.aimd_min_rps_seen: float = start_rps_clean
         self.aimd_throttle_events: int = 0
@@ -1589,7 +1591,10 @@ class _ThreadLocalKeepAliveClient:
         Registra una respuesta HTTP 200 anómala (HTML de error/truncado o vaciado
         sospechoso de concesiones previas) y dispara enfriamiento global si detecta ráfaga.
         Deduplica por `source_key` (p. ej. GID) dentro de `SOFT_ANOMALY_WINDOW_S` para que
-        los reintentos de una sola ficha rota en MINETUR no frenen AIMD ni activen ratchet.
+        los reintentos de una sola ficha rota en MINETUR no frenen AIMD ni activen ratchet,
+        y coalesce ráfagas simultáneas de GIDs distintos dentro de
+        `SOFT_ANOMALY_BURST_MD_COALESCE_SECONDS` para no apilar recortes ni ratchets por un
+        mismo micro-corte.
         """
         now = clock_fn()
         cutoff = now - SOFT_ANOMALY_WINDOW_S
@@ -1610,18 +1615,38 @@ class _ThreadLocalKeepAliveClient:
             recent_count = len(distinct_ts)
             burst_active = recent_count >= SOFT_ANOMALY_BURST_THRESHOLD
             if not already_in_window:
-                self._adaptive_delay_s = min(
-                    ADAPTIVE_MAX_EXTRA_DELAY_S,
-                    max(0.05, (self._adaptive_delay_s * 1.5) + 0.04),
-                )
                 self._clean_streak = 0
-                if self._aimd_enabled and recent_count >= 2:
-                    if self._current_rps > 75.0:
-                        ratcheted = max(70.0, self._current_rps * 0.85)
-                        self._effective_ceiling_rps = min(
-                            self._effective_ceiling_rps, ratcheted
-                        )
-                    self._apply_aimd_md_locked(0.70, hold_windows=2)
+                anomaly_burst = recent_count >= 2
+                in_burst_coalesce = (
+                    anomaly_burst
+                    and self._last_soft_anomaly_burst_md_ts is not None
+                    and 0.0
+                    <= (now - self._last_soft_anomaly_burst_md_ts)
+                    < SOFT_ANOMALY_BURST_MD_COALESCE_SECONDS
+                )
+                if in_burst_coalesce:
+                    # Coalescer ráfaga simultánea de anomalías HTML (p. ej. micro-corte
+                    # afectando a todos los hilos en vuelo): mantener ventanas de espera
+                    # sin apilar recortes x0.70, ratchets ni disparar el retardo.
+                    if self._aimd_enabled:
+                        self._clean_window_reqs = 0
+                        self._high_latency_streak = 0
+                        if self._hold_windows_remaining < 2:
+                            self._hold_windows_remaining = 2
+                else:
+                    self._adaptive_delay_s = min(
+                        ADAPTIVE_MAX_EXTRA_DELAY_S,
+                        max(0.05, (self._adaptive_delay_s * 1.5) + 0.04),
+                    )
+                    if anomaly_burst:
+                        self._last_soft_anomaly_burst_md_ts = now
+                        if self._aimd_enabled:
+                            if self._current_rps > 75.0:
+                                ratcheted = max(70.0, self._current_rps * 0.85)
+                                self._effective_ceiling_rps = min(
+                                    self._effective_ceiling_rps, ratcheted
+                                )
+                            self._apply_aimd_md_locked(0.70, hold_windows=2)
                 if burst_active:
                     cooldown_s = min(
                         15.0,

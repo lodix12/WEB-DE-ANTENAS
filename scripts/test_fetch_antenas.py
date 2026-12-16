@@ -10288,6 +10288,164 @@ class FetchAntenasUnitTests(unittest.TestCase):
         client_no_aimd.record_timeout_event(clock_fn=clock_no_aimd.time)
         self.assertGreater(client_no_aimd.get_adaptive_delay(), delay_burst)
 
+    def test_soft_anomaly_burst_coalesces_simultaneous_md_and_ratchet_across_all_profiles(
+        self,
+    ) -> None:
+        # 1) Todos los perfiles AIMD del workflow (85, 90, 110, 120/auto, 140):
+        #    una ráfaga simultánea de 45 GIDs distintos en ~0.3 s (caso real run 49685609594)
+        #    aplica un único MD x0.70, un único ratchet x0.85 y congela _adaptive_delay_s,
+        #    manteniendo burst_active=True y el cooldown global de 15 s.
+        for ceiling in (85.0, 90.0, 110.0, 120.0, 140.0):
+            with self.subTest(aimd_ceiling=ceiling):
+                clock = FakeClock()
+                client = fa._ThreadLocalKeepAliveClient(
+                    aimd_enabled=True,
+                    aimd_start_rps=ceiling,
+                    aimd_min_rps=20.0,
+                    aimd_max_rps=ceiling,
+                )
+                c1, b1 = client.record_soft_anomaly(
+                    clock_fn=clock.time, source_key="ANDR0001"
+                )
+                self.assertEqual((c1, b1), (1, False))
+                self.assertAlmostEqual(client.get_current_rps(), ceiling, places=4)
+                self.assertEqual(client.get_aimd_stats()["aimdThrottleEvents"], 0)
+                self.assertIsNone(client._last_soft_anomaly_burst_md_ts)
+
+                # Reintento del mismo GID no dispara MD ni fija el ancla de ráfaga
+                clock.sleep(0.01)
+                cd, bd = client.record_soft_anomaly(
+                    clock_fn=clock.time, source_key="ANDR0001"
+                )
+                self.assertEqual((cd, bd), (1, False))
+                self.assertEqual(client.get_aimd_stats()["aimdThrottleEvents"], 0)
+                self.assertIsNone(client._last_soft_anomaly_burst_md_ts)
+
+                # 2.º GID distinto: dispara único MD x0.70 y único ratchet x0.85
+                clock.sleep(0.01)
+                t_burst1 = clock.time()
+                c2, b2 = client.record_soft_anomaly(
+                    clock_fn=clock.time, source_key="ANDR0002"
+                )
+                expected_rps1 = ceiling * 0.70
+                expected_ceil1 = max(70.0, ceiling * 0.85)
+                delay_after_burst1 = client.get_adaptive_delay()
+                self.assertEqual((c2, b2), (2, False))
+                self.assertAlmostEqual(client.get_current_rps(), expected_rps1, places=4)
+                self.assertAlmostEqual(
+                    client._effective_ceiling_rps, expected_ceil1, places=4
+                )
+                self.assertEqual(client.get_aimd_stats()["aimdThrottleEvents"], 1)
+                self.assertAlmostEqual(delay_after_burst1, 0.115, places=4)
+                self.assertAlmostEqual(
+                    client._last_soft_anomaly_burst_md_ts or 0.0, t_burst1, places=4
+                )
+
+                # GIDs #3..#45 dentro de ~0.3 s: coalescen sin apilar MD/ratchet/retardo
+                client._clean_window_reqs = 120
+                client._hold_windows_remaining = 1
+                last_count, last_burst = 0, False
+                for idx in range(3, 46):
+                    clock.sleep(0.007)
+                    last_count, last_burst = client.record_soft_anomaly(
+                        clock_fn=clock.time, source_key=f"ANDR{idx:04d}"
+                    )
+                self.assertEqual((last_count, last_burst), (45, True))
+                self.assertAlmostEqual(client.get_current_rps(), expected_rps1, places=4)
+                self.assertAlmostEqual(
+                    client._effective_ceiling_rps, expected_ceil1, places=4
+                )
+                self.assertEqual(client.get_aimd_stats()["aimdThrottleEvents"], 1)
+                self.assertAlmostEqual(
+                    client.get_adaptive_delay(), delay_after_burst1, places=4
+                )
+                self.assertEqual(client._clean_window_reqs, 0)
+                self.assertEqual(client._hold_windows_remaining, 2)
+                self.assertAlmostEqual(
+                    client._cooldown_until, clock.time() + 15.0, places=4
+                )
+                self.assertAlmostEqual(
+                    client._last_soft_anomaly_burst_md_ts or 0.0, t_burst1, places=4
+                )
+
+                # Aún justo antes de cumplirse el ancla no deslizante (4.9 s): sigue coalesciendo
+                clock.sleep((t_burst1 + fa.SOFT_ANOMALY_BURST_MD_COALESCE_SECONDS - 0.1) - clock.time())
+                client.record_soft_anomaly(clock_fn=clock.time, source_key="ANDR0046")
+                self.assertAlmostEqual(client.get_current_rps(), expected_rps1, places=4)
+                self.assertAlmostEqual(
+                    client._effective_ceiling_rps, expected_ceil1, places=4
+                )
+                self.assertEqual(client.get_aimd_stats()["aimdThrottleEvents"], 1)
+                self.assertAlmostEqual(
+                    client.get_adaptive_delay(), delay_after_burst1, places=4
+                )
+
+                # 2) Congestión sostenida: al cumplirse 5.0 s desde t_burst1 aplica nuevo MD
+                #    y segundo ratchet solo si la tasa previa seguía por encima de 75 req/s.
+                clock.sleep(0.1)
+                client.record_soft_anomaly(clock_fn=clock.time, source_key="ANDR0047")
+                expected_rps2 = max(20.0, expected_rps1 * 0.70)
+                expected_ceil2 = (
+                    min(expected_ceil1, max(70.0, expected_rps1 * 0.85))
+                    if expected_rps1 > 75.0
+                    else expected_ceil1
+                )
+                self.assertAlmostEqual(client.get_current_rps(), expected_rps2, places=4)
+                self.assertAlmostEqual(
+                    client._effective_ceiling_rps, expected_ceil2, places=4
+                )
+                self.assertEqual(client.get_aimd_stats()["aimdThrottleEvents"], 2)
+                self.assertGreater(client.get_adaptive_delay(), delay_after_burst1)
+
+                # 3) Señales independientes (timeout y HTTP 429/503) no quedan suprimidas
+                clock.sleep(0.2)
+                client.record_timeout_event(clock_fn=clock.time)
+                expected_rps3 = max(20.0, expected_rps2 * 0.85)
+                self.assertAlmostEqual(client.get_current_rps(), expected_rps3, places=4)
+                self.assertEqual(client.get_aimd_stats()["aimdThrottleEvents"], 3)
+
+                clock.sleep(0.2)
+                client.record_throttle_signal(2.0, clock_fn=clock.time)
+                expected_rps4 = max(20.0, expected_rps3 * 0.70)
+                self.assertAlmostEqual(client.get_current_rps(), expected_rps4, places=4)
+                self.assertEqual(client.get_aimd_stats()["aimdThrottleEvents"], 4)
+
+        # 4) Perfiles fijos rollback (--disable-aimd: 60 y 75): no satura _adaptive_delay_s a 0.5 s
+        for fixed_rps in (60.0, 75.0):
+            with self.subTest(fixed_rps=fixed_rps):
+                clock_no_aimd = FakeClock()
+                client_no_aimd = fa._ThreadLocalKeepAliveClient(
+                    aimd_enabled=False,
+                    aimd_start_rps=fixed_rps,
+                    aimd_max_rps=fixed_rps,
+                )
+                client_no_aimd.record_soft_anomaly(
+                    clock_fn=clock_no_aimd.time, source_key="F1"
+                )
+                clock_no_aimd.sleep(0.01)
+                client_no_aimd.record_soft_anomaly(
+                    clock_fn=clock_no_aimd.time, source_key="F2"
+                )
+                delay_burst = client_no_aimd.get_adaptive_delay()
+                self.assertAlmostEqual(delay_burst, 0.115, places=4)
+                for idx in range(3, 25):
+                    clock_no_aimd.sleep(0.01)
+                    client_no_aimd.record_soft_anomaly(
+                        clock_fn=clock_no_aimd.time, source_key=f"F{idx}"
+                    )
+                self.assertAlmostEqual(
+                    client_no_aimd.get_adaptive_delay(), delay_burst, places=4
+                )
+                self.assertEqual(
+                    client_no_aimd.get_aimd_stats()["aimdThrottleEvents"], 0
+                )
+                self.assertGreater(client_no_aimd._cooldown_until, clock_no_aimd.time())
+                clock_no_aimd.sleep(fa.SOFT_ANOMALY_BURST_MD_COALESCE_SECONDS)
+                client_no_aimd.record_soft_anomaly(
+                    clock_fn=clock_no_aimd.time, source_key="F99"
+                )
+                self.assertGreater(client_no_aimd.get_adaptive_delay(), delay_burst)
+
     def test_mid_scan_invalid_emplazamiento_confirmed_absent_from_geojson_records_eliminacion(
         self,
     ) -> None:
