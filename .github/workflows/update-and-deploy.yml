@@ -30,13 +30,14 @@ on:
         type: boolean
         default: true
       max_band_rps:
-        description: 'Control RPS hacia MINETUR (auto: AIMD 75->120/40h; 140: 75->140/48h; 110: 70->110/40h; 90: 60->90/36h; 85: 60->85/36h; 75/60: tope fijo/24h rollback)'
+        description: 'Control RPS hacia MINETUR (auto: AIMD 75->120/48h; 140: 75->140/52h; 130: 80->130/52h; 110: 70->110/44h; 90: 60->90/36h; 85: 60->85/36h; 75/60: fijo/24h)'
         required: false
         type: choice
         default: 'auto'
         options:
           - auto
           - '140'
+          - '130'
           - '110'
           - '90'
           - '85'
@@ -125,18 +126,22 @@ jobs:
           if [ "$RECORD_NOVEDADES" = "false" ]; then
             EXTRA_ARGS+=(--skip-novedades)
           fi
-          BAND_WORKERS=40
+          BAND_WORKERS=48
           case "${MAX_BAND_RPS:-auto}" in
             auto)
-              BAND_WORKERS=40
+              BAND_WORKERS=48
               EXTRA_ARGS+=(--max-band-rps 120 --aimd-start-rps 75)
               ;;
             140)
-              BAND_WORKERS=48
+              BAND_WORKERS=52
               EXTRA_ARGS+=(--max-band-rps 140 --aimd-start-rps 75)
               ;;
+            130)
+              BAND_WORKERS=52
+              EXTRA_ARGS+=(--max-band-rps 130 --aimd-start-rps 80)
+              ;;
             110)
-              BAND_WORKERS=40
+              BAND_WORKERS=44
               EXTRA_ARGS+=(--max-band-rps 110 --aimd-start-rps 70)
               ;;
             90)
@@ -152,7 +157,7 @@ jobs:
               EXTRA_ARGS+=(--max-band-rps "$MAX_BAND_RPS" --disable-aimd)
               ;;
             *)
-              BAND_WORKERS=40
+              BAND_WORKERS=48
               EXTRA_ARGS+=(--max-band-rps 120 --aimd-start-rps 75)
               ;;
           esac
@@ -163,7 +168,7 @@ jobs:
             --delay 0.0 \
             --workers "$BAND_WORKERS" \
             --max-census-rps 25 \
-            --census-workers 12 \
+            --census-workers 16 \
             --preserve-from public/data/antenas.json \
             --fetch-bands \
             --max-band-seconds 18000 \
@@ -511,18 +516,22 @@ jobs:
           if [ "$RECORD_NOVEDADES" = "false" ]; then
             EXTRA_ARGS+=(--skip-novedades)
           fi
-          BAND_WORKERS=40
+          BAND_WORKERS=48
           case "${MAX_BAND_RPS:-auto}" in
             auto)
-              BAND_WORKERS=40
+              BAND_WORKERS=48
               EXTRA_ARGS+=(--max-band-rps 120 --aimd-start-rps 75)
               ;;
             140)
-              BAND_WORKERS=48
+              BAND_WORKERS=52
               EXTRA_ARGS+=(--max-band-rps 140 --aimd-start-rps 75)
               ;;
+            130)
+              BAND_WORKERS=52
+              EXTRA_ARGS+=(--max-band-rps 130 --aimd-start-rps 80)
+              ;;
             110)
-              BAND_WORKERS=40
+              BAND_WORKERS=44
               EXTRA_ARGS+=(--max-band-rps 110 --aimd-start-rps 70)
               ;;
             90)
@@ -538,7 +547,7 @@ jobs:
               EXTRA_ARGS+=(--max-band-rps "$MAX_BAND_RPS" --disable-aimd)
               ;;
             *)
-              BAND_WORKERS=40
+              BAND_WORKERS=48
               EXTRA_ARGS+=(--max-band-rps 120 --aimd-start-rps 75)
               ;;
           esac

@@ -8737,6 +8737,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
             r"max_band_rps:[\s\S]*?type:\s*choice[\s\S]*?default:\s*'auto'[\s\S]*?options:\s*\n"
             r"\s*-\s*auto\s*\n"
             r"\s*-\s*'140'\s*\n"
+            r"\s*-\s*'130'\s*\n"
             r"\s*-\s*'110'\s*\n"
             r"\s*-\s*'90'\s*\n"
             r"\s*-\s*'85'\s*\n"
@@ -8788,7 +8789,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
         self.assertNotIn("--workers 24", p1_block)
         self.assertIn("--delay 0.0", p1_block)
         self.assertIn("--max-census-rps 25", p1_block)
-        self.assertIn("--census-workers 12", p1_block)
+        self.assertIn("--census-workers 16", p1_block)
         self.assertIn("--disable-aimd", p1_block)
         self.assertIn("uses: actions/upload-artifact@v7", p1_block)
         self.assertIn("if: steps.scan_summary.outputs.has_more == 'true'", p1_block)
@@ -8854,15 +8855,16 @@ class FetchAntenasUnitTests(unittest.TestCase):
         self.assertEqual(p1_case, p2_case)
 
         expected_rps_cases = {
-            "auto": ("40", ["--max-band-rps", "120", "--aimd-start-rps", "75"]),
-            "": ("40", ["--max-band-rps", "120", "--aimd-start-rps", "75"]),
-            "140": ("48", ["--max-band-rps", "140", "--aimd-start-rps", "75"]),
-            "110": ("40", ["--max-band-rps", "110", "--aimd-start-rps", "70"]),
+            "auto": ("48", ["--max-band-rps", "120", "--aimd-start-rps", "75"]),
+            "": ("48", ["--max-band-rps", "120", "--aimd-start-rps", "75"]),
+            "140": ("52", ["--max-band-rps", "140", "--aimd-start-rps", "75"]),
+            "130": ("52", ["--max-band-rps", "130", "--aimd-start-rps", "80"]),
+            "110": ("44", ["--max-band-rps", "110", "--aimd-start-rps", "70"]),
             "90": ("36", ["--max-band-rps", "90", "--aimd-start-rps", "60"]),
             "85": ("36", ["--max-band-rps", "85", "--aimd-start-rps", "60"]),
             "75": ("24", ["--max-band-rps", "75", "--disable-aimd"]),
             "60": ("24", ["--max-band-rps", "60", "--disable-aimd"]),
-            "unexpected": ("40", ["--max-band-rps", "120", "--aimd-start-rps", "75"]),
+            "unexpected": ("48", ["--max-band-rps", "120", "--aimd-start-rps", "75"]),
         }
         bash_bin = shutil.which("bash")
         self.assertIsNotNone(bash_bin)
@@ -9941,8 +9943,8 @@ class FetchAntenasUnitTests(unittest.TestCase):
             ratchet_client._record_success_latency(0.12)
         self.assertAlmostEqual(ratchet_client.get_current_rps(), expected_ceiling, places=4)
 
-        # Ratchet proporcional también con techos graduales altos (110/120/140); en 75.0 no recorta el techo
-        for high_ceiling in (110.0, 120.0, 140.0):
+        # Ratchet proporcional también con techos graduales altos (110/120/130/140); en 75.0 no recorta el techo
+        for high_ceiling in (110.0, 120.0, 130.0, 140.0):
             hc = fa._ThreadLocalKeepAliveClient(
                 aimd_enabled=True,
                 aimd_start_rps=high_ceiling,
@@ -10291,11 +10293,11 @@ class FetchAntenasUnitTests(unittest.TestCase):
     def test_soft_anomaly_burst_coalesces_simultaneous_md_and_ratchet_across_all_profiles(
         self,
     ) -> None:
-        # 1) Todos los perfiles AIMD del workflow (85, 90, 110, 120/auto, 140):
+        # 1) Todos los perfiles AIMD del workflow (85, 90, 110, 120/auto, 130, 140):
         #    una ráfaga simultánea de 45 GIDs distintos en ~0.3 s (caso real run 49685609594)
         #    aplica un único MD x0.70, un único ratchet x0.85 y congela _adaptive_delay_s,
         #    manteniendo burst_active=True y el cooldown global de 15 s.
-        for ceiling in (85.0, 90.0, 110.0, 120.0, 140.0):
+        for ceiling in (85.0, 90.0, 110.0, 120.0, 130.0, 140.0):
             with self.subTest(aimd_ceiling=ceiling):
                 clock = FakeClock()
                 client = fa._ThreadLocalKeepAliveClient(

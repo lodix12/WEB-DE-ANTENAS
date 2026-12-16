@@ -14735,7 +14735,7 @@ describe('Selector max_band_rps en NovedadesView, useScanProgress y workflow_dis
     vi.restoreAllMocks();
   });
 
-  it('sincroniza exactamente las 7 opciones y el default de max_band_rps con .github/workflows/update-and-deploy.yml y calcula estimaciones', async () => {
+  it('sincroniza exactamente las 8 opciones y el default de max_band_rps con .github/workflows/update-and-deploy.yml y calcula estimaciones', async () => {
     const fsSpecifier = 'node:fs';
     const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
       readFileSync: (path: URL, encoding: string) => string;
@@ -14767,6 +14767,7 @@ describe('Selector max_band_rps en NovedadesView, useScanProgress y workflow_dis
     expect(workflowChoices).toEqual([
       'auto',
       '140',
+      '130',
       '110',
       '90',
       '85',
@@ -14789,6 +14790,7 @@ describe('Selector max_band_rps en NovedadesView, useScanProgress y workflow_dis
 
     expect(getFullScanEstimateLabel('auto')).toBe('~10m');
     expect(getFullScanEstimateLabel('140')).toBe('~9m');
+    expect(getFullScanEstimateLabel('130')).toBe('~9m');
     expect(getFullScanEstimateLabel('110')).toBe('~11m');
     expect(getFullScanEstimateLabel('90')).toBe('~13m');
     expect(getFullScanEstimateLabel('85')).toBe('~14m');
@@ -14802,7 +14804,7 @@ describe('Selector max_band_rps en NovedadesView, useScanProgress y workflow_dis
 
     // 1. Todas las combinaciones válidas con 'rapido' y 'completo'
     for (const scanMode of ['rapido', 'completo'] as const) {
-      for (const rps of ['auto', '140', '110', '90', '85', '75', '60'] as const) {
+      for (const rps of ['auto', '140', '130', '110', '90', '85', '75', '60'] as const) {
         resetScanProgressInternalCacheForTests();
         fetchSpy.mockResolvedValueOnce(new Response(null, { status: 204 }));
         const res = await triggerForcedAntennasScan({
@@ -14946,7 +14948,7 @@ describe('Selector max_band_rps en NovedadesView, useScanProgress y workflow_dis
     );
     expect(novedadesSrc).not.toContain('localStorage');
 
-    // Render del <select> accesible con las 7 opciones y validación en onChange
+    // Render del <select> accesible con las 8 opciones y validación en onChange
     expect(novedadesSrc).toContain(
       'htmlFor="novedades-corner-mode-rps-select"',
     );
@@ -14973,7 +14975,7 @@ describe('Selector max_band_rps en NovedadesView, useScanProgress y workflow_dis
     expect(novedadesSrc).toContain('event.target instanceof HTMLSelectElement');
     expect(novedadesSrc).toContain('event.target instanceof HTMLOptionElement');
 
-    // Render SSR del selector con 'auto' seleccionado por defecto y las 7 opciones
+    // Render SSR del selector con 'auto' seleccionado por defecto y las 8 opciones
     const selectMarkup = renderToStaticMarkup(
       createElement(
         'select',
