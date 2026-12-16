@@ -185,13 +185,16 @@ import {
   splitScanDateTimeLines,
 } from './useNovedadesData';
 import {
+  MAX_BAND_RPS_OPTIONS,
   accumulateLiveDeltaChunks,
   clearStoredScanDispatchToken,
   computeInterpolatedScanMetrics,
   computeScanStatusRefetchInterval,
   fetchLiveScanStatus,
   formatScanPercentEs,
+  getFullScanEstimateLabel,
   getStoredScanDispatchToken,
+  isValidMaxBandRps,
   parseLiveScanDeltaChunk,
   parseScanStatusPayload,
   resetScanProgressInternalCacheForTests,
@@ -199,7 +202,9 @@ import {
   shouldAdoptCompletedOptimisticScan,
   shouldIgnoreScheduleWorkflowRun,
   triggerForcedAntennasScan,
+  useScanProgress,
   type LiveScanMergedDelta,
+  type MaxBandRpsOption,
 } from './useScanProgress';
 
 function createSampleCustomDataset(): AntenasDataset {
@@ -14405,8 +14410,10 @@ describe('Bloque 5B-UI — Opción B en NovedadesView, monitor 0 cambios y Elimi
     // En reposo: 1 único botón stealth sin texto ni title=, y AMBOS popovers desmontados
     expect(idleHtml).toContain('id="novedades-corner-scan-btn"');
     expect(idleHtml).not.toContain('id="novedades-corner-mode-popover"');
+    expect(idleHtml).not.toContain('id="novedades-corner-mode-rps-select"');
     expect(idleHtml).not.toContain('id="novedades-corner-key-popover"');
     expect(idleHtml).not.toContain('Rápido (~1m)');
+    expect(idleHtml).not.toContain('Completo (~10m)');
     expect(idleHtml).not.toContain('Completo (~14m)');
 
     const cornerWrapIdx = idleHtml.indexOf('class="novedades-corner-wrap"');
@@ -14438,8 +14445,9 @@ describe('Bloque 5B-UI — Opción B en NovedadesView, monitor 0 cambios y Elimi
     expect(novedadesSrc).toContain('dispatchInFlightRef');
     expect(novedadesSrc).toContain('tokenDraft.trim().length > 0');
     expect(novedadesSrc).toContain('id="novedades-corner-mode-popover"');
+    expect(novedadesSrc).toContain('id="novedades-corner-mode-rps-select"');
     expect(novedadesSrc).toContain('Rápido (~1m)');
-    expect(novedadesSrc).toContain('Completo (~14m)');
+    expect(novedadesSrc).toContain('Completo ({fullScanEstimate})');
     expect(novedadesSrc).toContain('aria-label="Configurar clave"');
     expect(novedadesSrc).toContain('pendingScanMode');
     expect(novedadesSrc).toContain('setPendingScanMode');
@@ -14447,8 +14455,8 @@ describe('Bloque 5B-UI — Opción B en NovedadesView, monitor 0 cambios y Elimi
     expect(novedadesSrc).toContain('event.shiftKey || event.altKey');
     expect(novedadesSrc).toContain("event.key === 'Escape'");
     expect(novedadesSrc).toContain('!wrapEl.contains(event.target)');
-    expect(novedadesSrc).toContain(
-      'scanProgress.forceScan(tokenOverride, effectiveMode)',
+    expect(novedadesSrc).toMatch(
+      /scanProgress\.forceScan\(\s*tokenOverride,\s*effectiveMode,\s*selectedMaxBandRps,?\s*\)/,
     );
     expect(novedadesSrc).not.toMatch(/useAntenasData/);
 
@@ -14717,6 +14725,294 @@ describe('Bloque 5B-UI — Opción B en NovedadesView, monitor 0 cambios y Elimi
       expect(html).toContain('Línea base inicial');
       expect(html).not.toContain('Datos sin cambios · Comprobado el');
     }
+  });
+});
+
+describe('Selector max_band_rps en NovedadesView, useScanProgress y workflow_dispatch', () => {
+  afterEach(() => {
+    resetScanProgressInternalCacheForTests();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('sincroniza exactamente las 7 opciones y el default de max_band_rps con .github/workflows/update-and-deploy.yml y calcula estimaciones', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const workflowSrc = readFileSync(
+      new URL('../../.github/workflows/update-and-deploy.yml', import.meta.url),
+      'utf-8',
+    );
+
+    const maxBandRpsBlockMatch = workflowSrc.match(
+      /^ {6}max_band_rps:\r?\n((?: {8}[^\n]*\r?\n?)+)/m,
+    );
+    expect(maxBandRpsBlockMatch).not.toBeNull();
+    const block = maxBandRpsBlockMatch?.[1] ?? '';
+
+    const defaultMatch = block.match(/^ {8}default:\s*['"]?([^'"\s]+)['"]?/m);
+    expect(defaultMatch?.[1]).toBe('auto');
+
+    const optionsMatch = block.match(
+      /^ {8}options:\r?\n((?: {10}-\s+[^\r\n]+\r?\n?)+)/m,
+    );
+    expect(optionsMatch).not.toBeNull();
+    const workflowChoices = (optionsMatch?.[1] ?? '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith('-'))
+      .map((line) => line.replace(/^-\s*/, '').replace(/^['"]|['"]$/g, ''));
+
+    expect(workflowChoices).toEqual([
+      'auto',
+      '140',
+      '110',
+      '90',
+      '85',
+      '75',
+      '60',
+    ]);
+    expect(MAX_BAND_RPS_OPTIONS.map((option) => option.value)).toEqual(
+      workflowChoices,
+    );
+
+    for (const option of MAX_BAND_RPS_OPTIONS) {
+      expect(option.label.trim().length).toBeGreaterThan(0);
+      expect(option.fullScanEstimate).toMatch(/^~\d+m$/);
+      expect(isValidMaxBandRps(option.value)).toBe(true);
+    }
+
+    for (const invalid of ['', '120', '999', 'AUTO', '60 ', 140, null, undefined]) {
+      expect(isValidMaxBandRps(invalid)).toBe(false);
+    }
+
+    expect(getFullScanEstimateLabel('auto')).toBe('~10m');
+    expect(getFullScanEstimateLabel('140')).toBe('~9m');
+    expect(getFullScanEstimateLabel('110')).toBe('~11m');
+    expect(getFullScanEstimateLabel('90')).toBe('~13m');
+    expect(getFullScanEstimateLabel('85')).toBe('~14m');
+    expect(getFullScanEstimateLabel('75')).toBe('~16m');
+    expect(getFullScanEstimateLabel('60')).toBe('~20m');
+    expect(getFullScanEstimateLabel('invalid' as MaxBandRpsOption)).toBe('~10m');
+  });
+
+  it('envía max_band_rps en triggerForcedAntennasScan y useScanProgress.forceScan, mantiene retrocompatibilidad y omite valores inválidos (sin HTTP 422)', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    // 1. Todas las combinaciones válidas con 'rapido' y 'completo'
+    for (const scanMode of ['rapido', 'completo'] as const) {
+      for (const rps of ['auto', '140', '110', '90', '85', '75', '60'] as const) {
+        resetScanProgressInternalCacheForTests();
+        fetchSpy.mockResolvedValueOnce(new Response(null, { status: 204 }));
+        const res = await triggerForcedAntennasScan({
+          token: 'ghp_rps_test_token',
+          scanMode,
+          maxBandRps: rps,
+        });
+        expect(res).toEqual({ status: 'dispatched', httpStatus: 204 });
+        const sentBody = JSON.parse(
+          String(fetchSpy.mock.calls.at(-1)?.[1]?.body),
+        ) as Record<string, unknown>;
+        expect(sentBody).toEqual({
+          ref: 'main',
+          inputs: { scan_mode: scanMode, max_band_rps: rps },
+        });
+      }
+    }
+
+    // 2. maxBandRps solo (sin scanMode)
+    resetScanProgressInternalCacheForTests();
+    fetchSpy.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await triggerForcedAntennasScan({
+      token: 'ghp_rps_only_token',
+      maxBandRps: '60',
+    });
+    expect(
+      JSON.parse(String(fetchSpy.mock.calls.at(-1)?.[1]?.body)),
+    ).toEqual({
+      ref: 'main',
+      inputs: { max_band_rps: '60' },
+    });
+
+    // 3. Omitido conserva { ref: 'main', inputs: { scan_mode } } y { ref: 'main' }
+    resetScanProgressInternalCacheForTests();
+    fetchSpy.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await triggerForcedAntennasScan({
+      token: 'ghp_compat_token',
+      scanMode: 'completo',
+    });
+    expect(
+      JSON.parse(String(fetchSpy.mock.calls.at(-1)?.[1]?.body)),
+    ).toEqual({
+      ref: 'main',
+      inputs: { scan_mode: 'completo' },
+    });
+
+    resetScanProgressInternalCacheForTests();
+    fetchSpy.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await triggerForcedAntennasScan({ token: 'ghp_compat_token' });
+    expect(
+      JSON.parse(String(fetchSpy.mock.calls.at(-1)?.[1]?.body)),
+    ).toEqual({
+      ref: 'main',
+    });
+
+    // 4. Valores inválidos en tiempo de ejecución se omiten de forma segura (evita HTTP 422)
+    for (const badValue of ['999', '120', '', 'AUTO'] as const) {
+      resetScanProgressInternalCacheForTests();
+      fetchSpy.mockResolvedValueOnce(new Response(null, { status: 204 }));
+      await triggerForcedAntennasScan({
+        token: 'ghp_invalid_rps_token',
+        scanMode: 'rapido',
+        maxBandRps: badValue as MaxBandRpsOption,
+      });
+      expect(
+        JSON.parse(String(fetchSpy.mock.calls.at(-1)?.[1]?.body)),
+      ).toEqual({
+        ref: 'main',
+        inputs: { scan_mode: 'rapido' },
+      });
+
+      resetScanProgressInternalCacheForTests();
+      fetchSpy.mockResolvedValueOnce(new Response(null, { status: 204 }));
+      await triggerForcedAntennasScan({
+        token: 'ghp_invalid_rps_token',
+        maxBandRps: badValue as MaxBandRpsOption,
+      });
+      expect(
+        JSON.parse(String(fetchSpy.mock.calls.at(-1)?.[1]?.body)),
+      ).toEqual({
+        ref: 'main',
+      });
+    }
+
+    // 5. useScanProgress.forceScan reenvía el tercer argumento maxBandRps
+    resetScanProgressInternalCacheForTests();
+    fetchSpy.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    qc.setQueryData(['scan-status'], null);
+    let capturedForceScan: ReturnType<typeof useScanProgress>['forceScan'] | null =
+      null;
+    function ScanProgressProbe() {
+      capturedForceScan = useScanProgress(62230).forceScan;
+      return null;
+    }
+    renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: qc },
+        createElement(ScanProgressProbe),
+      ),
+    );
+    expect(capturedForceScan).not.toBeNull();
+    const hookRes = await capturedForceScan!(
+      'ghp_hook_rps_token',
+      'completo',
+      '140',
+    );
+    expect(hookRes).toEqual({ status: 'dispatched', httpStatus: 204 });
+    expect(
+      JSON.parse(String(fetchSpy.mock.calls.at(-1)?.[1]?.body)),
+    ).toEqual({
+      ref: 'main',
+      inputs: { scan_mode: 'completo', max_band_rps: '140' },
+    });
+  });
+
+  it('verifica contrato de estado, accesibilidad, propagación, CSS responsive y aislamiento en NovedadesView', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const novedadesSrc = readFileSync(
+      new URL('../views/NovedadesView.tsx', import.meta.url),
+      'utf-8',
+    );
+    const eliminacionesSrc = readFileSync(
+      new URL('../views/EliminacionesView.tsx', import.meta.url),
+      'utf-8',
+    );
+    const indexCssSource = readFileSync(
+      new URL('../styles/index.css', import.meta.url),
+      'utf-8',
+    );
+
+    // Estado local por defecto en 'auto' (sin persistencia en localStorage)
+    expect(novedadesSrc).toMatch(
+      /const \[selectedMaxBandRps,\s*setSelectedMaxBandRps\]\s*=\s*useState<MaxBandRpsOption>\('auto'\);/,
+    );
+    expect(novedadesSrc).not.toContain('localStorage');
+
+    // Render del <select> accesible con las 7 opciones y validación en onChange
+    expect(novedadesSrc).toContain(
+      'htmlFor="novedades-corner-mode-rps-select"',
+    );
+    expect(novedadesSrc).toContain('id="novedades-corner-mode-rps-select"');
+    expect(novedadesSrc).toContain('aria-label="Límite RPS hacia MINETUR"');
+    expect(novedadesSrc).toContain('value={selectedMaxBandRps}');
+    expect(novedadesSrc).toContain('MAX_BAND_RPS_OPTIONS.map(');
+    expect(novedadesSrc).toContain('if (isValidMaxBandRps(nextValue))');
+    expect(novedadesSrc).toContain(
+      'const fullScanEstimate = getFullScanEstimateLabel(selectedMaxBandRps);',
+    );
+    expect(novedadesSrc).toContain('Completo ({fullScanEstimate})');
+    expect(novedadesSrc).toMatch(
+      /scanProgress\.forceScan\(\s*tokenOverride,\s*effectiveMode,\s*selectedMaxBandRps,?\s*\)/,
+    );
+
+    // Protección frente a cierre accidental al interactuar con el <select> nativo
+    expect(novedadesSrc).toContain('onMouseDown={(event) => event.stopPropagation()}');
+    expect(novedadesSrc).toContain('onPointerDown={(event) => event.stopPropagation()}');
+    expect(novedadesSrc).toContain('onClick={(event) => event.stopPropagation()}');
+    expect(novedadesSrc).toContain("event.key === 'ArrowUp'");
+    expect(novedadesSrc).toContain("event.key === 'ArrowDown'");
+    expect(novedadesSrc).toContain('event.currentTarget.blur();');
+    expect(novedadesSrc).toContain('event.target instanceof HTMLSelectElement');
+    expect(novedadesSrc).toContain('event.target instanceof HTMLOptionElement');
+
+    // Render SSR del selector con 'auto' seleccionado por defecto y las 7 opciones
+    const selectMarkup = renderToStaticMarkup(
+      createElement(
+        'select',
+        {
+          id: 'novedades-corner-mode-rps-select',
+          defaultValue: 'auto',
+          'aria-label': 'Límite RPS hacia MINETUR',
+        },
+        MAX_BAND_RPS_OPTIONS.map((option) =>
+          createElement('option', { key: option.value, value: option.value }, option.label),
+        ),
+      ),
+    );
+    expect(selectMarkup).toContain('<option value="auto" selected="">');
+    for (const option of MAX_BAND_RPS_OPTIONS) {
+      expect(selectMarkup).toContain(`value="${option.value}"`);
+    }
+
+    // EliminacionesView sigue siendo monitor de solo lectura sin disparador manual
+    expect(eliminacionesSrc).not.toContain('forceScan');
+    expect(eliminacionesSrc).not.toContain('novedades-corner-mode-popover');
+
+    // Reglas CSS de claro/oscuro y móvil
+    expect(indexCssSource).toContain('.novedades-corner-mode-rps');
+    expect(indexCssSource).toContain('.novedades-corner-mode-rps-label');
+    expect(indexCssSource).toContain('.novedades-corner-mode-rps-select');
+    expect(indexCssSource).toContain(
+      '.novedades-corner-mode-rps-select:focus-visible',
+    );
+    expect(indexCssSource).toContain(
+      "[data-theme='dark'] .novedades-corner-mode-rps-select option",
+    );
+    expect(indexCssSource).toContain('.novedades-corner-mode-actions');
+    expect(indexCssSource).toMatch(
+      /@media\s*\(max-width:\s*520px\)\s*\{[\s\S]*?\.novedades-corner-mode-rps-select/,
+    );
+    expect(indexCssSource).toContain(
+      "html[data-view-mode='mobile'] .novedades-corner-mode-rps-select",
+    );
   });
 });
 

@@ -10,6 +10,7 @@ import {
 import { Link, useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import {
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -56,8 +57,12 @@ import {
   type NovedadesTableViewState,
 } from '../hooks/useNovedadesData';
 import {
+  MAX_BAND_RPS_OPTIONS,
+  getFullScanEstimateLabel,
+  isValidMaxBandRps,
   useScanProgress,
   type ForceScanDispatchResult,
+  type MaxBandRpsOption,
 } from '../hooks/useScanProgress';
 import {
   OPERATOR_META,
@@ -115,6 +120,8 @@ export function NovedadesView() {
     null,
   );
   const [modePopoverOpen, setModePopoverOpen] = useState(false);
+  const [selectedMaxBandRps, setSelectedMaxBandRps] =
+    useState<MaxBandRpsOption>('auto');
   const [prevIsScanning, setPrevIsScanning] = useState(scanProgress.isScanning);
   const [keyPopoverOpen, setKeyPopoverOpen] = useState(false);
   const [pendingScanMode, setPendingScanMode] = useState<ScanMode | null>(null);
@@ -220,6 +227,15 @@ export function NovedadesView() {
 
     const handleGlobalKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') {
+        const wrapEl = cornerPopoverRef.current;
+        if (
+          wrapEl &&
+          (event.target instanceof HTMLSelectElement ||
+            event.target instanceof HTMLOptionElement) &&
+          wrapEl.contains(event.target)
+        ) {
+          return;
+        }
         setModePopoverOpen(false);
         setKeyPopoverOpen(false);
         setKeyError(false);
@@ -731,6 +747,7 @@ export function NovedadesView() {
   })();
 
   const canSubmitKeyPopover = tokenDraft.trim().length > 0 && !isDispatching;
+  const fullScanEstimate = getFullScanEstimateLabel(selectedMaxBandRps);
 
   async function runForcedScanDispatch(
     tokenOverride?: string,
@@ -744,7 +761,11 @@ export function NovedadesView() {
     setIsDispatching(true);
     let res: ForceScanDispatchResult;
     try {
-      res = await scanProgress.forceScan(tokenOverride, effectiveMode);
+      res = await scanProgress.forceScan(
+        tokenOverride,
+        effectiveMode,
+        selectedMaxBandRps,
+      );
     } catch {
       res = { status: 'error' };
     } finally {
@@ -1702,35 +1723,89 @@ export function NovedadesView() {
             role="group"
             aria-label="Seleccionar modo de escaneo"
           >
-            <button
-              id="novedades-corner-mode-rapido"
-              type="button"
-              className="novedades-corner-mode-btn is-rapido"
-              onClick={() => handleModeSelectClick('rapido')}
-              disabled={isDispatching}
+            <div
+              className="novedades-corner-mode-rps"
+              onMouseDown={(event) => event.stopPropagation()}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => event.stopPropagation()}
             >
-              <Zap size={12} strokeWidth={2} aria-hidden="true" />
-              <span>Rápido (~1m)</span>
-            </button>
-            <button
-              id="novedades-corner-mode-completo"
-              type="button"
-              className="novedades-corner-mode-btn is-completo"
-              onClick={() => handleModeSelectClick('completo')}
-              disabled={isDispatching}
-            >
-              <RefreshCw size={12} strokeWidth={2} aria-hidden="true" />
-              <span>Completo (~14m)</span>
-            </button>
-            <button
-              id="novedades-corner-key-open-btn"
-              type="button"
-              className="novedades-corner-mode-key-btn"
-              onClick={handleOpenKeyPopoverClick}
-              aria-label="Configurar clave"
-            >
-              <KeyRound size={12} strokeWidth={2} aria-hidden="true" />
-            </button>
+              <label
+                htmlFor="novedades-corner-mode-rps-select"
+                className="novedades-corner-mode-rps-label"
+              >
+                RPS
+              </label>
+              <div className="novedades-corner-mode-rps-select-wrap">
+                <select
+                  id="novedades-corner-mode-rps-select"
+                  className="novedades-corner-mode-rps-select"
+                  value={selectedMaxBandRps}
+                  disabled={isDispatching}
+                  aria-label="Límite RPS hacia MINETUR"
+                  onChange={(event) => {
+                    const nextValue = event.target.value;
+                    if (isValidMaxBandRps(nextValue)) {
+                      setSelectedMaxBandRps(nextValue);
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === 'Escape' ||
+                      event.key === 'ArrowUp' ||
+                      event.key === 'ArrowDown'
+                    ) {
+                      event.stopPropagation();
+                      if (event.key === 'Escape') {
+                        event.currentTarget.blur();
+                      }
+                    }
+                  }}
+                >
+                  {MAX_BAND_RPS_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  size={12}
+                  strokeWidth={2.2}
+                  className="novedades-corner-mode-rps-chevron"
+                  aria-hidden="true"
+                />
+              </div>
+            </div>
+            <div className="novedades-corner-mode-actions">
+              <button
+                id="novedades-corner-mode-rapido"
+                type="button"
+                className="novedades-corner-mode-btn is-rapido"
+                onClick={() => handleModeSelectClick('rapido')}
+                disabled={isDispatching}
+              >
+                <Zap size={12} strokeWidth={2} aria-hidden="true" />
+                <span>Rápido (~1m)</span>
+              </button>
+              <button
+                id="novedades-corner-mode-completo"
+                type="button"
+                className="novedades-corner-mode-btn is-completo"
+                onClick={() => handleModeSelectClick('completo')}
+                disabled={isDispatching}
+              >
+                <RefreshCw size={12} strokeWidth={2} aria-hidden="true" />
+                <span>Completo ({fullScanEstimate})</span>
+              </button>
+              <button
+                id="novedades-corner-key-open-btn"
+                type="button"
+                className="novedades-corner-mode-key-btn"
+                onClick={handleOpenKeyPopoverClick}
+                aria-label="Configurar clave"
+              >
+                <KeyRound size={12} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </div>
           </div>
         )}
 

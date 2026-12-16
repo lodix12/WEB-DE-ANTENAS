@@ -85,6 +85,65 @@ const PERCENT_FORMATTER_ES = new Intl.NumberFormat('es-ES', {
   maximumFractionDigits: 2,
 });
 
+export type MaxBandRpsOption =
+  | 'auto'
+  | '140'
+  | '110'
+  | '90'
+  | '85'
+  | '75'
+  | '60';
+
+export interface MaxBandRpsOptionConfig {
+  readonly value: MaxBandRpsOption;
+  readonly label: string;
+  readonly fullScanEstimate: string;
+}
+
+/** Opciones exactas del input `max_band_rps` en `.github/workflows/update-and-deploy.yml` */
+export const MAX_BAND_RPS_OPTIONS: readonly MaxBandRpsOptionConfig[] = [
+  { value: 'auto', label: 'Auto · 75→120 (40 hilos)', fullScanEstimate: '~10m' },
+  {
+    value: '140',
+    label: '140 · AIMD 75→140 (48 hilos)',
+    fullScanEstimate: '~9m',
+  },
+  {
+    value: '110',
+    label: '110 · AIMD 70→110 (40 hilos)',
+    fullScanEstimate: '~11m',
+  },
+  {
+    value: '90',
+    label: '90 · AIMD 60→90 (36 hilos)',
+    fullScanEstimate: '~13m',
+  },
+  {
+    value: '85',
+    label: '85 · AIMD 60→85 (36 hilos)',
+    fullScanEstimate: '~14m',
+  },
+  { value: '75', label: '75 · Fijo (24 hilos)', fullScanEstimate: '~16m' },
+  { value: '60', label: '60 · Fijo (24 hilos)', fullScanEstimate: '~20m' },
+] as const;
+
+const VALID_MAX_BAND_RPS = new Set<string>(
+  MAX_BAND_RPS_OPTIONS.map((option) => option.value),
+);
+
+export function isValidMaxBandRps(value: unknown): value is MaxBandRpsOption {
+  return typeof value === 'string' && VALID_MAX_BAND_RPS.has(value);
+}
+
+export function getFullScanEstimateLabel(
+  maxBandRps: MaxBandRpsOption,
+): string {
+  const match = MAX_BAND_RPS_OPTIONS.find(
+    (option) => option.value === maxBandRps,
+  );
+  return match?.fullScanEstimate ?? '~10m';
+}
+
 export type ForceScanDispatchStatus =
   | 'dispatched'
   | 'already_scanning'
@@ -1763,6 +1822,7 @@ function buildActiveWorkflowScanPayload(
 export async function triggerForcedAntennasScan(options?: {
   token?: string;
   scanMode?: ScanMode;
+  maxBandRps?: MaxBandRpsOption;
   totalAntennas?: number;
   queryClient?: QueryClient;
   isCurrentlyScanning?: boolean;
@@ -1799,9 +1859,25 @@ export async function triggerForcedAntennasScan(options?: {
 
   const dispatchUrl =
     getCustomDispatchOverrideUrl() ?? GITHUB_WORKFLOW_DISPATCH_URL;
-  const dispatchBody: { ref: string; inputs?: { scan_mode: ScanMode } } =
-    options?.scanMode !== undefined
-      ? { ref: 'main', inputs: { scan_mode: options.scanMode } }
+  const sanitizedMaxBandRps = isValidMaxBandRps(options?.maxBandRps)
+    ? options.maxBandRps
+    : undefined;
+  const dispatchInputs: {
+    scan_mode?: ScanMode;
+    max_band_rps?: MaxBandRpsOption;
+  } = {};
+  if (options?.scanMode !== undefined) {
+    dispatchInputs.scan_mode = options.scanMode;
+  }
+  if (sanitizedMaxBandRps !== undefined) {
+    dispatchInputs.max_band_rps = sanitizedMaxBandRps;
+  }
+  const dispatchBody: {
+    ref: string;
+    inputs?: { scan_mode?: ScanMode; max_band_rps?: MaxBandRpsOption };
+  } =
+    Object.keys(dispatchInputs).length > 0
+      ? { ref: 'main', inputs: dispatchInputs }
       : { ref: 'main' };
 
   let resp: Response;
@@ -2634,6 +2710,7 @@ export interface UseScanProgressResult extends InterpolatedScanMetrics {
   forceScan: (
     tokenOverride?: string,
     scanMode?: ScanMode,
+    maxBandRps?: MaxBandRpsOption,
   ) => Promise<ForceScanDispatchResult>;
 }
 
@@ -2647,10 +2724,15 @@ export function useScanProgress(
     status?.state === 'running' || status?.state === 'handoff';
 
   const forceScan = useCallback(
-    (tokenOverride?: string, scanMode?: ScanMode) =>
+    (
+      tokenOverride?: string,
+      scanMode?: ScanMode,
+      maxBandRps?: MaxBandRpsOption,
+    ) =>
       triggerForcedAntennasScan({
         token: tokenOverride,
         scanMode,
+        maxBandRps,
         totalAntennas: fallbackTotalAntennas,
         queryClient,
         isCurrentlyScanning: isActive,
