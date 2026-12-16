@@ -10446,6 +10446,186 @@ class FetchAntenasUnitTests(unittest.TestCase):
                 )
                 self.assertGreater(client_no_aimd.get_adaptive_delay(), delay_burst)
 
+    def test_discard_tls_cookies_reuses_socket_and_post_cooldown_connect_grace(
+        self,
+    ) -> None:
+        # 1) discard_tls_cookies rota JSESSIONID (y limpia _conn_meta) conservando el mismo socket TCP,
+        #    mientras que discard_tls_session sigue cerrando y abriendo un socket nuevo.
+        seen_cookies: list[str | None] = []
+        seen_ports: list[int] = []
+        session_counter = 0
+
+        class _KeepAliveCookieHandler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+                return None
+
+            def do_GET(self) -> None:  # noqa: N802
+                nonlocal session_counter
+                cookie_hdr = self.headers.get("Cookie")
+                seen_cookies.append(cookie_hdr)
+                seen_ports.append(self.client_address[1])
+                body = b"<html>ok</html>"
+                self.send_response(200)
+                if not cookie_hdr:
+                    session_counter += 1
+                    self.send_header(
+                        "Set-Cookie",
+                        f"JSESSIONID=KA_{session_counter}; Path=/VCTEL; HttpOnly",
+                    )
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Connection", "keep-alive")
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _KeepAliveCookieHandler)
+        port = server.server_address[1]
+        srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        srv_thread.start()
+        live_client = fa._ThreadLocalKeepAliveClient()
+        try:
+            url = f"http://127.0.0.1:{port}/detalle"
+            live_client.fetch_bytes(url, headers={"User-Agent": "Test/1.0"}, timeout=5.0)
+            live_client.fetch_bytes(url, headers={"User-Agent": "Test/1.0"}, timeout=5.0)
+            conn_before = live_client._tls.conn
+            live_client.discard_tls_cookies()
+            self.assertIs(live_client._tls.conn, conn_before)
+            self.assertEqual(live_client._conn_meta[id(conn_before)][3], {})
+
+            live_client.fetch_bytes(url, headers={"User-Agent": "Test/1.0"}, timeout=5.0)
+            live_client.fetch_bytes(url, headers={"User-Agent": "Test/1.0"}, timeout=5.0)
+            self.assertEqual(
+                seen_cookies,
+                [None, "JSESSIONID=KA_1", None, "JSESSIONID=KA_2"],
+            )
+            self.assertEqual(len(set(seen_ports)), 1)
+
+            # Confirmar que extract_idle_connections no hereda cookies tras discard_tls_cookies
+            live_client.discard_tls_cookies()
+            handed = live_client.extract_idle_connections()
+            self.assertEqual(len(handed), 1)
+            self.assertEqual(handed[0][4], {})
+            for entry in handed:
+                entry[1].close()
+        finally:
+            live_client.close_all()
+            server.shutdown()
+            server.server_close()
+            srv_thread.join(timeout=3.0)
+
+        # 2) _evaluate_detalle_html: primer intento bien formado limpia solo cookie;
+        #    reintento (attempt>=1) o respuesta vacía/truncada descarta el socket TLS completo.
+        enricher = fa.BandEnricher(delay_seconds=0.0, clock_fn=FakeClock().time)
+        with (
+            mock.patch.object(
+                enricher._http_client, "discard_tls_cookies"
+            ) as cookies_spy,
+            mock.patch.object(
+                enricher._http_client, "discard_tls_session"
+            ) as session_spy,
+        ):
+            for status, expect_nonempty, exc_type in (
+                ("invalid_emplazamiento", True, ValueError),
+                ("invalid_emplazamiento", False, ValueError),
+                ("error_page", True, ValueError),
+                ("unexpected_html", True, ValueError),
+                ("valid_table_empty_rows", True, fa._PendingEmptyBandsVerification),
+                ("unknown_empty", True, ValueError),
+            ):
+                with self.subTest(status=status, expect_nonempty=expect_nonempty):
+                    cookies_spy.reset_mock()
+                    session_spy.reset_mock()
+                    with (
+                        mock.patch.object(
+                            fa, "inspect_detalle_estacion_html", return_value=([], status)
+                        ),
+                        self.assertRaises(exc_type),
+                    ):
+                        enricher._evaluate_detalle_html(
+                            "<html>x</html>",
+                            attempt=0,
+                            expect_nonempty=expect_nonempty,
+                            live_http=True,
+                            gid=f"G_{status}",
+                        )
+                    self.assertEqual(cookies_spy.call_count, 1)
+                    self.assertEqual(session_spy.call_count, 0)
+
+                    if status == "invalid_emplazamiento" and not expect_nonempty:
+                        continue
+                    cookies_spy.reset_mock()
+                    session_spy.reset_mock()
+                    with (
+                        mock.patch.object(
+                            fa, "inspect_detalle_estacion_html", return_value=([], status)
+                        ),
+                        self.assertRaises(exc_type),
+                    ):
+                        enricher._evaluate_detalle_html(
+                            "<html>x</html>",
+                            attempt=1,
+                            expect_nonempty=expect_nonempty,
+                            live_http=True,
+                            gid=f"G_{status}",
+                        )
+                    self.assertEqual(cookies_spy.call_count, 0)
+                    self.assertEqual(session_spy.call_count, 1)
+
+            for broken_status in ("empty_html", "truncated_html"):
+                cookies_spy.reset_mock()
+                session_spy.reset_mock()
+                with (
+                    mock.patch.object(
+                        fa,
+                        "inspect_detalle_estacion_html",
+                        return_value=([], broken_status),
+                    ),
+                    self.assertRaises(ValueError),
+                ):
+                    enricher._evaluate_detalle_html(
+                        "",
+                        attempt=0,
+                        expect_nonempty=True,
+                        live_http=True,
+                        gid=f"G_{broken_status}",
+                    )
+                self.assertEqual(cookies_spy.call_count, 0)
+                self.assertEqual(session_spy.call_count, 1)
+
+        # 3) Margen de gracia post-cooldown para reconexiones TCP en frío:
+        #    los sockets calientes reanudan en cooldown_until; los fríos esperan +POST_COOLDOWN_CONNECT_GRACE_S.
+        clock = FakeClock()
+        t0 = clock.time()
+        client = fa._ThreadLocalKeepAliveClient(aimd_enabled=True, aimd_max_rps=140.0)
+        for gid in ("B1", "B2", "B3"):
+            client.record_soft_anomaly(clock_fn=clock.time, source_key=gid)
+        cooldown_until = client._cooldown_until
+        self.assertGreater(cooldown_until, t0)
+        self.assertAlmostEqual(client._next_global_req_ts, cooldown_until, places=4)
+        self.assertAlmostEqual(
+            client._next_connect_ts,
+            cooldown_until + fa.POST_COOLDOWN_CONNECT_GRACE_S,
+            places=4,
+        )
+
+        clock.sleep(cooldown_until - clock.time())
+        with mock.patch("time.sleep") as sleep_spy:
+            client._pace_cold_connect("geoportal.minetur.gob.es", clock.time)
+            client._pace_cold_connect("geoportal.minetur.gob.es", clock.time)
+            client._pace_cold_connect("127.0.0.1", clock.time)
+        self.assertEqual(sleep_spy.call_count, 2)
+        self.assertAlmostEqual(
+            sleep_spy.call_args_list[0].args[0],
+            fa.POST_COOLDOWN_CONNECT_GRACE_S,
+            places=4,
+        )
+        self.assertAlmostEqual(
+            sleep_spy.call_args_list[1].args[0],
+            fa.POST_COOLDOWN_CONNECT_GRACE_S + fa.CONNECT_STAGGER_SECONDS,
+            places=4,
+        )
+
     def test_mid_scan_invalid_emplazamiento_confirmed_absent_from_geojson_records_eliminacion(
         self,
     ) -> None:

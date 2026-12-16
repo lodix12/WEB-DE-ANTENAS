@@ -72,6 +72,7 @@ MULTI_WORKER_CHECKPOINT_MIN_INTERVAL_S = 180.0
 DEFAULT_BAND_CHECKPOINT_EVERY = 50
 CONNECT_TIMEOUT_CAP_S = 10.0
 CONNECT_STAGGER_SECONDS = 0.30
+POST_COOLDOWN_CONNECT_GRACE_S = 1.0
 MAX_RETRY_AFTER_COOLDOWN_S = 60.0
 ADAPTIVE_LATENCY_HIGH_S = 1.2
 ADAPTIVE_LATENCY_RECOVER_S = 0.6
@@ -1307,6 +1308,16 @@ class _ThreadLocalKeepAliveClient:
                     return conn, dict(extra_hdrs), use_full_url, dict(cookies)
         return None
 
+    def discard_tls_cookies(self) -> None:
+        """Descarta solo la cookie JSESSIONID del hilo actual conservando el socket Keep-Alive."""
+        self._tls.cookies = {}
+        conn: http.client.HTTPConnection | None = getattr(self._tls, "conn", None)
+        if conn is not None:
+            with self._lock:
+                meta = self._conn_meta.get(id(conn))
+                if meta is not None:
+                    meta[3].clear()
+
     def discard_tls_session(self) -> None:
         """Cierra la conexión Keep-Alive y descarta la cookie JSESSIONID del hilo actual."""
         self._discard_tls_conn()
@@ -1383,10 +1394,19 @@ class _ThreadLocalKeepAliveClient:
         if wait_s > 0.0:
             sleep_fn(wait_s)
 
-    def _align_rate_gate_to_cooldown(self, target_ts: float) -> None:
+    def _align_rate_gate_to_cooldown(
+        self,
+        target_ts: float,
+        *,
+        connect_grace_s: float = POST_COOLDOWN_CONNECT_GRACE_S,
+    ) -> None:
         with self._rate_gate_lock:
             if target_ts > self._next_global_req_ts:
                 self._next_global_req_ts = target_ts
+        connect_target = target_ts + max(0.0, float(connect_grace_s))
+        with self._connect_gate_lock:
+            if connect_target > self._next_connect_ts:
+                self._next_connect_ts = connect_target
 
     def _record_success_latency(self, duration_s: float) -> None:
         if duration_s < 0.0:
@@ -8099,6 +8119,19 @@ class BandEnricher:
             wait_needed = max(0.0, self.delay_seconds - (now - self._last_request_ts))
         return (now + wait_needed - run_start_ts) >= self.max_band_seconds
 
+    def _reset_session_for_soft_anomaly(self, attempt: int) -> None:
+        """
+        En el primer intento anómalo HTTP 200 bien formado limpia solo la cookie
+        `JSESSIONID` y conserva el socket TCP/TLS Keep-Alive (evita reabrir decenas
+        de handshakes TLS en bloque tras una ráfaga; si el servidor cerró el socket,
+        `fetch_bytes` lo reabre automáticamente). A partir del segundo intento cierra
+        también el socket TLS para salir de un nodo backend potencialmente atascado.
+        """
+        if attempt <= 0:
+            self._http_client.discard_tls_cookies()
+        else:
+            self._http_client.discard_tls_session()
+
     def _evaluate_detalle_html(
         self,
         html: str,
@@ -8128,7 +8161,10 @@ class BandEnricher:
         ):
             with self._stats_lock:
                 self.anomalous_responses_count += 1
-            self._http_client.discard_tls_session()
+            if html_status in ("empty_html", "truncated_html"):
+                self._http_client.discard_tls_session()
+            else:
+                self._reset_session_for_soft_anomaly(attempt)
             self._http_client.record_soft_anomaly(
                 clock_fn=self._clock, source_key=gid_key
             )
@@ -8142,7 +8178,7 @@ class BandEnricher:
                     self.anomalous_responses_count += 1
                     if gid_key is not None:
                         self.invalid_emplazamiento_gids.add(gid_key)
-                self._http_client.discard_tls_session()
+                self._reset_session_for_soft_anomaly(attempt)
                 self._http_client.record_soft_anomaly(
                     clock_fn=self._clock, source_key=gid_key
                 )
@@ -8155,7 +8191,7 @@ class BandEnricher:
                     clock_fn=self._clock
                 )
             ):
-                self._http_client.discard_tls_session()
+                self._reset_session_for_soft_anomaly(attempt)
                 if attempt > 0:
                     with self._stats_lock:
                         self.anomalous_responses_count += 1
@@ -8173,7 +8209,7 @@ class BandEnricher:
         if html_status == "valid_table_empty_rows":
             if not expect_nonempty:
                 return []
-            self._http_client.discard_tls_session()
+            self._reset_session_for_soft_anomaly(attempt)
             raise _PendingEmptyBandsVerification(
                 "Tabla CARACTERISTICAS TÉCNICAS válida sin filas en estación con bandas previas"
             )
@@ -8181,7 +8217,7 @@ class BandEnricher:
         if expect_nonempty:
             with self._stats_lock:
                 self.anomalous_responses_count += 1
-            self._http_client.discard_tls_session()
+            self._reset_session_for_soft_anomaly(attempt)
             self._http_client.record_soft_anomaly(
                 clock_fn=self._clock, source_key=gid_key
             )
