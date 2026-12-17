@@ -103,20 +103,20 @@ export interface MaxBandRpsOptionConfig {
 
 /** Opciones exactas del input `max_band_rps` en `.github/workflows/update-and-deploy.yml` */
 export const MAX_BAND_RPS_OPTIONS: readonly MaxBandRpsOptionConfig[] = [
-  { value: 'auto', label: 'Auto · 75→120 (48 hilos)', fullScanEstimate: '~10m' },
+  { value: 'auto', label: 'Auto · 85→120 (48 hilos)', fullScanEstimate: '~10m' },
   {
     value: '140',
-    label: '140 · AIMD 75→140 (52 hilos)',
+    label: '140 · AIMD 85→140 (52 hilos)',
     fullScanEstimate: '~9m',
   },
   {
     value: '130',
-    label: '130 · AIMD 80→130 (52 hilos)',
+    label: '130 · AIMD 85→130 (52 hilos)',
     fullScanEstimate: '~9m',
   },
   {
     value: '110',
-    label: '110 · AIMD 70→110 (44 hilos)',
+    label: '110 · AIMD 85→110 (44 hilos)',
     fullScanEstimate: '~11m',
   },
   {
@@ -129,7 +129,7 @@ export const MAX_BAND_RPS_OPTIONS: readonly MaxBandRpsOptionConfig[] = [
     label: '85 · AIMD 60→85 (36 hilos)',
     fullScanEstimate: '~14m',
   },
-  { value: '75', label: '75 · Fijo (24 hilos)', fullScanEstimate: '~16m' },
+  { value: '75', label: '75 · Fijo (30 hilos)', fullScanEstimate: '~16m' },
   { value: '60', label: '60 · Fijo (24 hilos)', fullScanEstimate: '~20m' },
 ] as const;
 

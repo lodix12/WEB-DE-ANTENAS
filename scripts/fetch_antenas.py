@@ -81,6 +81,8 @@ SOFT_ANOMALY_WINDOW_S = 15.0
 SOFT_ANOMALY_BURST_THRESHOLD = 3
 SOFT_ANOMALY_BURST_MD_COALESCE_SECONDS = 5.0
 TIMEOUT_BURST_MD_COALESCE_SECONDS = 5.0
+AIMD_CEILING_RECOVERY_CLEAN_REQS = 15000
+AIMD_CEILING_RECOVERY_STEP_RPS = 5.0
 MAX_CONSECUTIVE_BAND_FAILURES = 32
 ISOLATED_FAILED_GIDS_MAX = 20
 FAILED_GID_RECOVERY_MAX = 500
@@ -1002,6 +1004,7 @@ class _ThreadLocalKeepAliveClient:
         self._baseline_ewma_s: float | None = None
         self._baseline_samples: int = 0
         self._clean_window_reqs: int = 0
+        self._ceiling_clean_reqs: int = 0
         self._high_latency_streak: int = 0
         self._hold_windows_remaining: int = 0
         self._timeout_ts: deque[float] = deque()
@@ -1342,15 +1345,44 @@ class _ThreadLocalKeepAliveClient:
                 "aimdThrottleEvents": int(self.aimd_throttle_events),
             }
 
+    @staticmethod
+    def _build_aimd_md_log(
+        reason: str,
+        prev_rps: float,
+        next_rps: float,
+        prev_ceiling: float,
+        next_ceiling: float,
+        hold_windows: int,
+    ) -> tuple[Any, ...]:
+        if next_ceiling < prev_ceiling - 1e-9:
+            return (
+                "AIMD recorte (%s): %.2f -> %.2f req/s | techo %.2f -> %.2f req/s | hold=%d",
+                reason,
+                prev_rps,
+                next_rps,
+                prev_ceiling,
+                next_ceiling,
+                hold_windows,
+            )
+        return (
+            "AIMD recorte (%s): %.2f -> %.2f req/s | techo=%.2f req/s | hold=%d",
+            reason,
+            prev_rps,
+            next_rps,
+            next_ceiling,
+            hold_windows,
+        )
+
     def _apply_aimd_md_locked(
         self,
         factor: float,
         *,
         hold_windows: int = 0,
-    ) -> None:
+    ) -> tuple[float, float] | None:
         if not self._aimd_enabled:
-            return
-        next_rps = max(self._aimd_min_rps, self._current_rps * factor)
+            return None
+        prev_rps = self._current_rps
+        next_rps = max(self._aimd_min_rps, prev_rps * factor)
         if self._effective_ceiling_rps > 0.0:
             next_rps = min(next_rps, self._effective_ceiling_rps)
             next_rps = max(self._aimd_min_rps, next_rps)
@@ -1358,10 +1390,12 @@ class _ThreadLocalKeepAliveClient:
         if self._current_rps < self.aimd_min_rps_seen:
             self.aimd_min_rps_seen = self._current_rps
         self._clean_window_reqs = 0
+        self._ceiling_clean_reqs = 0
         self._high_latency_streak = 0
         if hold_windows > self._hold_windows_remaining:
             self._hold_windows_remaining = hold_windows
         self.aimd_throttle_events += 1
+        return (prev_rps, next_rps)
 
     def pace_global_rate(
         self,
@@ -1411,6 +1445,7 @@ class _ThreadLocalKeepAliveClient:
     def _record_success_latency(self, duration_s: float) -> None:
         if duration_s < 0.0:
             return
+        log_event: tuple[Any, ...] | None = None
         with self._lock:
             if self._ewma_latency_s <= 0.0:
                 self._ewma_latency_s = duration_s
@@ -1447,8 +1482,18 @@ class _ThreadLocalKeepAliveClient:
                 if is_high_latency:
                     self._high_latency_streak += 1
                     self._clean_window_reqs = 0
+                    self._ceiling_clean_reqs = 0
                     if self._high_latency_streak >= 50:
-                        self._apply_aimd_md_locked(0.85, hold_windows=0)
+                        md_res = self._apply_aimd_md_locked(0.85, hold_windows=0)
+                        if md_res is not None:
+                            log_event = self._build_aimd_md_log(
+                                "latencia alta",
+                                md_res[0],
+                                md_res[1],
+                                self._effective_ceiling_rps,
+                                self._effective_ceiling_rps,
+                                self._hold_windows_remaining,
+                            )
                 else:
                     self._high_latency_streak = 0
                     is_low_latency = (
@@ -1471,6 +1516,33 @@ class _ThreadLocalKeepAliveClient:
                                 )
                                 if self._current_rps > self.aimd_peak_rps:
                                     self.aimd_peak_rps = self._current_rps
+                        if (
+                            self._hold_windows_remaining == 0
+                            and self._effective_ceiling_rps < self._aimd_max_rps - 1e-9
+                            and self._current_rps >= self._effective_ceiling_rps - 1e-9
+                        ):
+                            self._ceiling_clean_reqs += 1
+                            if (
+                                self._ceiling_clean_reqs
+                                >= AIMD_CEILING_RECOVERY_CLEAN_REQS
+                            ):
+                                self._ceiling_clean_reqs = 0
+                                prev_ceiling = self._effective_ceiling_rps
+                                self._effective_ceiling_rps = min(
+                                    self._aimd_max_rps,
+                                    prev_ceiling + AIMD_CEILING_RECOVERY_STEP_RPS,
+                                )
+                                log_event = (
+                                    "AIMD techo recuperado (+%.1f tras %d req limpias): %.2f -> %.2f req/s (max=%.1f, actual=%.2f)",
+                                    self._effective_ceiling_rps - prev_ceiling,
+                                    AIMD_CEILING_RECOVERY_CLEAN_REQS,
+                                    prev_ceiling,
+                                    self._effective_ceiling_rps,
+                                    self._aimd_max_rps,
+                                    self._current_rps,
+                                )
+        if log_event is not None:
+            logging.info(*log_event)
 
     def _record_congestion_event(
         self,
@@ -1479,9 +1551,11 @@ class _ThreadLocalKeepAliveClient:
         cooldown_s: float = 0.0,
         clock_fn: Callable[[], float] = time.monotonic,
         is_timeout: bool = False,
+        reason: str = "congestión",
     ) -> None:
         now = clock_fn()
         cooldown_target = 0.0
+        log_event: tuple[Any, ...] | None = None
         with self._lock:
             self._clean_streak = 0
             if is_timeout:
@@ -1504,11 +1578,21 @@ class _ThreadLocalKeepAliveClient:
                             # agotando CONNECT_TIMEOUT_CAP_S al unísono): mantener ventanas
                             # de espera sin apilar recortes x0.70 ni disparar el retardo.
                             self._clean_window_reqs = 0
+                            self._ceiling_clean_reqs = 0
                             self._high_latency_streak = 0
                             if self._hold_windows_remaining < 2:
                                 self._hold_windows_remaining = 2
                         else:
-                            self._apply_aimd_md_locked(0.70, hold_windows=2)
+                            md_res = self._apply_aimd_md_locked(0.70, hold_windows=2)
+                            if md_res is not None:
+                                log_event = self._build_aimd_md_log(
+                                    "ráfaga de timeouts",
+                                    md_res[0],
+                                    md_res[1],
+                                    self._effective_ceiling_rps,
+                                    self._effective_ceiling_rps,
+                                    self._hold_windows_remaining,
+                                )
                             self._last_timeout_burst_md_ts = now
                             self._adaptive_delay_s = min(
                                 ADAPTIVE_MAX_EXTRA_DELAY_S,
@@ -1519,7 +1603,16 @@ class _ThreadLocalKeepAliveClient:
                             )
                     else:
                         # Timeout aislado: MD suave (x0.85) sin disparar _adaptive_delay_s a 0.5s
-                        self._apply_aimd_md_locked(0.85, hold_windows=0)
+                        md_res = self._apply_aimd_md_locked(0.85, hold_windows=0)
+                        if md_res is not None:
+                            log_event = self._build_aimd_md_log(
+                                "timeout aislado",
+                                md_res[0],
+                                md_res[1],
+                                self._effective_ceiling_rps,
+                                self._effective_ceiling_rps,
+                                self._hold_windows_remaining,
+                            )
                         self._adaptive_delay_s = min(
                             0.10,
                             self._adaptive_delay_s + min(0.03, max(0.0, bump_delay_s)),
@@ -1541,7 +1634,16 @@ class _ThreadLocalKeepAliveClient:
                     max(bump_delay_s, (self._adaptive_delay_s * 1.5) + bump_delay_s),
                 )
                 if self._aimd_enabled:
-                    self._apply_aimd_md_locked(0.85, hold_windows=0)
+                    md_res = self._apply_aimd_md_locked(0.85, hold_windows=0)
+                    if md_res is not None:
+                        log_event = self._build_aimd_md_log(
+                            reason,
+                            md_res[0],
+                            md_res[1],
+                            self._effective_ceiling_rps,
+                            self._effective_ceiling_rps,
+                            self._hold_windows_remaining,
+                        )
 
             if cooldown_s > 0.0:
                 clamped = max(0.5, min(15.0, float(cooldown_s)))
@@ -1551,6 +1653,8 @@ class _ThreadLocalKeepAliveClient:
                     cooldown_target = target_ts
         if cooldown_target > 0.0:
             self._align_rate_gate_to_cooldown(cooldown_target)
+        if log_event is not None:
+            logging.info(*log_event)
 
     def record_timeout_event(
         self,
@@ -1567,10 +1671,13 @@ class _ThreadLocalKeepAliveClient:
         self,
         wait_seconds: float,
         clock_fn: Callable[[], float] = time.monotonic,
+        *,
+        reason: str = "throttle",
     ) -> None:
         clamped = max(0.5, min(MAX_RETRY_AFTER_COOLDOWN_S, float(wait_seconds)))
         target_ts = clock_fn() + clamped
         cooldown_target = 0.0
+        log_event: tuple[Any, ...] | None = None
         with self._lock:
             if target_ts > self._cooldown_until:
                 self._cooldown_until = target_ts
@@ -1581,9 +1688,20 @@ class _ThreadLocalKeepAliveClient:
             )
             self._clean_streak = 0
             if self._aimd_enabled:
-                self._apply_aimd_md_locked(0.70, hold_windows=2)
+                md_res = self._apply_aimd_md_locked(0.70, hold_windows=2)
+                if md_res is not None:
+                    log_event = self._build_aimd_md_log(
+                        reason,
+                        md_res[0],
+                        md_res[1],
+                        self._effective_ceiling_rps,
+                        self._effective_ceiling_rps,
+                        self._hold_windows_remaining,
+                    )
         if cooldown_target > 0.0:
             self._align_rate_gate_to_cooldown(cooldown_target)
+        if log_event is not None:
+            logging.info(*log_event)
 
     def _prune_and_summarize_soft_anomalies_locked(
         self, cutoff: float
@@ -1620,6 +1738,7 @@ class _ThreadLocalKeepAliveClient:
         cutoff = now - SOFT_ANOMALY_WINDOW_S
         key_norm = str(source_key).strip() or None if source_key is not None else None
         cooldown_target = 0.0
+        log_event: tuple[Any, ...] | None = None
         with self._lock:
             while self._soft_anomaly_ts and self._soft_anomaly_ts[0][0] < cutoff:
                 self._soft_anomaly_ts.popleft()
@@ -1650,6 +1769,7 @@ class _ThreadLocalKeepAliveClient:
                     # sin apilar recortes x0.70, ratchets ni disparar el retardo.
                     if self._aimd_enabled:
                         self._clean_window_reqs = 0
+                        self._ceiling_clean_reqs = 0
                         self._high_latency_streak = 0
                         if self._hold_windows_remaining < 2:
                             self._hold_windows_remaining = 2
@@ -1661,12 +1781,22 @@ class _ThreadLocalKeepAliveClient:
                     if anomaly_burst:
                         self._last_soft_anomaly_burst_md_ts = now
                         if self._aimd_enabled:
+                            prev_ceiling = self._effective_ceiling_rps
                             if self._current_rps > 75.0:
                                 ratcheted = max(70.0, self._current_rps * 0.85)
                                 self._effective_ceiling_rps = min(
                                     self._effective_ceiling_rps, ratcheted
                                 )
-                            self._apply_aimd_md_locked(0.70, hold_windows=2)
+                            md_res = self._apply_aimd_md_locked(0.70, hold_windows=2)
+                            if md_res is not None:
+                                log_event = self._build_aimd_md_log(
+                                    "ráfaga de anomalías HTML",
+                                    md_res[0],
+                                    md_res[1],
+                                    prev_ceiling,
+                                    self._effective_ceiling_rps,
+                                    self._hold_windows_remaining,
+                                )
                 if burst_active:
                     cooldown_s = min(
                         15.0,
@@ -1679,6 +1809,8 @@ class _ThreadLocalKeepAliveClient:
                         cooldown_target = target_ts
         if cooldown_target > 0.0:
             self._align_rate_gate_to_cooldown(cooldown_target)
+        if log_event is not None:
+            logging.info(*log_event)
         return recent_count, burst_active
 
     def has_recent_soft_anomaly_burst(
@@ -1839,7 +1971,11 @@ class _ThreadLocalKeepAliveClient:
                     # Socket Keep-Alive cerrado en servidor tras inactividad -> reabrir de inmediato
                     continue
                 self.discard_tls_session()
-                self._record_congestion_event(bump_delay_s=0.02, clock_fn=clock_fn)
+                self._record_congestion_event(
+                    bump_delay_s=0.02,
+                    clock_fn=clock_fn,
+                    reason="socket Keep-Alive roto",
+                )
                 raise
             except (
                 http.client.HTTPException,
@@ -1874,13 +2010,16 @@ class _ThreadLocalKeepAliveClient:
                     retry_after_hdr = (resp.getheader("Retry-After") or "").strip()
                     parsed_wait = _parse_retry_after_seconds(retry_after_hdr)
                     wait_s = parsed_wait if parsed_wait is not None else 2.0
-                    self.record_throttle_signal(wait_s, clock_fn=clock_fn)
+                    self.record_throttle_signal(
+                        wait_s, clock_fn=clock_fn, reason=f"HTTP {resp.status}"
+                    )
                 elif resp.status in (500, 502, 504):
                     self.discard_tls_session()
                     self._record_congestion_event(
                         bump_delay_s=0.03,
                         cooldown_s=1.0,
                         clock_fn=clock_fn,
+                        reason=f"HTTP {resp.status}",
                     )
                 raise urllib.error.HTTPError(
                     url,

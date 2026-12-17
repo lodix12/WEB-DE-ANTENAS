@@ -30,7 +30,7 @@ on:
         type: boolean
         default: true
       max_band_rps:
-        description: 'Control RPS hacia MINETUR (auto: AIMD 75->120/48h; 140: 75->140/52h; 130: 80->130/52h; 110: 70->110/44h; 90: 60->90/36h; 85: 60->85/36h; 75/60: fijo/24h)'
+        description: 'Control RPS hacia MINETUR (auto: AIMD 85->120/48h; 140: 85->140/52h; 130: 85->130/52h; 110: 85->110/44h; 90: 60->90/36h; 85: 60->85/36h; 75: fijo/30h; 60: fijo/24h)'
         required: false
         type: choice
         default: 'auto'
@@ -130,19 +130,19 @@ jobs:
           case "${MAX_BAND_RPS:-auto}" in
             auto)
               BAND_WORKERS=48
-              EXTRA_ARGS+=(--max-band-rps 120 --aimd-start-rps 75)
+              EXTRA_ARGS+=(--max-band-rps 120 --aimd-start-rps 85)
               ;;
             140)
               BAND_WORKERS=52
-              EXTRA_ARGS+=(--max-band-rps 140 --aimd-start-rps 75)
+              EXTRA_ARGS+=(--max-band-rps 140 --aimd-start-rps 85)
               ;;
             130)
               BAND_WORKERS=52
-              EXTRA_ARGS+=(--max-band-rps 130 --aimd-start-rps 80)
+              EXTRA_ARGS+=(--max-band-rps 130 --aimd-start-rps 85)
               ;;
             110)
               BAND_WORKERS=44
-              EXTRA_ARGS+=(--max-band-rps 110 --aimd-start-rps 70)
+              EXTRA_ARGS+=(--max-band-rps 110 --aimd-start-rps 85)
               ;;
             90)
               BAND_WORKERS=36
@@ -152,13 +152,17 @@ jobs:
               BAND_WORKERS=36
               EXTRA_ARGS+=(--max-band-rps 85 --aimd-start-rps 60)
               ;;
-            75|60)
+            75)
+              BAND_WORKERS=30
+              EXTRA_ARGS+=(--max-band-rps 75 --disable-aimd)
+              ;;
+            60)
               BAND_WORKERS=24
-              EXTRA_ARGS+=(--max-band-rps "$MAX_BAND_RPS" --disable-aimd)
+              EXTRA_ARGS+=(--max-band-rps 60 --disable-aimd)
               ;;
             *)
               BAND_WORKERS=48
-              EXTRA_ARGS+=(--max-band-rps 120 --aimd-start-rps 75)
+              EXTRA_ARGS+=(--max-band-rps 120 --aimd-start-rps 85)
               ;;
           esac
 
@@ -520,19 +524,19 @@ jobs:
           case "${MAX_BAND_RPS:-auto}" in
             auto)
               BAND_WORKERS=48
-              EXTRA_ARGS+=(--max-band-rps 120 --aimd-start-rps 75)
+              EXTRA_ARGS+=(--max-band-rps 120 --aimd-start-rps 85)
               ;;
             140)
               BAND_WORKERS=52
-              EXTRA_ARGS+=(--max-band-rps 140 --aimd-start-rps 75)
+              EXTRA_ARGS+=(--max-band-rps 140 --aimd-start-rps 85)
               ;;
             130)
               BAND_WORKERS=52
-              EXTRA_ARGS+=(--max-band-rps 130 --aimd-start-rps 80)
+              EXTRA_ARGS+=(--max-band-rps 130 --aimd-start-rps 85)
               ;;
             110)
               BAND_WORKERS=44
-              EXTRA_ARGS+=(--max-band-rps 110 --aimd-start-rps 70)
+              EXTRA_ARGS+=(--max-band-rps 110 --aimd-start-rps 85)
               ;;
             90)
               BAND_WORKERS=36
@@ -542,13 +546,17 @@ jobs:
               BAND_WORKERS=36
               EXTRA_ARGS+=(--max-band-rps 85 --aimd-start-rps 60)
               ;;
-            75|60)
+            75)
+              BAND_WORKERS=30
+              EXTRA_ARGS+=(--max-band-rps 75 --disable-aimd)
+              ;;
+            60)
               BAND_WORKERS=24
-              EXTRA_ARGS+=(--max-band-rps "$MAX_BAND_RPS" --disable-aimd)
+              EXTRA_ARGS+=(--max-band-rps 60 --disable-aimd)
               ;;
             *)
               BAND_WORKERS=48
-              EXTRA_ARGS+=(--max-band-rps 120 --aimd-start-rps 75)
+              EXTRA_ARGS+=(--max-band-rps 120 --aimd-start-rps 85)
               ;;
           esac
 

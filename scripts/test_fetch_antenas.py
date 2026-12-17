@@ -8855,16 +8855,16 @@ class FetchAntenasUnitTests(unittest.TestCase):
         self.assertEqual(p1_case, p2_case)
 
         expected_rps_cases = {
-            "auto": ("48", ["--max-band-rps", "120", "--aimd-start-rps", "75"]),
-            "": ("48", ["--max-band-rps", "120", "--aimd-start-rps", "75"]),
-            "140": ("52", ["--max-band-rps", "140", "--aimd-start-rps", "75"]),
-            "130": ("52", ["--max-band-rps", "130", "--aimd-start-rps", "80"]),
-            "110": ("44", ["--max-band-rps", "110", "--aimd-start-rps", "70"]),
+            "auto": ("48", ["--max-band-rps", "120", "--aimd-start-rps", "85"]),
+            "": ("48", ["--max-band-rps", "120", "--aimd-start-rps", "85"]),
+            "140": ("52", ["--max-band-rps", "140", "--aimd-start-rps", "85"]),
+            "130": ("52", ["--max-band-rps", "130", "--aimd-start-rps", "85"]),
+            "110": ("44", ["--max-band-rps", "110", "--aimd-start-rps", "85"]),
             "90": ("36", ["--max-band-rps", "90", "--aimd-start-rps", "60"]),
             "85": ("36", ["--max-band-rps", "85", "--aimd-start-rps", "60"]),
-            "75": ("24", ["--max-band-rps", "75", "--disable-aimd"]),
+            "75": ("30", ["--max-band-rps", "75", "--disable-aimd"]),
             "60": ("24", ["--max-band-rps", "60", "--disable-aimd"]),
-            "unexpected": ("48", ["--max-band-rps", "120", "--aimd-start-rps", "75"]),
+            "unexpected": ("48", ["--max-band-rps", "120", "--aimd-start-rps", "85"]),
         }
         bash_bin = shutil.which("bash")
         self.assertIsNotNone(bash_bin)
@@ -9938,7 +9938,8 @@ class FetchAntenasUnitTests(unittest.TestCase):
         c3, b3 = ratchet_client.record_soft_anomaly(clock_fn=clock.time)
         self.assertEqual((c3, b3), (3, True))
 
-        # Rampa posterior jamás supera el nuevo techo de sesión (74.8 req/s)
+        # Rampa posterior permanece en el techo reducido (74.8 req/s) en ventana corta
+        # (30 * 200 = 6000 req < AIMD_CEILING_RECOVERY_CLEAN_REQS)
         for _ in range(30 * 200):
             ratchet_client._record_success_latency(0.12)
         self.assertAlmostEqual(ratchet_client.get_current_rps(), expected_ceiling, places=4)
@@ -10447,6 +10448,360 @@ class FetchAntenasUnitTests(unittest.TestCase):
                     clock_fn=clock_no_aimd.time, source_key="F99"
                 )
                 self.assertGreater(client_no_aimd.get_adaptive_delay(), delay_burst)
+
+    def test_aimd_ceiling_recovery_and_counter_resets(self) -> None:
+        self.assertEqual(fa.DEFAULT_AIMD_MIN_RPS, 20.0)
+        self.assertEqual(fa.DEFAULT_AIMD_START_RPS, 60.0)
+        self.assertEqual(fa.AIMD_CEILING_RECOVERY_CLEAN_REQS, 15000)
+        self.assertEqual(fa.AIMD_CEILING_RECOVERY_STEP_RPS, 5.0)
+
+        clock = FakeClock()
+        client = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True,
+            aimd_start_rps=120.0,
+            aimd_min_rps=20.0,
+            aimd_max_rps=120.0,
+        )
+        # Ratchet 120 -> 102 req/s, MD 120 -> 84 req/s, hold=2
+        with self.assertLogs(level="INFO"):
+            client.record_soft_anomaly(clock_fn=clock.time, source_key="R1")
+            clock.sleep(0.05)
+            client.record_soft_anomaly(clock_fn=clock.time, source_key="R2")
+        self.assertAlmostEqual(client._effective_ceiling_rps, 102.0, places=4)
+        self.assertAlmostEqual(client.get_current_rps(), 84.0, places=4)
+        self.assertEqual(client._hold_windows_remaining, 2)
+        self.assertEqual(client._ceiling_clean_reqs, 0)
+
+        # Durante las 2 ventanas de hold (400 req) y la rampa por debajo del techo (7*200 + 199 req),
+        # _ceiling_clean_reqs permanece en 0 y no se emiten logs INFO.
+        with self.assertNoLogs(level="INFO"):
+            for _ in range((2 * 200) + (7 * 200) + 199):
+                client._record_success_latency(0.12)
+        self.assertAlmostEqual(client.get_current_rps(), 101.5, places=4)
+        self.assertEqual(client._hold_windows_remaining, 0)
+        self.assertEqual(client._ceiling_clean_reqs, 0)
+
+        # La petición 200 de la 8.ª ventana alcanza 102.0 y cuenta como la 1.ª limpia en el techo.
+        with self.assertNoLogs(level="INFO"):
+            client._record_success_latency(0.12)
+        self.assertAlmostEqual(client.get_current_rps(), 102.0, places=4)
+        self.assertEqual(client._ceiling_clean_reqs, 1)
+
+        # Hasta 15000 - 1 limpias en el techo no se sube el techo ni se emite INFO.
+        with self.assertNoLogs(level="INFO"):
+            for _ in range(fa.AIMD_CEILING_RECOVERY_CLEAN_REQS - 2):
+                client._record_success_latency(0.12)
+        self.assertEqual(
+            client._ceiling_clean_reqs, fa.AIMD_CEILING_RECOVERY_CLEAN_REQS - 1
+        )
+        self.assertAlmostEqual(client._effective_ceiling_rps, 102.0, places=4)
+
+        # La petición 15000 recupera +5.0 (102 -> 107), reinicia contador y loguea fuera de _lock.
+        lock_states: list[bool] = []
+        orig_info = fa.logging.info
+
+        def _spy_info(*args: object, **kwargs: object) -> None:
+            lock_states.append(client._lock.locked())
+            orig_info(*args, **kwargs)
+
+        with (
+            mock.patch.object(fa.logging, "info", side_effect=_spy_info),
+            self.assertLogs(level="INFO") as rec_logs,
+        ):
+            client._record_success_latency(0.12)
+        self.assertAlmostEqual(client._effective_ceiling_rps, 107.0, places=4)
+        self.assertAlmostEqual(client.get_current_rps(), 102.0, places=4)
+        self.assertEqual(client._ceiling_clean_reqs, 0)
+        self.assertEqual(lock_states, [False])
+        self.assertEqual(len(rec_logs.output), 1)
+        self.assertIn(
+            "AIMD techo recuperado (+5.0 tras 15000 req limpias): 102.00 -> 107.00 req/s (max=120.0, actual=102.00)",
+            rec_logs.output[0],
+        )
+
+        # Tras 14999 peticiones adicionales desde el último cierre de ventana, _clean_window_reqs=199:
+        # 1 petición completa la ventana (102 -> 104.5) y las 199 siguientes mantienen _ceiling_clean_reqs=0;
+        # la siguiente cierra la segunda ventana y alcanza el nuevo techo 107.0.
+        self.assertEqual(client._clean_window_reqs, 199)
+        with self.assertNoLogs(level="INFO"):
+            for _ in range(200):
+                client._record_success_latency(0.12)
+        self.assertAlmostEqual(client.get_current_rps(), 104.5, places=4)
+        self.assertEqual(client._ceiling_clean_reqs, 0)
+        with self.assertNoLogs(level="INFO"):
+            client._record_success_latency(0.12)
+        self.assertAlmostEqual(client.get_current_rps(), 107.0, places=4)
+        self.assertEqual(client._ceiling_clean_reqs, 1)
+
+        # Tope en aimd_max_rps: desde 118.0 (max 120.0) sube solo +2.0 al llegar a 15000 y deja de contar.
+        cap_client = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True,
+            aimd_start_rps=118.0,
+            aimd_min_rps=20.0,
+            aimd_max_rps=120.0,
+        )
+        cap_client._effective_ceiling_rps = 118.0
+        with self.assertNoLogs(level="INFO"):
+            for _ in range(fa.AIMD_CEILING_RECOVERY_CLEAN_REQS - 1):
+                cap_client._record_success_latency(0.12)
+        self.assertAlmostEqual(cap_client._effective_ceiling_rps, 118.0, places=4)
+        self.assertEqual(
+            cap_client._ceiling_clean_reqs, fa.AIMD_CEILING_RECOVERY_CLEAN_REQS - 1
+        )
+        with self.assertLogs(level="INFO") as cap_logs:
+            cap_client._record_success_latency(0.12)
+        self.assertAlmostEqual(cap_client._effective_ceiling_rps, 120.0, places=4)
+        self.assertEqual(cap_client._ceiling_clean_reqs, 0)
+        self.assertEqual(len(cap_logs.output), 1)
+        self.assertIn(
+            "AIMD techo recuperado (+2.0 tras 15000 req limpias): 118.00 -> 120.00 req/s (max=120.0, actual=118.00)",
+            cap_logs.output[0],
+        )
+        with self.assertNoLogs(level="INFO"):
+            for _ in range(200):
+                cap_client._record_success_latency(0.12)
+        self.assertAlmostEqual(cap_client.get_current_rps(), 120.0, places=4)
+        self.assertEqual(cap_client._ceiling_clean_reqs, 0)
+
+        # Con hold_windows_remaining > 0 no incrementa _ceiling_clean_reqs aunque ya esté en el techo.
+        hold_client = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True,
+            aimd_start_rps=100.0,
+            aimd_min_rps=20.0,
+            aimd_max_rps=120.0,
+        )
+        hold_client._effective_ceiling_rps = 100.0
+        hold_client._hold_windows_remaining = 1
+        for _ in range(50):
+            hold_client._record_success_latency(0.12)
+        self.assertEqual(hold_client._ceiling_clean_reqs, 0)
+
+        # Reinicios del contador:
+        # a) is_high_latency reinicia a 0 (incluso antes de racha 50).
+        hl_client = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True,
+            aimd_start_rps=100.0,
+            aimd_min_rps=20.0,
+            aimd_max_rps=120.0,
+        )
+        hl_client._effective_ceiling_rps = 100.0
+        hl_client._ceiling_clean_reqs = 500
+        with self.assertNoLogs(level="INFO"):
+            hl_client._record_success_latency(1.50)
+        self.assertEqual(hl_client._ceiling_clean_reqs, 0)
+        self.assertEqual(hl_client._high_latency_streak, 1)
+
+        # b) Anomalía suave aislada (recent_count == 1) y reintento duplicado (already_in_window)
+        #    NO reinician _ceiling_clean_reqs ni loguean recorte.
+        iso_client = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True,
+            aimd_start_rps=100.0,
+            aimd_min_rps=20.0,
+            aimd_max_rps=120.0,
+        )
+        iso_client._effective_ceiling_rps = 100.0
+        iso_client._ceiling_clean_reqs = 777
+        with self.assertNoLogs(level="INFO"):
+            iso_client.record_soft_anomaly(clock_fn=clock.time, source_key="BROKEN1")
+            clock.sleep(0.5)
+            iso_client.record_soft_anomaly(clock_fn=clock.time, source_key="BROKEN1")
+        self.assertEqual(iso_client._ceiling_clean_reqs, 777)
+
+        # c) Ráfaga de anomalías (MD) y su in_burst_coalesce sí reinician a 0.
+        clock.sleep(0.5)
+        with self.assertLogs(level="INFO"):
+            iso_client.record_soft_anomaly(clock_fn=clock.time, source_key="BROKEN2")
+        self.assertEqual(iso_client._ceiling_clean_reqs, 0)
+        iso_client._ceiling_clean_reqs = 432
+        clock.sleep(0.5)
+        with self.assertNoLogs(level="INFO"):
+            iso_client.record_soft_anomaly(clock_fn=clock.time, source_key="BROKEN3")
+        self.assertEqual(iso_client._ceiling_clean_reqs, 0)
+
+        # d) Timeout aislado, ráfaga de timeouts, in_burst_coalesce, congestión y throttle reinician a 0.
+        to_client = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True,
+            aimd_start_rps=100.0,
+            aimd_min_rps=20.0,
+            aimd_max_rps=120.0,
+        )
+        to_client._effective_ceiling_rps = 100.0
+        to_client._ceiling_clean_reqs = 321
+        with self.assertLogs(level="INFO"):
+            to_client.record_timeout_event(clock_fn=clock.time)
+        self.assertEqual(to_client._ceiling_clean_reqs, 0)
+
+        clock.sleep(0.5)
+        to_client._ceiling_clean_reqs = 222
+        with self.assertLogs(level="INFO"):
+            to_client.record_timeout_event(clock_fn=clock.time)
+        self.assertEqual(to_client._ceiling_clean_reqs, 0)
+
+        clock.sleep(0.5)
+        to_client._ceiling_clean_reqs = 111
+        with self.assertNoLogs(level="INFO"):
+            to_client.record_timeout_event(clock_fn=clock.time)
+        self.assertEqual(to_client._ceiling_clean_reqs, 0)
+
+        to_client._ceiling_clean_reqs = 88
+        with self.assertLogs(level="INFO"):
+            to_client._record_congestion_event(bump_delay_s=0.02, clock_fn=clock.time)
+        self.assertEqual(to_client._ceiling_clean_reqs, 0)
+
+        to_client._ceiling_clean_reqs = 77
+        with self.assertLogs(level="INFO"):
+            to_client.record_throttle_signal(2.0, clock_fn=clock.time)
+        self.assertEqual(to_client._ceiling_clean_reqs, 0)
+
+    def test_aimd_md_and_ratchet_info_logging(self) -> None:
+        clock = FakeClock()
+
+        # 1) 10 anomalías HTML simultáneas de GIDs distintos -> exactamente 1 INFO con tasa y techo.
+        soft_client = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True,
+            aimd_start_rps=120.0,
+            aimd_min_rps=20.0,
+            aimd_max_rps=120.0,
+        )
+        lock_states: list[bool] = []
+        orig_info = fa.logging.info
+
+        def _spy_info(*args: object, **kwargs: object) -> None:
+            lock_states.append(soft_client._lock.locked())
+            orig_info(*args, **kwargs)
+
+        with (
+            mock.patch.object(fa.logging, "info", side_effect=_spy_info),
+            self.assertLogs(level="INFO") as soft_logs,
+        ):
+            for idx in range(10):
+                soft_client.record_soft_anomaly(
+                    clock_fn=clock.time, source_key=f"SIM_{idx}"
+                )
+                clock.sleep(0.05)
+        self.assertEqual(len(soft_logs.output), 1)
+        self.assertEqual(lock_states, [False])
+        self.assertIn(
+            "AIMD recorte (ráfaga de anomalías HTML): 120.00 -> 84.00 req/s | techo 120.00 -> 102.00 req/s | hold=2",
+            soft_logs.output[0],
+        )
+
+        # 2) Anomalía HTML con _current_rps <= 75.0 -> no baja techo, muestra techo=120.00.
+        low_soft = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True,
+            aimd_start_rps=75.0,
+            aimd_min_rps=20.0,
+            aimd_max_rps=120.0,
+        )
+        with self.assertLogs(level="INFO") as low_logs:
+            low_soft.record_soft_anomaly(clock_fn=clock.time, source_key="L1")
+            clock.sleep(0.05)
+            low_soft.record_soft_anomaly(clock_fn=clock.time, source_key="L2")
+        self.assertEqual(len(low_logs.output), 1)
+        self.assertIn(
+            "AIMD recorte (ráfaga de anomalías HTML): 75.00 -> 52.50 req/s | techo=120.00 req/s | hold=2",
+            low_logs.output[0],
+        )
+
+        # 3) Racha de latencia alta >= 50 -> exactamente 1 INFO en la 50.ª petición.
+        hl_client = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True,
+            aimd_start_rps=100.0,
+            aimd_min_rps=20.0,
+            aimd_max_rps=100.0,
+        )
+        with self.assertNoLogs(level="INFO"):
+            for _ in range(49):
+                hl_client._record_success_latency(1.50)
+        with self.assertLogs(level="INFO") as hl_logs:
+            hl_client._record_success_latency(1.50)
+        self.assertEqual(len(hl_logs.output), 1)
+        self.assertIn(
+            "AIMD recorte (latencia alta): 100.00 -> 85.00 req/s | techo=100.00 req/s | hold=0",
+            hl_logs.output[0],
+        )
+
+        # 4) record_throttle_signal (motivo por defecto y explícito) y congestión no-timeout.
+        th_client = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True,
+            aimd_start_rps=100.0,
+            aimd_min_rps=20.0,
+            aimd_max_rps=100.0,
+        )
+        with self.assertLogs(level="INFO") as th_logs:
+            th_client.record_throttle_signal(2.0, clock_fn=clock.time)
+        self.assertEqual(len(th_logs.output), 1)
+        self.assertIn(
+            "AIMD recorte (throttle): 100.00 -> 70.00 req/s | techo=100.00 req/s | hold=2",
+            th_logs.output[0],
+        )
+        with self.assertLogs(level="INFO") as th_http_logs:
+            th_client.record_throttle_signal(
+                2.0, clock_fn=clock.time, reason="HTTP 429"
+            )
+        self.assertEqual(len(th_http_logs.output), 1)
+        self.assertIn(
+            "AIMD recorte (HTTP 429): 70.00 -> 49.00 req/s | techo=100.00 req/s | hold=2",
+            th_http_logs.output[0],
+        )
+        with self.assertLogs(level="INFO") as cong_logs:
+            th_client._record_congestion_event(
+                bump_delay_s=0.02,
+                clock_fn=clock.time,
+                reason="socket Keep-Alive roto",
+            )
+        self.assertEqual(len(cong_logs.output), 1)
+        self.assertIn("AIMD recorte (socket Keep-Alive roto):", cong_logs.output[0])
+
+        # 5) Timeout aislado (1 INFO), ráfaga de timeouts (1 INFO), y coalescidos (0 INFO).
+        to_client = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=True,
+            aimd_start_rps=100.0,
+            aimd_min_rps=20.0,
+            aimd_max_rps=100.0,
+        )
+        with self.assertLogs(level="INFO") as t1_logs:
+            to_client.record_timeout_event(clock_fn=clock.time)
+        self.assertEqual(len(t1_logs.output), 1)
+        self.assertIn(
+            "AIMD recorte (timeout aislado): 100.00 -> 85.00 req/s | techo=100.00 req/s | hold=0",
+            t1_logs.output[0],
+        )
+        clock.sleep(0.5)
+        with self.assertLogs(level="INFO") as t2_logs:
+            to_client.record_timeout_event(clock_fn=clock.time)
+        self.assertEqual(len(t2_logs.output), 1)
+        self.assertIn(
+            "AIMD recorte (ráfaga de timeouts): 85.00 -> 59.50 req/s | techo=100.00 req/s | hold=2",
+            t2_logs.output[0],
+        )
+        with self.assertNoLogs(level="INFO"):
+            for _ in range(5):
+                clock.sleep(0.5)
+                to_client.record_timeout_event(clock_fn=clock.time)
+
+        # 6) aimd_enabled=False no emite ningún INFO ante ninguna señal.
+        disabled = fa._ThreadLocalKeepAliveClient(
+            aimd_enabled=False,
+            aimd_start_rps=75.0,
+            aimd_min_rps=20.0,
+            aimd_max_rps=75.0,
+        )
+        with self.assertNoLogs(level="INFO"):
+            for _ in range(60):
+                disabled._record_success_latency(1.50)
+            for _ in range(5):
+                disabled.record_timeout_event(clock_fn=clock.time)
+                clock.sleep(0.2)
+            disabled.record_throttle_signal(5.0, clock_fn=clock.time, reason="HTTP 503")
+            disabled._record_congestion_event(
+                bump_delay_s=0.03, clock_fn=clock.time, reason="HTTP 502"
+            )
+            for idx in range(5):
+                disabled.record_soft_anomaly(
+                    clock_fn=clock.time, source_key=f"OFF_{idx}"
+                )
+                clock.sleep(0.1)
 
     def test_discard_tls_cookies_reuses_socket_and_post_cooldown_connect_grace(
         self,
