@@ -81,7 +81,8 @@ SOFT_ANOMALY_WINDOW_S = 15.0
 SOFT_ANOMALY_BURST_THRESHOLD = 3
 SOFT_ANOMALY_BURST_MD_COALESCE_SECONDS = 5.0
 TIMEOUT_BURST_MD_COALESCE_SECONDS = 5.0
-AIMD_CEILING_RECOVERY_CLEAN_REQS = 15000
+LATENCY_MD_COALESCE_SECONDS = 5.0
+AIMD_CEILING_RECOVERY_CLEAN_REQS = 5000
 AIMD_CEILING_RECOVERY_STEP_RPS = 5.0
 MAX_CONSECUTIVE_BAND_FAILURES = 32
 ISOLATED_FAILED_GIDS_MAX = 20
@@ -1010,6 +1011,7 @@ class _ThreadLocalKeepAliveClient:
         self._timeout_ts: deque[float] = deque()
         self._last_timeout_burst_md_ts: float | None = None
         self._last_soft_anomaly_burst_md_ts: float | None = None
+        self._last_latency_md_ts: float | None = None
         self.aimd_peak_rps: float = start_rps_clean
         self.aimd_min_rps_seen: float = start_rps_clean
         self.aimd_throttle_events: int = 0
@@ -1442,7 +1444,12 @@ class _ThreadLocalKeepAliveClient:
             if connect_target > self._next_connect_ts:
                 self._next_connect_ts = connect_target
 
-    def _record_success_latency(self, duration_s: float) -> None:
+    def _record_success_latency(
+        self,
+        duration_s: float,
+        *,
+        clock_fn: Callable[[], float] = time.monotonic,
+    ) -> None:
         if duration_s < 0.0:
             return
         log_event: tuple[Any, ...] | None = None
@@ -1484,16 +1491,27 @@ class _ThreadLocalKeepAliveClient:
                     self._clean_window_reqs = 0
                     self._ceiling_clean_reqs = 0
                     if self._high_latency_streak >= 50:
-                        md_res = self._apply_aimd_md_locked(0.85, hold_windows=0)
-                        if md_res is not None:
-                            log_event = self._build_aimd_md_log(
-                                "latencia alta",
-                                md_res[0],
-                                md_res[1],
-                                self._effective_ceiling_rps,
-                                self._effective_ceiling_rps,
-                                self._hold_windows_remaining,
-                            )
+                        now = clock_fn()
+                        in_latency_coalesce = (
+                            self._last_latency_md_ts is not None
+                            and 0.0
+                            <= (now - self._last_latency_md_ts)
+                            < LATENCY_MD_COALESCE_SECONDS
+                        )
+                        if in_latency_coalesce:
+                            self._high_latency_streak = 0
+                        else:
+                            md_res = self._apply_aimd_md_locked(0.85, hold_windows=0)
+                            self._last_latency_md_ts = now
+                            if md_res is not None:
+                                log_event = self._build_aimd_md_log(
+                                    "latencia alta",
+                                    md_res[0],
+                                    md_res[1],
+                                    self._effective_ceiling_rps,
+                                    self._effective_ceiling_rps,
+                                    self._hold_windows_remaining,
+                                )
                 else:
                     self._high_latency_streak = 0
                     is_low_latency = (
@@ -2029,7 +2047,9 @@ class _ThreadLocalKeepAliveClient:
                     io.BytesIO(raw_bytes),
                 )
 
-            self._record_success_latency(clock_fn() - req_start_ts)
+            self._record_success_latency(
+                clock_fn() - req_start_ts, clock_fn=clock_fn
+            )
             return raw_bytes
 
         raise RuntimeError(f"No fue posible establecer conexión HTTP hacia {url}")

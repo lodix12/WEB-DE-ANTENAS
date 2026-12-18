@@ -9939,7 +9939,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
         self.assertEqual((c3, b3), (3, True))
 
         # Rampa posterior permanece en el techo reducido (74.8 req/s) en ventana corta
-        # (30 * 200 = 6000 req < AIMD_CEILING_RECOVERY_CLEAN_REQS)
+        # (tras hold y rampa quedan ~4401 req en el techo < AIMD_CEILING_RECOVERY_CLEAN_REQS)
         for _ in range(30 * 200):
             ratchet_client._record_success_latency(0.12)
         self.assertAlmostEqual(ratchet_client.get_current_rps(), expected_ceiling, places=4)
@@ -10452,7 +10452,8 @@ class FetchAntenasUnitTests(unittest.TestCase):
     def test_aimd_ceiling_recovery_and_counter_resets(self) -> None:
         self.assertEqual(fa.DEFAULT_AIMD_MIN_RPS, 20.0)
         self.assertEqual(fa.DEFAULT_AIMD_START_RPS, 60.0)
-        self.assertEqual(fa.AIMD_CEILING_RECOVERY_CLEAN_REQS, 15000)
+        self.assertEqual(fa.LATENCY_MD_COALESCE_SECONDS, 5.0)
+        self.assertEqual(fa.AIMD_CEILING_RECOVERY_CLEAN_REQS, 5000)
         self.assertEqual(fa.AIMD_CEILING_RECOVERY_STEP_RPS, 5.0)
 
         clock = FakeClock()
@@ -10487,7 +10488,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
         self.assertAlmostEqual(client.get_current_rps(), 102.0, places=4)
         self.assertEqual(client._ceiling_clean_reqs, 1)
 
-        # Hasta 15000 - 1 limpias en el techo no se sube el techo ni se emite INFO.
+        # Hasta 5000 - 1 limpias en el techo no se sube el techo ni se emite INFO.
         with self.assertNoLogs(level="INFO"):
             for _ in range(fa.AIMD_CEILING_RECOVERY_CLEAN_REQS - 2):
                 client._record_success_latency(0.12)
@@ -10496,7 +10497,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
         )
         self.assertAlmostEqual(client._effective_ceiling_rps, 102.0, places=4)
 
-        # La petición 15000 recupera +5.0 (102 -> 107), reinicia contador y loguea fuera de _lock.
+        # La petición 5000 recupera +5.0 (102 -> 107), reinicia contador y loguea fuera de _lock.
         lock_states: list[bool] = []
         orig_info = fa.logging.info
 
@@ -10515,11 +10516,11 @@ class FetchAntenasUnitTests(unittest.TestCase):
         self.assertEqual(lock_states, [False])
         self.assertEqual(len(rec_logs.output), 1)
         self.assertIn(
-            "AIMD techo recuperado (+5.0 tras 15000 req limpias): 102.00 -> 107.00 req/s (max=120.0, actual=102.00)",
+            "AIMD techo recuperado (+5.0 tras 5000 req limpias): 102.00 -> 107.00 req/s (max=120.0, actual=102.00)",
             rec_logs.output[0],
         )
 
-        # Tras 14999 peticiones adicionales desde el último cierre de ventana, _clean_window_reqs=199:
+        # Tras 4999 peticiones adicionales desde el último cierre de ventana, _clean_window_reqs=199:
         # 1 petición completa la ventana (102 -> 104.5) y las 199 siguientes mantienen _ceiling_clean_reqs=0;
         # la siguiente cierra la segunda ventana y alcanza el nuevo techo 107.0.
         self.assertEqual(client._clean_window_reqs, 199)
@@ -10533,7 +10534,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
         self.assertAlmostEqual(client.get_current_rps(), 107.0, places=4)
         self.assertEqual(client._ceiling_clean_reqs, 1)
 
-        # Tope en aimd_max_rps: desde 118.0 (max 120.0) sube solo +2.0 al llegar a 15000 y deja de contar.
+        # Tope en aimd_max_rps: desde 118.0 (max 120.0) sube solo +2.0 al llegar a 5000 y deja de contar.
         cap_client = fa._ThreadLocalKeepAliveClient(
             aimd_enabled=True,
             aimd_start_rps=118.0,
@@ -10554,7 +10555,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
         self.assertEqual(cap_client._ceiling_clean_reqs, 0)
         self.assertEqual(len(cap_logs.output), 1)
         self.assertIn(
-            "AIMD techo recuperado (+2.0 tras 15000 req limpias): 118.00 -> 120.00 req/s (max=120.0, actual=118.00)",
+            "AIMD techo recuperado (+2.0 tras 5000 req limpias): 118.00 -> 120.00 req/s (max=120.0, actual=118.00)",
             cap_logs.output[0],
         )
         with self.assertNoLogs(level="INFO"):
@@ -10703,23 +10704,54 @@ class FetchAntenasUnitTests(unittest.TestCase):
             low_logs.output[0],
         )
 
-        # 3) Racha de latencia alta >= 50 -> exactamente 1 INFO en la 50.ª petición.
+        # 3) Racha de latencia alta >= 50 -> exactamente 1 INFO en la 50.ª petición,
+        #    coalescida durante LATENCY_MD_COALESCE_SECONDS (5.0 s, ancla no deslizante)
+        #    y habilitada de nuevo tras vencer la ventana.
         hl_client = fa._ThreadLocalKeepAliveClient(
             aimd_enabled=True,
             aimd_start_rps=100.0,
             aimd_min_rps=20.0,
             aimd_max_rps=100.0,
         )
+        t_hl0 = clock.time()
         with self.assertNoLogs(level="INFO"):
             for _ in range(49):
-                hl_client._record_success_latency(1.50)
+                hl_client._record_success_latency(1.50, clock_fn=clock.time)
         with self.assertLogs(level="INFO") as hl_logs:
-            hl_client._record_success_latency(1.50)
+            hl_client._record_success_latency(1.50, clock_fn=clock.time)
         self.assertEqual(len(hl_logs.output), 1)
         self.assertIn(
             "AIMD recorte (latencia alta): 100.00 -> 85.00 req/s | techo=100.00 req/s | hold=0",
             hl_logs.output[0],
         )
+        self.assertEqual(hl_client.aimd_throttle_events, 1)
+        self.assertAlmostEqual(hl_client._last_latency_md_ts, t_hl0, places=4)
+
+        # 100 peticiones altas más en 2.0 s (< 5.0 s): dos rachas de 50 coalescidas sin nuevo recorte ni INFO
+        with self.assertNoLogs(level="INFO"):
+            for _ in range(100):
+                clock.sleep(0.02)
+                hl_client._record_success_latency(1.50, clock_fn=clock.time)
+        self.assertAlmostEqual(hl_client.get_current_rps(), 85.0, places=4)
+        self.assertEqual(hl_client.aimd_throttle_events, 1)
+        self.assertEqual(hl_client._high_latency_streak, 0)
+        self.assertAlmostEqual(hl_client._last_latency_md_ts, t_hl0, places=4)
+
+        # Pasados 5.5 s (>= 5.0 s desde el ancla t_hl0), 50 nuevas altas sí aplican un segundo recorte
+        clock.sleep(3.5)
+        with self.assertNoLogs(level="INFO"):
+            for _ in range(49):
+                hl_client._record_success_latency(1.50, clock_fn=clock.time)
+        with self.assertLogs(level="INFO") as hl_logs2:
+            hl_client._record_success_latency(1.50, clock_fn=clock.time)
+        self.assertEqual(len(hl_logs2.output), 1)
+        self.assertIn(
+            "AIMD recorte (latencia alta): 85.00 -> 72.25 req/s | techo=100.00 req/s | hold=0",
+            hl_logs2.output[0],
+        )
+        self.assertAlmostEqual(hl_client.get_current_rps(), 72.25, places=4)
+        self.assertEqual(hl_client.aimd_throttle_events, 2)
+        self.assertGreater(hl_client._last_latency_md_ts, t_hl0)
 
         # 4) record_throttle_signal (motivo por defecto y explícito) y congestión no-timeout.
         th_client = fa._ThreadLocalKeepAliveClient(
