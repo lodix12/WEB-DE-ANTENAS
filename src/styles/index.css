@@ -6409,13 +6409,29 @@ body::-webkit-scrollbar {
   gap: 3px;
 }
 
-.novedades-row.is-associated-freq .novedades-cell-novedad {
-  padding-left: 6px;
-  border-left: 2px solid #16c60c;
+.novedades-table
+  tbody
+  tr.novedades-row.is-associated-freq
+  td.novedades-col-novedad {
+  box-shadow: inset 3px 0 0 #16c60c;
 }
 
-[data-theme='dark'] .novedades-row.is-associated-freq .novedades-cell-novedad {
-  border-left-color: #39ff14;
+[data-theme='dark']
+  .novedades-table
+  tbody
+  tr.novedades-row.is-associated-freq
+  td.novedades-col-novedad {
+  box-shadow: inset 3px 0 0 #39ff14;
+}
+
+.novedades-row.is-associated-freq .novedades-cell-novedad {
+  padding-left: 8px;
+}
+
+.novedades-row.is-associated-freq .novedades-operator-tag {
+  margin-left: -8px;
+  width: calc(100% + 8px);
+  max-width: none;
 }
 
 .novedades-badge {
@@ -6445,12 +6461,15 @@ body::-webkit-scrollbar {
 .novedades-operator-tag {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  align-self: stretch;
   gap: 5px;
   max-width: 100%;
   font-size: 10.5px;
   font-weight: 700;
   line-height: 1.2;
   color: inherit;
+  text-align: center;
   white-space: nowrap;
 }
 
