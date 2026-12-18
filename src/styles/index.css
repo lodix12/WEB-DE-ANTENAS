@@ -6411,11 +6411,11 @@ body::-webkit-scrollbar {
 
 .novedades-row.is-associated-freq .novedades-cell-novedad {
   padding-left: 6px;
-  border-left: 2px solid rgba(15, 23, 42, 0.28);
+  border-left: 2px solid #16c60c;
 }
 
 [data-theme='dark'] .novedades-row.is-associated-freq .novedades-cell-novedad {
-  border-left-color: rgba(15, 23, 42, 0.28);
+  border-left-color: #39ff14;
 }
 
 .novedades-badge {
