@@ -233,8 +233,8 @@ export function EliminacionesView() {
   const requestedPage = isSearchQueryDirty ? 1 : urlState.page;
 
   const latestScanCounts = useMemo(
-    () => computeLatestScanEliminacionesCounts(dataset),
-    [dataset],
+    () => computeLatestScanEliminacionesCounts(dataset, scanProgress.status),
+    [dataset, scanProgress.status],
   );
 
   const orderedEliminaciones = useMemo(

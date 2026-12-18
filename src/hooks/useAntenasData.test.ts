@@ -17136,5 +17136,372 @@ describe('Mapa — Mejoras UI de filtros (Modal Región 2 líneas/fuente móvil,
   });
 });
 
+describe('Novedades — Contadores a 0 durante un escaneo activo sin novedades detectadas todavía', () => {
+  it('pone a 0 computeLatestScanNovedadesCounts y todos los contadores visibles de NovedadesView y AppHeader mientras corre un nuevo escaneo sin novedades propias, y actualiza en vivo al detectar novedades o restaura al finalizar sin cambios', async () => {
+    const prevScanDataset: NovedadesDataset = {
+      updatedAt: '2026-12-16T23:22:53Z',
+      previousScanAt: '2026-12-16T00:03:54Z',
+      scanId: '49928700860',
+      isBaselineScan: false,
+      total: 3,
+      antenasNuevas: 1,
+      frecuenciasNuevas: 2,
+      novedades: [
+        {
+          id: 'freq:ora:ASTR0311E:2100',
+          tipo: 'frecuencia',
+          op: 'orange',
+          opRaw: 'ORANGE ESPAGNE, S.A.U.',
+          codigo: 'ASTR0311E',
+          antennaId: 'ORANGE ESPAGNE, S.A.U. - ASTR0311E',
+          codigoBanda: 'O O -0700239',
+          frecuencia: '2125.00 - 2140.00 MHz',
+          ubicacion: 'AVILÉS',
+          prov: 'ASTURIAS',
+          scannedAt: '2026-12-16T23:14:39Z',
+          fecha: '17/12/2026 00:14:39',
+          scanId: '49928700860',
+        },
+        {
+          id: 'freq:ora:VALR5505E:2100',
+          tipo: 'frecuencia',
+          op: 'orange',
+          opRaw: 'ORANGE ESPAGNE, S.A.U.',
+          codigo: 'VALR5505E',
+          antennaId: 'ORANGE ESPAGNE, S.A.U. - VALR5505E',
+          codigoBanda: 'A A -0600231',
+          frecuencia: '2125.00 - 2140.00 MHz',
+          ubicacion: 'SANTA POLA',
+          prov: 'ALICANTE',
+          scannedAt: '2026-12-16T23:13:15Z',
+          fecha: '17/12/2026 00:13:15',
+          scanId: '49928700860',
+        },
+        {
+          id: 'ant:digi:2809991',
+          tipo: 'antena',
+          op: 'digi',
+          opRaw: 'DIGI SPAIN TELECOM, S.L.U.',
+          codigo: '2809991',
+          antennaId: 'DIGI SPAIN TELECOM, S.L.U. - 2809991',
+          codigoBanda: '',
+          frecuencia: '',
+          ubicacion: 'MADRID',
+          prov: 'MADRID',
+          scannedAt: '2026-12-15T23:20:47Z',
+          fecha: '16/12/2026 00:20:47',
+          scanId: '49671066312',
+        },
+      ],
+    };
+
+    const zeroCounts = {
+      total: 0,
+      antena: 0,
+      frecuencia: 0,
+      byOp: {
+        movistar: 0,
+        orange: 0,
+        vodafone: 0,
+        digi: 0,
+        otros: 0,
+      },
+    };
+    const prevCounts = {
+      total: 2,
+      antena: 0,
+      frecuencia: 2,
+      byOp: {
+        movistar: 0,
+        orange: 2,
+        vodafone: 0,
+        digi: 0,
+        otros: 0,
+      },
+    };
+
+    const runningNoNovStatus: ScanStatusPayload = {
+      schemaVersion: 2,
+      state: 'running',
+      scanId: '50100000001',
+      trigger: 'workflow_dispatch',
+      recordNovedades: true,
+      part: '1/2',
+      phase: 'frecuencias',
+      startedAt: '2026-12-18T00:05:00Z',
+      updatedAt: '2026-12-18T00:17:42Z',
+      censusBoxesVisited: 196,
+      estimatedCensusBoxes: 196,
+      discoveredAntennas: 61225,
+      scannedAntennas: 17885,
+      totalAntennas: 61225,
+      percent: 29.21,
+      deltaSeq: 0,
+      chunkCount: 0,
+      liveNewAntennasCount: 0,
+      liveUpdatedAntennasCount: 0,
+      liveNovedadesCount: 0,
+      scanMode: 'completo',
+    };
+
+    // 1. Pruebas unitarias de computeLatestScanNovedadesCounts
+    expect(computeLatestScanNovedadesCounts(prevScanDataset, null)).toEqual(
+      prevCounts,
+    );
+    expect(
+      computeLatestScanNovedadesCounts(prevScanDataset, runningNoNovStatus),
+    ).toEqual(zeroCounts);
+    expect(
+      computeLatestScanNovedadesCounts(prevScanDataset, {
+        ...runningNoNovStatus,
+        state: 'handoff',
+      }),
+    ).toEqual(zeroCounts);
+    // Disparo optimista (forced-...) antes del primer scan-status del runner
+    const optimisticForcedStatus: ScanStatusPayload = {
+      ...runningNoNovStatus,
+      scanId: 'forced-1766017000000',
+      phase: 'censo',
+      deltaSeq: undefined,
+      liveNovedadesCount: undefined,
+    };
+    expect(
+      computeLatestScanNovedadesCounts(prevScanDataset, optimisticForcedStatus),
+    ).toEqual(zeroCounts);
+    // Escaneo de línea base (recordNovedades: false): no altera contadores existentes
+    expect(
+      computeLatestScanNovedadesCounts(prevScanDataset, {
+        ...runningNoNovStatus,
+        recordNovedades: false,
+      }),
+    ).toEqual(prevCounts);
+    // Escaneo completado sin cambios o detenido: vuelve a reflejar el último dataset
+    const completedNoChangesStatus: ScanStatusPayload = {
+      ...runningNoNovStatus,
+      state: 'completed',
+      noChanges: true,
+    };
+    expect(
+      computeLatestScanNovedadesCounts(
+        prevScanDataset,
+        completedNoChangesStatus,
+      ),
+    ).toEqual(prevCounts);
+    expect(
+      computeLatestScanNovedadesCounts(prevScanDataset, {
+        ...runningNoNovStatus,
+        state: 'stopped',
+      }),
+    ).toEqual(prevCounts);
+    // Parte 2/2 en curso del MISMO scanId que ya incorporó novedades en Parte 1/2: conserva sus cifras
+    const part2SameScanStatus: ScanStatusPayload = {
+      ...runningNoNovStatus,
+      scanId: prevScanDataset.scanId,
+      part: '2/2',
+    };
+    expect(
+      computeLatestScanNovedadesCounts(prevScanDataset, part2SameScanStatus),
+    ).toEqual(prevCounts);
+
+    // 2. Renderizado SSR de NovedadesView + AppHeader durante escaneo en vivo sin novedades todavía
+    const renderNovedadesWithScan = async (
+      status: ScanStatusPayload | null,
+      deltaEntry?: {
+        key: readonly unknown[];
+        delta: ReturnType<typeof accumulateLiveDeltaChunks>;
+      },
+    ): Promise<string> => {
+      const qc = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      qc.setQueryData(['novedades-dataset'], prevScanDataset);
+      qc.setQueryData(['antenas-dataset'], createSampleCustomDataset());
+      qc.setQueryData(['scan-status'], status);
+      if (deltaEntry) {
+        qc.setQueryData(deltaEntry.key, deltaEntry.delta);
+      }
+
+      const root = createRootRoute({
+        component: () =>
+          createElement(
+            WorkspaceProvider,
+            null,
+            createElement(AppHeader),
+            createElement(Outlet),
+          ),
+      });
+      const mapRoute = createRoute({
+        getParentRoute: () => root,
+        path: '/',
+        component: () => createElement('div', null, 'Mapa'),
+      });
+      const novRoute = createRoute({
+        getParentRoute: () => root,
+        path: '/novedades',
+        component: NovedadesView,
+      });
+      const router = createRouter({
+        routeTree: root.addChildren([mapRoute, novRoute]),
+        history: createMemoryHistory({ initialEntries: ['/novedades'] }),
+      });
+      await router.load();
+
+      return renderToStaticMarkup(
+        createElement(
+          QueryClientProvider,
+          { client: qc },
+          createElement(RouterProvider, { router }),
+        ),
+      );
+    };
+
+    const htmlWhileScanningNoNov =
+      await renderNovedadesWithScan(runningNoNovStatus);
+    expect(htmlWhileScanningNoNov).toContain(
+      '<div class="metric-cell"><span class="metric-label">Antenas nuevas</span><span class="metric-value">0</span></div>',
+    );
+    expect(htmlWhileScanningNoNov).toContain(
+      '<div class="metric-cell"><span class="metric-label">Frecuencias nuevas</span><span class="metric-value">0</span></div>',
+    );
+    const scanningTypePills = htmlWhileScanningNoNov.match(
+      /<div[^>]*class="novedades-type-pills"[^>]*>([\s\S]*?)<\/div>/,
+    );
+    expect(scanningTypePills?.[1]?.match(/>0<\/span>/g)).toHaveLength(2);
+    const orangeChipWhileScanning = htmlWhileScanningNoNov.match(
+      /<button[^>]*id="novedades-op-chip-orange"[^>]*>([\s\S]*?)<\/button>/,
+    );
+    expect(orangeChipWhileScanning?.[1]).not.toContain('novedades-pill-count');
+    const navBadgeWhileScanning = htmlWhileScanningNoNov.match(
+      /<a[^>]*id="nav-tab-novedades"[^>]*>([\s\S]*?)<\/a>/,
+    );
+    expect(navBadgeWhileScanning?.[1]).not.toContain('nav-tab-badge');
+    // La tabla histórica y la fecha de último escaneo siguen intactas
+    expect(htmlWhileScanningNoNov).toContain('ASTR0311E');
+    expect(htmlWhileScanningNoNov).toContain('17/12/2026 00:22:53');
+
+    // 3. Cuando el escaneo en curso emite delta (deltaSeq >= 1) pero aún con 0 novedades (ej. solo bandPatches)
+    const emptyNovDelta = accumulateLiveDeltaChunks(
+      [
+        {
+          schemaVersion: 2,
+          scanId: runningNoNovStatus.scanId,
+          seq: 1,
+          chunkIndex: 0,
+          isTail: true,
+          updatedAt: '2026-12-18T00:18:10Z',
+          recordNovedades: true,
+          previousScanAt: prevScanDataset.updatedAt,
+          newAntennas: [],
+          bandPatches: [],
+          novedades: [],
+        },
+      ],
+      runningNoNovStatus.scanId,
+    );
+    const htmlWithEmptyDelta = await renderNovedadesWithScan(
+      { ...runningNoNovStatus, deltaSeq: 1, liveNovedadesCount: 0 },
+      {
+        key: ['live-scan-delta', runningNoNovStatus.scanId, 1, 0, ''],
+        delta: emptyNovDelta,
+      },
+    );
+    expect(htmlWithEmptyDelta).toContain(
+      '<div class="metric-cell"><span class="metric-label">Antenas nuevas</span><span class="metric-value">0</span></div>',
+    );
+    expect(htmlWithEmptyDelta).toContain(
+      '<div class="metric-cell"><span class="metric-label">Frecuencias nuevas</span><span class="metric-value">0</span></div>',
+    );
+
+    // 4. En cuanto el escaneo en curso detecta 1 antena nueva y 1 frecuencia nueva, los contadores muestran 1 y 1
+    const liveDetectedDelta = accumulateLiveDeltaChunks(
+      [
+        {
+          schemaVersion: 2,
+          scanId: runningNoNovStatus.scanId,
+          seq: 2,
+          chunkIndex: 0,
+          isTail: true,
+          updatedAt: '2026-12-18T00:19:00Z',
+          recordNovedades: true,
+          previousScanAt: prevScanDataset.updatedAt,
+          newAntennas: [],
+          bandPatches: [],
+          novedades: [
+            {
+              id: 'ant:mov:2899001',
+              tipo: 'antena',
+              op: 'movistar',
+              opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+              codigo: '2899001',
+              antennaId: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2899001',
+              codigoBanda: '',
+              frecuencia: '',
+              ubicacion: 'MADRID',
+              prov: 'MADRID',
+              scannedAt: '2026-12-18T00:18:55Z',
+              fecha: '18/12/2026 01:18:55',
+              scanId: runningNoNovStatus.scanId,
+            },
+            {
+              id: 'freq:mov:2899001:3500',
+              tipo: 'frecuencia',
+              op: 'movistar',
+              opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+              codigo: '2899001',
+              antennaId: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2899001',
+              codigoBanda: 'M M -2600001',
+              frecuencia: '3460.00 - 3600.00 MHz',
+              ubicacion: 'MADRID',
+              prov: 'MADRID',
+              scannedAt: '2026-12-18T00:18:56Z',
+              fecha: '18/12/2026 01:18:56',
+              scanId: runningNoNovStatus.scanId,
+            },
+          ],
+        },
+      ],
+      runningNoNovStatus.scanId,
+    );
+    const htmlAfterDetection = await renderNovedadesWithScan(
+      { ...runningNoNovStatus, deltaSeq: 2, liveNovedadesCount: 2 },
+      {
+        key: ['live-scan-delta', runningNoNovStatus.scanId, 2, 0, ''],
+        delta: liveDetectedDelta,
+      },
+    );
+    expect(htmlAfterDetection).toContain(
+      '<div class="metric-cell"><span class="metric-label">Antenas nuevas</span><span class="metric-value">1</span></div>',
+    );
+    expect(htmlAfterDetection).toContain(
+      '<div class="metric-cell"><span class="metric-label">Frecuencias nuevas</span><span class="metric-value">1</span></div>',
+    );
+    const movistarChipLive = htmlAfterDetection.match(
+      /<button[^>]*id="novedades-op-chip-movistar"[^>]*>([\s\S]*?)<\/button>/,
+    );
+    expect(movistarChipLive?.[1]).toContain('>2</span>');
+    const orangeChipLive = htmlAfterDetection.match(
+      /<button[^>]*id="novedades-op-chip-orange"[^>]*>([\s\S]*?)<\/button>/,
+    );
+    expect(orangeChipLive?.[1]).not.toContain('novedades-pill-count');
+
+    // 5. Al completarse sin cambios, vuelve a mostrar los contadores del último escaneo registrado (0 / 2)
+    const htmlAfterNoChanges = await renderNovedadesWithScan({
+      ...runningNoNovStatus,
+      state: 'completed',
+      noChanges: true,
+      percent: 100,
+      scannedAntennas: 61225,
+      checkedAt: '2026-12-18T00:25:00Z',
+      updatedAt: '2026-12-18T00:25:00Z',
+    });
+    expect(htmlAfterNoChanges).toContain(
+      '<div class="metric-cell"><span class="metric-label">Antenas nuevas</span><span class="metric-value">0</span></div>',
+    );
+    expect(htmlAfterNoChanges).toContain(
+      '<div class="metric-cell"><span class="metric-label">Frecuencias nuevas</span><span class="metric-value">2</span></div>',
+    );
+  });
+});
+
 
 

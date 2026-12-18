@@ -7,6 +7,7 @@ import {
   type NovedadTipo,
   type NovedadesDataset,
   type OperatorKey,
+  type ScanStatusPayload,
 } from '../types/antena';
 import { classifyFrequencyRangeToBandCode } from '../utils/bandCard';
 import {
@@ -1321,6 +1322,35 @@ export interface LatestScanNovedadesCounts {
   byOp: Record<OperatorKey, number>;
 }
 
+export type ActiveScanCountsStatus = Pick<
+  ScanStatusPayload,
+  'state' | 'scanId' | 'recordNovedades'
+>;
+
+/**
+ * Indica si existe un escaneo en curso (`running` o `handoff`) con registro de
+ * novedades/eliminaciones habilitado cuyo `scanId` todavía no ha sido incorporado al
+ * dataset fusionado (`datasetScanId`). En ese estado los contadores del escaneo actual
+ * deben mostrarse a 0 para no exhibir cifras del escaneo anterior mientras corre el nuevo.
+ */
+export function isActiveScanWithoutMergedDataset(
+  datasetScanId: string | null | undefined,
+  activeScanStatus?: ActiveScanCountsStatus | null,
+): boolean {
+  if (!activeScanStatus) {
+    return false;
+  }
+  const isScanning =
+    activeScanStatus.state === 'running' ||
+    activeScanStatus.state === 'handoff';
+  if (!isScanning || activeScanStatus.recordNovedades === false) {
+    return false;
+  }
+  const activeScanId = activeScanStatus.scanId?.trim() ?? '';
+  const currentDatasetScanId = datasetScanId?.trim() ?? '';
+  return activeScanId.length === 0 || activeScanId !== currentDatasetScanId;
+}
+
 /**
  * Determina si una fila de novedad pertenece estrictamente al último escaneo realizado
  * (`dataset.scanId`), excluyendo las filas históricas conservadas de escaneos previos.
@@ -1353,9 +1383,12 @@ export function isLatestScanNovedad(
 /**
  * Calcula los contadores de novedades contabilizando únicamente las novedades detectadas
  * en el último escaneo realizado (`dataset.scanId`), nunca el acumulado histórico.
+ * Si hay un nuevo escaneo corriendo (`running`/`handoff`) que aún no ha aportado novedades
+ * propias al dataset, devuelve todos los contadores a 0 mientras dure ese escaneo.
  */
 export function computeLatestScanNovedadesCounts(
   dataset: NovedadesDataset | null | undefined,
+  activeScanStatus?: ActiveScanCountsStatus | null,
 ): LatestScanNovedadesCounts {
   const byOp: Record<OperatorKey, number> = {
     movistar: 0,
@@ -1365,7 +1398,11 @@ export function computeLatestScanNovedadesCounts(
     otros: 0,
   };
 
-  if (!dataset || dataset.isBaselineScan) {
+  if (
+    !dataset ||
+    dataset.isBaselineScan ||
+    isActiveScanWithoutMergedDataset(dataset.scanId, activeScanStatus)
+  ) {
     return {
       total: 0,
       antena: 0,

@@ -531,3 +531,60 @@ export function computeLatestScanRowsTotal<
 
   return count;
 }
+
+export interface ActiveScanHeaderStatus {
+  state: string;
+  scanId?: string;
+  recordNovedades?: boolean;
+  liveNovedadesCount?: number;
+  liveEliminacionesCount?: number;
+}
+
+/**
+ * Resuelve el contador de novedades o eliminaciones para el menú lateral (`AppHeader`).
+ * Mientras haya un escaneo activo (`running`/`handoff`) con registro de novedades habilitado,
+ * refleja el conteo en vivo del escaneo en curso (0 si aún no ha detectado novedades/bajas)
+ * en lugar de arrastrar el badge del escaneo anterior.
+ */
+export function resolveActiveScanLatestCount<
+  K extends 'novedades' | 'eliminaciones',
+>(
+  cachedDataset: LatestScanDatasetLike<K> | null | undefined,
+  metaLatestScanCount: number | null | undefined,
+  rowsKey: K,
+  activeScanStatus?: ActiveScanHeaderStatus | null,
+): number {
+  const staticCount = cachedDataset
+    ? computeLatestScanRowsTotal(cachedDataset, rowsKey)
+    : Math.max(0, metaLatestScanCount ?? 0);
+
+  if (
+    !activeScanStatus ||
+    (activeScanStatus.state !== 'running' &&
+      activeScanStatus.state !== 'handoff') ||
+    activeScanStatus.recordNovedades === false
+  ) {
+    return staticCount;
+  }
+
+  const liveCountRaw =
+    rowsKey === 'novedades'
+      ? activeScanStatus.liveNovedadesCount
+      : activeScanStatus.liveEliminacionesCount;
+  const liveCount =
+    typeof liveCountRaw === 'number' && Number.isFinite(liveCountRaw)
+      ? Math.max(0, Math.round(liveCountRaw))
+      : 0;
+
+  const activeScanId = activeScanStatus.scanId?.trim() ?? '';
+  const datasetScanId = cachedDataset?.scanId?.trim() ?? '';
+  if (
+    cachedDataset &&
+    activeScanId.length > 0 &&
+    datasetScanId === activeScanId
+  ) {
+    return Math.max(staticCount, liveCount);
+  }
+
+  return liveCount;
+}

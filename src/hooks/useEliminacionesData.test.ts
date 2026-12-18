@@ -18,6 +18,7 @@ import type {
   EliminacionRecord,
   EliminacionesDataset,
   LiveScanDeltaChunk,
+  ScanStatusPayload,
 } from '../types/antena';
 import { EliminacionesView } from '../views/EliminacionesView';
 import {
@@ -1156,6 +1157,162 @@ describe('Eliminaciones — Renderizado SSR de EliminacionesView y AppHeader', (
     expect(n28PlusHtml).toMatch(/<option value="N28\+" selected="">N28\+<\/option>/);
     expect(n28PlusHtml).toContain('2002');
     expect(n28PlusHtml).not.toContain('2001');
+  });
+
+  it('pone a 0 computeLatestScanEliminacionesCounts y los contadores de EliminacionesView mientras corre un nuevo escaneo sin bajas detectadas todavía', async () => {
+    const prevElimDataset: EliminacionesDataset = {
+      updatedAt: '2026-12-17T00:16:05Z',
+      scanId: '49938002043',
+      previousScanAt: '2026-12-16T23:22:46Z',
+      isBaselineScan: false,
+      total: 2,
+      antenasEliminadas: 1,
+      frecuenciasEliminadas: 1,
+      eliminaciones: [
+        makeEliminacion({
+          id: 'del-ant:3300538',
+          tipo: 'antena',
+          op: 'movistar',
+          opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+          codigo: '3300538',
+          antennaId: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 3300538',
+          codigoBanda: '',
+          frecuencia: '',
+          ubicacion: 'OVIEDO',
+          prov: 'ASTURIAS',
+          scanId: '49938002043',
+          scannedAt: '2026-12-17T00:06:26Z',
+          fecha: '17/12/2026 01:06:26',
+        }),
+        makeEliminacion({
+          id: 'del-freq:3300538:2600',
+          tipo: 'frecuencia',
+          op: 'movistar',
+          opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+          codigo: '3300538',
+          antennaId: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 3300538',
+          codigoBanda: 'O O -1900506',
+          frecuencia: '2620.00 - 2640.00 MHz',
+          ubicacion: 'OVIEDO',
+          prov: 'ASTURIAS',
+          scanId: '49938002043',
+          scannedAt: '2026-12-17T00:06:26Z',
+          fecha: '17/12/2026 01:06:26',
+        }),
+      ],
+    };
+
+    const activeStatus: ScanStatusPayload = {
+      schemaVersion: 2,
+      state: 'running',
+      scanId: '50100000009',
+      trigger: 'workflow_dispatch',
+      recordNovedades: true,
+      part: '1/2',
+      phase: 'frecuencias',
+      startedAt: '2026-12-18T00:05:00Z',
+      updatedAt: '2026-12-18T00:17:42Z',
+      censusBoxesVisited: 196,
+      estimatedCensusBoxes: 196,
+      discoveredAntennas: 61225,
+      scannedAntennas: 17885,
+      totalAntennas: 61225,
+      percent: 29.21,
+      deltaSeq: 0,
+      chunkCount: 0,
+      liveNovedadesCount: 0,
+      scanMode: 'completo',
+    };
+
+    expect(
+      computeLatestScanEliminacionesCounts(prevElimDataset, activeStatus),
+    ).toEqual({
+      total: 0,
+      antena: 0,
+      frecuencia: 0,
+      byOp: {
+        movistar: 0,
+        orange: 0,
+        vodafone: 0,
+        digi: 0,
+        otros: 0,
+      },
+    });
+
+    const completedNoChangesStatus: ScanStatusPayload = {
+      ...activeStatus,
+      state: 'completed',
+      noChanges: true,
+    };
+    expect(
+      computeLatestScanEliminacionesCounts(
+        prevElimDataset,
+        completedNoChangesStatus,
+      ),
+    ).toEqual({
+      total: 2,
+      antena: 1,
+      frecuencia: 1,
+      byOp: {
+        movistar: 2,
+        orange: 0,
+        vodafone: 0,
+        digi: 0,
+        otros: 0,
+      },
+    });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(['eliminaciones-dataset'], prevElimDataset);
+    queryClient.setQueryData(['scan-status'], activeStatus);
+
+    const testRoot = createRootRoute({
+      component: () =>
+        createElement(
+          WorkspaceProvider,
+          null,
+          createElement(AppHeader),
+          createElement(Outlet),
+        ),
+    });
+    const testMap = createRoute({
+      getParentRoute: () => testRoot,
+      path: '/',
+      component: () => createElement('div', null, 'Mapa'),
+    });
+    const testElim = createRoute({
+      getParentRoute: () => testRoot,
+      path: '/eliminaciones',
+      validateSearch: validateEliminacionesSearch,
+      component: EliminacionesView,
+    });
+    const testRouter = createRouter({
+      routeTree: testRoot.addChildren([testMap, testElim]),
+      history: createMemoryHistory({ initialEntries: ['/eliminaciones'] }),
+    });
+    await testRouter.load();
+
+    const html = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(RouterProvider, { router: testRouter }),
+      ),
+    );
+    expect(html).toContain(
+      '<div class="metric-cell"><span class="metric-label">Antenas eliminadas</span><span class="metric-value">0</span></div>',
+    );
+    expect(html).toContain(
+      '<div class="metric-cell"><span class="metric-label">Frecuencias eliminadas</span><span class="metric-value">0</span></div>',
+    );
+    const navElim = html.match(
+      /<a[^>]*id="nav-tab-eliminaciones"[^>]*>([\s\S]*?)<\/a>/,
+    );
+    expect(navElim?.[1]).not.toContain('nav-tab-badge');
+    // La tabla histórica sigue mostrando la fila de Oviedo intacta
+    expect(html).toContain('3300538');
   });
 });
 

@@ -30,11 +30,13 @@ import {
   getNovedadAntennaGroupKey,
   getNovedadScanBatchKey,
   getNovedadesOperatorLabel,
+  isActiveScanWithoutMergedDataset,
   matchesNovedadSearchToken,
   matchesRfBandFilterCode,
   orderNovedadesGroupedByNewAntenna,
   resolveNovedadComunidad,
   resolveNovedadProvince,
+  type ActiveScanCountsStatus,
 } from './useNovedadesData';
 import {
   useLiveScanDelta,
@@ -628,9 +630,12 @@ export function isLatestScanEliminacion(
 /**
  * Calcula los contadores de eliminaciones contabilizando únicamente las bajas detectadas
  * en el último escaneo realizado (`dataset.scanId`), nunca el acumulado histórico.
+ * Si hay un nuevo escaneo corriendo (`running`/`handoff`) que aún no ha aportado bajas
+ * propias al dataset, devuelve todos los contadores a 0 mientras dure ese escaneo.
  */
 export function computeLatestScanEliminacionesCounts(
   dataset: EliminacionesDataset | null | undefined,
+  activeScanStatus?: ActiveScanCountsStatus | null,
 ): LatestScanEliminacionesCounts {
   const byOp: Record<OperatorKey, number> = {
     movistar: 0,
@@ -640,7 +645,11 @@ export function computeLatestScanEliminacionesCounts(
     otros: 0,
   };
 
-  if (!dataset || dataset.isBaselineScan) {
+  if (
+    !dataset ||
+    dataset.isBaselineScan ||
+    isActiveScanWithoutMergedDataset(dataset.scanId, activeScanStatus)
+  ) {
     return {
       total: 0,
       antena: 0,

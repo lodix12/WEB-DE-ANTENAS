@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { EuFlagIcon, PrtrIcon } from '../map/MapLayerIcons';
 import {
-  computeLatestScanRowsTotal,
+  resolveActiveScanLatestCount,
   useDatasetMeta,
   usePassiveQueryData,
 } from '../../hooks/useDatasetMeta';
@@ -111,12 +111,18 @@ export function AppHeader() {
     cachedAntenas?.updatedAt ?? datasetMeta?.antenas.updatedAt ?? '';
   const totalFormatted =
     antenasTotal !== null ? antenasTotal.toLocaleString('es-ES') : null;
-  const novedadesCount = cachedNovedades
-    ? computeLatestScanRowsTotal(cachedNovedades, 'novedades')
-    : (datasetMeta?.novedades.latestScanCount ?? 0);
-  const eliminacionesCount = cachedEliminaciones
-    ? computeLatestScanRowsTotal(cachedEliminaciones, 'eliminaciones')
-    : (datasetMeta?.eliminaciones.latestScanCount ?? 0);
+  const novedadesCount = resolveActiveScanLatestCount(
+    cachedNovedades,
+    datasetMeta?.novedades.latestScanCount,
+    'novedades',
+    cachedScanStatus,
+  );
+  const eliminacionesCount = resolveActiveScanLatestCount(
+    cachedEliminaciones,
+    datasetMeta?.eliminaciones.latestScanCount,
+    'eliminaciones',
+    cachedScanStatus,
+  );
   const unicoCount = cachedUnico?.total ?? datasetMeta?.unico5g.total ?? 0;
   const rmrCount =
     cachedRmr?.total ?? datasetMeta?.redesMuyRurales5g?.total ?? 0;

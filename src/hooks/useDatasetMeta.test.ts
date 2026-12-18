@@ -38,6 +38,7 @@ import {
   importDatasetMetaJson,
   parseDatasetMetaJson,
   readPassiveQueryData,
+  resolveActiveScanLatestCount,
   subscribePassiveQueryData,
   usePassiveQueryData,
   type DatasetMetaPayload,
@@ -1929,6 +1930,117 @@ describe('Bloque 5B-UI — AppHeader lectura pasiva de ["scan-status"] en escane
       'usePassiveQueryData<ScanStatusPayload | null>(',
     );
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('oculta los badges obsoletos de Novedades/Eliminaciones en AppHeader mientras corre un escaneo nuevo sin novedades y refleja liveNovedadesCount/liveEliminacionesCount cuando existen', async () => {
+    const meta = makeSampleMeta({
+      novedades: {
+        latestScanCount: 2,
+        updatedAt: '2026-12-16T23:22:53Z',
+      },
+      eliminaciones: {
+        latestScanCount: 3,
+        updatedAt: '2026-12-17T00:16:05Z',
+      },
+    });
+
+    const runningZero: ScanStatusPayload = {
+      schemaVersion: 2,
+      state: 'running',
+      scanId: 'scan-live-header-1',
+      trigger: 'workflow_dispatch',
+      recordNovedades: true,
+      part: '1/2',
+      phase: 'frecuencias',
+      startedAt: '2026-12-18T00:05:00Z',
+      updatedAt: '2026-12-18T00:17:42Z',
+      censusBoxesVisited: 196,
+      estimatedCensusBoxes: 196,
+      discoveredAntennas: 61225,
+      scannedAntennas: 17885,
+      totalAntennas: 61225,
+      percent: 29.21,
+      liveNovedadesCount: 0,
+    };
+
+    expect(
+      resolveActiveScanLatestCount(undefined, 2, 'novedades', runningZero),
+    ).toBe(0);
+    expect(
+      resolveActiveScanLatestCount(undefined, 3, 'eliminaciones', runningZero),
+    ).toBe(0);
+    expect(
+      resolveActiveScanLatestCount(undefined, 2, 'novedades', {
+        ...runningZero,
+        liveNovedadesCount: 4,
+      }),
+    ).toBe(4);
+    expect(
+      resolveActiveScanLatestCount(undefined, 3, 'eliminaciones', {
+        ...runningZero,
+        liveEliminacionesCount: 1,
+      }),
+    ).toBe(1);
+    expect(
+      resolveActiveScanLatestCount(undefined, 2, 'novedades', {
+        ...runningZero,
+        recordNovedades: false,
+      }),
+    ).toBe(2);
+    const completedNoChangesStatus: ScanStatusPayload = {
+      ...runningZero,
+      state: 'completed',
+      noChanges: true,
+    };
+    expect(
+      resolveActiveScanLatestCount(
+        undefined,
+        2,
+        'novedades',
+        completedNoChangesStatus,
+      ),
+    ).toBe(2);
+
+    const zeroClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    zeroClient.setQueryData(DATASET_META_QUERY_KEY, meta);
+    zeroClient.setQueryData(['scan-status'], runningZero);
+    const zeroHtml = await renderAppHeaderWithClient(zeroClient, '/novedades');
+    const zeroNovTab = zeroHtml.match(
+      /<a[^>]*id="nav-tab-novedades"[^>]*>([\s\S]*?)<\/a>/,
+    );
+    const zeroElimTab = zeroHtml.match(
+      /<a[^>]*id="nav-tab-eliminaciones"[^>]*>([\s\S]*?)<\/a>/,
+    );
+    expect(zeroNovTab?.[1]).not.toContain('nav-tab-badge');
+    expect(zeroElimTab?.[1]).not.toContain('nav-tab-badge');
+
+    const detectedClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    detectedClient.setQueryData(DATASET_META_QUERY_KEY, meta);
+    detectedClient.setQueryData(['scan-status'], {
+      ...runningZero,
+      liveNovedadesCount: 5,
+      liveEliminacionesCount: 1,
+    });
+    const detectedHtml = await renderAppHeaderWithClient(
+      detectedClient,
+      '/novedades',
+    );
+    const detectedNovTab = detectedHtml.match(
+      /<a[^>]*id="nav-tab-novedades"[^>]*>([\s\S]*?)<\/a>/,
+    );
+    const detectedElimTab = detectedHtml.match(
+      /<a[^>]*id="nav-tab-eliminaciones"[^>]*>([\s\S]*?)<\/a>/,
+    );
+    expect(detectedNovTab?.[1]).toMatch(
+      /<span class="nav-tab-badge mono"[^>]*>5<\/span>/,
+    );
+    expect(detectedElimTab?.[1]).toMatch(
+      /<span class="nav-tab-badge is-eliminaciones mono"[^>]*>1<\/span>/,
+    );
   });
 });
 

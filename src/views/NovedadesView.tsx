@@ -271,8 +271,8 @@ export function NovedadesView() {
   const requestedPage = isSearchQueryDirty ? 1 : urlState.page;
 
   const latestScanCounts = useMemo(
-    () => computeLatestScanNovedadesCounts(dataset),
-    [dataset],
+    () => computeLatestScanNovedadesCounts(dataset, scanProgress.status),
+    [dataset, scanProgress.status],
   );
 
   const orderedNovedades = useMemo(
