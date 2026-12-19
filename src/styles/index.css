@@ -1943,6 +1943,142 @@ body::-webkit-scrollbar {
   color: #67e8f9;
 }
 
+/* Tarjeta compacta de filtro por rango de AÑO junto a OTROS (acento verde azulado) */
+
+.bands-exclusive-row.year-filter-card {
+  appearance: none;
+  min-width: 72px;
+  padding: 0 9px;
+  justify-content: center;
+  gap: 5px;
+  border: 1.5px solid #0d9488;
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    box-shadow 0.14s ease,
+    color 0.14s ease,
+    opacity 0.14s ease;
+}
+
+.bands-exclusive-row.year-filter-card:hover:not(:disabled) {
+  background: rgba(13, 148, 136, 0.08);
+  border-color: #0f766e;
+}
+
+.bands-exclusive-row.year-filter-card.is-active,
+.bands-exclusive-row.year-filter-card.is-open {
+  background: rgba(13, 148, 136, 0.13);
+  border-color: #0f766e;
+  color: #0f766e;
+}
+
+.bands-exclusive-row.year-filter-card.is-active:hover:not(:disabled),
+.bands-exclusive-row.year-filter-card.is-open:hover:not(:disabled) {
+  background: rgba(13, 148, 136, 0.2);
+  border-color: #115e59;
+}
+
+.bands-exclusive-row.year-filter-card.is-active .bands-exclusive-title,
+.bands-exclusive-row.year-filter-card.is-active .year-filter-name,
+.bands-exclusive-row.year-filter-card.is-open .bands-exclusive-title,
+.bands-exclusive-row.year-filter-card.is-open .year-filter-name {
+  color: #0f766e;
+}
+
+.bands-exclusive-row.year-filter-card:focus-visible {
+  outline: none;
+  border-color: #0f766e;
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.22);
+}
+
+.bands-exclusive-row.year-filter-card.is-disabled,
+.bands-exclusive-row.year-filter-card:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.year-filter-icon {
+  color: #0d9488;
+  flex-shrink: 0;
+}
+
+.bands-exclusive-row.year-filter-card.is-active .year-filter-icon,
+.bands-exclusive-row.year-filter-card.is-open .year-filter-icon {
+  color: #0f766e;
+}
+
+.year-filter-name {
+  letter-spacing: 0.015em;
+  font-weight: 800;
+}
+
+.year-filter-range-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(13, 148, 136, 0.16);
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+[data-theme='dark'] .bands-exclusive-row.year-filter-card {
+  border-color: #2dd4bf;
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+}
+
+[data-theme='dark'] .bands-exclusive-row.year-filter-card:hover:not(:disabled) {
+  background: rgba(45, 212, 191, 0.12);
+  border-color: #5eead4;
+}
+
+[data-theme='dark'] .bands-exclusive-row.year-filter-card.is-active,
+[data-theme='dark'] .bands-exclusive-row.year-filter-card.is-open {
+  background: rgba(45, 212, 191, 0.18);
+  border-color: #2dd4bf;
+  color: #5eead4;
+}
+
+[data-theme='dark'] .bands-exclusive-row.year-filter-card.is-active:hover:not(:disabled),
+[data-theme='dark'] .bands-exclusive-row.year-filter-card.is-open:hover:not(:disabled) {
+  background: rgba(45, 212, 191, 0.25);
+  border-color: #5eead4;
+}
+
+[data-theme='dark'] .bands-exclusive-row.year-filter-card.is-active .bands-exclusive-title,
+[data-theme='dark'] .bands-exclusive-row.year-filter-card.is-active .year-filter-name,
+[data-theme='dark'] .bands-exclusive-row.year-filter-card.is-open .bands-exclusive-title,
+[data-theme='dark'] .bands-exclusive-row.year-filter-card.is-open .year-filter-name {
+  color: #5eead4;
+}
+
+[data-theme='dark'] .bands-exclusive-row.year-filter-card:focus-visible {
+  border-color: #5eead4;
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.24);
+}
+
+[data-theme='dark'] .year-filter-icon {
+  color: #2dd4bf;
+}
+
+[data-theme='dark'] .bands-exclusive-row.year-filter-card.is-active .year-filter-icon,
+[data-theme='dark'] .bands-exclusive-row.year-filter-card.is-open .year-filter-icon {
+  color: #5eead4;
+}
+
+[data-theme='dark'] .year-filter-range-badge {
+  background: rgba(45, 212, 191, 0.2);
+  color: #99f6e4;
+}
+
 /* Filtro compacto NOVEDADES con bordeado amarillo y disparador de calendario */
 
 .bands-exclusive-row.novedades-filter-row {
@@ -2787,6 +2923,410 @@ body::-webkit-scrollbar {
 .novedades-cal-popover.is-compact-tabs .novedades-cal-apply-btn {
   height: 34px;
   justify-content: center;
+}
+
+/* Selector desplegable de rango de años de declaración (acento verde azulado + punto azul) */
+
+.year-range-mobile-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.56);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  z-index: 94;
+}
+
+.year-range-popover {
+  --yr-bg: #ffffff;
+  --yr-header-bg: linear-gradient(135deg, #f0fdfa 0%, #e6fffa 100%);
+  --yr-cell-bg: #ffffff;
+  --yr-cell-hover-bg: #f1f5f9;
+  --yr-grid-line: #e2e8f0;
+  --yr-footer-bg: #f8fafc;
+  --yr-pill-bg: #ffffff;
+  --yr-pill-border: #cbd5e1;
+  --yr-range-bg: rgba(13, 148, 136, 0.16);
+  --yr-preview-bg: rgba(13, 148, 136, 0.11);
+  --yr-accent: #0d9488;
+  --yr-accent-strong: #0f766e;
+  --yr-accent-text: #ffffff;
+  --yr-dot-color: #0284c7;
+  position: fixed;
+  z-index: 95;
+  width: min(320px, calc(100vw - 24px));
+  background: var(--yr-bg);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 14px;
+  box-shadow:
+    0 20px 44px rgba(15, 23, 42, 0.18),
+    0 4px 12px rgba(15, 23, 42, 0.08);
+  color: var(--text-primary);
+  animation: yearRangeFadeIn 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+[data-theme='dark'] .year-range-popover {
+  --yr-bg: #0f172a;
+  --yr-header-bg: linear-gradient(135deg, #0b2427 0%, #102a36 100%);
+  --yr-cell-bg: #131d33;
+  --yr-cell-hover-bg: #1e293b;
+  --yr-grid-line: rgba(148, 163, 184, 0.2);
+  --yr-footer-bg: #0c1425;
+  --yr-pill-bg: #1e293b;
+  --yr-pill-border: rgba(148, 163, 184, 0.28);
+  --yr-range-bg: rgba(45, 212, 191, 0.2);
+  --yr-preview-bg: rgba(45, 212, 191, 0.13);
+  --yr-accent: #14b8a6;
+  --yr-accent-strong: #2dd4bf;
+  --yr-accent-text: #042f2e;
+  --yr-dot-color: #38bdf8;
+  border-color: rgba(148, 163, 184, 0.26);
+  box-shadow:
+    0 24px 52px rgba(2, 6, 23, 0.72),
+    0 4px 16px rgba(2, 6, 23, 0.48);
+}
+
+@keyframes yearRangeFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.year-range-caret {
+  position: absolute;
+  left: var(--year-caret-left, 64px);
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+}
+
+.year-range-popover.is-above .year-range-caret {
+  bottom: -7px;
+  background: var(--yr-footer-bg);
+  transform: translateX(-50%) rotate(45deg);
+  border-right: 1px solid rgba(15, 23, 42, 0.14);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+.year-range-popover.is-below .year-range-caret {
+  top: -7px;
+  background: #f0fdfa;
+  transform: translateX(-50%) rotate(45deg);
+  border-left: 1px solid rgba(15, 23, 42, 0.14);
+  border-top: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+[data-theme='dark'] .year-range-popover.is-above .year-range-caret {
+  border-right-color: rgba(148, 163, 184, 0.26);
+  border-bottom-color: rgba(148, 163, 184, 0.26);
+}
+
+[data-theme='dark'] .year-range-popover.is-below .year-range-caret {
+  background: #0b2427;
+  border-left-color: rgba(148, 163, 184, 0.26);
+  border-top-color: rgba(148, 163, 184, 0.26);
+}
+
+.year-range-header {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 12px 9px;
+  background: var(--yr-header-bg);
+  border-bottom: 1px solid var(--yr-grid-line);
+  border-radius: 13px 13px 0 0;
+}
+
+.year-range-summary-pills {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.year-range-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1.5px solid var(--yr-pill-border);
+  background: var(--yr-pill-bg);
+  transition:
+    border-color 0.14s ease,
+    background-color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.year-range-pill.has-value {
+  border-color: rgba(13, 148, 136, 0.55);
+}
+
+[data-theme='dark'] .year-range-pill.has-value {
+  border-color: rgba(45, 212, 191, 0.52);
+}
+
+.year-range-pill.is-active {
+  border-color: var(--yr-accent-strong);
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.18);
+}
+
+[data-theme='dark'] .year-range-pill.is-active {
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.22);
+}
+
+.year-range-pill-label {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+
+.year-range-pill.is-active .year-range-pill-label,
+.year-range-pill.has-value .year-range-pill-label {
+  color: var(--yr-accent-strong);
+}
+
+.year-range-pill-value {
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.year-range-pill-sep {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.year-range-caption {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.year-range-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 11px 12px;
+}
+
+.year-range-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 40px;
+  padding: 0 4px;
+  border-radius: 8px;
+  border: 1.5px solid var(--yr-grid-line);
+  background: var(--yr-cell-bg);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease,
+    opacity 0.12s ease,
+    transform 0.1s ease;
+}
+
+.year-range-cell:hover:not(.is-start):not(.is-end) {
+  background: var(--yr-cell-hover-bg);
+  border-color: var(--yr-accent);
+  opacity: 1;
+}
+
+.year-range-cell:focus-visible {
+  outline: 2px solid var(--yr-accent-strong);
+  outline-offset: 1px;
+}
+
+.year-range-cell.is-empty-year {
+  color: var(--text-muted);
+  border-style: dashed;
+  opacity: 0.52;
+}
+
+.year-range-cell.is-empty-year:hover,
+.year-range-cell.is-empty-year.is-in-range,
+.year-range-cell.is-empty-year.is-preview,
+.year-range-cell.is-empty-year.is-start,
+.year-range-cell.is-empty-year.is-end {
+  opacity: 1;
+}
+
+.year-range-cell.is-in-range {
+  background: var(--yr-range-bg);
+  border-color: rgba(13, 148, 136, 0.45);
+  color: var(--text-primary);
+}
+
+[data-theme='dark'] .year-range-cell.is-in-range {
+  border-color: rgba(45, 212, 191, 0.45);
+}
+
+.year-range-cell.is-preview {
+  background: var(--yr-preview-bg);
+  border-style: dashed;
+  border-color: var(--yr-accent);
+}
+
+.year-range-cell.is-start,
+.year-range-cell.is-end {
+  background: var(--yr-accent);
+  border-style: solid;
+  border-color: var(--yr-accent-strong);
+  color: var(--yr-accent-text);
+  font-weight: 800;
+  opacity: 1;
+  box-shadow: 0 2px 6px rgba(13, 148, 136, 0.28);
+}
+
+[data-theme='dark'] .year-range-cell.is-start,
+[data-theme='dark'] .year-range-cell.is-end {
+  box-shadow: 0 2px 8px rgba(20, 184, 166, 0.34);
+}
+
+.year-range-cell-label {
+  line-height: 1;
+}
+
+.year-range-cell-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--yr-dot-color);
+  flex-shrink: 0;
+}
+
+.year-range-cell.is-start .year-range-cell-dot,
+.year-range-cell.is-end .year-range-cell-dot {
+  background: var(--yr-accent-text);
+}
+
+.year-range-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--yr-footer-bg);
+  border-top: 1px solid var(--yr-grid-line);
+  border-radius: 0 0 13px 13px;
+}
+
+.year-range-btn-clear {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.year-range-btn-clear:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.year-range-btn-apply {
+  height: 30px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--yr-accent-strong);
+  background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(13, 148, 136, 0.28);
+  transition:
+    filter 0.14s ease,
+    transform 0.12s ease,
+    opacity 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.year-range-btn-apply:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow: 0 4px 12px rgba(13, 148, 136, 0.36);
+}
+
+.year-range-btn-apply:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.year-range-btn-apply:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+[data-theme='dark'] .year-range-btn-apply {
+  border-color: #2dd4bf;
+  background: linear-gradient(135deg, #14b8a6 0%, #0d9488 100%);
+  color: #042f2e;
+}
+
+/* Versión móvil centrada del selector de años */
+
+.year-range-popover.is-compact-tabs {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(340px, calc(100vw - 24px));
+  animation: yearRangeModalIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes yearRangeModalIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -47%) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.year-range-popover.is-compact-tabs .year-range-cell {
+  height: 44px;
+  font-size: 13px;
+}
+
+.year-range-popover.is-compact-tabs .year-range-footer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.year-range-popover.is-compact-tabs .year-range-btn-clear,
+.year-range-popover.is-compact-tabs .year-range-btn-apply {
+  height: 36px;
 }
 
 .filter-reset-btn {
@@ -3970,6 +4510,9 @@ body::-webkit-scrollbar {
 .filter-sidebar .bands-exclusive-row.otros-filter-card:not(.is-selected),
 .filter-sidebar .bands-exclusive-row.otros-filter-card:not(.is-selected) .bands-exclusive-title,
 .filter-sidebar .bands-exclusive-row.otros-filter-card:not(.is-selected) .otros-filter-name,
+.filter-sidebar .bands-exclusive-row.year-filter-card:not(.is-active):not(.is-open),
+.filter-sidebar .bands-exclusive-row.year-filter-card:not(.is-active):not(.is-open) .bands-exclusive-title,
+.filter-sidebar .bands-exclusive-row.year-filter-card:not(.is-active):not(.is-open) .year-filter-name,
 #mobile-open-filters-btn,
 #sidebar-reopen-btn {
   color: #000000;
@@ -3995,9 +4538,22 @@ body::-webkit-scrollbar {
 [data-theme='dark'] .filter-sidebar .bands-exclusive-row.otros-filter-card:not(.is-selected),
 [data-theme='dark'] .filter-sidebar .bands-exclusive-row.otros-filter-card:not(.is-selected) .bands-exclusive-title,
 [data-theme='dark'] .filter-sidebar .bands-exclusive-row.otros-filter-card:not(.is-selected) .otros-filter-name,
+[data-theme='dark'] .filter-sidebar .bands-exclusive-row.year-filter-card:not(.is-active):not(.is-open),
+[data-theme='dark'] .filter-sidebar .bands-exclusive-row.year-filter-card:not(.is-active):not(.is-open) .bands-exclusive-title,
+[data-theme='dark'] .filter-sidebar .bands-exclusive-row.year-filter-card:not(.is-active):not(.is-open) .year-filter-name,
 [data-theme='dark'] #mobile-open-filters-btn,
 [data-theme='dark'] #sidebar-reopen-btn {
   color: #ffffff;
+}
+
+.filter-sidebar .bands-exclusive-row.year-filter-card.is-open .bands-exclusive-title,
+.filter-sidebar .bands-exclusive-row.year-filter-card.is-open .year-filter-name {
+  color: #0f766e;
+}
+
+[data-theme='dark'] .filter-sidebar .bands-exclusive-row.year-filter-card.is-open .bands-exclusive-title,
+[data-theme='dark'] .filter-sidebar .bands-exclusive-row.year-filter-card.is-open .year-filter-name {
+  color: #5eead4;
 }
 
 /* Tarjeta disparadora unificada "Región" (ocupa la columna izquierda de .territorial-selects-stack) */
@@ -7698,6 +8254,17 @@ body::-webkit-scrollbar {
       gap: 5px;
     }
 
+    .bands-exclusive-row.year-filter-card {
+      min-width: 58px;
+      padding: 0 7px;
+      gap: 4px;
+    }
+
+    .year-filter-range-badge {
+      padding: 1.5px 5px;
+      font-size: 10px;
+    }
+
     .bands-exclusive-row.novedades-filter-row {
       padding: 0 3px 0 5px;
       gap: 3px;
@@ -8918,6 +9485,18 @@ html[data-view-mode='desktop'] .bands-exclusive-row.otros-filter-card {
   padding: 0 9px;
   justify-content: center;
   gap: 6px;
+}
+
+html[data-view-mode='desktop'] .bands-exclusive-row.year-filter-card {
+  min-width: 72px;
+  padding: 0 9px;
+  justify-content: center;
+  gap: 5px;
+}
+
+html[data-view-mode='desktop'] .year-filter-range-badge {
+  padding: 2px 6px;
+  font-size: 11px;
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.novedades-filter-row {

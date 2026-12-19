@@ -693,6 +693,11 @@
     height: 40px;
   }
 
+  .map-unico-fase-btn {
+    width: 26px;
+    height: 24px;
+  }
+
   .map-carteles-5g-segment {
     height: 32px;
   }
@@ -743,6 +748,138 @@
 
 [data-theme='dark'] .antenas-map-root .map-unico-eu-flag {
   box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.28);
+}
+
+.map-unico-header-with-fases {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.map-unico-header-spacer {
+  min-width: 0;
+}
+
+.map-unico-header-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.map-unico-fases-group {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.map-unico-fase-btn {
+  appearance: none;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1.5px solid var(--map-border-strong);
+  background: var(--map-surface);
+  color: var(--map-text);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.map-unico-fase-btn:focus-visible {
+  outline: 2px solid var(--map-accent);
+  outline-offset: 1px;
+}
+
+.map-unico-fase-btn.is-active {
+  background: rgba(0, 51, 153, 0.08);
+  border-color: rgba(0, 51, 153, 0.42);
+  color: #003399;
+}
+
+.map-unico-fase-btn.is-active:hover {
+  background: rgba(0, 51, 153, 0.16);
+  border-color: rgba(0, 51, 153, 0.65);
+}
+
+.map-unico-fase-btn.is-selected {
+  background: #003399;
+  border-color: #002673;
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 51, 153, 0.34);
+}
+
+.map-unico-fase-btn.is-selected:hover {
+  background: #00297a;
+  border-color: #001f5c;
+}
+
+.map-unico-fase-btn.is-inactive {
+  opacity: 0.44;
+  background: var(--map-surface);
+  border-color: var(--map-border);
+  color: var(--map-text-subtle);
+}
+
+.map-unico-fase-btn.is-inactive:hover {
+  opacity: 0.78;
+  background: var(--map-surface-hover);
+  border-color: var(--map-border-strong);
+  color: var(--map-text);
+}
+
+[data-theme='dark'] .antenas-map-root .map-unico-fase-btn.is-active {
+  background: rgba(59, 130, 246, 0.16);
+  border-color: rgba(96, 165, 250, 0.48);
+  color: #bfdbfe;
+}
+
+[data-theme='dark'] .antenas-map-root .map-unico-fase-btn.is-active:hover {
+  background: rgba(59, 130, 246, 0.26);
+  border-color: rgba(147, 197, 253, 0.7);
+}
+
+[data-theme='dark'] .antenas-map-root .map-unico-fase-btn.is-selected {
+  background: #2563eb;
+  border-color: #93c5fd;
+  color: #ffffff;
+  box-shadow: 0 1px 4px rgba(37, 99, 235, 0.42);
+}
+
+[data-theme='dark'] .antenas-map-root .map-unico-fase-btn.is-selected:hover {
+  background: #1d4ed8;
+  border-color: #bfdbfe;
+}
+
+[data-theme='dark'] .antenas-map-root .map-unico-fase-btn.is-inactive {
+  opacity: 0.44;
+  background: var(--map-surface);
+  border-color: var(--map-border);
+  color: var(--map-text-subtle);
+}
+
+[data-theme='dark'] .antenas-map-root .map-unico-fase-btn.is-inactive:hover {
+  opacity: 0.8;
+  background: var(--map-surface-hover);
+  border-color: var(--map-border-strong);
+  color: var(--map-text);
 }
 
 .map-unico-actions-grid {
@@ -2093,6 +2230,11 @@
   .map-tool-btn.map-locate-btn {
     padding: 0 7.5px;
   }
+
+  .map-unico-fase-btn {
+    min-width: 24px;
+    height: 24px;
+  }
 }
 
 @media (max-width: 405px) {
@@ -2103,6 +2245,14 @@
 
   .map-tools-cluster {
     gap: 3px;
+  }
+
+  .map-unico-header-with-fases {
+    gap: 4px;
+  }
+
+  .map-unico-header-title-wrap {
+    gap: 5px;
   }
 
   .map-unico-actions-grid {
@@ -2199,6 +2349,11 @@ html[data-view-mode='mobile'] .map-clustering-segment {
 
 html[data-view-mode='mobile'] .map-unico-action-btn {
   height: 40px;
+}
+
+html[data-view-mode='mobile'] .map-unico-fase-btn {
+  min-width: 24px;
+  height: 24px;
 }
 
 html[data-view-mode='mobile'] .map-carteles-5g-segment {

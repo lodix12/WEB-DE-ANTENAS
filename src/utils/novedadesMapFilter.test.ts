@@ -340,7 +340,8 @@ describe('novedadesMapFilter — filtrado en mapa a nivel banda de novedad y fus
     });
     expect(novN78.map((a) => a.id).sort()).toEqual([antB.id, antC.id].sort());
 
-    // Con N78 + Exclusivamente -> SOLO B (C también recibió N28+)
+    // Con N78 + Exclusivamente (Opción 2: conjunto exacto sobre toda la antena y >=1 banda en novedades) -> SOLO B
+    // (C también tiene N28+, y A también tiene B20 aunque su N78 fuera antigua)
     const novN78Exclusive = filterAntenas({
       derived,
       searchQuery: '',
@@ -353,6 +354,51 @@ describe('novedadesMapFilter — filtrado en mapa a nivel banda de novedad y fus
       novedadBandMaskById: idx.novedadBandMaskByAntennaId,
     });
     expect(novN78Exclusive.map((a) => a.id)).toEqual([antB.id]);
+
+    // Con B20 + Exclusivamente -> ninguna (antA también tiene N78 antigua en su conjunto completo)
+    const novB20Exclusive = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      selectedBands: ['B20'],
+      exclusiveBands: true,
+      onlyNovedades: true,
+      novedadesMatchedIds: idx.matchedAntennaIds,
+      novedadBandMaskById: idx.novedadBandMaskByAntennaId,
+    });
+    expect(novB20Exclusive).toEqual([]);
+
+    // Con N78 + B20 + Exclusivamente -> SOLO A (su conjunto completo es N78|B20 y B20 está en novedades)
+    const novN78B20Exclusive = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      selectedBands: ['N78', 'B20'],
+      exclusiveBands: true,
+      onlyNovedades: true,
+      novedadesMatchedIds: idx.matchedAntennaIds,
+      novedadBandMaskById: idx.novedadBandMaskByAntennaId,
+    });
+    expect(novN78B20Exclusive.map((a) => a.id)).toEqual([antA.id]);
+
+    // Con N78 + Exclusivamente + Excluir -> oculta B (única con solo N78 completo y N78 nueva), deja A y C
+    const novN78ExclusiveExclude = filterAntenas({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      selectedBands: ['N78'],
+      exclusiveBands: true,
+      excludeBands: true,
+      onlyNovedades: true,
+      novedadesMatchedIds: idx.matchedAntennaIds,
+      novedadBandMaskById: idx.novedadBandMaskByAntennaId,
+    });
+    expect(novN78ExclusiveExclude.map((a) => a.id).sort()).toEqual(
+      [antA.id, antC.id].sort(),
+    );
 
     // Con B20 + Excluir -> oculta A (novedad B20), deja B y C
     const novExcludeB20 = filterAntenas({

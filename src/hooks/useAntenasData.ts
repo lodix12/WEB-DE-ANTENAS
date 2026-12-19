@@ -66,6 +66,7 @@ import {
   isNormalizedBandsArray,
   matchesAntennaBandsFilter,
   matchesRfBandMask,
+  matchesScopedAntennaBandsFilter,
   matchesSmallCellModes,
   normalizeAntennaBandsList,
   normalizeCommercialBandLabel,
@@ -126,6 +127,7 @@ export {
   isXferaLegalEntity,
   matchesAntennaBandsFilter,
   matchesRfBandMask,
+  matchesScopedAntennaBandsFilter,
   matchesSmallCellModes,
   normalizeAntennaBandsList,
   normalizeCommercialBandLabel,
@@ -3148,12 +3150,49 @@ export interface AntenasFilterInput {
    * en el rango de fechas activo (para evaluar los filtros de bandas a nivel de novedad).
    */
   novedadBandMaskById?: ReadonlyMap<string, number> | null;
+  /** Conjunto O(1) de IDs canónicos de antenas con al menos una concesión declarada en el rango de años activo */
+  yearMatchedIds?: ReadonlySet<string> | null;
+  /**
+   * Máscara RF de 11 bits por ID de antena correspondiente únicamente a las bandas con
+   * concesión declarada en el rango de años activo (para evaluar los filtros de bandas a nivel de año).
+   */
+  yearBandMaskById?: ReadonlyMap<string, number> | null;
   /** Modo de filtrado de "Carteles 5G" de Telefónica ('hide' | 'show' | 'exclusive'). Por defecto `'show'`. */
   carteles5gMode?: Carteles5gMode;
   /** Compatibilidad heredada: si es `false` equivale a `carteles5gMode: 'hide'`. */
   showCarteles5g?: boolean;
   /** Modo de filtrado de antenas "Micro" ('hide' | 'show' | 'exclusive'). Por defecto `'show'`. */
   microsMode?: MicrosMode;
+}
+
+function resolveScopedBandMask(
+  antennaId: string,
+  rawFullMask: number,
+  applyNovedadesFilter: boolean,
+  novedadBandMaskById: ReadonlyMap<string, number> | null | undefined,
+  applyYearFilter: boolean,
+  yearBandMaskById: ReadonlyMap<string, number> | null | undefined,
+): number {
+  if (applyNovedadesFilter && applyYearFilter) {
+    const novMask = novedadBandMaskById
+      ? (novedadBandMaskById.get(antennaId) ?? 0)
+      : rawFullMask;
+    const yrMask = yearBandMaskById
+      ? (yearBandMaskById.get(antennaId) ?? 0)
+      : rawFullMask;
+    return novMask & yrMask;
+  }
+  if (applyNovedadesFilter) {
+    return novedadBandMaskById
+      ? (novedadBandMaskById.get(antennaId) ?? 0)
+      : rawFullMask;
+  }
+  if (applyYearFilter) {
+    return yearBandMaskById
+      ? (yearBandMaskById.get(antennaId) ?? 0)
+      : rawFullMask;
+  }
+  return rawFullMask;
 }
 
 function resolveTerritorialSelectionSet(
@@ -3265,6 +3304,8 @@ export function filterAntenas({
   onlyNovedades = false,
   novedadesMatchedIds,
   novedadBandMaskById,
+  yearMatchedIds,
+  yearBandMaskById,
   carteles5gMode,
   showCarteles5g = true,
   microsMode,
@@ -3297,6 +3338,9 @@ export function filterAntenas({
     onlyNovedades &&
     novedadesMatchedIds !== undefined &&
     novedadesMatchedIds !== null;
+  const applyYearFilter =
+    yearMatchedIds !== undefined && yearMatchedIds !== null;
+  const hasScopedBandFilter = applyNovedadesFilter || applyYearFilter;
   const effectiveCarteles5gMode = resolveCarteles5gFilterMode(
     carteles5gMode,
     showCarteles5g,
@@ -3319,12 +3363,16 @@ export function filterAntenas({
     selectedBandsMask === 0 &&
     matchers.length === 0 &&
     !applyNovedadesFilter &&
+    !applyYearFilter &&
     !applySmallCellFilter
   ) {
     return antenas;
   }
 
   if (applyNovedadesFilter && novedadesMatchedIds.size === 0) {
+    return [];
+  }
+  if (applyYearFilter && yearMatchedIds.size === 0) {
     return [];
   }
 
@@ -3368,6 +3416,7 @@ export function filterAntenas({
       }
     }
     if (applyNovedadesFilter && !novedadesMatchedIds.has(ant.id)) continue;
+    if (applyYearFilter && !yearMatchedIds.has(ant.id)) continue;
     if (opSet && !opSet.has(ant.op)) continue;
     if (targetProvinces !== null && !targetProvinces.has(ant.prov)) continue;
     if (
@@ -3378,24 +3427,42 @@ export function filterAntenas({
     }
     if (selectedMunicipality && ant.mun !== selectedMunicipality) continue;
     if (selectedBandsMask !== 0) {
-      const rawAntMask =
-        applyNovedadesFilter && novedadBandMaskById
-          ? (novedadBandMaskById.get(ant.id) ?? 0)
-          : bandCodeMasks !== null
-            ? bandCodeMasks[i]
-            : computeAntennaRfBandMask(ant);
-      const antMask =
-        n78PlusIds !== null
-          ? applyN78PlusFilterBit(rawAntMask, n78PlusIds.has(ant.id))
-          : rawAntMask;
-      if (
-        !matchesRfBandMask(
-          antMask,
-          selectedBandsMask,
-          exclusiveBands,
-          excludeBands,
-        )
-      ) {
+      const rawFullMask =
+        bandCodeMasks !== null
+          ? bandCodeMasks[i]
+          : computeAntennaRfBandMask(ant);
+      const rawScopedMask = hasScopedBandFilter
+        ? resolveScopedBandMask(
+            ant.id,
+            rawFullMask,
+            applyNovedadesFilter,
+            novedadBandMaskById,
+            applyYearFilter,
+            yearBandMaskById,
+          )
+        : rawFullMask;
+      let fullAntMask = rawFullMask;
+      let scopedAntMask = rawScopedMask;
+      if (n78PlusIds !== null) {
+        const isN78Plus = n78PlusIds.has(ant.id);
+        fullAntMask = applyN78PlusFilterBit(rawFullMask, isN78Plus);
+        scopedAntMask = applyN78PlusFilterBit(rawScopedMask, isN78Plus);
+      }
+      const matchesBands = hasScopedBandFilter
+        ? matchesScopedAntennaBandsFilter(
+            fullAntMask,
+            scopedAntMask,
+            selectedBandsMask,
+            exclusiveBands,
+            excludeBands,
+          )
+        : matchesRfBandMask(
+            fullAntMask,
+            selectedBandsMask,
+            exclusiveBands,
+            excludeBands,
+          );
+      if (!matchesBands) {
         continue;
       }
     }
@@ -3442,6 +3509,8 @@ export function useFilteredAntenas({
   onlyNovedades = false,
   novedadesMatchedIds,
   novedadBandMaskById,
+  yearMatchedIds,
+  yearBandMaskById,
   carteles5gMode,
   showCarteles5g = true,
   microsMode,
@@ -3464,6 +3533,8 @@ export function useFilteredAntenas({
         onlyNovedades,
         novedadesMatchedIds,
         novedadBandMaskById,
+        yearMatchedIds,
+        yearBandMaskById,
         carteles5gMode,
         showCarteles5g,
         microsMode,
@@ -3484,6 +3555,8 @@ export function useFilteredAntenas({
       onlyNovedades,
       novedadesMatchedIds,
       novedadBandMaskById,
+      yearMatchedIds,
+      yearBandMaskById,
       carteles5gMode,
       showCarteles5g,
       microsMode,
@@ -3531,10 +3604,10 @@ export interface MapFilterFacetCounts {
 
 /**
  * Calcula en un único barrido los contadores dinámicos (facetados) del panel de filtros del mapa:
- * - Cada operadora muestra cuántas antenas tiene cumpliendo búsqueda, territorio, bandas, subvenciones 5G y novedades.
- * - Cada banda RF muestra cuántas antenas la tienen cumpliendo búsqueda, territorio, operadoras, subvenciones 5G y novedades
- *   (con `N28` incluyendo también `N28+`; con `onlyNovedades` activo se evalúa a nivel de banda nueva en el rango).
- * - Cada comunidad autónoma y provincia muestra cuántas antenas cumplen búsqueda, operadoras, bandas, subvenciones 5G y novedades.
+ * - Cada operadora muestra cuántas antenas tiene cumpliendo búsqueda, territorio, bandas, subvenciones 5G, novedades y año.
+ * - Cada banda RF muestra cuántas antenas la tienen cumpliendo búsqueda, territorio, operadoras, subvenciones 5G, novedades y año
+ *   (con `N28` incluyendo también `N28+`; con `onlyNovedades` o `yearMatchedIds` activos se evalúa sobre la máscara del alcance temporal).
+ * - Cada comunidad autónoma y provincia muestra cuántas antenas cumplen búsqueda, operadoras, bandas, subvenciones 5G, novedades y año.
  */
 export function computeMapFilterFacetCounts({
   derived,
@@ -3552,6 +3625,8 @@ export function computeMapFilterFacetCounts({
   onlyNovedades = false,
   novedadesMatchedIds,
   novedadBandMaskById,
+  yearMatchedIds,
+  yearBandMaskById,
   carteles5gMode,
   showCarteles5g = true,
   microsMode,
@@ -3624,6 +3699,9 @@ export function computeMapFilterFacetCounts({
     onlyNovedades &&
     novedadesMatchedIds !== undefined &&
     novedadesMatchedIds !== null;
+  const applyYearFilter =
+    yearMatchedIds !== undefined && yearMatchedIds !== null;
+  const hasScopedBandFilter = applyNovedadesFilter || applyYearFilter;
   const effectiveCarteles5gMode = resolveCarteles5gFilterMode(
     carteles5gMode,
     showCarteles5g,
@@ -3640,6 +3718,7 @@ export function computeMapFilterFacetCounts({
       matchers.length > 0 ||
       applySubsidyFilter ||
       applyNovedadesFilter ||
+      applyYearFilter ||
       applySmallCellFilter,
   );
   const hasNonBandFilters = Boolean(
@@ -3650,6 +3729,7 @@ export function computeMapFilterFacetCounts({
       matchers.length > 0 ||
       applySubsidyFilter ||
       applyNovedadesFilter ||
+      applyYearFilter ||
       applySmallCellFilter,
   );
   const hasNonTerritorialFilters = Boolean(
@@ -3659,6 +3739,7 @@ export function computeMapFilterFacetCounts({
       matchers.length > 0 ||
       applySubsidyFilter ||
       applyNovedadesFilter ||
+      applyYearFilter ||
       applySmallCellFilter,
   );
 
@@ -3759,6 +3840,7 @@ export function computeMapFilterFacetCounts({
       }
     }
     if (applyNovedadesFilter && !novedadesMatchedIds.has(ant.id)) continue;
+    if (applyYearFilter && !yearMatchedIds.has(ant.id)) continue;
     if (applySubsidyFilter) {
       const matchesSubsidy =
         (applyUnicoFilter && unicoDeclaredIds.has(ant.id)) ||
@@ -3803,25 +3885,45 @@ export function computeMapFilterFacetCounts({
         ? false
         : opSet!.has(ant.op);
 
-    let antMask = 0;
+    let scopedAntMask = 0;
     let matchesBands = true;
     if (needAntMask) {
-      antMask =
-        applyNovedadesFilter && novedadBandMaskById
-          ? (novedadBandMaskById.get(ant.id) ?? 0)
-          : bandCodeMasks !== null
-            ? bandCodeMasks[i]
-            : computeAntennaRfBandMask(ant);
+      const rawFullMask =
+        bandCodeMasks !== null
+          ? bandCodeMasks[i]
+          : computeAntennaRfBandMask(ant);
+      const rawScopedMask = hasScopedBandFilter
+        ? resolveScopedBandMask(
+            ant.id,
+            rawFullMask,
+            applyNovedadesFilter,
+            novedadBandMaskById,
+            applyYearFilter,
+            yearBandMaskById,
+          )
+        : rawFullMask;
+      let fullAntMask = rawFullMask;
+      scopedAntMask = rawScopedMask;
       if (hasN78PlusIds) {
-        antMask = applyN78PlusFilterBit(antMask, n78PlusIds.has(ant.id));
+        const isN78Plus = n78PlusIds.has(ant.id);
+        fullAntMask = applyN78PlusFilterBit(rawFullMask, isN78Plus);
+        scopedAntMask = applyN78PlusFilterBit(rawScopedMask, isN78Plus);
       }
       if (selectedBandsMask !== 0) {
-        matchesBands = matchesRfBandMask(
-          antMask,
-          selectedBandsMask,
-          exclusiveBands,
-          excludeBands,
-        );
+        matchesBands = hasScopedBandFilter
+          ? matchesScopedAntennaBandsFilter(
+              fullAntMask,
+              scopedAntMask,
+              selectedBandsMask,
+              exclusiveBands,
+              excludeBands,
+            )
+          : matchesRfBandMask(
+              fullAntMask,
+              selectedBandsMask,
+              exclusiveBands,
+              excludeBands,
+            );
       }
     }
 
@@ -3833,15 +3935,15 @@ export function computeMapFilterFacetCounts({
       bandBitCounts !== null &&
       matchesTerritory &&
       matchesOperator &&
-      antMask !== 0
+      scopedAntMask !== 0
     ) {
-      if ((antMask & (BIT_N28 | BIT_N28_PLUS)) !== 0) {
+      if ((scopedAntMask & (BIT_N28 | BIT_N28_PLUS)) !== 0) {
         n28FilterCount += 1;
       }
-      if ((antMask & BIT_N78_PLUS_FILTER) !== 0) {
+      if ((scopedAntMask & BIT_N78_PLUS_FILTER) !== 0) {
         n78PlusFilterCount += 1;
       }
-      let bits = antMask & RF_BAND_BITS_MASK;
+      let bits = scopedAntMask & RF_BAND_BITS_MASK;
       while (bits !== 0) {
         const bitIndex = 31 - Math.clz32(bits & -bits);
         bandBitCounts[bitIndex] += 1;
@@ -3900,6 +4002,8 @@ export function useMapFilterFacetCounts({
   onlyNovedades = false,
   novedadesMatchedIds,
   novedadBandMaskById,
+  yearMatchedIds,
+  yearBandMaskById,
   carteles5gMode,
   showCarteles5g = true,
   microsMode,
@@ -3926,6 +4030,8 @@ export function useMapFilterFacetCounts({
         onlyNovedades,
         novedadesMatchedIds,
         novedadBandMaskById,
+        yearMatchedIds,
+        yearBandMaskById,
         carteles5gMode,
         showCarteles5g,
         microsMode,
@@ -3950,6 +4056,8 @@ export function useMapFilterFacetCounts({
       onlyNovedades,
       novedadesMatchedIds,
       novedadBandMaskById,
+      yearMatchedIds,
+      yearBandMaskById,
       carteles5gMode,
       showCarteles5g,
       microsMode,

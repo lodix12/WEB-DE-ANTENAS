@@ -10,6 +10,7 @@ import type {
 import type {
   UnicoAntennaRecord,
   UnicoDeclaredRealAntennaMatch,
+  UnicoFase,
 } from './unico5g';
 import type { ColocatedSiteIndex } from '../utils/geo';
 
@@ -372,6 +373,10 @@ export interface AntenasMapProps {
   microsMode?: MicrosMode;
   /** Cambiar el modo de Micros en el mapa */
   onMicrosModeChange?: (mode: MicrosMode) => void;
+  /** Fases activas de UNICO 5G mostradas y consideradas en el mapa (por defecto [1, 2]) */
+  activeUnicoFases?: readonly UnicoFase[];
+  /** Alternar una fase específica (1 o 2) del programa UNICO 5G */
+  onToggleUnicoFase?: (fase: UnicoFase) => void;
   /** Mapa O(1) de antenas reales seleccionadas como declaración del programa UNICO 5G */
   unicoDeclaredById?: ReadonlyMap<string, UnicoDeclaredRealAntennaMatch>;
   /** Si el resaltado visual en mapa de antenas seleccionadas como declaración UNICO 5G está activo (por defecto true) */

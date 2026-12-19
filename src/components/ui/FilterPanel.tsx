@@ -8,6 +8,7 @@ import {
 } from 'react';
 import {
   CalendarDays,
+  CalendarRange,
   ChevronDown,
   Crosshair,
   LocateFixed,
@@ -43,18 +44,25 @@ import {
   type HighlightedAntennaTarget,
   type MicrosMode,
 } from '../../types/map';
+import type { UnicoFase } from '../../types/unico5g';
 import { isPermanentHighlightedAntenna } from '../../utils/codeHighlight';
 import { parseCoordinateInput } from '../../utils/export';
 import {
   formatIsoDateToDmy,
   type NovedadesDateRange,
 } from '../../utils/novedadesMapFilter';
+import {
+  formatDeclarationYearRangeLabel,
+  type DeclarationYearRange,
+} from '../../utils/yearMapFilter';
 import { NovedadesDateRangePopover } from './NovedadesDateRangePopover';
 import { OperatorLogo } from './OperatorLogo';
 import { RegionFilterModal } from './RegionFilterModal';
+import { YearRangePopover } from './YearRangePopover';
 import { PrtrIcon } from '../map/MapLayerIcons';
 
 const EMPTY_NOVEDADES_DATES: ReadonlySet<string> = new Set<string>();
+const EMPTY_DECLARATION_YEARS: ReadonlySet<number> = new Set<number>();
 const EMPTY_PROVINCES: ReadonlyArray<{ provincia: string; count: number }> = [];
 const EMPTY_COMUNIDADES: ReadonlyArray<{ comunidad: string; count: number }> =
   [];
@@ -119,6 +127,13 @@ export interface FilterPanelProps {
   novedadesStatus?: 'idle' | 'ready' | 'loading' | 'error';
   novedadesMatchedIds?: ReadonlySet<string> | null;
   novedadBandMaskById?: ReadonlyMap<string, number> | null;
+  declarationYearRange?: DeclarationYearRange | null;
+  onApplyDeclarationYearRange?: (range: DeclarationYearRange | null) => void;
+  yearPopoverOpen?: boolean;
+  onYearPopoverOpenChange?: (open: boolean) => void;
+  availableDeclarationYears?: ReadonlySet<number>;
+  yearMatchedIds?: ReadonlySet<string> | null;
+  yearBandMaskById?: ReadonlyMap<string, number> | null;
   carteles5gMode?: Carteles5gMode;
   microsMode?: MicrosMode;
   onlyUnicoDeclared?: boolean;
@@ -126,6 +141,7 @@ export interface FilterPanelProps {
   unicoDeclaredCount?: number;
   unicoStatus?: 'idle' | 'ready' | 'loading' | 'error';
   highlightUnicoDeclared?: boolean;
+  activeUnicoFases?: readonly UnicoFase[];
   onlyRedesMuyRuralesDeclared?: boolean;
   onOnlyRedesMuyRuralesDeclaredChange?: (only: boolean) => void;
   rmrDeclaredCount?: number;
@@ -189,12 +205,20 @@ export function FilterPanel({
   novedadesStatus = 'idle',
   novedadesMatchedIds,
   novedadBandMaskById,
+  declarationYearRange = null,
+  onApplyDeclarationYearRange,
+  yearPopoverOpen,
+  onYearPopoverOpenChange,
+  availableDeclarationYears = EMPTY_DECLARATION_YEARS,
+  yearMatchedIds,
+  yearBandMaskById,
   carteles5gMode = DEFAULT_CARTELES_5G_MODE,
   microsMode = DEFAULT_MICROS_MODE,
   onlyUnicoDeclared = false,
   onOnlyUnicoDeclaredChange,
   unicoDeclaredCount = 0,
   unicoStatus = 'ready',
+  activeUnicoFases,
   onlyRedesMuyRuralesDeclared = false,
   onOnlyRedesMuyRuralesDeclaredChange,
   rmrDeclaredCount = 0,
@@ -227,9 +251,11 @@ export function FilterPanel({
   >(null);
   const codeSearchSectionRef = useRef<HTMLDivElement | null>(null);
   const [internalCalendarOpen, setInternalCalendarOpen] = useState(false);
+  const [internalYearPopoverOpen, setInternalYearPopoverOpen] = useState(false);
   const [internalRegionModalOpen, setInternalRegionModalOpen] = useState(false);
   const novedadesCardRef = useRef<HTMLDivElement | null>(null);
   const novedadesCalendarBtnRef = useRef<HTMLButtonElement | null>(null);
+  const yearCardBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const isNovedadesCalendarOpen =
     novedadesCalendarOpen !== undefined
@@ -243,6 +269,16 @@ export function FilterPanel({
     }
   };
 
+  const isYearPopoverOpen =
+    yearPopoverOpen !== undefined ? yearPopoverOpen : internalYearPopoverOpen;
+  const setYearPopoverOpen = (nextOpen: boolean) => {
+    if (onYearPopoverOpenChange) {
+      onYearPopoverOpenChange(nextOpen);
+    } else {
+      setInternalYearPopoverOpen(nextOpen);
+    }
+  };
+
   const isRegionModalOpen =
     regionModalOpen !== undefined ? regionModalOpen : internalRegionModalOpen;
   const setRegionModalOpen = (nextOpen: boolean) => {
@@ -253,6 +289,7 @@ export function FilterPanel({
     }
   };
   const hasCustomNovedadesRange = novedadesDateRange !== null;
+  const hasActiveYearRange = declarationYearRange !== null;
 
   useEffect(() => {
     onSearchChangeRef.current = onSearchChange;
@@ -549,6 +586,8 @@ export function FilterPanel({
             novedadBandMaskById: cemeteryMode
               ? undefined
               : novedadBandMaskById,
+            yearMatchedIds: cemeteryMode ? undefined : yearMatchedIds,
+            yearBandMaskById: cemeteryMode ? undefined : yearBandMaskById,
             carteles5gMode: cemeteryMode
               ? DEFAULT_CARTELES_5G_MODE
               : carteles5gMode,
@@ -575,6 +614,8 @@ export function FilterPanel({
       onlyNovedades,
       novedadesMatchedIds,
       novedadBandMaskById,
+      yearMatchedIds,
+      yearBandMaskById,
       carteles5gMode,
       microsMode,
       onlyRedesMuyRuralesDeclared,
@@ -650,6 +691,7 @@ export function FilterPanel({
 
   function handleClosePanel() {
     setNovedadesCalendarOpen(false);
+    setYearPopoverOpen(false);
     setRegionModalOpen(false);
     const effectiveMobile =
       isMobileView ??
@@ -669,6 +711,7 @@ export function FilterPanel({
     lastEmittedSearchRef.current = '';
     handleClearCodeSearch();
     setNovedadesCalendarOpen(false);
+    setYearPopoverOpen(false);
     setRegionModalOpen(false);
     onClearHighlightedAntenna?.();
     onResetFilters();
@@ -745,6 +788,11 @@ export function FilterPanel({
         ? '—'
         : formatUnicoInt(unicoDeclaredCount);
 
+  const unicoFaseSuffix =
+    activeUnicoFases && activeUnicoFases.length === 1
+      ? ` (Fase ${activeUnicoFases[0]})`
+      : '';
+
   const unicoFilterTitle = cemeteryMode
     ? 'No aplicable en modo Cementerio'
     : unicoStatus === 'loading'
@@ -752,10 +800,10 @@ export function FilterPanel({
       : unicoStatus === 'error'
         ? 'No se pudo cargar el catálogo UNICO 5G'
         : unicoStatus === 'idle'
-          ? 'Activar y cargar filtro de antenas declaradas UNICO 5G'
+          ? `Activar y cargar filtro de antenas declaradas UNICO 5G${unicoFaseSuffix}`
           : onlyUnicoDeclared
-            ? `Mostrando solo antenas declaradas UNICO 5G (${formatUnicoInt(unicoDeclaredCount)})`
-            : `Filtrar solo antenas declaradas UNICO 5G (${formatUnicoInt(unicoDeclaredCount)} actuales)`;
+            ? `Mostrando solo antenas declaradas UNICO 5G${unicoFaseSuffix} (${formatUnicoInt(unicoDeclaredCount)})`
+            : `Filtrar solo antenas declaradas UNICO 5G${unicoFaseSuffix} (${formatUnicoInt(unicoDeclaredCount)} actuales)`;
 
   const unicoDeclaredControl = onOnlyUnicoDeclaredChange ? (
     <label
@@ -957,6 +1005,51 @@ export function FilterPanel({
       <span className="operator-pill-count otros-filter-count mono">
         {otrosCount.toLocaleString('es-ES')}
       </span>
+    </button>
+  );
+
+  const yearRangeLabel =
+    declarationYearRange !== null
+      ? formatDeclarationYearRangeLabel(declarationYearRange)
+      : '';
+
+  const yearFilterCard = (
+    <button
+      ref={yearCardBtnRef}
+      type="button"
+      id="filter-year-btn"
+      className={`bands-exclusive-row bands-exclusive-compact year-filter-card${hasActiveYearRange ? ' is-active' : ''}${!cemeteryMode && isYearPopoverOpen ? ' is-open' : ''}${cemeteryMode ? ' is-disabled' : ''}`}
+      disabled={cemeteryMode}
+      aria-haspopup="dialog"
+      aria-expanded={!cemeteryMode && isYearPopoverOpen}
+      aria-controls="declaration-year-range-popover"
+      onClick={() => {
+        if (!cemeteryMode) {
+          const nextOpen = !isYearPopoverOpen;
+          if (nextOpen) {
+            setNovedadesCalendarOpen(false);
+          }
+          setYearPopoverOpen(nextOpen);
+        }
+      }}
+      title={
+        cemeteryMode
+          ? 'No aplicable en modo Cementerio'
+          : hasActiveYearRange
+            ? `Filtrando por año de declaración: ${yearRangeLabel}`
+            : 'Filtrar antenas nuevas o con frecuencias declaradas en un rango de años'
+      }
+    >
+      <CalendarRange
+        size={13}
+        strokeWidth={2.2}
+        className="year-filter-icon"
+        aria-hidden="true"
+      />
+      <span className="bands-exclusive-title year-filter-name">AÑO</span>
+      {hasActiveYearRange && declarationYearRange && (
+        <span className="year-filter-range-badge mono">{yearRangeLabel}</span>
+      )}
     </button>
   );
 
@@ -1627,7 +1720,11 @@ export function FilterPanel({
                   disabled={cemeteryMode}
                   onClick={() => {
                     if (!cemeteryMode) {
-                      setNovedadesCalendarOpen(!isNovedadesCalendarOpen);
+                      const nextOpen = !isNovedadesCalendarOpen;
+                      if (nextOpen) {
+                        setYearPopoverOpen(false);
+                      }
+                      setNovedadesCalendarOpen(nextOpen);
                     }
                   }}
                   aria-label="Elegir rango de fechas de novedades"
@@ -1659,7 +1756,10 @@ export function FilterPanel({
               {rmrDeclaredControl}
             </div>
 
-            <div className="bands-otros-actions-row">{otrosFilterCard}</div>
+            <div className="bands-otros-actions-row">
+              {otrosFilterCard}
+              {yearFilterCard}
+            </div>
           </section>
         )}
 
@@ -1671,7 +1771,10 @@ export function FilterPanel({
               <div className="bands-actions-buttons">{panelActionButtons}</div>
             </div>
 
-            <div className="bands-otros-actions-row">{otrosFilterCard}</div>
+            <div className="bands-otros-actions-row">
+              {otrosFilterCard}
+              {yearFilterCard}
+            </div>
           </section>
         )}
       </div>
@@ -1693,6 +1796,21 @@ export function FilterPanel({
             }
           }}
           onClose={() => setNovedadesCalendarOpen(false)}
+        />
+      )}
+
+      {!cemeteryMode && isYearPopoverOpen && (
+        <YearRangePopover
+          appliedRange={declarationYearRange}
+          availableYears={availableDeclarationYears}
+          anchorRef={yearCardBtnRef}
+          triggerRef={yearCardBtnRef}
+          isMobileView={isMobileView}
+          onApply={(range) => {
+            onApplyDeclarationYearRange?.(range);
+            setYearPopoverOpen(false);
+          }}
+          onClose={() => setYearPopoverOpen(false)}
         />
       )}
 

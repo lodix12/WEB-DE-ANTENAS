@@ -2823,8 +2823,18 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
       'const [showUnicoProjects, setShowUnicoProjects] = useState<boolean>(false);',
     );
     expect(workspaceProviderSource).toContain('showUnicoMissingProjects');
-    expect(mapaViewSource).toContain('unicoProjects={unicoDataset?.antenas}');
-    expect(mapaViewSource).toContain('unicoDeclaredMasks={unicoDeclaredMasks}');
+    expect(mapaViewSource).toContain(
+      'unicoProjects={phaseFilteredUnico.projects}',
+    );
+    expect(mapaViewSource).toContain(
+      'unicoDeclaredMasks={phaseFilteredUnico.declaredMasks}',
+    );
+    expect(mapaViewSource).toContain(
+      'excludedUnicoById: declaredRealAntennasById',
+    );
+    expect(mapaViewSource).toContain(
+      'cemeteryMode ? undefined : declaredRealAntennasById',
+    );
     expect(mapaViewSource).toContain('showUnicoProjects={showUnicoProjects}');
     expect(mapaViewSource).toContain(
       'onToggleShowUnicoProjects={toggleShowUnicoProjects}',
@@ -3441,12 +3451,16 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       setOnlyNovedades: () => {},
       novedadesDateRange: null,
       setNovedadesDateRange: () => {},
+      declarationYearRange: null,
+      setDeclarationYearRange: () => {},
       carteles5gMode: 'show',
       setCarteles5gMode: () => {},
       microsMode: 'show',
       setMicrosMode: () => {},
       onlyUnicoDeclared: false,
       setOnlyUnicoDeclared: () => {},
+      activeUnicoFases: [1, 2],
+      toggleUnicoFase: () => {},
       onlyRedesMuyRuralesDeclared: false,
       setOnlyRedesMuyRuralesDeclared: () => {},
       activeOperators: [...OPERATOR_ORDER],

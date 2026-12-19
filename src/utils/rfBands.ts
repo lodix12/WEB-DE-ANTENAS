@@ -1144,6 +1144,42 @@ export function matchesRfBandMask(
   return excludeBands ? !positiveMatch : positiveMatch;
 }
 
+/**
+ * Evalúa un filtro de bandas RF dentro de un alcance temporal acotado (por ejemplo,
+ * `NOVEDADES` o `AÑO`):
+ * - Si `selectedBandsMask === 0`, devuelve `true`.
+ * - Sin `Exclusivamente`, evalúa la coincidencia únicamente sobre `scopedAntMask`.
+ * - Con `Exclusivamente`, exige coincidencia exacta de conjunto sobre la antena completa
+ *   (`fullAntMask`) y que al menos una de las bandas seleccionadas esté presente dentro del
+ *   alcance temporal (`scopedAntMask`), negando el resultado si `excludeBands` está activo.
+ */
+export function matchesScopedAntennaBandsFilter(
+  fullAntMask: number,
+  scopedAntMask: number,
+  selectedBandsMask: number,
+  exclusiveBands: boolean,
+  excludeBands = false,
+): boolean {
+  if (selectedBandsMask === 0) {
+    return true;
+  }
+  if (!exclusiveBands) {
+    return matchesRfBandMask(
+      scopedAntMask,
+      selectedBandsMask,
+      false,
+      excludeBands,
+    );
+  }
+  if (fullAntMask === 0) {
+    return false;
+  }
+  const positiveMatch =
+    matchesRfBandMask(fullAntMask, selectedBandsMask, true, false) &&
+    matchesRfBandMask(scopedAntMask, selectedBandsMask, false, false);
+  return excludeBands ? !positiveMatch : positiveMatch;
+}
+
 function matchesExclusiveRfBandMask(
   antMask: number,
   selectedMask: number,

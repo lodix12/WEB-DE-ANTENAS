@@ -42,6 +42,10 @@ import {
   type MicrosMode,
 } from '../../types/map';
 import {
+  ALL_UNICO_FASES,
+  type UnicoFase,
+} from '../../types/unico5g';
+import {
   Cartel5gIcon,
   CemeteryIcon,
   EuFlagIcon,
@@ -76,6 +80,8 @@ export interface MapOverlaysProps {
   onCarteles5gModeChange?: (mode: Carteles5gMode) => void;
   microsMode?: MicrosMode;
   onMicrosModeChange?: (mode: MicrosMode) => void;
+  activeUnicoFases?: readonly UnicoFase[];
+  onToggleUnicoFase?: (fase: UnicoFase) => void;
   highlightUnicoDeclared?: boolean;
   onToggleHighlightUnicoDeclared?: () => void;
   showUnicoProjects?: boolean;
@@ -120,6 +126,8 @@ export function MapOverlays({
   onCarteles5gModeChange,
   microsMode = DEFAULT_MICROS_MODE,
   onMicrosModeChange,
+  activeUnicoFases = ALL_UNICO_FASES,
+  onToggleUnicoFase,
   highlightUnicoDeclared = true,
   onToggleHighlightUnicoDeclared,
   showUnicoProjects = false,
@@ -635,11 +643,53 @@ export function MapOverlays({
                   >
                     <div
                       id="map-unico-5g-heading"
-                      className="map-layer-group-header"
+                      className="map-layer-group-header map-unico-header-with-fases"
                     >
-                      <EuFlagIcon className="map-unico-eu-flag" />
-                      <span className="map-layer-group-title">UNICO 5G</span>
-                      <EuFlagIcon className="map-unico-eu-flag" />
+                      <span
+                        className="map-unico-header-spacer"
+                        aria-hidden="true"
+                      />
+                      <span className="map-unico-header-title-wrap">
+                        <EuFlagIcon className="map-unico-eu-flag" />
+                        <span className="map-layer-group-title">UNICO 5G</span>
+                        <EuFlagIcon className="map-unico-eu-flag" />
+                      </span>
+                      {onToggleUnicoFase && (
+                        <div
+                          className="map-unico-fases-group"
+                          role="group"
+                          aria-label="Fases UNICO 5G"
+                        >
+                          {(() => {
+                            const allFasesActive =
+                              activeUnicoFases.includes(1) &&
+                              activeUnicoFases.includes(2);
+                            return ALL_UNICO_FASES.map((fase) => {
+                              const isActive = activeUnicoFases.includes(fase);
+                              const isSelected = isActive && !allFasesActive;
+                              const title = allFasesActive
+                                ? `Mostrar solo proyectos UNICO 5G Fase ${fase}`
+                                : isSelected
+                                  ? 'Volver a mostrar Fase 1 y Fase 2 UNICO 5G'
+                                  : `Añadir también proyectos UNICO 5G Fase ${fase}`;
+                              return (
+                                <button
+                                  key={fase}
+                                  id={`map-unico-fase-${fase}-btn`}
+                                  type="button"
+                                  className={`map-unico-fase-btn ${isSelected ? 'is-active is-selected' : isActive ? 'is-active' : 'is-inactive'}`}
+                                  aria-pressed={isActive}
+                                  aria-label={`Fase ${fase} UNICO 5G`}
+                                  title={title}
+                                  onClick={() => onToggleUnicoFase(fase)}
+                                >
+                                  {fase}
+                                </button>
+                              );
+                            });
+                          })()}
+                        </div>
+                      )}
                     </div>
 
                     <div className="map-unico-actions-grid">

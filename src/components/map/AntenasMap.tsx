@@ -1654,6 +1654,8 @@ export function AntenasMap(props: AntenasMapProps) {
     onCarteles5gModeChange,
     microsMode = DEFAULT_MICROS_MODE,
     onMicrosModeChange,
+    activeUnicoFases,
+    onToggleUnicoFase,
     unicoDeclaredById,
     highlightUnicoDeclared,
     onToggleHighlightUnicoDeclared,
@@ -1712,6 +1714,8 @@ export function AntenasMap(props: AntenasMapProps) {
     Point,
     UnicoProjectFeatureProperties
   > | null>(null);
+  const prevUnicoProjectsRef =
+    useRef<readonly UnicoAntennaRecord[]>(unicoProjects);
   const lastAppliedRmrGeoJsonRef = useRef<FeatureCollection<
     Point,
     RmrProjectFeatureProperties
@@ -5113,6 +5117,12 @@ export function AntenasMap(props: AntenasMapProps) {
   // Sincronización reactiva de las 9.291 coordenadas oficiales exactas de proyectos UNICO 5G hacia WebGL
   useEffect(() => {
     unicoProjectsGeoJsonRef.current = unicoProjectsGeoJson;
+    if (prevUnicoProjectsRef.current !== unicoProjects) {
+      prevUnicoProjectsRef.current = unicoProjects;
+      if (pinnedCoordProgramRef.current === 'unico') {
+        clearPinnedUnicoPopup();
+      }
+    }
     const map = mapRef.current;
     if (!map) {
       return;
@@ -5131,10 +5141,12 @@ export function AntenasMap(props: AntenasMapProps) {
       lastAppliedUnicoGeoJsonRef.current = unicoProjectsGeoJson;
     }
   }, [
+    unicoProjects,
     unicoProjectsGeoJson,
     effectiveShowUnicoLayer,
     effectiveShowUnicoProjects,
     effectiveShowUnicoMissingProjects,
+    clearPinnedUnicoPopup,
   ]);
 
   // Sincronización reactiva de las coordenadas oficiales exactas de proyectos 5G Redes Muy Rurales hacia WebGL
@@ -5491,6 +5503,8 @@ export function AntenasMap(props: AntenasMapProps) {
         onCarteles5gModeChange={onCarteles5gModeChange}
         microsMode={microsMode}
         onMicrosModeChange={onMicrosModeChange}
+        activeUnicoFases={activeUnicoFases}
+        onToggleUnicoFase={onToggleUnicoFase}
         highlightUnicoDeclared={effectiveHighlightUnicoDeclared}
         onToggleHighlightUnicoDeclared={handleToggleHighlightUnicoDeclared}
         showUnicoProjects={effectiveShowUnicoProjects}

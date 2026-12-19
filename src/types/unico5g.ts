@@ -24,6 +24,9 @@ export const UNICO_OPERATOR_ORDER: readonly UnicoOperatorKey[] = [
   'vodafone',
 ] as const;
 
+/** Fases oficiales del programa UNICO 5G disponibles para filtrado. */
+export const ALL_UNICO_FASES: readonly UnicoFase[] = [1, 2] as const;
+
 export const UNICO_OPERATOR_META: Record<UnicoOperatorKey, UnicoOperatorMeta> = {
   movistar: {
     key: 'movistar',

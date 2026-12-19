@@ -6,6 +6,7 @@ import {
 } from '../hooks/useUnico5gData';
 import { OPERATOR_META } from '../types/antena';
 import {
+  ALL_UNICO_FASES,
   UNICO_OPERATOR_META,
   type UnicoAntennaRecord,
   type UnicoDeclaredRealAntennaMatch,
@@ -65,6 +66,124 @@ export interface UnicoProjectsPopupOptions {
   interactive?: boolean;
   hasMatchedAntenna?: boolean;
   fallbackStationLabel?: string | null;
+}
+
+/** Subconjunto de datos cartográficos UNICO 5G filtrado por fase. */
+export interface FilteredUnicoMapData {
+  projects: readonly UnicoAntennaRecord[];
+  declaredMasks: Uint16Array | null;
+  declaredRealAntennasById: ReadonlyMap<string, UnicoDeclaredRealAntennaMatch>;
+}
+
+/**
+ * Calcula las fases UNICO 5G activas tras pulsar un botón de fase (1 o 2):
+ * - Si ambas fases están activas, aísla únicamente la fase pulsada.
+ * - Si solo había una fase activa (la misma o la contraria), restaura ambas (`[1, 2]`).
+ */
+export function computeNextActiveUnicoFases(
+  prev: readonly UnicoFase[],
+  fase: UnicoFase,
+): UnicoFase[] {
+  if (prev.includes(1) && prev.includes(2)) {
+    return [fase];
+  }
+  if (prev.includes(fase)) {
+    return [...ALL_UNICO_FASES];
+  }
+  return [...ALL_UNICO_FASES];
+}
+
+/**
+ * Filtra los proyectos oficiales, sus máscaras `declaredMasks` y el mapa de antenas
+ * reales declaradas por fase UNICO 5G sin alterar el emparejamiento global original.
+ */
+export function filterUnicoDataByFases(
+  projects: readonly UnicoAntennaRecord[] | undefined,
+  declaredMasks: Uint16Array | null | undefined,
+  declaredRealAntennasById: ReadonlyMap<string, UnicoDeclaredRealAntennaMatch>,
+  activeFases: readonly UnicoFase[],
+): FilteredUnicoMapData {
+  if (activeFases.includes(1) && activeFases.includes(2)) {
+    return {
+      projects: projects ?? [],
+      declaredMasks: declaredMasks ?? null,
+      declaredRealAntennasById,
+    };
+  }
+
+  const faseSet = new Set<UnicoFase>(activeFases);
+  const sourceProjects = projects ?? [];
+  const hasAlignedMasks = Boolean(
+    declaredMasks && declaredMasks.length === sourceProjects.length,
+  );
+  const filteredProjects: UnicoAntennaRecord[] = [];
+  const retainedIndices: number[] | null = hasAlignedMasks ? [] : null;
+
+  for (let i = 0; i < sourceProjects.length; i++) {
+    const project = sourceProjects[i];
+    if (!faseSet.has(project.fase)) {
+      continue;
+    }
+    filteredProjects.push(project);
+    if (retainedIndices !== null) {
+      retainedIndices.push(i);
+    }
+  }
+
+  let filteredMasks: Uint16Array | null = declaredMasks ?? null;
+  if (hasAlignedMasks && declaredMasks && retainedIndices !== null) {
+    filteredMasks = new Uint16Array(filteredProjects.length);
+    for (let i = 0; i < retainedIndices.length; i++) {
+      filteredMasks[i] = declaredMasks[retainedIndices[i]];
+    }
+  }
+
+  const filteredDeclaredRealAntennasById = new Map<
+    string,
+    UnicoDeclaredRealAntennaMatch
+  >();
+  for (const [id, match] of declaredRealAntennasById) {
+    const filteredEntries = match.entries.filter((entry) =>
+      faseSet.has(entry.fase),
+    );
+    if (filteredEntries.length === 0) {
+      continue;
+    }
+    let hasFase1 = false;
+    let hasFase2 = false;
+    let minDistanceKm = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < filteredEntries.length; i++) {
+      const entry = filteredEntries[i];
+      if (entry.fase === 1) {
+        hasFase1 = true;
+      } else if (entry.fase === 2) {
+        hasFase2 = true;
+      }
+      if (
+        Number.isFinite(entry.distanceKm) &&
+        entry.distanceKm < minDistanceKm
+      ) {
+        minDistanceKm = entry.distanceKm;
+      }
+    }
+    const fases: UnicoFase[] = [];
+    if (hasFase1) fases.push(1);
+    if (hasFase2) fases.push(2);
+    filteredDeclaredRealAntennasById.set(id, {
+      ...match,
+      fases,
+      minDistanceKm: Number.isFinite(minDistanceKm)
+        ? minDistanceKm
+        : match.minDistanceKm,
+      entries: filteredEntries,
+    });
+  }
+
+  return {
+    projects: filteredProjects,
+    declaredMasks: filteredMasks,
+    declaredRealAntennasById: filteredDeclaredRealAntennasById,
+  };
 }
 
 const UNICO_PROJECT_SPRITE_CACHE = new Map<string, ImageData>();

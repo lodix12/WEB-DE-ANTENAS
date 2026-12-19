@@ -14,7 +14,9 @@ import type {
   MeasurePoint,
   MicrosMode,
 } from '../types/map';
+import type { UnicoFase } from '../types/unico5g';
 import type { NovedadesDateRange } from '../utils/novedadesMapFilter';
+import type { DeclarationYearRange } from '../utils/yearMapFilter';
 
 export type ThemeMode = 'light' | 'dark';
 export type ViewMode = 'mobile' | 'desktop';
@@ -137,12 +139,16 @@ export interface WorkspaceContextValue {
   setOnlyNovedades: (only: boolean) => void;
   novedadesDateRange: NovedadesDateRange | null;
   setNovedadesDateRange: (range: NovedadesDateRange | null) => void;
+  declarationYearRange: DeclarationYearRange | null;
+  setDeclarationYearRange: (range: DeclarationYearRange | null) => void;
   carteles5gMode: Carteles5gMode;
   setCarteles5gMode: (mode: Carteles5gMode) => void;
   microsMode: MicrosMode;
   setMicrosMode: (mode: MicrosMode) => void;
   onlyUnicoDeclared: boolean;
   setOnlyUnicoDeclared: (only: boolean) => void;
+  activeUnicoFases: UnicoFase[];
+  toggleUnicoFase: (fase: UnicoFase) => void;
   onlyRedesMuyRuralesDeclared: boolean;
   setOnlyRedesMuyRuralesDeclared: (only: boolean) => void;
   activeOperators: OperatorKey[];
@@ -225,7 +231,15 @@ export interface WorkspaceContextValue {
     ant: AntennaRecord,
     isMicroOverride?: boolean,
     isN78PlusOverride?: boolean,
+    options?: FocusAntennaOnMapOptions,
   ) => void;
+}
+
+export interface FocusAntennaOnMapOptions {
+  /** Si es `true`, ignora `declarationYearRange` del cierre actual (p. ej. si el llamador acaba de limpiarlo) */
+  ignoreDeclarationYearRange?: boolean;
+  /** Si es `true`, omite la comprobación y el borrado de bandas (ya evaluado con el alcance temporal activo) */
+  skipBandsCheck?: boolean;
 }
 
 export const WorkspaceContext = createContext<WorkspaceContextValue | null>(
