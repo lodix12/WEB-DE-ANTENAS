@@ -15579,8 +15579,8 @@ describe('Mapa — Modo oscuro sincronizado en opciones flotantes (GPS, medir, b
   });
 });
 
-describe('Menú de secciones — Sin cabecera superior ni separadores, espaciado compacto, botón X +50% y "Versión 1.1.5" centrado abajo', () => {
-  it('elimina la cabecera superior, quita barras separadoras y acorta distancias verticales, amplía la X un 50% y muestra "Versión 1.1.5" centrado al fondo', async () => {
+describe('Menú de secciones — Sin cabecera superior ni separadores, espaciado compacto, botón X +50% y "Versión 1.2.3" centrado abajo', () => {
+  it('elimina la cabecera superior, quita barras separadoras y acorta distancias verticales, amplía la X un 50% y muestra "Versión 1.2.3" centrado al fondo', async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -15645,7 +15645,7 @@ describe('Menú de secciones — Sin cabecera superior ni separadores, espaciado
     const versionMarkup = drawerHtml.slice(versionIdx);
     expect(versionMarkup).toContain('class="sections-version-badge"');
     expect(versionMarkup).not.toContain('sections-version-dot');
-    expect(versionMarkup).toContain('class="sections-version-text">Versión 1.1.5</span>');
+    expect(versionMarkup).toContain('class="sections-version-text">Versión 1.2.3</span>');
 
     // 4. Reglas CSS en src/styles/index.css: sin separadores, distancias verticales reducidas, X +50% (51px base/sobremesa y 48px en <=355px) y pie centrado
     const fsSpecifier = 'node:fs';
