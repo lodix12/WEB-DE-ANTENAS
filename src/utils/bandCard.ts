@@ -898,7 +898,12 @@ function resolveTokenHighlightBgColor(
       return BAND_NOVEDAD_BG_COLOR;
     }
   }
-  if (row.op === 'movistar' && token === 'N78+') {
+  if (
+    (row.op === 'movistar' && token === 'N78+') ||
+    token === 'B7+' ||
+    token === 'B38' ||
+    token === 'N28+'
+  ) {
     return BAND_N78_PLUS_BG_COLOR;
   }
   return null;
@@ -1068,7 +1073,7 @@ export function renderBandCardSprite(
     for (let t = 0; t < tokens.length; t++) {
       const pillBgColor = tokenPillBgColors[t];
       if (pillBgColor !== null) {
-        // Tanto la pastilla verde menta (novedad) como la amarilla (N78+) se centran sobre el glifo real
+        // Tanto la pastilla verde menta (novedad) como la amarilla (N78+, B7+, B38, N28+) se centran sobre el glifo real
         // para sobresalir exactamente igual por arriba que por debajo de la banda.
         const pillVert = computeHighlightPillVerticalBounds(
           ctx,

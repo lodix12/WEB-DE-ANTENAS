@@ -1122,7 +1122,7 @@ describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteC
     const sprite = renderBandCardSprite(rows);
 
     // Row 0: tokens [36, 24, 24, 36, 36] = 156 + 4 * 14 = 212px
-    // Row 1: tokens [36, 24, 36, 24] = 120 + 3 * 14 = 162px
+    // Row 1: tokens [36, 24, 36 + 10 (B38 pill), 24] = 130 + 3 * 14 = 172px
     // boxW = 212 + 28 = 240 -> canvasW = 240 + 16 = 256
     // 2 rows * 26px + 16px = 68px -> canvasH = 68 + 4 + 10 = 82
     expect(sprite.width).toBe(256);
@@ -1136,7 +1136,7 @@ describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteC
     expect(env.pathOps).toContain('arc');
     expect(env.pathOps).toContain('closePath');
 
-    // Card background fill without drop shadow or save/restore, followed by 7 discreet #1E293B separator dots
+    // Card background fill without drop shadow or save/restore, followed by 7 discreet #1E293B separator dots and 1 yellow pill (B38)
     expect(env.mockCtx.save).not.toHaveBeenCalled();
     expect(env.mockCtx.restore).not.toHaveBeenCalled();
     expect(env.fills[0]).toEqual({
@@ -1146,12 +1146,15 @@ describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteC
       shadowOffsetX: 0,
       shadowOffsetY: 0,
     });
-    expect(env.fills).toHaveLength(1 + 7);
+    expect(env.fills).toHaveLength(1 + 7 + 1);
+    expect(
+      env.fills.filter((f) => f.fillStyle === '#1E293B'),
+    ).toHaveLength(7);
+    expect(
+      env.fills.filter((f) => f.fillStyle === BAND_N78_PLUS_BG_COLOR),
+    ).toHaveLength(1);
     for (let d = 1; d < env.fills.length; d++) {
-      expect(env.fills[d]).toMatchObject({
-        fillStyle: '#1E293B',
-        shadowBlur: 0,
-      });
+      expect(env.fills[d].shadowBlur).toBe(0);
     }
 
     // Crisp dark black border without shadow bleed
@@ -1183,10 +1186,10 @@ describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteC
     expect(env.fillTexts[0].font).toContain('700 21px');
 
     expect(env.fillTexts.slice(5).map((t) => [t.text, t.x, t.y, t.fillStyle])).toEqual([
-      ['N78', 47, row1Y, '#7C3AED'],
-      ['B7', 97, row1Y, '#7C3AED'],
+      ['N78', 42, row1Y, '#7C3AED'],
+      ['B7', 92, row1Y, '#7C3AED'],
       ['B38', 135, row1Y, '#7C3AED'],
-      ['B3', 185, row1Y, '#7C3AED'],
+      ['B3', 190, row1Y, '#7C3AED'],
     ]);
 
     // 4 separator dots on row 0 and 3 separator dots on row 1, centered in each 14px gap
@@ -1196,9 +1199,9 @@ describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteC
       [103, row0Y, 2.2],
       [141, row0Y, 2.2],
       [191, row0Y, 2.2],
-      [90, row1Y, 2.2],
-      [128, row1Y, 2.2],
-      [178, row1Y, 2.2],
+      [85, row1Y, 2.2],
+      [123, row1Y, 2.2],
+      [183, row1Y, 2.2],
     ]);
   });
 
@@ -1268,14 +1271,18 @@ describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteC
     ).toHaveLength(1);
   });
 
-  it('draws 0 separator dots for single-band rows, keeps B7+ and N28+ intact, and falls back to quadratic curves without ctx.arc', () => {
+  it('draws 0 separator dots for single-band rows, keeps B7+ and N28+ highlighted in yellow, and falls back to quadratic curves without ctx.arc', () => {
     const singleEnv = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
     renderBandCardSprite([{ op: 'vodafone', color: '#E60000', text: 'N28+' }]);
     expect(singleEnv.fillTexts).toHaveLength(1);
     expect(singleEnv.fillTexts[0].text).toBe('N28+');
     expect(singleEnv.arcs).toHaveLength(0);
-    // Only the card background fill (no separator dot fills)
-    expect(singleEnv.fills).toHaveLength(1);
+    // 1 white card background fill + 1 yellow highlight pill for N28+ (no separator dot fills)
+    expect(singleEnv.fills).toHaveLength(2);
+    expect(singleEnv.fills.map((f) => f.fillStyle)).toEqual([
+      '#FFFFFF',
+      BAND_N78_PLUS_BG_COLOR,
+    ]);
 
     const noArcEnv = createMockCanvasEnvironment({
       measureWidthPerChar: 12,
@@ -1290,13 +1297,14 @@ describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteC
       'B7',
       'N28+',
     ]);
-    // 1 card fill + 3 #1E293B dot fills drawn via quadraticCurveTo fallback
-    expect(noArcEnv.fills).toHaveLength(4);
-    expect(noArcEnv.fills.slice(1).map((f) => f.fillStyle)).toEqual([
-      '#1E293B',
-      '#1E293B',
-      '#1E293B',
-    ]);
+    // 1 card fill + 2 yellow pills (B7+, N28+) + 3 #1E293B dot fills drawn via quadraticCurveTo fallback
+    expect(noArcEnv.fills).toHaveLength(6);
+    expect(
+      noArcEnv.fills.filter((f) => f.fillStyle === BAND_N78_PLUS_BG_COLOR),
+    ).toHaveLength(2);
+    expect(
+      noArcEnv.fills.filter((f) => f.fillStyle === '#1E293B'),
+    ).toHaveLength(3);
   });
 
   it('uses deterministic fallback width when getContext("2d") is null or measureText returns 0', () => {
@@ -1305,17 +1313,17 @@ describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteC
       { op: 'orange', color: '#EA580C', text: 'N78 B38 B3 N28' },
     ];
     const fallbackSprite = renderBandCardSprite(row);
-    // Token widths: [37, 37, 25, 37] = 136 + 3 * 14 = 178 -> boxW = 206 -> canvasW = 222
+    // Token widths: [37, 37 + 10 (B38 pill), 25, 37] = 146 + 3 * 14 = 188 -> boxW = 216 -> canvasW = 232
     // 1 row * 26 + 16 = 42 -> canvasH = 42 + 14 = 56
-    expect(fallbackSprite.width).toBe(222);
+    expect(fallbackSprite.width).toBe(232);
     expect(fallbackSprite.height).toBe(56);
-    expect(nullCtxEnv.getCanvasSize()).toEqual({ width: 222, height: 56 });
+    expect(nullCtxEnv.getCanvasSize()).toEqual({ width: 232, height: 56 });
 
     const zeroMeasureEnv = createMockCanvasEnvironment({
       measureWidthPerChar: 0,
     });
     const zeroMeasureSprite = renderBandCardSprite(row);
-    expect(zeroMeasureSprite.width).toBe(222);
+    expect(zeroMeasureSprite.width).toBe(232);
     expect(zeroMeasureSprite.height).toBe(56);
     expect(zeroMeasureEnv.fillTexts[0]?.fillStyle).toBe('#EA580C');
 
@@ -1323,10 +1331,10 @@ describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteC
     vi.stubGlobal('document', undefined);
     vi.stubGlobal('ImageData', undefined);
     const headlessSprite = renderBandCardSprite(row);
-    expect(headlessSprite.width).toBe(222);
+    expect(headlessSprite.width).toBe(232);
     expect(headlessSprite.height).toBe(56);
     expect(headlessSprite.data).toBeInstanceOf(Uint8ClampedArray);
-    expect(headlessSprite.data).toHaveLength(222 * 56 * 4);
+    expect(headlessSprite.data).toHaveLength(232 * 56 * 4);
   });
 
   it('caches sprites by key and re-renders after clearBandCardSpriteCache()', () => {
@@ -2101,6 +2109,41 @@ describe('Pastilla amarilla (#FFFF00) N78+ centrada simétricamente sobre el gli
     expect(second).toHaveLength(1);
     expect(second[0].bounds?.minY).toBe(11 + 26);
     expect(second[0].bounds?.maxY).toBe(35 + 26);
+  });
+
+  it('aplica la misma pastilla amarilla (#FFFF00) a B7+, B38 y N28+ en cualquier operadora y prioriza verde menta cuando son novedad', () => {
+    const env = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    const rows: BandCardRow[] = [
+      { op: 'orange', color: OPERATOR_META.orange.color, text: 'N78 B7+ B7' },
+      { op: 'vodafone', color: OPERATOR_META.vodafone.color, text: 'B38 B3 N28+' },
+      { op: 'movistar', color: OPERATOR_META.movistar.color, text: 'N78+ N28' },
+    ];
+    renderBandCardSprite(rows);
+
+    const yellowFills = findFills(env.drawOrder, BAND_N78_PLUS_BG_COLOR);
+    expect(yellowFills).toHaveLength(4);
+    const highlightedTexts = yellowFills.map((fill) => {
+      const idx = env.drawOrder.indexOf(fill);
+      const next = env.drawOrder[idx + 1];
+      return next?.kind === 'fillText' ? next.text : null;
+    });
+    expect(highlightedTexts).toEqual(['B7+', 'B38', 'N28+', 'N78+']);
+
+    // Prioridad de novedad (#BBF7D0) sobre amarillo (#FFFF00) en B7+, B38 y N28+
+    const envNov = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    const novMask = computeAntennaRfBandMask({
+      frecuencias: ['2680.00 - 2690.00', '2595.00 - 2605.00', '758.00 - 788.00'],
+    });
+    renderBandCardSprite([
+      {
+        op: 'orange',
+        color: OPERATOR_META.orange.color,
+        text: 'N78 B7+ B38 N28+',
+        novedadMask: novMask,
+      },
+    ]);
+    expect(findFills(envNov.drawOrder, BAND_N78_PLUS_BG_COLOR)).toHaveLength(0);
+    expect(findFills(envNov.drawOrder, BAND_NOVEDAD_BG_COLOR)).toHaveLength(3);
   });
 });
 
