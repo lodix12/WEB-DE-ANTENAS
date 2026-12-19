@@ -6413,7 +6413,7 @@ body::-webkit-scrollbar {
   tbody
   tr.novedades-row.is-associated-freq
   td.novedades-col-novedad {
-  box-shadow: inset 3px 0 0 #16c60c;
+  box-shadow: inset 4.5px 0 0 #16c60c;
 }
 
 [data-theme='dark']
@@ -6421,7 +6421,7 @@ body::-webkit-scrollbar {
   tbody
   tr.novedades-row.is-associated-freq
   td.novedades-col-novedad {
-  box-shadow: inset 3px 0 0 #39ff14;
+  box-shadow: inset 4.5px 0 0 #39ff14;
 }
 
 .novedades-row.is-associated-freq .novedades-cell-novedad {
