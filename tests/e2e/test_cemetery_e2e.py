@@ -645,7 +645,7 @@ def test_cemetery_exclusive_mode_counters_paused_filters_clean_map_and_maplibre_
 ) -> None:
     """Activating Cementerio updates FilterPanel counters, pauses active-only filters, keeps map clean & switches MapLibre borders/sprites."""
     truth = _load_cemetery_truth(fixture_catalog)
-    assert truth.total_stations == 31, f"Expected 31 eliminated stations in real dataset, got {truth.total_stations}"
+    assert truth.total_stations >= 31, f"Expected >= 31 eliminated stations in real dataset, got {truth.total_stations}"
 
     wait_for_maplibre_layers_ready(desktop_page)
     cur0, tot0 = read_filter_counts(desktop_page)
@@ -705,12 +705,15 @@ def test_cemetery_exclusive_mode_counters_paused_filters_clean_map_and_maplibre_
         assert src["microFeatureCount"] == 0, f"Cemetery features must never be marked isMicro: {src}"
         assert src["cartelFeatureCount"] == 0, f"Cemetery features must never be marked isCartel5g: {src}"
 
-        # Shared deleted site 2800240 uses dark-bordered multi-cemetery sprite
+        # Shared deleted site 2800240 (and any newer co-located deleted sites) uses dark-bordered multi-cemetery sprite
         shared_matches = [m for m in src["matches"] if m["isMultiOp"]]
-        assert len(shared_matches) == 1, f"Expected 1 multi-op cemetery site (2800240), got: {shared_matches}"
-        shared_feat = shared_matches[0]
-        assert str(shared_feat["iconKey"]) == "multi-cemetery:movistar|digi", (
-            f"Expected multi-cemetery:movistar|digi iconKey, got: {shared_feat}"
+        assert len(shared_matches) >= 1, f"Expected >= 1 multi-op cemetery site (incl. 2800240), got: {shared_matches}"
+        assert all(str(m["iconKey"]).startswith("multi-cemetery:") for m in shared_matches), (
+            f"Expected all multi-op cemetery sites to use multi-cemetery: icons, got: {shared_matches}"
+        )
+        shared_2800240 = [m for m in shared_matches if str(m["iconKey"]) == "multi-cemetery:movistar|digi"]
+        assert len(shared_2800240) == 1, (
+            f"Expected 1 multi-cemetery:movistar|digi site (2800240), got: {shared_matches}"
         )
         wait_for_maplibre_image(desktop_page, "multi-cemetery:movistar|digi")
 
@@ -779,7 +782,7 @@ def test_cemetery_compatible_filters_code_search_reset_and_unico_rmr_pins_coexis
                 f"Cemetery operator {op_key!r} count mismatch: expected {expected_cnt}, got {actual_cnt}"
             )
 
-        # 2. Operator filter: isolate DIGI -> singular "1 antena eliminada de 31"
+        # 2. Operator filter: isolate DIGI -> singular "1 antena eliminada"
         isolate_operator_filter(desktop_page, "digi")
         _wait_for_filter_summary(
             desktop_page,
@@ -790,16 +793,28 @@ def test_cemetery_compatible_filters_code_search_reset_and_unico_rmr_pins_coexis
         desktop_page.locator("#ops-select-all-btn").click()
         wait_for_filter_current_count(desktop_page, truth.total_stations)
 
-        # 3. Province filter: MADRID -> 4 antenas eliminadas de 31
-        prov_select = desktop_page.locator("#map-province-select")
-        prov_select.select_option("MADRID")
+        # 3. Province filter via RegionFilterModal: MADRID -> exact eliminated count
+        region_btn = desktop_page.locator("#map-region-filter-btn")
+        region_btn.click()
+        region_modal = desktop_page.locator("#map-region-filter-modal")
+        expect(region_modal).to_be_visible(timeout=5_000)
+        madrid_option = region_modal.locator("label.region-modal-option").filter(
+            has_text=re.compile(r"^\s*MADRID\b")
+        ).first
+        madrid_option.click()
+        desktop_page.locator("#region-modal-close-btn").click()
+        expect(region_modal).to_have_count(0, timeout=5_000)
         _wait_for_filter_summary(
             desktop_page,
             expected_current=truth.province_counts["MADRID"],
             expected_total=truth.total_stations,
             expected_unit="antenas eliminadas",
         )
-        prov_select.select_option("")
+        region_btn.click()
+        expect(region_modal).to_be_visible(timeout=5_000)
+        region_modal.locator("label.region-modal-option.is-master").click()
+        desktop_page.locator("#region-modal-close-btn").click()
+        expect(region_modal).to_have_count(0, timeout=5_000)
         wait_for_filter_current_count(desktop_page, truth.total_stations)
 
         # 4. RF bands filter: N78 -> exact eliminated count with N78
@@ -807,7 +822,7 @@ def test_cemetery_compatible_filters_code_search_reset_and_unico_rmr_pins_coexis
         assert 0 < expected_n78 < truth.total_stations
         toggle_band_filter(desktop_page, "N78", expected_pressed=True)
         wait_for_filter_current_count(desktop_page, expected_n78)
-        desktop_page.locator("#bands-select-all-btn").click()
+        toggle_band_filter(desktop_page, "N78", expected_pressed=False)
         wait_for_filter_current_count(desktop_page, truth.total_stations)
 
         # 5. Antenna code search: '2800240' finds both deleted Movistar & DIGI entries
@@ -827,9 +842,15 @@ def test_cemetery_compatible_filters_code_search_reset_and_unico_rmr_pins_coexis
         expect(banner).to_contain_text("#2800240")
         assert _get_cemetery_mode(desktop_page) is True
 
-        # 6. Reset filters (#map-reset-filters-btn) restores all 31 eliminated antennas & KEEPS Cemetery active
+        # 6. Reset filters (#map-reset-filters-btn) restores all eliminated antennas & KEEPS Cemetery active
         isolate_operator_filter(desktop_page, "vodafone")
-        prov_select.select_option("MADRID")
+        region_btn.click()
+        expect(region_modal).to_be_visible(timeout=5_000)
+        region_modal.locator("label.region-modal-option").filter(
+            has_text=re.compile(r"^\s*MADRID\b")
+        ).first.click()
+        desktop_page.locator("#region-modal-close-btn").click()
+        expect(region_modal).to_have_count(0, timeout=5_000)
         wait_for_filter_current_count(desktop_page, 0)
 
         reset_btn = desktop_page.locator("#map-reset-filters-btn")

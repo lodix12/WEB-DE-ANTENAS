@@ -5,7 +5,7 @@ to ``run_e2e.py`` or ``conftest.py``. Covers 100% of Challenger 1 & Challenger 2
 real-browser adversarial gaps:
   1. Cross-route Novedades & Eliminaciones -> Map auto-relaxation of ``microsMode`` (G1)
   2. Basemap style switches, clustering OFF/ON & 3D pitch persistence of Micros (G2)
-  3. Live WebGL canvas hit-testing on Micros: 0 m z-order at 4900019, band-card click & measure snap (G3)
+  3. Live WebGL canvas hit-testing on Micros: near-colocated z-order (Micro above 4-op Macro), band-card click & measure snap (G3)
   4. Combined disjoint filters (B20, UNICO 5G, 5G RMR) + ``MICROS: Exclusivo`` zero-state & reset (G4 + Chal1 #3)
   5. 3-op Micro quick-jump & Share-URL round-trip under ``hide`` + non-Movistar vs Cartel 5G union (G5)
   6. ``MICROS: Exclusivo`` + ``NOVEDADES`` + ``Mostrar bandas`` ``bandcard-micro:...~<hex>`` sprite highlight (Chal1 #1)
@@ -442,7 +442,7 @@ def test_tier5_map_style_switches_clustering_toggle_and_3d_pitch_preserve_micros
 
         assert layer_ids.index(layers["macro_single"]["id"]) < layer_ids.index(layers["cartel_5g"]["id"]) < layer_ids.index(layers["micro_single"]["id"])
         assert layer_ids.index(layers["macro_multi"]["id"]) < layer_ids.index(layers["cartel_5g"]["id"]) < layer_ids.index(layers["micro_multi"]["id"])
-        assert layer_ids.index(layers["macro_bands"]["id"]) < layer_ids.index(layers["micro_bands"]["id"])
+        assert layer_ids.index(layers["micro_bands"]["id"]) < layer_ids.index(layers["macro_bands"]["id"])
         assert layers["micro_bands"]["visibility"] == "visible"
 
         wait_for_maplibre_image(page, icon_key)
@@ -515,15 +515,15 @@ def test_tier5_map_style_switches_clustering_toggle_and_3d_pitch_preserve_micros
     close_layers_popover(page)
 
 
-def test_tier5_canvas_micro_hit_testing_0m_zorder_bandcard_click_and_measure_snap(
+def test_tier5_canvas_micro_hit_testing_near_zorder_bandcard_click_and_measure_snap(
     desktop_page: Page,
     fixture_catalog: FixtureCatalog,
 ) -> None:
-    """G3: Live WebGL canvas hit-testing on 0 m Micro/Macro stack, 3-op Micro band card & Measure snapping."""
+    """G3: Live WebGL canvas hit-testing on near-colocated Micro/4-op Macro stack, 3-op Micro band card & Measure snapping."""
     wait_for_maplibre_layers_ready(desktop_page)
 
-    # 1. 0 m Co-Located Z-Order Hit Priority (4900019: otros Micro above 4-op Macro)
-    coloc = fixture_catalog.micro_colocated_macro_0m
+    # 1. Near-colocated Z-Order Hit Priority (Micro stacked above 4-op Macro; 0 m micros are now macros)
+    coloc = fixture_catalog.micro_colocated_macro_near
     _jump_map_and_wait_idle(desktop_page, coloc.site_lon, coloc.site_lat, zoom=17.0)
     pt_coloc = _project_lnglat_to_viewport(desktop_page, coloc.site_lon, coloc.site_lat)
     _wait_for_rendered_feature_in_layer(
@@ -546,7 +546,7 @@ def test_tier5_canvas_micro_hit_testing_0m_zorder_bandcard_click_and_measure_sna
     expect(card).to_be_visible(timeout=8_000)
     sections_micro = card.get_by_test_id("operator-section")
     expect(sections_micro).to_have_count(1)
-    expect(sections_micro.first).to_have_attribute("data-operator", "otros")
+    expect(sections_micro.first).to_have_attribute("data-operator", coloc.primary_section.operator_key)
     expect(card.get_by_test_id("micro-badge")).to_have_count(1)
     expect(card.get_by_test_id("micro-badge").first).to_be_visible()
     close_station(desktop_page)
@@ -784,20 +784,25 @@ def test_tier5_micros_exclusive_disjoint_band_and_subsidy_filters_zero_state_and
     wait_for_filter_current_count(desktop_page, fixture_catalog.micro_count)
 
     # Check UNICO 5G -> 0 stations, 0 features, ALL 5 operator filter badges == 0
-    unico_cb.scroll_into_view_if_needed()
-    unico_cb.check()
+    unico_lbl = desktop_page.locator('label[for="filter-unico-declared-checkbox"]')
+    rmr_lbl = desktop_page.locator('label[for="filter-rmr-declared-checkbox"]')
+    unico_lbl.scroll_into_view_if_needed()
+    unico_lbl.click()
+    expect(unico_cb).to_be_checked(timeout=4_000)
     wait_for_filter_current_count(desktop_page, 0)
     assert wait_for_maplibre_antenas_source_state(desktop_page, expected_total=0)["totalFeatures"] == 0
     for op_key in ALL_OPERATORS:
         assert read_operator_filter_count(desktop_page, op_key) == 0, (
             f"Operator {op_key!r} must be 0 under MICROS: Exclusivo + UNICO 5G"
         )
-    unico_cb.uncheck()
+    unico_lbl.click()
+    expect(unico_cb).not_to_be_checked(timeout=4_000)
     wait_for_filter_current_count(desktop_page, fixture_catalog.micro_count)
 
     # Check 5G RMR -> 0 stations, 0 features, ALL 5 operator filter badges == 0
-    rmr_cb.scroll_into_view_if_needed()
-    rmr_cb.check()
+    rmr_lbl.scroll_into_view_if_needed()
+    rmr_lbl.click()
+    expect(rmr_cb).to_be_checked(timeout=4_000)
     wait_for_filter_current_count(desktop_page, 0)
     assert wait_for_maplibre_antenas_source_state(desktop_page, expected_total=0)["totalFeatures"] == 0
     for op_key in ALL_OPERATORS:
@@ -813,8 +818,9 @@ def test_tier5_micros_exclusive_disjoint_band_and_subsidy_filters_zero_state_and
     expect(rmr_cb).not_to_be_checked()
 
     # Reverse order: check UNICO 5G FIRST, THEN switch MICROS to Exclusivo -> drops cleanly to 0
-    unico_cb.scroll_into_view_if_needed()
-    unico_cb.check()
+    unico_lbl.scroll_into_view_if_needed()
+    unico_lbl.click()
+    expect(unico_cb).to_be_checked(timeout=4_000)
     desktop_page.wait_for_function(
         """(total) => {
             const el = document.querySelector('#map-filter-antennas-summary .filter-count-current');
@@ -1022,8 +1028,9 @@ def test_tier5_micros_exclusive_exclude_bands_hides_empty_concesiones_micros(
     open_filters_panel(desktop_page)
 
     exclude_cb = desktop_page.locator("#filter-bands-exclude-checkbox")
-    exclude_cb.scroll_into_view_if_needed()
-    exclude_cb.check()
+    exclude_lbl = desktop_page.locator('label[for="filter-bands-exclude-checkbox"]')
+    exclude_lbl.scroll_into_view_if_needed()
+    exclude_lbl.click()
     expect(exclude_cb).to_be_checked(timeout=4_000)
 
     toggle_band_filter(desktop_page, "B3", expected_pressed=True)

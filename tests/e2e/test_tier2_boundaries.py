@@ -936,8 +936,11 @@ def test_t2_f9_reappeared_active_ref_suppressed_no_duplicate_deleted(
     expect(row_el).to_have_attribute("data-status", "active")
     expect(row_el.get_by_test_id("frequency-extra-badge")).to_have_count(0)
     row_el.click()
-    expect(sec.get_by_test_id("declaration-pill")).to_have_count(1)
-    expect(sec.get_by_test_id("declaration-pill").first).to_have_attribute("data-status", "active")
+    expect(sec.get_by_test_id("frequency-detail-panel")).to_be_visible()
+    # AntennaInfoCard hides the redundant declaration selector list when a row has only 1 declaration
+    expect(sec.get_by_test_id("declaration-pill")).to_have_count(0)
+    expect(sec.get_by_test_id("detail-band-code")).to_contain_text(active_decl.code)
+    expect(sec.get_by_test_id("detail-band-code")).not_to_contain_text("eliminada")
 
 
 def test_t2_f9_multi_deleted_all_black_row_plus1_pill_switching(

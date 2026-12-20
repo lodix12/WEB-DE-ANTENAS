@@ -2077,8 +2077,10 @@ _SYNTHETIC_5OP_PAYLOAD_CACHE: dict[Path, bytes] = {}
 def make_synthetic_5op_route(
     catalog: FixtureCatalog,
 ) -> tuple[str, Callable[[Route], None]]:
-    """Intercept **/data/antenas.json* adding synthetic B38 to 4900019 'otros' so it becomes Macro.
+    """Intercept **/data/antenas.json* adding synthetic B38 to 4900019 'otros'.
 
+    Under the 0 m exact-coord rule 4900019 'otros' is already a Macro merged into
+    the 5-op mast; this overlay preserves the synthetic B38 concession fixture.
     Serialized JSON bytes are cached once per catalog.data_dir and never mutate
     catalog.antenas or public/data/antenas.json on disk.
     """

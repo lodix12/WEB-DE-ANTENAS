@@ -134,8 +134,9 @@ def _warm_page_session(
     open_station(page, catalog.deleted_older_than_active, timeout=20_000)
     if catalog.deleted_older_than_active.primary_section.unico_fase is None:
         open_station(page, catalog.unico_fase1, timeout=20_000)
-    # 2) redes-muy-rurales-5g.json via rmr_meters
-    open_station(page, catalog.rmr_meters, timeout=20_000)
+    # 2) redes-muy-rurales-5g.json via rmr_meters (when >= 1 real station qualifies under 2026-2029)
+    if catalog.rmr_matches:
+        open_station(page, catalog.rmr_meters, timeout=20_000)
     # 3) novedades.json via novedad_first_seen
     nov_card = catalog.novedad_first_seen
     open_station(page, nov_card, timeout=20_000)

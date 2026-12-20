@@ -390,7 +390,7 @@ def test_micros_t1_maplibre_micro_layers_geometry_z_order_and_sprites(
     desktop_page: Page,
     fixture_catalog: FixtureCatalog,
 ) -> None:
-    """MapLibre mounts dedicated 0.5x black-bordered Micro layers & 0.6x Micro band-card layer strictly above Macros & Carteles 5G."""
+    """MapLibre mounts dedicated 0.9x Micro (0.5x black border) layers & 0.9x Micro band-card layer strictly ordered vs Macros & Carteles 5G."""
     snapshot = wait_for_maplibre_layers_ready(desktop_page)
     assert snapshot["found"] is True
     layer_ids: list[str] = snapshot["layerIds"]
@@ -483,7 +483,7 @@ def test_micros_t1_maplibre_micro_layers_geometry_z_order_and_sprites(
             f"(micro={micro_band_stops[z]}, macro={macro_band_stops[z]})"
         )
 
-    # 4. Z-order: Micro markers strictly ABOVE Macro & Cartel 5G; Micro band cards strictly ABOVE Macro band cards
+    # 4. Z-order: Micro markers strictly ABOVE Macro & Cartel 5G; Micro band cards strictly BELOW Macro band cards
     idx_macro_single = layer_ids.index(macro_single["id"])
     idx_macro_multi = layer_ids.index(macro_multi["id"])
     idx_cartel_5g = layer_ids.index(cartel_5g["id"])
@@ -498,8 +498,8 @@ def test_micros_t1_maplibre_micro_layers_geometry_z_order_and_sprites(
     assert idx_macro_multi < idx_cartel_5g < idx_micro_multi, (
         f"Expected macro_multi < cartel_5g < micro_multi, got {(idx_macro_multi, idx_cartel_5g, idx_micro_multi)}"
     )
-    assert idx_macro_bands < idx_micro_bands, (
-        f"Expected macro_bands < micro_bands, got {(idx_macro_bands, idx_micro_bands)}"
+    assert idx_micro_bands < idx_macro_bands, (
+        f"Expected micro_bands < macro_bands, got {(idx_micro_bands, idx_macro_bands)}"
     )
 
     # 5. Multi-op Micro feature emits iconKey 'micro-multi:...' & bandCardKey 'bandcard-micro:...' (with bands ON) and registers sprites
@@ -932,11 +932,14 @@ def test_micros_t2_real_4900019_micro_isolated_from_0m_4op_macro_site(
     expect(card_5op.get_by_test_id("cartel-5g-badge")).to_have_count(0)
     close_station(desktop_page)
 
-    # 2. MapLibre source has a single merged 5-op Macro feature (no isolated 'otros' Micro)
+    # 2. MapLibre source has a single merged 5-op Macro feature containing both 'otros' and 'movistar'
     src_otros = wait_for_maplibre_antenas_source_state(desktop_page, antenna_id=otros_id)
     src_primary = wait_for_maplibre_antenas_source_state(desktop_page, antenna_id=primary_id)
-    assert len(src_otros["matches"]) == 0
-    assert len(src_primary["matches"]) == 1 and src_primary["matches"][0]["isMicro"] is False
+    assert len(src_otros["matches"]) == 1
+    assert len(src_primary["matches"]) == 1
+    assert src_otros["matches"][0]["id"] == src_primary["matches"][0]["id"]
+    assert str(src_primary["matches"][0]["id"]).startswith("site:")
+    assert src_primary["matches"][0]["isMicro"] is False
     assert src_primary["matches"][0]["isMultiOp"] is True
 
 
@@ -1217,8 +1220,8 @@ def test_micros_t4_full_micros_analyst_workflow_filters_3op_union_search_and_res
     wait_for_filter_current_count(desktop_page, mov_n78_micro_expected)
 
     # 4. Clear band filter & restore all operators (MICROS: Exclusivo stays active)
+    toggle_band_filter(desktop_page, "N78", expected_pressed=False)
     open_filters_panel(desktop_page)
-    desktop_page.locator("#bands-select-all-btn").click()
     desktop_page.locator("#ops-select-all-btn").click()
     wait_for_filter_current_count(desktop_page, fixture_catalog.micro_count)
 

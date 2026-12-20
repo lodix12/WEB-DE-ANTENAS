@@ -914,6 +914,34 @@ def _cluster_multi_op_18m(
     return site_members
 
 
+UNICO_ELIGIBLE_5G_MIN_YEAR = 2023
+UNICO_ELIGIBLE_5G_MAX_YEAR = 2026
+RMR_ELIGIBLE_5G_MIN_YEAR = 2026
+RMR_ELIGIBLE_5G_MAX_YEAR = 2029
+
+
+def _has_eligible_5g_declaration_in_year_range(
+    ant: dict[str, Any],
+    min_year: int,
+    max_year: int,
+) -> bool:
+    concesiones = ant.get("concesiones")
+    if not isinstance(concesiones, list) or not concesiones:
+        return False
+    for item in concesiones:
+        if not isinstance(item, dict):
+            continue
+        freq = item.get("freq")
+        if not isinstance(freq, str):
+            continue
+        if (classify_frequency_range_bits(freq) & UNICO_DECLARED_ANY_MASK) == 0:
+            continue
+        year = extract_declaration_year(str(item.get("ref") or ""))
+        if year is not None and min_year <= year <= max_year:
+            return True
+    return False
+
+
 def _greedy_subsidy_match(
     antenas: list[dict[str, Any]],
     raw_masks: list[int],
@@ -922,6 +950,9 @@ def _greedy_subsidy_match(
     records: list[dict[str, Any]],
     excluded_by_op: dict[str, set[int]] | None = None,
     excluded_ids_by_op: dict[str, set[str]] | None = None,
+    *,
+    eligible_min_year: int | None = None,
+    eligible_max_year: int | None = None,
 ) -> tuple[
     dict[str, tuple[dict[str, Any], float]],
     dict[str, set[int]],
@@ -945,6 +976,9 @@ def _greedy_subsidy_match(
         declared_bits = raw_masks[idx] & UNICO_DECLARED_ANY_MASK
         if declared_bits == 0:
             continue
+        if eligible_min_year is not None and eligible_max_year is not None:
+            if not _has_eligible_5g_declaration_in_year_range(ant, eligible_min_year, eligible_max_year):
+                continue
         lat = float(ant["lat"])
         lon = float(ant["lon"])
         if not (math.isfinite(lat) and math.isfinite(lon)):
@@ -1168,6 +1202,8 @@ class FixtureCatalog:
             self.cartel_indices,
             self.micro_indices,
             unico_payload.get("antenas", []),
+            eligible_min_year=UNICO_ELIGIBLE_5G_MIN_YEAR,
+            eligible_max_year=UNICO_ELIGIBLE_5G_MAX_YEAR,
         )
         self.rmr_matches, _, _ = _greedy_subsidy_match(
             self.antenas,
@@ -1177,6 +1213,8 @@ class FixtureCatalog:
             rmr_payload.get("antenas", []),
             excluded_by_op=unico_used,
             excluded_ids_by_op=unico_used_ids,
+            eligible_min_year=RMR_ELIGIBLE_5G_MIN_YEAR,
+            eligible_max_year=RMR_ELIGIBLE_5G_MAX_YEAR,
         )
 
         # Index novedades (tipo == "frecuencia") by (antenna_id, normalized_ref)
@@ -1463,14 +1501,18 @@ class FixtureCatalog:
         return section
 
     def build_synthetic_5op_card(self) -> ExpectedCard:
-        """Compute exact 5-op ExpectedCard for 4900019 when synthetic B38 makes 'otros' a Macro."""
+        """Compute exact 5-op ExpectedCard for 4900019 with synthetic B38 added to 'otros'."""
         primary_idx = self.by_id[SYNTHETIC_5OP_PRIMARY_ID]
         otros_idx = self.by_id[SYNTHETIC_5OP_OTROS_ID]
-        macro_members = list(self.site_members_by_idx[primary_idx])
-        macro_ops = {self.antenas[m]["op"] for m in macro_members}
-        if macro_ops != {"movistar", "digi", "orange", "vodafone"}:
+        site_members = list(self.site_members_by_idx[primary_idx])
+        macro_ops = {self.antenas[m]["op"] for m in site_members}
+        if macro_ops == {"movistar", "digi", "orange", "vodafone", "otros"} and otros_idx in site_members:
+            macro_members = [m for m in site_members if m != otros_idx]
+        elif macro_ops == {"movistar", "digi", "orange", "vodafone"}:
+            macro_members = site_members
+        else:
             raise RuntimeError(
-                f"Expected 4-op macro site at {SYNTHETIC_5OP_PRIMARY_ID}, got ops={sorted(macro_ops)}"
+                f"Expected 4-op or 5-op macro site at {SYNTHETIC_5OP_PRIMARY_ID}, got ops={sorted(macro_ops)}"
             )
         otros_raw = self.antenas[otros_idx]
         for m in macro_members:
@@ -1997,39 +2039,73 @@ class FixtureCatalog:
             pred,
         )
 
-    @property
-    def micro_colocated_macro_0m(self) -> ExpectedCard:
-        def pred(idx: int, ant: dict[str, Any]) -> bool:
-            return (
-                idx in self.micro_indices
-                and ant["op"] == "otros"
-                and self._is_isolated(idx)
-                and len(ant.get("concesiones") or []) >= 1
-            )
+    def _resolve_near_colocated_micro_and_4op_macro_pair(self) -> tuple[int, int]:
+        """Find an isolated real Micro within (0 m, 5 m) of a 4-op Macro site (0 m is forbidden by the rule)."""
+        preferred_micro_id = "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2807256"
+        preferred_macro_id = "TELEFONICA MOVILES ESPAÑA, S.A.U. - 2801545"
+        if preferred_micro_id in self.by_id and preferred_macro_id in self.by_id:
+            mi = self.by_id[preferred_micro_id]
+            mai = self.by_id[preferred_macro_id]
+            m_members = self.site_members_by_idx[mai]
+            m_ops = {self.antenas[x]["op"] for x in m_members}
+            if (
+                mi in self.micro_indices
+                and self._is_isolated(mi)
+                and len(m_members) == 4
+                and m_ops == {"movistar", "digi", "orange", "vodafone"}
+                and all(x not in self.micro_indices for x in m_members)
+                and 0.0 < haversine_m(
+                    self.antenas[mi]["lat"],
+                    self.antenas[mi]["lon"],
+                    self.antenas[mai]["lat"],
+                    self.antenas[mai]["lon"],
+                ) < 5.0
+            ):
+                return mi, mai
 
-        return self._resolve_slot(
-            "micro_colocated_macro_0m",
-            (SYNTHETIC_5OP_OTROS_ID,),
-            pred,
-        )
-
-    @property
-    def macro_4op_colocated_with_micro_0m(self) -> ExpectedCard:
-        def pred(idx: int, ant: dict[str, Any]) -> bool:
+        best: tuple[float, int, int] | None = None
+        macros_by_grid: dict[tuple[int, int], list[int]] = {}
+        for idx, ant in enumerate(self.antenas):
+            if idx in self.micro_indices or idx in self.cartel_indices:
+                continue
             members = self.site_members_by_idx[idx]
-            ops = {self.antenas[m]["op"] for m in members}
-            return (
-                ant["op"] == "movistar"
-                and len(members) == 4
-                and ops == {"movistar", "digi", "orange", "vodafone"}
-                and all(m not in self.micro_indices for m in members)
-            )
+            if len(members) != 4:
+                continue
+            ops = {self.antenas[x]["op"] for x in members}
+            if ops != {"movistar", "digi", "orange", "vodafone"}:
+                continue
+            if ant["op"] != "movistar":
+                continue
+            k = (int(float(ant["lat"]) * 1000), int(float(ant["lon"]) * 1000))
+            macros_by_grid.setdefault(k, []).append(idx)
 
-        return self._resolve_slot(
-            "macro_4op_colocated_with_micro_0m",
-            (SYNTHETIC_5OP_PRIMARY_ID,),
-            pred,
-        )
+        for mi in sorted(self.micro_indices):
+            if not self._is_isolated(mi):
+                continue
+            m_ant = self.antenas[mi]
+            gx, gy = int(float(m_ant["lat"]) * 1000), int(float(m_ant["lon"]) * 1000)
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for mai in macros_by_grid.get((gx + dx, gy + dy), ()):
+                        mac_members = self.site_members_by_idx[mai]
+                        clat = sum(float(self.antenas[x]["lat"]) for x in mac_members) / len(mac_members)
+                        clon = sum(float(self.antenas[x]["lon"]) for x in mac_members) / len(mac_members)
+                        dist = haversine_m(float(m_ant["lat"]), float(m_ant["lon"]), clat, clon)
+                        if 0.0 < dist < 5.0 and (best is None or dist < best[0]):
+                            best = (dist, mi, mai)
+        if best is not None:
+            return best[1], best[2]
+        raise RuntimeError("Could not find a near-colocated isolated Micro within (0 m, 5 m) of a 4-op Macro site")
+
+    @property
+    def micro_colocated_macro_near(self) -> ExpectedCard:
+        mi, _mai = self._resolve_near_colocated_micro_and_4op_macro_pair()
+        return self.build_card_for_idx(mi)
+
+    @property
+    def macro_4op_colocated_with_micro_near(self) -> ExpectedCard:
+        _mi, mai = self._resolve_near_colocated_micro_and_4op_macro_pair()
+        return self.build_card_for_idx(mai)
 
     @property
     def micro_non_movistar_n78_b3_or_b7(self) -> ExpectedCard:
@@ -2559,8 +2635,8 @@ class FixtureCatalog:
         "micro_empty_concesiones",
         "micro_shared_2op",
         "micro_shared_3op",
-        "micro_colocated_macro_0m",
-        "macro_4op_colocated_with_micro_0m",
+        "micro_colocated_macro_near",
+        "macro_4op_colocated_with_micro_near",
         "micro_non_movistar_n78_b3_or_b7",
         "micro_near_unico",
         "micro_gordoncillo_excluded",

@@ -829,7 +829,8 @@ def test_t1_f9_novedades_populates_primera_vez_vista_and_emdash_updated(
     open_station(desktop_page, expected)
     sec = get_section(desktop_page, "movistar")
     sec.locator(f'[data-testid="frequency-row"][data-freq="{nov_row.normalized_freq}"]').click()
-    sec.get_by_test_id("declaration-pill").nth(nov_idx).click()
+    if len(nov_row.declarations) > 1:
+        sec.get_by_test_id("declaration-pill").nth(nov_idx).click()
     expect(sec.get_by_test_id("detail-band-code")).to_have_text(nov_decl.code)
     expect(sec.get_by_test_id("detail-antenna-correspondence")).to_have_text(nov_decl.antenna_correspondence)
     expect(sec.get_by_test_id("detail-first-seen")).to_have_text(nov_decl.first_seen)
