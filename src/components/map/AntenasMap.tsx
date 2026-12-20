@@ -249,26 +249,30 @@ const MULTI_NEW_DARK_ICON_KEY_PREFIX = 'multi-new-dark:';
 function resolveMultiOperatorIconSpec(iconKey: string): {
   prefix: string;
   borderColor: string;
+  newBorderColor: string | null;
   cachePrefix: string;
 } | null {
   if (iconKey.startsWith(MULTI_CEMETERY_ICON_KEY_PREFIX)) {
     return {
       prefix: MULTI_CEMETERY_ICON_KEY_PREFIX,
       borderColor: CEMETERY_ANTENNA_BORDER_COLOR,
+      newBorderColor: null,
       cachePrefix: 'cemetery-border',
     };
   }
   if (iconKey.startsWith(MULTI_NEW_LIGHT_ICON_KEY_PREFIX)) {
     return {
       prefix: MULTI_NEW_LIGHT_ICON_KEY_PREFIX,
-      borderColor: NEW_ANTENNA_BORDER_COLOR_LIGHT,
+      borderColor: ANTENNA_BORDER_COLOR,
+      newBorderColor: NEW_ANTENNA_BORDER_COLOR_LIGHT,
       cachePrefix: 'new-light-border',
     };
   }
   if (iconKey.startsWith(MULTI_NEW_DARK_ICON_KEY_PREFIX)) {
     return {
       prefix: MULTI_NEW_DARK_ICON_KEY_PREFIX,
-      borderColor: NEW_ANTENNA_BORDER_COLOR_DARK,
+      borderColor: ANTENNA_BORDER_COLOR,
+      newBorderColor: NEW_ANTENNA_BORDER_COLOR_DARK,
       cachePrefix: 'new-dark-border',
     };
   }
@@ -276,18 +280,24 @@ function resolveMultiOperatorIconSpec(iconKey: string): {
     return {
       prefix: MULTI_ICON_KEY_PREFIX,
       borderColor: ANTENNA_BORDER_COLOR,
+      newBorderColor: null,
       cachePrefix: 'yellow-border',
     };
   }
   return null;
 }
 
-function parseOperatorsFromIconKey(iconKey: string): OperatorKey[] {
+function parseMultiOperatorIconKey(iconKey: string): {
+  operators: OperatorKey[];
+  newOperatorMask: number;
+} {
   const spec = resolveMultiOperatorIconSpec(iconKey);
   if (!spec) {
-    return [];
+    return { operators: [], newOperatorMask: 0 };
   }
-  const rawOperators = iconKey.slice(spec.prefix.length);
+  const payload = iconKey.slice(spec.prefix.length);
+  const tildeIdx = payload.indexOf('~');
+  const rawOperators = tildeIdx >= 0 ? payload.slice(0, tildeIdx) : payload;
   const parts = rawOperators.split('|');
   const operators: OperatorKey[] = [];
   for (let i = 0; i < parts.length; i++) {
@@ -296,7 +306,19 @@ function parseOperatorsFromIconKey(iconKey: string): OperatorKey[] {
       operators.push(item);
     }
   }
-  return operators;
+  const allMask = operators.length > 0 ? (1 << operators.length) - 1 : 0;
+  let newOperatorMask = 0;
+  if (spec.newBorderColor !== null) {
+    if (tildeIdx >= 0) {
+      const parsed = Number.parseInt(payload.slice(tildeIdx + 1).trim(), 16);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        newOperatorMask = parsed & allMask;
+      }
+    } else {
+      newOperatorMask = allMask;
+    }
+  }
+  return { operators, newOperatorMask };
 }
 
 function isSiteTotallyNew(
@@ -316,6 +338,44 @@ function isSiteTotallyNew(
     }
   }
   return true;
+}
+
+function computeSiteNewOperatorMask(
+  site: Pick<MapSiteEntry, 'operators' | 'members' | 'memberIds'>,
+  newAntennaIds: ReadonlySet<string> | undefined,
+): number {
+  if (
+    !newAntennaIds ||
+    newAntennaIds.size === 0 ||
+    site.operators.length === 0 ||
+    site.members.length === 0
+  ) {
+    return 0;
+  }
+  if (site.operators.length === 1) {
+    return isSiteTotallyNew(site, newAntennaIds) ? 1 : 0;
+  }
+  let mask = 0;
+  for (let opIdx = 0; opIdx < site.operators.length; opIdx++) {
+    const op = site.operators[opIdx];
+    let hasMemberForOp = false;
+    let allNewForOp = true;
+    for (let m = 0; m < site.members.length; m++) {
+      const member = site.members[m];
+      if (member.op !== op) {
+        continue;
+      }
+      hasMemberForOp = true;
+      if (!newAntennaIds.has(member.id)) {
+        allNewForOp = false;
+        break;
+      }
+    }
+    if (hasMemberForOp && allNewForOp) {
+      mask |= 1 << opIdx;
+    }
+  }
+  return mask;
 }
 
 function buildUnclusteredStrokeColorExpr(
@@ -456,6 +516,121 @@ function createMultiOperatorSprite(
   return ctx.getImageData(0, 0, size, size);
 }
 
+/**
+ * Variante de icono circular multioperador para emplazamientos mixtos donde al menos una
+ * operadora declaró antena nueva (`newOperatorMask`) y otra ya existía: conserva el borde y
+ * separadores amarillos base (`baseBorderColor`) y rodea/separa en verde fosforito
+ * (`newBorderColor`) únicamente el "trozo de queso" de cada operadora nueva.
+ */
+function createPartialNewMultiOperatorSprite(
+  operators: OperatorKey[],
+  baseBorderColor: string,
+  newBorderColor: string,
+  newOperatorMask: number,
+): ImageData {
+  const size = 64;
+  const cx = size / 2;
+  const cy = size / 2;
+  const radius = 27;
+  const borderWidth = 2.4;
+  const outerRadius = radius + borderWidth / 2;
+  const separatorWidth = 2.2;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return new ImageData(size, size);
+  }
+
+  const ops: OperatorKey[] = operators.length > 0 ? operators : ['otros'];
+  const firstColor = OPERATOR_META[ops[0]]?.color ?? OPERATOR_META.otros.color;
+  const sliceAngle = (Math.PI * 2) / ops.length;
+  const startBase = -Math.PI / 2;
+  const isRayNew = (rayIdx: number): boolean => {
+    const prevIdx = (rayIdx - 1 + ops.length) % ops.length;
+    return (
+      (newOperatorMask & (1 << rayIdx)) !== 0 ||
+      (newOperatorMask & (1 << prevIdx)) !== 0
+    );
+  };
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = firstColor;
+  ctx.fill();
+
+  for (let i = 0; i < ops.length; i++) {
+    const startAngle = startBase + i * sliceAngle;
+    const endAngle = startAngle + sliceAngle + (i < ops.length - 1 ? 0.014 : 0);
+    const meta = OPERATOR_META[ops[i]] ?? OPERATOR_META.otros;
+
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, radius, startAngle, endAngle);
+    ctx.closePath();
+    ctx.fillStyle = meta.color;
+    ctx.fill();
+  }
+
+  // Aro exterior base amarillo continuo para antialiasing uniforme
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerRadius, 0, Math.PI * 2);
+  ctx.strokeStyle = baseBorderColor;
+  ctx.lineWidth = borderWidth;
+  ctx.stroke();
+
+  // 1. Separadores amarillos solo en radios que NO limitan con ningún sector nuevo
+  ctx.strokeStyle = baseBorderColor;
+  ctx.lineWidth = separatorWidth;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < ops.length; i++) {
+    if (isRayNew(i)) {
+      continue;
+    }
+    const angle = startBase + i * sliceAngle;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius);
+    ctx.stroke();
+  }
+
+  // 2. Arcos exteriores en verde fosforito para los sectores con antena nueva
+  ctx.strokeStyle = newBorderColor;
+  ctx.lineWidth = borderWidth;
+  ctx.lineCap = 'butt';
+  for (let i = 0; i < ops.length; i++) {
+    if ((newOperatorMask & (1 << i)) === 0) {
+      continue;
+    }
+    const startAngle = startBase + i * sliceAngle;
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerRadius, startAngle, startAngle + sliceAngle);
+    ctx.stroke();
+  }
+
+  // 3. Separadores radiales en verde fosforito hasta el centro del aro exterior para cerrar el "trozo de queso"
+  ctx.strokeStyle = newBorderColor;
+  ctx.lineWidth = separatorWidth;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < ops.length; i++) {
+    if (!isRayNew(i)) {
+      continue;
+    }
+    const angle = startBase + i * sliceAngle;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(
+      cx + Math.cos(angle) * outerRadius,
+      cy + Math.sin(angle) * outerRadius,
+    );
+    ctx.stroke();
+  }
+
+  return ctx.getImageData(0, 0, size, size);
+}
+
 function registerMultiOperatorSprite(
   map: maplibregl.Map,
   iconKey: string,
@@ -464,14 +639,37 @@ function registerMultiOperatorSprite(
   if (!spec || map.hasImage(iconKey)) {
     return;
   }
-  const operators = parseOperatorsFromIconKey(iconKey);
+  const { operators, newOperatorMask } = parseMultiOperatorIconKey(iconKey);
   if (operators.length === 0) {
     return;
   }
   const cacheKey = `${spec.cachePrefix}:${iconKey}`;
   let imageData = MULTI_SPRITE_CACHE.get(cacheKey);
   if (!imageData) {
-    imageData = createMultiOperatorSprite(operators, spec.borderColor);
+    const allOpsMask = (1 << operators.length) - 1;
+    const isAllNew =
+      spec.newBorderColor !== null &&
+      (newOperatorMask & allOpsMask) === allOpsMask;
+    const isPartialNew =
+      spec.newBorderColor !== null &&
+      !isAllNew &&
+      (newOperatorMask & allOpsMask) !== 0 &&
+      operators.length >= 2;
+    if (isPartialNew && spec.newBorderColor !== null) {
+      imageData = createPartialNewMultiOperatorSprite(
+        operators,
+        spec.borderColor,
+        spec.newBorderColor,
+        newOperatorMask & allOpsMask,
+      );
+    } else {
+      imageData = createMultiOperatorSprite(
+        operators,
+        isAllNew && spec.newBorderColor !== null
+          ? spec.newBorderColor
+          : spec.borderColor,
+      );
+    }
     MULTI_SPRITE_CACHE.set(cacheKey, imageData);
   }
   if (!map.hasImage(iconKey)) {
@@ -2163,10 +2361,13 @@ export function AntenasMap(props: AntenasMapProps) {
 
   // Cálculo ligero de banderas de antena totalmente nueva y claves de icono multioperador
   // desacoplado de la agrupación espacial para no recalcular clustering al cambiar estilo/filtro.
-  const { siteNewFlags, multiIconKeys } = useMemo(() => {
+  const { siteNewOpMasks, siteNewIconKeys, multiIconKeys } = useMemo(() => {
     const hasNewLookup =
       !cemeteryMode && Boolean(newAntennaIds && newAntennaIds.size > 0);
-    const flags = hasNewLookup ? new Uint8Array(groupedSites.length) : null;
+    const masks = hasNewLookup ? new Uint8Array(groupedSites.length) : null;
+    const customMultiKeys = hasNewLookup
+      ? new Array<string | null>(groupedSites.length).fill(null)
+      : null;
     const iconKeys = new Set<string>();
     const newMultiPrefix = effectiveIsDarkStyle
       ? MULTI_NEW_DARK_ICON_KEY_PREFIX
@@ -2174,17 +2375,28 @@ export function AntenasMap(props: AntenasMapProps) {
 
     for (let i = 0; i < groupedSites.length; i++) {
       const site = groupedSites[i];
-      const isNew = flags !== null && isSiteTotallyNew(site, newAntennaIds);
-      if (isNew && flags) {
-        flags[i] = 1;
+      const newOpMask =
+        masks !== null ? computeSiteNewOperatorMask(site, newAntennaIds) : 0;
+      if (newOpMask !== 0 && masks) {
+        masks[i] = newOpMask;
       }
       if (site.isMultiOperator) {
         if (cemeteryMode) {
           iconKeys.add(
             `${MULTI_CEMETERY_ICON_KEY_PREFIX}${site.operators.join('|')}`,
           );
-        } else if (isNew && !site.isMicro) {
-          iconKeys.add(`${newMultiPrefix}${site.operators.join('|')}`);
+        } else if (newOpMask !== 0 && !site.isMicro) {
+          const opsJoined = site.operators.join('|');
+          const allOpsMask = (1 << site.operators.length) - 1;
+          const isAllNew =
+            newOpMask === allOpsMask && isSiteTotallyNew(site, newAntennaIds);
+          const customKey = isAllNew
+            ? `${newMultiPrefix}${opsJoined}`
+            : `${newMultiPrefix}${opsJoined}~${newOpMask.toString(16)}`;
+          if (customMultiKeys) {
+            customMultiKeys[i] = customKey;
+          }
+          iconKeys.add(customKey);
         } else {
           iconKeys.add(site.iconKey);
         }
@@ -2192,7 +2404,8 @@ export function AntenasMap(props: AntenasMapProps) {
     }
 
     return {
-      siteNewFlags: flags,
+      siteNewOpMasks: masks,
+      siteNewIconKeys: customMultiKeys,
       multiIconKeys: Array.from(iconKeys),
     };
   }, [groupedSites, newAntennaIds, cemeteryMode, effectiveIsDarkStyle]);
@@ -2208,20 +2421,20 @@ export function AntenasMap(props: AntenasMapProps) {
     const keys = new Array<string>(groupedSites.length);
     for (let i = 0; i < groupedSites.length; i++) {
       const site = groupedSites[i];
-      const isNew =
-        !cemeteryMode && siteNewFlags !== null && siteNewFlags[i] === 1;
+      const hasAnyNewOp =
+        !cemeteryMode && siteNewOpMasks !== null && siteNewOpMasks[i] !== 0;
       keys[i] = buildSiteBandCardKey(
         cemeteryMode && site.isMicro ? { ...site, isMicro: false } : site,
         bandCodeMasksById,
         novedadBandMasksById,
         n78PlusAntennaIds,
-        isNew ? newBorderVariant : 'default',
+        hasAnyNewOp ? newBorderVariant : 'default',
       );
     }
     return keys;
   }, [
     groupedSites,
-    siteNewFlags,
+    siteNewOpMasks,
     effectiveShowBandsOnMap,
     bandCodeMasksById,
     novedadBandMasksById,
@@ -2239,9 +2452,6 @@ export function AntenasMap(props: AntenasMapProps) {
       !cemeteryMode && Boolean(unicoDeclaredById && unicoDeclaredById.size > 0);
     const hasRmrLookup =
       !cemeteryMode && Boolean(rmrDeclaredById && rmrDeclaredById.size > 0);
-    const newMultiPrefix = effectiveIsDarkStyle
-      ? MULTI_NEW_DARK_ICON_KEY_PREFIX
-      : MULTI_NEW_LIGHT_ICON_KEY_PREFIX;
 
     for (let i = 0; i < groupedSites.length; i++) {
       const site = groupedSites[i];
@@ -2269,11 +2479,12 @@ export function AntenasMap(props: AntenasMapProps) {
       const primary = site.primary;
       const bandCardKey = siteBandCardKeys ? siteBandCardKeys[i] : '';
       const memberIdsPipe = `|${site.memberIds.join('|')}|`;
-      const isNewAntenna =
-        !cemeteryMode && siteNewFlags !== null && siteNewFlags[i] === 1;
+      const newOpMask =
+        !cemeteryMode && siteNewOpMasks !== null ? siteNewOpMasks[i] : 0;
+      const isNewAntenna = !site.isMultiOperator && newOpMask !== 0;
       const normalIconKey =
-        site.isMultiOperator && !site.isMicro && isNewAntenna
-          ? `${newMultiPrefix}${site.operators.join('|')}`
+        siteNewIconKeys !== null && siteNewIconKeys[i] !== null
+          ? siteNewIconKeys[i]!
           : site.iconKey;
       features.push({
         type: 'Feature',
@@ -2321,12 +2532,12 @@ export function AntenasMap(props: AntenasMapProps) {
     };
   }, [
     groupedSites,
-    siteNewFlags,
+    siteNewOpMasks,
+    siteNewIconKeys,
     siteBandCardKeys,
     unicoDeclaredById,
     rmrDeclaredById,
     cemeteryMode,
-    effectiveIsDarkStyle,
   ]);
 
   // Construcción perezosa del GeoJSON puntual con las 9.291 coordenadas oficiales exactas de proyectos UNICO 5G

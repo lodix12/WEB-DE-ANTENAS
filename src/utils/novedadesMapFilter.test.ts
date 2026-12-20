@@ -9,10 +9,12 @@ import {
   filterAntenas,
 } from '../hooks/useAntenasData';
 import {
+  OPERATOR_META,
   OPERATOR_ORDER,
   type AntenasDataset,
   type AntennaRecord,
   type NovedadRecord,
+  type OperatorKey,
 } from '../types/antena';
 import {
   buildCalendarMonthCells,
@@ -694,8 +696,9 @@ describe('FilterPanel & NovedadesDateRangePopover — SSR, estilos Versión 3 y 
     expect(antenasMapSrc).toContain('NEW_ANTENNA_BORDER_COLOR_LIGHT');
     expect(antenasMapSrc).toContain('NEW_ANTENNA_BORDER_COLOR_DARK');
     expect(antenasMapSrc).toContain('buildUnclusteredStrokeColorExpr');
+    expect(antenasMapSrc).toMatch(/newOpMask\s*!==\s*0\s*&&\s*!site\.isMicro/);
     expect(antenasMapSrc).toMatch(
-      /site\.isMultiOperator\s*&&\s*!site\.isMicro\s*&&\s*isNewAntenna/,
+      /hasAnyNewOp\s*\?\s*newBorderVariant\s*:\s*'default'/,
     );
     expect(antenasMapSrc).toMatch(
       /id:\s*LAYER_UNCLUSTERED_CARTEL_5G,[\s\S]*?'icon-image':\s*CARTEL_5G_ICON_KEY/,
@@ -703,5 +706,284 @@ describe('FilterPanel & NovedadesDateRangePopover — SSR, estilos Versión 3 y 
     expect(antenasMapSrc).toMatch(
       /id:\s*LAYER_UNCLUSTERED_MICRO,[\s\S]*?'circle-stroke-color':\s*MICRO_BORDER_COLOR/,
     );
+  });
+
+  it('soporta "trozo de queso" verde fosforito en antenas multioperador mixtas (máscara, clave y trazos Canvas)', async () => {
+    const fsSpecifier = ['node', 'fs'].join(':');
+    const moduleSpecifier = ['node', 'module'].join(':');
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const { stripTypeScriptTypes } = (await import(
+      /* @vite-ignore */ moduleSpecifier
+    )) as {
+      stripTypeScriptTypes: (code: string) => string;
+    };
+    const antenasMapSrc = readFileSync(
+      new URL('../components/map/AntenasMap.tsx', import.meta.url),
+      'utf-8',
+    );
+    const extractFn = (name: string): string => {
+      const marker = `\nfunction ${name}(`;
+      const rawStart = antenasMapSrc.indexOf(marker);
+      expect(rawStart).toBeGreaterThan(-1);
+      const start = rawStart + 1;
+      const end = antenasMapSrc.indexOf('\n}\n', start);
+      expect(end).toBeGreaterThan(start);
+      return antenasMapSrc.slice(start, end + 2);
+    };
+
+    const rawSnippet = [
+      extractFn('isValidOperatorKey'),
+      extractFn('resolveMultiOperatorIconSpec'),
+      extractFn('parseMultiOperatorIconKey'),
+      extractFn('isSiteTotallyNew'),
+      extractFn('computeSiteNewOperatorMask'),
+      extractFn('createPartialNewMultiOperatorSprite'),
+    ].join('\n\n');
+
+    const jsSnippet = stripTypeScriptTypes(rawSnippet);
+
+    const strokes: Array<{
+      strokeStyle: string;
+      lineWidth: number;
+      lineCap: string;
+      op: string;
+    }> = [];
+    let lastPathOp = '';
+    const state = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineCap: 'butt',
+    };
+    const mockCtx = {
+      get fillStyle() {
+        return state.fillStyle;
+      },
+      set fillStyle(v: string) {
+        state.fillStyle = v;
+      },
+      get strokeStyle() {
+        return state.strokeStyle;
+      },
+      set strokeStyle(v: string) {
+        state.strokeStyle = v;
+      },
+      get lineWidth() {
+        return state.lineWidth;
+      },
+      set lineWidth(v: number) {
+        state.lineWidth = v;
+      },
+      get lineCap() {
+        return state.lineCap;
+      },
+      set lineCap(v: string) {
+        state.lineCap = v;
+      },
+      beginPath: () => {
+        lastPathOp = '';
+      },
+      moveTo: () => {},
+      lineTo: () => {
+        lastPathOp = 'line';
+      },
+      arc: () => {
+        lastPathOp = 'arc';
+      },
+      closePath: () => {},
+      fill: () => {},
+      stroke: () => {
+        strokes.push({
+          strokeStyle: state.strokeStyle,
+          lineWidth: state.lineWidth,
+          lineCap: state.lineCap,
+          op: lastPathOp,
+        });
+      },
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        width: w,
+        height: h,
+        data: new Uint8ClampedArray(w * h * 4),
+      }),
+    };
+    const mockDocument = {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => mockCtx,
+      }),
+    };
+
+    const helpers = globalThis.Function(
+      'document',
+      'ImageData',
+      'OPERATOR_META',
+      'MULTI_ICON_KEY_PREFIX',
+      'MULTI_CEMETERY_ICON_KEY_PREFIX',
+      'MULTI_NEW_LIGHT_ICON_KEY_PREFIX',
+      'MULTI_NEW_DARK_ICON_KEY_PREFIX',
+      'ANTENNA_BORDER_COLOR',
+      'CEMETERY_ANTENNA_BORDER_COLOR',
+      'NEW_ANTENNA_BORDER_COLOR_LIGHT',
+      'NEW_ANTENNA_BORDER_COLOR_DARK',
+      `${jsSnippet}\nreturn { parseMultiOperatorIconKey, computeSiteNewOperatorMask, createPartialNewMultiOperatorSprite };`,
+    )(
+      mockDocument,
+      class MockImageData {
+        width: number;
+        height: number;
+        constructor(width: number, height: number) {
+          this.width = width;
+          this.height = height;
+        }
+      },
+      OPERATOR_META,
+      'multi:',
+      'multi-cemetery:',
+      'multi-new-light:',
+      'multi-new-dark:',
+      '#FACC15',
+      '#0F172A',
+      '#16C60C',
+      '#39FF14',
+    ) as {
+      parseMultiOperatorIconKey: (key: string) => {
+        operators: OperatorKey[];
+        newOperatorMask: number;
+      };
+      computeSiteNewOperatorMask: (
+        site: {
+          operators: OperatorKey[];
+          members: AntennaRecord[];
+          memberIds: string[];
+        },
+        newAntennaIds: ReadonlySet<string> | undefined,
+      ) => number;
+      createPartialNewMultiOperatorSprite: (
+        operators: OperatorKey[],
+        baseBorderColor: string,
+        newBorderColor: string,
+        newOperatorMask: number,
+      ) => ImageData;
+    };
+
+    // 1. Parseo de claves multioperador (normales, cementerio, todas nuevas y parciales)
+    expect(helpers.parseMultiOperatorIconKey('multi:movistar|digi')).toEqual({
+      operators: ['movistar', 'digi'],
+      newOperatorMask: 0,
+    });
+    expect(
+      helpers.parseMultiOperatorIconKey('multi-cemetery:movistar|orange'),
+    ).toEqual({
+      operators: ['movistar', 'orange'],
+      newOperatorMask: 0,
+    });
+    expect(
+      helpers.parseMultiOperatorIconKey('multi-new-light:movistar|digi'),
+    ).toEqual({
+      operators: ['movistar', 'digi'],
+      newOperatorMask: 0b11,
+    });
+    expect(
+      helpers.parseMultiOperatorIconKey('multi-new-light:movistar|digi~2'),
+    ).toEqual({
+      operators: ['movistar', 'digi'],
+      newOperatorMask: 0b10,
+    });
+    expect(
+      helpers.parseMultiOperatorIconKey('multi-new-dark:movistar|orange|digi~5'),
+    ).toEqual({
+      operators: ['movistar', 'orange', 'digi'],
+      newOperatorMask: 0b101,
+    });
+
+    // 2. Cálculo de máscara por operadora en emplazamientos mixtos
+    const movOld = makeAntenna({
+      id: 'MOV-OLD',
+      gid: '1',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      prov: 'Madrid',
+    });
+    const orangeOld = makeAntenna({
+      id: 'ORG-OLD',
+      gid: '2',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      prov: 'Madrid',
+    });
+    const digiNew = makeAntenna({
+      id: 'DIGI-NEW',
+      gid: '3',
+      op: 'digi',
+      opRaw: 'DIGI SPAIN TELECOM, S.L.',
+      prov: 'Madrid',
+    });
+    const movNew = makeAntenna({
+      id: 'MOV-NEW',
+      gid: '4',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      prov: 'Madrid',
+    });
+
+    const newSet = new Set([digiNew.id, movNew.id]);
+    expect(
+      helpers.computeSiteNewOperatorMask(
+        {
+          operators: ['movistar', 'digi'],
+          members: [movOld, digiNew],
+          memberIds: [movOld.id, digiNew.id],
+        },
+        newSet,
+      ),
+    ).toBe(0b10);
+
+    // 3 operadoras: solo DIGI (bit 2 -> 0b100) nueva
+    expect(
+      helpers.computeSiteNewOperatorMask(
+        {
+          operators: ['movistar', 'orange', 'digi'],
+          members: [movOld, orangeOld, digiNew],
+          memberIds: [movOld.id, orangeOld.id, digiNew.id],
+        },
+        newSet,
+      ),
+    ).toBe(0b100);
+
+    // Si una operadora mezcla un registro antiguo y uno nuevo en el mismo sitio, no se marca como nueva
+    expect(
+      helpers.computeSiteNewOperatorMask(
+        {
+          operators: ['movistar', 'digi'],
+          members: [movOld, movNew, digiNew],
+          memberIds: [movOld.id, movNew.id, digiNew.id],
+        },
+        newSet,
+      ),
+    ).toBe(0b10);
+
+    // 3. Trazos Canvas de "trozo de queso" (3 operadoras, solo slice 0 nueva -> 1 arco verde + 2 radios verdes + 1 radio amarillo)
+    helpers.createPartialNewMultiOperatorSprite(
+      ['movistar', 'orange', 'digi'],
+      '#FACC15',
+      '#39FF14',
+      0b001,
+    );
+
+    // Esperado:
+    // - 1 aro base amarillo (#FACC15)
+    // - 1 separador amarillo (rayo 2, entre orange y digi)
+    // - 1 arco exterior verde fosforito (#39FF14) para slice 0 (movistar)
+    // - 2 separadores verdes (#39FF14) que cierran el trozo de queso (rayos 0 y 1)
+    expect(strokes).toEqual([
+      { strokeStyle: '#FACC15', lineWidth: 2.4, lineCap: 'butt', op: 'arc' },
+      { strokeStyle: '#FACC15', lineWidth: 2.2, lineCap: 'round', op: 'line' },
+      { strokeStyle: '#39FF14', lineWidth: 2.4, lineCap: 'butt', op: 'arc' },
+      { strokeStyle: '#39FF14', lineWidth: 2.2, lineCap: 'round', op: 'line' },
+      { strokeStyle: '#39FF14', lineWidth: 2.2, lineCap: 'round', op: 'line' },
+    ]);
   });
 });
