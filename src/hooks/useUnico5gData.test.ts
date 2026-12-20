@@ -49,7 +49,6 @@ import {
 import {
   buildDerivedAntenasStructures,
   isCartel5gAntenna,
-  isMicroAntenna,
   mergeLiveDeltaIntoAntenasDataset,
   parseCustomAntenasJson,
 } from './useAntenasData';
@@ -3941,7 +3940,7 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       const ant = realDerived.byId.get(antId);
       expect(ant).toBeDefined();
       expect(isCartel5gAntenna(ant!)).toBe(false);
-      expect(isMicroAntenna(ant!)).toBe(false);
+      expect(realDerived.microIds.has(antId)).toBe(false);
       expect(
         hasEligible5gDeclarationInYearRange(
           ant!,

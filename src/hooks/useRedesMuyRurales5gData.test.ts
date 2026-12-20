@@ -214,12 +214,12 @@ describe('5G Redes Muy Rurales — Validación, emparejamiento y paridad real Py
         frecuencias: ['791 - 801 MHz', '3500 - 3600 MHz'],
         bandas: ['800 MHz', '3500 MHz'],
       }),
-      // 4b) Micro Orange (exclusivamente N78+B7) a 0 m -> siempre excluida
+      // 4b) Micro Orange (exclusivamente N78+B7) a ~5 m (no 0 m de mov-unico) -> siempre excluida
       makeAntenna({
         id: 'ora-micro',
         gid: '5000099',
         op: 'orange',
-        lat: baseLat,
+        lat: baseLat + 0.000045,
         lon: baseLon,
         frecuencias: ['2620 - 2640 MHz', '3500 - 3600 MHz'],
         bandas: ['2600 MHz', '3500 MHz'],

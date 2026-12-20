@@ -49,7 +49,7 @@ try:
         has_eligible_5g_declaration_in_year_range,
         haversine_distance_km,
         is_cartel_5g_band_mask,
-        is_micro_antenna,
+        compute_micro_mask_for_antenas,
         match_unico_declared_antennas_detailed,
         normalize_unico_operator,
         parse_wgs84_coord,
@@ -76,7 +76,7 @@ except ImportError:
         has_eligible_5g_declaration_in_year_range,
         haversine_distance_km,
         is_cartel_5g_band_mask,
-        is_micro_antenna,
+        compute_micro_mask_for_antenas,
         match_unico_declared_antennas_detailed,
         normalize_unico_operator,
         parse_wgs84_coord,
@@ -435,7 +435,8 @@ def match_rmr_declared_antennas_masks(
       según el código de concesión `ref` (conservando todas sus bandas 5G activas).
     - Prioridad `N78`/`N28+` (nivel 0) frente a solo `N28` (nivel 1) y distancia mínima global.
     - Exclusión de Carteles 5G de Movistar (`N78 + B3` o `N78 + B7` exclusivos) y de
-      cualquier antena "Micro" (`is_micro_antenna`) en todas las operadoras elegibles.
+      cualquier antena "Micro" (`compute_micro_mask_for_antenas`, incluyendo la exclusión a 0 m de
+      una macro) en todas las operadoras elegibles.
     - Exclusión cruzada inter-programa: ninguna estación real ya reclamada por UNICO 5G
       para la MISMA operadora (`target_op`) puede asignarse a 5G Redes Muy Rurales.
       Operadoras distintas sobre un emplazamiento compartido se resuelven de forma independiente.
@@ -451,6 +452,15 @@ def match_rmr_declared_antennas_masks(
         unico_dataset=unico_dataset,
         excluded_station_indices_by_op=excluded_station_indices_by_op,
         excluded_antenna_ids_by_op=excluded_antenna_ids_by_op,
+    )
+
+    raw_masks = [
+        compute_antenna_rf_band_mask_raw(ant) if isinstance(ant, dict) else 0
+        for ant in real_antenas
+    ]
+    micro_mask = compute_micro_mask_for_antenas(
+        real_antenas,
+        precomputed_raw_masks=raw_masks,
     )
 
     spatial_buckets: dict[str, dict[int, list[tuple[int, str, float, float, int, int]]]] = {
@@ -488,13 +498,13 @@ def match_rmr_declared_antennas_masks(
         if not (math.isfinite(lat) and math.isfinite(lon)):
             continue
 
-        raw_mask = compute_antenna_rf_band_mask_raw(ant)
+        raw_mask = raw_masks[station_idx]
         declared_bits = raw_mask & UNICO_DECLARED_ANY_MASK
         if declared_bits == 0:
             continue
         if target_op == "movistar" and is_cartel_5g_band_mask(raw_mask):
             continue
-        if is_micro_antenna(ant, raw_mask):
+        if micro_mask[station_idx]:
             continue
         if not has_eligible_5g_declaration_in_year_range(
             ant, RMR_ELIGIBLE_5G_MIN_YEAR, RMR_ELIGIBLE_5G_MAX_YEAR

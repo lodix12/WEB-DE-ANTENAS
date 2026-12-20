@@ -335,13 +335,30 @@ function clusterConnectedIndicesByDistance(
   return Array.from(groupsByRoot.values());
 }
 
+function buildExactCoordKey(lat: number, lon: number): string | null {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+    return null;
+  }
+  const latNorm = lat === 0 ? 0 : lat;
+  const lonNorm = lon === 0 ? 0 : lon;
+  return `${latNorm}|${lonNorm}`;
+}
+
 /**
  * Calcula la máscara efectiva de antenas "Micro" (`Uint8Array` alineada con `records`, 1 = Micro, 0 = no):
- * 1. Marca las Micros intrínsecas (`!isCartel5gAntenna && isMicroAntenna`, que incluye las 14
- *    máscaras canónicas, 1900–1920 MHz, `concesiones: []` no-DIGI y `"G9"` en la Comunidad de Madrid).
- * 2. Confirma como Micro cualquier estación candidata `"B3+G9"` (`isMicroB3G9CandidateAntenna`, no-DIGI)
- *    que tenga al menos una Micro intrínseca de otra operadora dentro del rango de fusión de círculos
- *    (`< maxDistanceMeters`, `18 m` por defecto).
+ * 1. Clasifica cada estación en Cartel 5G (`isCartel5gAntenna`, ni Micro ni Macro), Micro intrínseca
+ *    (`!cartel5g && isMicroAntenna`, incluyendo las 14 máscaras canónicas, 1900–1920 MHz,
+ *    `concesiones: []` no-DIGI y `"G9"` en la Comunidad de Madrid), candidata `"B3+G9"`
+ *    (`!cartel5g && !intrinsicMicro && isMicroB3G9CandidateAntenna`, no-DIGI) o Macro inicial
+ *    (el resto, incluida cualquier estación DIGI no-Cartel, excluyendo Carteles 5G). Registra las
+ *    coordenadas exactas finitas `(lat, lon)` (normalizando `-0` a `0`) de todas las Macros iniciales
+ *    sin filtrar por operadora.
+ * 2. Descalifica como Micro cualquier Micro intrínseca que coincida en coordenadas exactas (`0 m`)
+ *    con alguna Macro inicial (pasa a ser Macro, `microMask[i] = 0`, y tampoco puede confirmar
+ *    candidatas `"B3+G9"` vecinas).
+ * 3. Confirma como Micro cualquier candidata `"B3+G9"` que NO coincida en coordenadas exactas (`0 m`)
+ *    con ninguna Macro inicial y tenga al menos una Micro intrínseca superviviente (`microMask[idx] === 1`)
+ *    de otra operadora dentro del rango de fusión de círculos (`< maxDistanceMeters`, `18 m` por defecto).
  */
 export function computeMicroMaskForAntenas(
   records: readonly AntennaRecord[],
@@ -356,8 +373,9 @@ export function computeMicroMaskForAntenas(
 
   const hasPrecomputedRawMasks =
     precomputedRawMasks !== undefined && precomputedRawMasks.length === n;
-  const intrinsicMicroIndices: number[] = [];
+  const rawIntrinsicMicroIndices: number[] = [];
   const b3g9CandidateIndices: number[] = [];
+  const exactMacroCoords = new Set<string>();
 
   for (let i = 0; i < n; i++) {
     const rec = records[i];
@@ -369,10 +387,33 @@ export function computeMicroMaskForAntenas(
     }
     if (isMicroAntenna(rec, rawMask)) {
       microMask[i] = 1;
-      intrinsicMicroIndices.push(i);
+      rawIntrinsicMicroIndices.push(i);
     } else if (isMicroB3G9CandidateAntenna(rec, rawMask)) {
       b3g9CandidateIndices.push(i);
+    } else {
+      const coordKey = buildExactCoordKey(rec.lat, rec.lon);
+      if (coordKey !== null) {
+        exactMacroCoords.add(coordKey);
+      }
     }
+  }
+
+  const hasExactMacroCoords = exactMacroCoords.size > 0;
+  let intrinsicMicroIndices: number[];
+  if (hasExactMacroCoords && rawIntrinsicMicroIndices.length > 0) {
+    intrinsicMicroIndices = [];
+    for (let k = 0; k < rawIntrinsicMicroIndices.length; k++) {
+      const idx = rawIntrinsicMicroIndices[k];
+      const rec = records[idx];
+      const coordKey = buildExactCoordKey(rec.lat, rec.lon);
+      if (coordKey !== null && exactMacroCoords.has(coordKey)) {
+        microMask[idx] = 0;
+      } else {
+        intrinsicMicroIndices.push(idx);
+      }
+    }
+  } else {
+    intrinsicMicroIndices = rawIntrinsicMicroIndices;
   }
 
   if (
@@ -414,7 +455,11 @@ export function computeMicroMaskForAntenas(
   for (let c = 0; c < b3g9CandidateIndices.length; c++) {
     const candIdx = b3g9CandidateIndices[c];
     const cand = records[candIdx];
-    if (!Number.isFinite(cand.lat) || !Number.isFinite(cand.lon)) {
+    const candCoordKey = buildExactCoordKey(cand.lat, cand.lon);
+    if (candCoordKey === null) {
+      continue;
+    }
+    if (hasExactMacroCoords && exactMacroCoords.has(candCoordKey)) {
       continue;
     }
     const candOp = resolveCanonicalOperatorKey(cand) || cand.op;

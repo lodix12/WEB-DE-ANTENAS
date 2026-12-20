@@ -475,10 +475,11 @@ function registerCartel5gSprite(map: maplibregl.Map): void {
 
 const MICRO_MULTI_ICON_KEY_PREFIX = 'micro-multi:';
 const MICRO_BORDER_COLOR = '#0F172A';
-/** Radio base en píxeles CSS del relleno circular Micro cuando `icon-size` = 1 (`4.9125 + 2.4375 = 7.35` px = `0.5×` de `14.7` px) */
-const MICRO_FILL_BASE_CSS_RADIUS = 4.9125;
-/** Grosor base en píxeles CSS del borde negro oscuro Micro cuando `icon-size` = 1 (`~33%` visual proporcional a Carteles 5G) */
-const MICRO_BORDER_BASE_CSS_WIDTH = 2.4375;
+const MICRO_MULTI_SPRITE_SEPARATOR_COLOR = ANTENNA_BORDER_COLOR;
+/** Radio base en píxeles CSS del relleno circular Micro cuando `icon-size` = 1 (`5.39625 + 1.21875 = 6.615` px = `0.9×` de `7.35` px) */
+const MICRO_FILL_BASE_CSS_RADIUS = 5.39625;
+/** Grosor base en píxeles CSS del borde negro oscuro Micro cuando `icon-size` = 1 (`0.5×` de `2.4375` px) */
+const MICRO_BORDER_BASE_CSS_WIDTH = 1.21875;
 const MICRO_MULTI_SPRITE_PIXEL_RATIO = 4;
 const MICRO_MULTI_SPRITE_CANVAS_PX = 64;
 const MICRO_MULTI_SPRITE_FILL_RADIUS_PX =
@@ -504,9 +505,10 @@ function parseMicroMultiOperatorsFromIconKey(iconKey: string): OperatorKey[] {
 
 /**
  * Genera en Canvas 2D (`64×64` px, `pixelRatio: 4` -> `16×16` px CSS) un icono circular
- * multicolor para antenas Micro (`0.5×` de una antena normal, radio exterior `7.35` px CSS =
- * `4.9125` px de relleno + `2.4375` px de borde negro oscuro `#0F172A`), repartiendo en sectores
- * iguales los colores de las operadoras integradas con separadores radiales `#0F172A` (`1` px CSS).
+ * multicolor para antenas Micro (`0.9×` del diámetro Micro previo, radio exterior `6.615` px CSS =
+ * `5.39625` px de relleno + `1.21875` px de borde negro oscuro `#0F172A`, `50%` más fino),
+ * repartiendo en sectores iguales los colores de las operadoras integradas con separadores
+ * radiales amarillos `#FACC15` (`1` px CSS, igual que las antenas macro).
  */
 function createMicroMultiOperatorSprite(operators: OperatorKey[]): ImageData {
   const size = MICRO_MULTI_SPRITE_CANVAS_PX;
@@ -515,6 +517,7 @@ function createMicroMultiOperatorSprite(operators: OperatorKey[]): ImageData {
   const radius = MICRO_MULTI_SPRITE_FILL_RADIUS_PX;
   const borderColor = MICRO_BORDER_COLOR;
   const borderWidth = MICRO_MULTI_SPRITE_BORDER_WIDTH_PX;
+  const separatorColor = MICRO_MULTI_SPRITE_SEPARATOR_COLOR;
   const separatorWidth = MICRO_MULTI_SPRITE_SEPARATOR_WIDTH_PX;
 
   const canvas = document.createElement('canvas');
@@ -552,8 +555,8 @@ function createMicroMultiOperatorSprite(operators: OperatorKey[]): ImageData {
       ctx.fill();
     }
 
-    // Separadores radiales en negro oscuro entre las operadoras de la Micro
-    ctx.strokeStyle = borderColor;
+    // Separadores radiales amarillos (#FACC15, igual que las antenas macro) entre las operadoras de la Micro
+    ctx.strokeStyle = separatorColor;
     ctx.lineWidth = separatorWidth;
     ctx.lineCap = 'round';
     for (let i = 0; i < ops.length; i++) {
@@ -565,7 +568,7 @@ function createMicroMultiOperatorSprite(operators: OperatorKey[]): ImageData {
     }
   }
 
-  // Bordeado grueso exterior en negro oscuro (encaja con el `circle-stroke-width` de Micro individual)
+  // Bordeado fino exterior en negro oscuro (encaja con el `circle-stroke-width` de Micro individual)
   ctx.beginPath();
   ctx.arc(cx, cy, radius + borderWidth / 2, 0, Math.PI * 2);
   ctx.strokeStyle = borderColor;
@@ -589,7 +592,7 @@ function registerMicroMultiOperatorSprite(
   if (operators.length === 0) {
     return;
   }
-  const cacheKey = `micro-dark-border:${iconKey}`;
+  const cacheKey = `micro-dark-border-yellow-sep:${iconKey}`;
   let imageData = MICRO_MULTI_SPRITE_CACHE.get(cacheKey);
   if (!imageData) {
     imageData = createMicroMultiOperatorSprite(operators);
@@ -2922,8 +2925,8 @@ export function AntenasMap(props: AntenasMapProps) {
       });
     }
 
-    // Antenas "Micro" de 1 operadora: círculo 0.5× respecto a una antena normal
-    // (4.9125 px relleno + 2.4375 px borde negro oscuro #0F172A), dibujado sobre macros y Carteles 5G
+    // Antenas "Micro" de 1 operadora: círculo 0.9× del tamaño Micro previo
+    // (5.39625 px relleno + 1.21875 px borde negro oscuro #0F172A, 50% más fino), dibujado sobre macros y Carteles 5G
     // para mantenerse visible y clicable incluso si co-localiza.
     if (!map.getLayer(LAYER_UNCLUSTERED_MICRO)) {
       map.addLayer({
@@ -2963,7 +2966,7 @@ export function AntenasMap(props: AntenasMapProps) {
     }
 
     // Antenas "Micro" multioperador (< 18 m entre distintas operadoras Micro): sprite 64×64 px @ 4×
-    // con sectores iguales, separadores radiales y borde exterior grueso en negro oscuro #0F172A.
+    // con sectores iguales, separadores radiales amarillos #FACC15 y borde exterior fino en negro oscuro #0F172A.
     if (!map.getLayer(LAYER_UNCLUSTERED_MICRO_MULTI)) {
       map.addLayer({
         id: LAYER_UNCLUSTERED_MICRO_MULTI,
@@ -3209,11 +3212,11 @@ export function AntenasMap(props: AntenasMapProps) {
             ['linear'],
             ['zoom'],
             6,
-            0.468,
+            0.4212,
             12,
-            0.54,
+            0.486,
             15,
-            0.6,
+            0.54,
           ],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,

@@ -909,7 +909,7 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
     expect(singleMicroHtml).not.toContain('data-testid="cartel-5g-badge"');
 
     // 2. Micro multioperador (< 18 m: Movistar B7 + Orange N78+B3 + Vodafone B1+B3+G9)
-    //    junto a una Macro en la misma coordenada exacta: la ficha Micro apila solo las 3 Micros
+    //    junto a una Macro cercana (> 0 m, < 18 m): la ficha Micro apila solo las 3 Micros
     //    con insignia "Micro" en cada sección y excluye la Macro
     const microMov = makeAntenna({
       id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2890010',
@@ -947,7 +947,7 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
       gid: '2890099',
       op: 'otros',
       opRaw: 'RETEVISIÓN MOVIL, S.A.',
-      lat: baseLat,
+      lat: baseLat + 0.00001,
       lon: baseLon,
       concesiones: [
         { ref: 'OT-2600099A', freq: '791.00 - 801.00' },
@@ -972,7 +972,7 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
     expect(multiMicroHtml).not.toContain('2890099');
     expect(multiMicroHtml).toContain('data-testid="antenna-card-operator-jump"');
 
-    // Al seleccionar la Macro co-localizada en la misma coordenada exacta, NO absorbe las 3 Micros
+    // Al seleccionar la Macro cercana (< 18 m, > 0 m), NO absorbe las 3 Micros
     const isolatedMacroHtml = renderToStaticMarkup(
       createElement(AntennaInfoCard, {
         antenna: colocatedMacro,

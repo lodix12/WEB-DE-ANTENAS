@@ -1056,7 +1056,22 @@ class FixtureCatalog:
         self.cartel_indices: set[int] = set()
         self.micro_indices: set[int] = set()
 
+        def _exact_coord_key(ant_rec: dict[str, Any]) -> tuple[float, float] | None:
+            lat_v = ant_rec.get("lat")
+            lon_v = ant_rec.get("lon")
+            if isinstance(lat_v, bool) or isinstance(lon_v, bool):
+                return None
+            if not isinstance(lat_v, (int, float)) or not isinstance(lon_v, (int, float)):
+                return None
+            if not (math.isfinite(lat_v) and math.isfinite(lon_v)):
+                return None
+            lat_f = 0.0 if lat_v == 0 else float(lat_v)
+            lon_f = 0.0 if lon_v == 0 else float(lon_v)
+            return (lat_f, lon_f)
+
+        raw_intrinsic_micro_indices: list[int] = []
         b3_g9_candidates: list[int] = []
+        exact_macro_coords: set[tuple[float, float]] = set()
         for idx, ant in enumerate(self.antenas):
             self.by_id[ant["id"]] = idx
             self.by_gid.setdefault(ant["gid"], []).append(idx)
@@ -1069,9 +1084,18 @@ class FixtureCatalog:
             if is_cartel_5g(ant, raw_mask):
                 self.cartel_indices.add(idx)
             elif is_micro_antenna(ant, raw_mask):
-                self.micro_indices.add(idx)
+                raw_intrinsic_micro_indices.append(idx)
             elif is_micro_b3_g9_candidate_antenna(ant, raw_mask):
                 b3_g9_candidates.append(idx)
+            else:
+                coord_key = _exact_coord_key(ant)
+                if coord_key is not None:
+                    exact_macro_coords.add(coord_key)
+
+        for m_idx in raw_intrinsic_micro_indices:
+            coord_key = _exact_coord_key(self.antenas[m_idx])
+            if coord_key is None or coord_key not in exact_macro_coords:
+                self.micro_indices.add(m_idx)
 
         if b3_g9_candidates and self.micro_indices:
             cell_deg = max(0.0006, 18.0 / 111320.0 / 0.65)
@@ -1079,24 +1103,20 @@ class FixtureCatalog:
             micro_grid: dict[tuple[int, int], list[tuple[str, float, float]]] = {}
             for m_idx in self.micro_indices:
                 m_ant = self.antenas[m_idx]
-                m_lat = m_ant.get("lat")
-                m_lon = m_ant.get("lon")
-                if not isinstance(m_lat, (int, float)) or not isinstance(m_lon, (int, float)):
+                m_coord = _exact_coord_key(m_ant)
+                if m_coord is None:
                     continue
-                if not (math.isfinite(m_lat) and math.isfinite(m_lon)):
-                    continue
+                m_lat, m_lon = m_coord
                 m_op = resolve_canonical_operator_key(m_ant) or str(m_ant.get("op") or "")
                 row = math.floor((m_lat + 90.0) / cell_deg)
                 col = math.floor((m_lon + 180.0) / cell_deg)
-                micro_grid.setdefault((row, col), []).append((m_op, float(m_lat), float(m_lon)))
+                micro_grid.setdefault((row, col), []).append((m_op, m_lat, m_lon))
             for c_idx in b3_g9_candidates:
                 c_ant = self.antenas[c_idx]
-                c_lat = c_ant.get("lat")
-                c_lon = c_ant.get("lon")
-                if not isinstance(c_lat, (int, float)) or not isinstance(c_lon, (int, float)):
+                c_coord = _exact_coord_key(c_ant)
+                if c_coord is None or c_coord in exact_macro_coords:
                     continue
-                if not (math.isfinite(c_lat) and math.isfinite(c_lon)):
-                    continue
+                c_lat, c_lon = c_coord
                 c_op = resolve_canonical_operator_key(c_ant) or str(c_ant.get("op") or "")
                 row = math.floor((c_lat + 90.0) / cell_deg)
                 col = math.floor((c_lon + 180.0) / cell_deg)
@@ -1108,7 +1128,7 @@ class FixtureCatalog:
                                 continue
                             if abs(c_lat - m_lat) > max_lat_diff_deg:
                                 continue
-                            if haversine_m(float(c_lat), float(c_lon), m_lat, m_lon) < 18.0:
+                            if haversine_m(c_lat, c_lon, m_lat, m_lon) < 18.0:
                                 confirmed = True
                                 break
                         if confirmed:

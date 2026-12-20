@@ -440,7 +440,7 @@ def test_micros_t1_maplibre_micro_layers_geometry_z_order_and_sprites(
             f"{micro_key} filter must explicitly require isMicro == true: {micro_lyr.get('filter')}"
         )
 
-    # 2. Micro single circle geometry: 0.5x outer radius of Macro, ~33% thick dark-black border (#0F172A)
+    # 2. Micro single circle geometry: 0.9x previous Micro outer radius (0.5625x Macro = 6.615/11.76), thinner dark-black border (#0F172A, 0.5x previous = 1.21875/6.615)
     stroke_color = micro_single.get("paint", {}).get("circle-stroke-color")
     sr, sg, sb = _parse_style_color_rgb(stroke_color)
     assert sr < 35 and sg < 40 and sb < 60, f"Expected dark near-black Micro border (#0F172A), got {stroke_color!r}"
@@ -461,14 +461,14 @@ def test_micros_t1_maplibre_micro_layers_geometry_z_order_and_sprites(
         micro_outer = mr + mw
         scale_ratio = micro_outer / macro_outer
         border_ratio = mw / micro_outer
-        assert abs(scale_ratio - 0.625) < 0.03, (
-            f"Zoom {z}: expected Micro outer radius ~0.625x Macro (0.5/0.8), got {scale_ratio:.4f} (micro={micro_outer}, macro={macro_outer})"
+        assert abs(scale_ratio - 0.5625) < 0.03, (
+            f"Zoom {z}: expected Micro outer radius ~0.5625x Macro (0.9 * 0.5 / 0.8), got {scale_ratio:.4f} (micro={micro_outer}, macro={macro_outer})"
         )
-        assert abs(border_ratio - (2.4375 / 7.35)) < 0.03, (
-            f"Zoom {z}: expected Micro border ~33.2% (2.4375/7.35), got {border_ratio:.4f} (r={mr}, w={mw})"
+        assert abs(border_ratio - (1.21875 / 6.615)) < 0.03, (
+            f"Zoom {z}: expected Micro border ~18.4% (1.21875/6.615), got {border_ratio:.4f} (r={mr}, w={mw})"
         )
 
-    # 3. Micro band-card layer icon-size is 0.75x Macro band-card layer icon-size (0.6 / 0.8)
+    # 3. Micro band-card layer icon-size is 0.675x Macro band-card layer icon-size (0.9 * 0.6 / 0.8)
     micro_band_stops = extract_zoom_interpolate_stops(micro_bands.get("layout", {}).get("icon-size"))
     macro_band_stops = extract_zoom_interpolate_stops(macro_bands.get("layout", {}).get("icon-size"))
     shared_band_zooms = sorted(set(micro_band_stops) & set(macro_band_stops))
@@ -478,8 +478,8 @@ def test_micros_t1_maplibre_micro_layers_geometry_z_order_and_sprites(
     )
     for z in shared_band_zooms:
         ratio = float(micro_band_stops[z]) / float(macro_band_stops[z])
-        assert abs(ratio - 0.75) < 0.03, (
-            f"Zoom {z}: expected Micro band card icon-size 0.75x Macro (0.6/0.8), got {ratio:.4f} "
+        assert abs(ratio - 0.675) < 0.03, (
+            f"Zoom {z}: expected Micro band card icon-size 0.675x Macro (0.54/0.8), got {ratio:.4f} "
             f"(micro={micro_band_stops[z]}, macro={macro_band_stops[z]})"
         )
 
@@ -913,68 +913,59 @@ def test_micros_t2_real_4900019_micro_isolated_from_0m_4op_macro_site(
     desktop_page: Page,
     fixture_catalog: FixtureCatalog,
 ) -> None:
-    """Real-data 4900019: 'otros' B1-only Micro stays strictly separated at 0 m from the 4-op Macro site."""
-    micro_card_exp = fixture_catalog.micro_colocated_macro_0m
-    macro_card_exp = fixture_catalog.macro_4op_colocated_with_micro_0m
+    """Real-data 4900019: 'otros' B1-only at exact 0 m from the 4-op Macro site is now Macro and merges into a 5-op Macro site."""
+    otros_id = "DESARROLLOS URBANOS LAURENTINO CORDERO SL - 4900019"
+    primary_id = "TELEFONICA MOVILES ESPAÑA, S.A.U. - 4900019"
 
-    # 1. Open 'otros' Micro -> strictly 1 section with Micro badge
-    card_m = open_station(desktop_page, micro_card_exp)
-    sections_m = card_m.get_by_test_id("operator-section")
-    expect(sections_m).to_have_count(1)
-    expect(sections_m.first).to_have_attribute("data-operator", "otros")
-    expect(card_m.get_by_test_id("micro-badge")).to_be_visible()
-    expect(card_m.get_by_test_id("micro-badge")).to_have_text("Micro")
-    expect(card_m.get_by_test_id("cartel-5g-badge")).to_have_count(0)
-    expect(get_section(desktop_page, "otros").get_by_test_id("operator-name")).to_contain_text(
-        micro_card_exp.primary_section.op_raw
-    )
-
-    # 2. Open adjacent 0 m 4-op Macro site -> strictly 4 sections (no 'otros') and 0 Micro badges
-    card_mac = open_station(desktop_page, macro_card_exp)
-    sections_mac = card_mac.get_by_test_id("operator-section")
-    expect(sections_mac).to_have_count(4)
-    assert [sections_mac.nth(i).get_attribute("data-operator") for i in range(4)] == [
+    # 1. Opening 'otros' 4900019 shows the merged 5-op Macro site with 0 Micro badges
+    card_5op = open_station(desktop_page, deep_link_hash("4900019", otros_id))
+    sections = card_5op.get_by_test_id("operator-section")
+    expect(sections).to_have_count(5)
+    assert [sections.nth(i).get_attribute("data-operator") for i in range(5)] == [
         "movistar",
         "digi",
         "orange",
         "vodafone",
+        "otros",
     ]
-    expect(card_mac.get_by_test_id("micro-badge")).to_have_count(0)
+    expect(card_5op.get_by_test_id("micro-badge")).to_have_count(0)
+    expect(card_5op.get_by_test_id("cartel-5g-badge")).to_have_count(0)
     close_station(desktop_page)
 
-    # 3. MapLibre source has two separate features for 4900019: isolated Micro + 4-op Macro
-    src_micro = wait_for_maplibre_antenas_source_state(desktop_page, antenna_id=micro_card_exp.primary_id)
-    src_macro = wait_for_maplibre_antenas_source_state(desktop_page, antenna_id=macro_card_exp.primary_id)
-    assert len(src_micro["matches"]) == 1 and src_micro["matches"][0]["isMicro"] is True
-    assert src_micro["matches"][0]["isMultiOp"] is False
-    assert len(src_macro["matches"]) == 1 and src_macro["matches"][0]["isMicro"] is False
-    assert src_macro["matches"][0]["isMultiOp"] is True
+    # 2. MapLibre source has a single merged 5-op Macro feature (no isolated 'otros' Micro)
+    src_otros = wait_for_maplibre_antenas_source_state(desktop_page, antenna_id=otros_id)
+    src_primary = wait_for_maplibre_antenas_source_state(desktop_page, antenna_id=primary_id)
+    assert len(src_otros["matches"]) == 0
+    assert len(src_primary["matches"]) == 1 and src_primary["matches"][0]["isMicro"] is False
+    assert src_primary["matches"][0]["isMultiOp"] is True
 
 
 def test_micros_t2_real_micro_excluded_from_unico_5g_and_gordoncillo_cascade(
     desktop_page: Page,
     fixture_catalog: FixtureCatalog,
 ) -> None:
-    """Real-data UNICO 5G exclusion: Micro 4400468 has NO UNICO badge; Gordoncillo CYLR1401A excluded -> CYLR0433A gets Fase 2."""
+    """Real-data UNICO 5G: Micro 4400468 stays excluded; Gordoncillo CYLR1401A (0 m from Movistar macro) is rescued to Fase 2 and CYLR0433A gets Fase 1."""
     # 1. Movistar Micro 4400468 near u5g-1518 -> Micro badge YES, UNICO/RMR badges NO
     card_44 = open_station(desktop_page, fixture_catalog.micro_near_unico)
     expect(card_44.get_by_test_id("micro-badge")).to_be_visible()
     expect(card_44.get_by_test_id("unico-5g-badge")).to_have_count(0)
     expect(card_44.get_by_test_id("rmr-5g-badge")).to_have_count(0)
 
-    # 2. Orange Micro CYLR1401A (Gordoncillo) -> Micro badge YES, UNICO badge NO
-    card_gord_micro = open_station(desktop_page, fixture_catalog.micro_gordoncillo_excluded)
-    expect(card_gord_micro.get_by_test_id("micro-badge")).to_be_visible()
-    expect(card_gord_micro.get_by_test_id("unico-5g-badge")).to_have_count(0)
+    # 2. Orange CYLR1401A (Gordoncillo, exact 0 m from Movistar macro 2400544) -> rescued to Macro, UNICO Fase 2 badge YES
+    open_station(desktop_page, deep_link_hash("CYLR1401A", "ORANGE ESPAGNE, S.A.U. - CYLR1401A"))
+    gord_1401_sec = get_section(desktop_page, "orange")
+    expect(gord_1401_sec.get_by_test_id("micro-badge")).to_have_count(0)
+    expect(gord_1401_sec.get_by_test_id("unico-5g-badge")).to_contain_text(
+        re.compile(r"UNICO\s*5G\s*·\s*FASE\s*2", re.IGNORECASE)
+    )
 
-    # 3. Orange Macro CYLR0433A (Gordoncillo cascade) -> Micro badge NO, UNICO Fase 2 badge YES
-    cascade_exp = fixture_catalog.macro_gordoncillo_unico_cascade
-    open_station(desktop_page, cascade_exp)
-    ora_sec = get_section(desktop_page, "orange")
-    expect(ora_sec.get_by_test_id("micro-badge")).to_have_count(0)
-    unico_badge = ora_sec.get_by_test_id("unico-5g-badge")
-    expect(unico_badge).to_be_visible()
-    expect(unico_badge).to_contain_text(re.compile(r"UNICO\s*5G\s*·\s*FASE\s*2", re.IGNORECASE))
+    # 3. Orange Macro CYLR0433A (Gordoncillo) -> Micro badge NO, UNICO Fase 1 badge YES
+    open_station(desktop_page, deep_link_hash("CYLR0433A", "ORANGE ESPAGNE, S.A.U. - CYLR0433A"))
+    gord_0433_sec = get_section(desktop_page, "orange")
+    expect(gord_0433_sec.get_by_test_id("micro-badge")).to_have_count(0)
+    expect(gord_0433_sec.get_by_test_id("unico-5g-badge")).to_contain_text(
+        re.compile(r"UNICO\s*5G\s*·\s*FASE\s*1", re.IGNORECASE)
+    )
 
 
 # ===========================================================================

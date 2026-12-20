@@ -843,8 +843,9 @@ export function isMicroB3G9CandidateAntenna(
  *   donde `concesiones` es `undefined` ni v1 sin `concesiones`).
  * - Cuando existen bits RF, exige `isMicroBandMask(rawMask)` o bien configuración exclusiva
  *   `"G9"` (sola o con 1900–1920 MHz, sin bandas desconocidas externas) en la Comunidad de Madrid.
- * Nota: las estaciones `"B3+G9"` confirmables por proximidad (`< 18 m`) con una Micro de otra
- * operadora se resuelven contextualmente en `computeMicroMaskForAntenas`.
+ * Nota: tanto la exclusión contextual cuando una estación coincide en coordenadas exactas (`0 m`)
+ * con una Macro (no-Cartel 5G) como la confirmación de `"B3+G9"` por proximidad (`< 18 m`) con una
+ * Micro superviviente de otra operadora se resuelven en `computeMicroMaskForAntenas`.
  */
 export function isMicroAntenna(
   ant: Pick<

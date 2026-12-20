@@ -27,14 +27,16 @@ import {
   type DatasetJsonImportOptions,
 } from '../utils/datasetCache';
 import { normalizeSearchText } from '../utils/export';
-import { formatDistance, haversineDistanceKm } from '../utils/geo';
+import {
+  computeMicroMaskForAntenas,
+  formatDistance,
+  haversineDistanceKm,
+} from '../utils/geo';
 import { hasEligible5gDeclarationInYearRange } from '../utils/rfBands';
 import {
   computeAntennaRfBandMaskRaw,
   isCartel5gAntenna,
   isCartel5gBandMask,
-  isMicroAntenna,
-  isMicroBandMask,
   useAntenasData,
   type DerivedAntenasStructures,
 } from './useAntenasData';
@@ -579,7 +581,7 @@ export function formatUnicoFasesLabel(fases: readonly UnicoFase[]): string {
  * - Una vez elegible la estación, se conservan todas sus bandas 5G activas (`N28`, `N28+`, `N78`)
  *   en la máscara declarada y en la prioridad de bandas.
  * - Un "Cartel 5G" de Telefónica/Movistar (small cell exclusiva `N78 + B3` o `N78 + B7`) y
- *   cualquier antena "Micro" (`isMicroAntenna`) nunca pueden ser seleccionados como declaración
+ *   cualquier antena "Micro" (`computeMicroMaskForAntenas`) nunca pueden ser seleccionados como declaración
  *   de una antena UNICO 5G.
  * - Prioridad de banda: toda antena con `N78` o `N28+` (nivel 0) tiene preferencia frente a una
  *   antena que tenga solo `N28` (nivel 1), aunque la de `N78`/`N28+` esté más lejos dentro de <= 1.200 m.
@@ -617,6 +619,11 @@ export function matchUnicoDeclaredAntennas(
     };
   }
 
+  const effectiveMicroMask =
+    realMicroMask !== undefined && realMicroMask.length >= realAntenas.length
+      ? realMicroMask
+      : computeMicroMaskForAntenas(realAntenas);
+
   const spatialBuckets: Record<
     UnicoOperatorKey,
     Map<number, IndexedRealStation[]>
@@ -650,13 +657,7 @@ export function matchUnicoDeclaredAntennas(
       if (isCartel5g) continue;
     }
 
-    const isMicro =
-      realMicroMask !== undefined && i < realMicroMask.length
-        ? realMicroMask[i] === 1
-        : hasPrecomputedBandMask
-          ? isMicroBandMask(rawMask) && isMicroAntenna(ant)
-          : isMicroAntenna(ant, rawMask);
-    if (isMicro) continue;
+    if (effectiveMicroMask[i] === 1) continue;
 
     if (
       !hasEligible5gDeclarationInYearRange(

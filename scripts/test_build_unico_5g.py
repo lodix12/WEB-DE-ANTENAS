@@ -1756,10 +1756,11 @@ class TestBuildUnico5g(unittest.TestCase):
                 unico_list, antenas_list
             )
             claimed_all = set().union(*claimed_idx_by_op.values())
+            micro_mask = compute_micro_mask_for_antenas(antenas_list)
             for idx, ant in enumerate(antenas_list):
                 raw = compute_antenna_rf_band_mask_raw(ant)
                 is_c = is_cartel_5g_antenna(ant, raw)
-                is_m = is_micro_antenna(ant, raw)
+                is_m = micro_mask[idx]
                 self.assertFalse(is_c and is_m, msg=f"Solapamiento Cartel/Micro en {ant.get('id')}")
                 if ant.get("op") == "digi":
                     self.assertFalse(is_m, msg=f"DIGI clasificada como Micro: {ant.get('id')}")
@@ -1958,6 +1959,212 @@ class TestBuildUnico5g(unittest.TestCase):
         self.assertEqual(
             compute_micro_mask_for_antenas(antenas),
             [True, True, False, False, True, True, True, False, False],
+        )
+
+    def test_micro_exact_zero_meter_macro_exclusion_rule(self) -> None:
+        macro_b20 = [{"ref": "M-20", "freq": "801.00 - 811.00"}]
+        macro_n78_b20 = [
+            {"ref": "M-20", "freq": "801.00 - 811.00"},
+            {"ref": "M-78", "freq": "3460.00 - 3600.00"},
+        ]
+        cartel_b3 = [
+            {"ref": "C-B3", "freq": "1805.10 - 1825.10"},
+            {"ref": "C-78", "freq": "3460.00 - 3600.00"},
+        ]
+        cartel_b7 = [
+            {"ref": "C-B7", "freq": "2620.00 - 2640.00"},
+            {"ref": "C-78", "freq": "3460.00 - 3600.00"},
+        ]
+        n78_only = [{"ref": "N78", "freq": "3500.00 - 3600.00"}]
+        n78_b3_b7 = [
+            {"ref": "B3", "freq": "1805.10 - 1825.10"},
+            {"ref": "B7", "freq": "2620.00 - 2640.00"},
+            {"ref": "N78", "freq": "3460.00 - 3600.00"},
+        ]
+        b7_only = [{"ref": "B7", "freq": "2620.00 - 2640.00"}]
+        g9_only = [{"ref": "G9", "freq": "935.10 - 949.90"}]
+        b3_g9 = [
+            {"ref": "B3", "freq": "1805.10 - 1825.10"},
+            {"ref": "G9", "freq": "935.10 - 949.90"},
+        ]
+
+        # 1) Micro intrínseca a 0 m de macro de otra operadora -> descalificada; a > 0 m (~1 m) -> sigue Micro
+        ant_other_op = [
+            {"id": "M-MAC", "op": "movistar", "prov": "MADRID", "lat": 40.40, "lon": -3.70, "concesiones": macro_b20},
+            {"id": "O-MIC-0M", "op": "orange", "prov": "MADRID", "lat": 40.40, "lon": -3.70, "concesiones": b7_only},
+            {"id": "O-EMPTY-0M", "op": "orange", "prov": "MADRID", "lat": 40.40, "lon": -3.70, "concesiones": []},
+            {"id": "O-G9-MAD-0M", "op": "orange", "prov": "MADRID", "lat": 40.40, "lon": -3.70, "concesiones": g9_only},
+            {"id": "O-MIC-1M", "op": "orange", "prov": "MADRID", "lat": 40.400009, "lon": -3.70, "concesiones": b7_only},
+        ]
+        self.assertEqual(
+            compute_micro_mask_for_antenas(ant_other_op),
+            [False, False, False, False, True],
+        )
+        # Incluso con max_distance_meters=0 la exclusión a 0 m sigue activa
+        self.assertEqual(
+            compute_micro_mask_for_antenas(ant_other_op, max_distance_meters=0),
+            [False, False, False, False, True],
+        )
+
+        # 2) Misma operadora Movistar 2×N78 a 0 m: la macro descalifica a la micro por bandas
+        ant_mv_2xn78 = [
+            {"id": "MV-MAC-N78", "op": "movistar", "lat": 40.41, "lon": -3.71, "concesiones": macro_n78_b20},
+            {"id": "MV-MIC-N78", "op": "movistar", "lat": 40.41, "lon": -3.71, "concesiones": n78_only},
+            {"id": "MV-MIC-N78-B3B7", "op": "movistar", "lat": 40.41, "lon": -3.71, "concesiones": n78_b3_b7},
+        ]
+        self.assertEqual(
+            compute_micro_mask_for_antenas(ant_mv_2xn78),
+            [False, False, False],
+        )
+
+        # 3) B3+G9:
+        #    - Directa a 0 m de macro (aunque haya micro intrínseca superviviente < 18 m) -> False
+        #    - Cascada: no está a 0 m de macro, pero su única micro vecina < 18 m está a 0 m de macro -> False
+        #    - Superviviente: B3+G9 a 0 m de micro intrínseca de otra operadora sin macro -> True
+        ant_b3g9 = [
+            # Escena A (directa): macro en (41.00, 2.00), B3+G9 en (41.00, 2.00), micro superviviente a ~5 m
+            {"id": "A-MAC", "op": "vodafone", "lat": 41.00, "lon": 2.00, "concesiones": macro_b20},
+            {"id": "A-B3G9", "op": "orange", "lat": 41.00, "lon": 2.00, "concesiones": b3_g9},
+            {"id": "A-SURV", "op": "movistar", "lat": 41.000045, "lon": 2.00, "concesiones": b7_only},
+            # Escena B (cascada): B3+G9 en (41.10, 2.00), única micro vecina en (41.100045, 2.00) junto a macro a 0 m
+            {"id": "B-B3G9", "op": "orange", "lat": 41.10, "lon": 2.00, "concesiones": b3_g9},
+            {"id": "B-MIC-DISQ", "op": "movistar", "lat": 41.100045, "lon": 2.00, "concesiones": b7_only},
+            {"id": "B-MAC", "op": "vodafone", "lat": 41.100045, "lon": 2.00, "concesiones": macro_b20},
+            # Escena C (sin macro): B3+G9 en (41.20, 2.00) a 0 m de micro intrínseca de otra operadora
+            {"id": "C-B3G9", "op": "orange", "lat": 41.20, "lon": 2.00, "concesiones": b3_g9},
+            {"id": "C-MIC", "op": "movistar", "lat": 41.20, "lon": 2.00, "concesiones": b7_only},
+        ]
+        self.assertEqual(
+            compute_micro_mask_for_antenas(ant_b3g9),
+            [False, False, True, False, False, False, True, True],
+        )
+
+        # 4) Cartel 5G (N78+B3 o N78+B7 Movistar) a 0 m NO es macro y NO descalifica micros ni B3+G9
+        ant_cartel = [
+            {"id": "CT-B3", "op": "movistar", "lat": 41.30, "lon": 2.10, "concesiones": cartel_b3},
+            {"id": "OR-MIC-B3", "op": "orange", "lat": 41.30, "lon": 2.10, "concesiones": b7_only},
+            {"id": "VF-B3G9-B3", "op": "vodafone", "lat": 41.30, "lon": 2.10, "concesiones": b3_g9},
+            {"id": "CT-B7", "op": "movistar", "lat": 41.31, "lon": 2.10, "concesiones": cartel_b7},
+            {"id": "OR-MIC-B7", "op": "orange", "lat": 41.31, "lon": 2.10, "concesiones": n78_only},
+        ]
+        self.assertEqual(
+            compute_micro_mask_for_antenas(ant_cartel),
+            [False, True, True, False, True],
+        )
+
+        # 5) DIGI SÍ es macro y descalifica tanto micro intrínseca como B3+G9 a 0 m
+        ant_digi = [
+            {"id": "DG", "op": "digi", "opRaw": "DIGI SPAIN TELECOM, S.L.U.", "lat": 41.40, "lon": 2.20, "concesiones": b7_only},
+            {"id": "OR-MIC", "op": "orange", "lat": 41.40, "lon": 2.20, "concesiones": b7_only},
+            {"id": "VF-B3G9", "op": "vodafone", "lat": 41.40, "lon": 2.20, "concesiones": b3_g9},
+            {"id": "MV-SURV", "op": "movistar", "lat": 41.400045, "lon": 2.20, "concesiones": b7_only},
+        ]
+        self.assertEqual(
+            compute_micro_mask_for_antenas(ant_digi),
+            [False, False, False, True],
+        )
+
+        # 6) Normalización -0.0 / 0.0
+        ant_neg_zero = [
+            {"id": "MAC-NZ", "op": "vodafone", "lat": -0.0, "lon": -0.0, "concesiones": macro_b20},
+            {"id": "MIC-PZ", "op": "orange", "lat": 0.0, "lon": 0.0, "concesiones": b7_only},
+            {"id": "MAC-PZ", "op": "movistar", "lat": 0.0, "lon": 4.0, "concesiones": macro_b20},
+            {"id": "MIC-NZ", "op": "orange", "lat": -0.0, "lon": 4.0, "concesiones": b7_only},
+        ]
+        self.assertEqual(
+            compute_micro_mask_for_antenas(ant_neg_zero),
+            [False, False, False, False],
+        )
+
+        # 7) Coordenadas no finitas / None / bool ignoradas sin fallar ni contaminar exact_macro_coords
+        ant_bad_coords = [
+            {"id": "MAC-NAN", "op": "vodafone", "lat": float("nan"), "lon": -3.0, "concesiones": macro_b20},
+            {"id": "MAC-INF", "op": "vodafone", "lat": float("inf"), "lon": -3.0, "concesiones": macro_b20},
+            {"id": "MAC-NINF", "op": "vodafone", "lat": float("-inf"), "lon": -3.0, "concesiones": macro_b20},
+            {"id": "MAC-NONE", "op": "vodafone", "lat": None, "lon": -3.0, "concesiones": macro_b20},
+            {"id": "MAC-BOOL", "op": "vodafone", "lat": True, "lon": False, "concesiones": macro_b20},
+            {"id": "MIC-NAN", "op": "orange", "lat": float("nan"), "lon": -3.0, "concesiones": b7_only},
+            {"id": "MIC-VALID-ZERO", "op": "orange", "lat": 0.0, "lon": 0.0, "concesiones": b7_only},
+            {"id": "B3G9-NAN", "op": "movistar", "lat": float("nan"), "lon": -3.0, "concesiones": b3_g9},
+        ]
+        self.assertEqual(
+            compute_micro_mask_for_antenas(ant_bad_coords),
+            [False, False, False, False, False, True, True, False],
+        )
+
+        # 8) Paridad de precomputed_raw_masks y efecto en match_unico_declared_antennas_masks
+        raw_masks = [compute_antenna_rf_band_mask_raw(a) for a in ant_b3g9]
+        self.assertEqual(
+            compute_micro_mask_for_antenas(ant_b3g9, precomputed_raw_masks=raw_masks),
+            compute_micro_mask_for_antenas(ant_b3g9),
+        )
+
+        unico = [
+            {"id": "u-rescued-digi", "op": "orange", "lat": 42.00, "lon": -3.50},
+            {"id": "u-rescued-sameop", "op": "movistar", "lat": 42.10, "lon": -3.50},
+            {"id": "u-cartel-still-micro", "op": "orange", "lat": 42.20, "lon": -3.50},
+        ]
+        real_unico = [
+            {
+                "id": "OR-RESCUED",
+                "op": "orange",
+                "lat": 42.00,
+                "lon": -3.50,
+                "concesiones": [
+                    {"ref": "MM-2400001", "freq": "1825.10 - 1845.10"},
+                    {"ref": "MM-2400002", "freq": "3600.00 - 3710.00"},
+                ],
+            },
+            {
+                "id": "DG-MACRO",
+                "op": "digi",
+                "opRaw": "DIGI SPAIN TELECOM, S.L.U.",
+                "lat": 42.00,
+                "lon": -3.50,
+                "concesiones": [{"ref": "DG-2400001", "freq": "1805.00 - 1815.00"}],
+            },
+            {
+                "id": "MV-RESCUED",
+                "op": "movistar",
+                "lat": 42.10,
+                "lon": -3.50,
+                "concesiones": [
+                    {"ref": "MM-2400010", "freq": "1805.10 - 1825.10"},
+                    {"ref": "MM-2400011", "freq": "2620.00 - 2640.00"},
+                    {"ref": "MM-2400012", "freq": "3460.00 - 3600.00"},
+                ],
+            },
+            {
+                "id": "MV-MACRO-B20",
+                "op": "movistar",
+                "lat": 42.10,
+                "lon": -3.50,
+                "concesiones": [{"ref": "MM-1600001", "freq": "801.00 - 811.00"}],
+            },
+            {
+                "id": "OR-BY-CARTEL",
+                "op": "orange",
+                "lat": 42.20,
+                "lon": -3.50,
+                "concesiones": [
+                    {"ref": "MM-2400020", "freq": "2620.00 - 2640.00"},
+                    {"ref": "MM-2400021", "freq": "3600.00 - 3710.00"},
+                ],
+            },
+            {
+                "id": "MV-CARTEL",
+                "op": "movistar",
+                "lat": 42.20,
+                "lon": -3.50,
+                "concesiones": [
+                    {"ref": "MM-2400022", "freq": "1805.10 - 1825.10"},
+                    {"ref": "MM-2400023", "freq": "3460.00 - 3600.00"},
+                ],
+            },
+        ]
+        self.assertEqual(
+            match_unico_declared_antennas_masks(unico, real_unico),
+            [BIT_N78, BIT_N78, 0],
         )
 
 

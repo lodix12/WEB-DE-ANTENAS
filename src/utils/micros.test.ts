@@ -724,8 +724,8 @@ describe('Micros — F5 clasificación dinámica post-fusión, 14 máscaras, ope
     const vfMicro = makeAntenna('F5', 'vodafone', lat + 0.04, lon, {
       concesiones: [{ ref: 'R9', freq: '1805.00 - 1825.00' }],
     });
-    // Macro Movistar a 0 m de vfMicro (inicialmente separada; tras bandPatch B20 debe colocalizarse!)
-    const movMacroAtF5 = makeAntenna('F5-MOV', 'movistar', lat + 0.04, lon, {
+    // Macro Movistar a ~5 m de vfMicro (no 0 m, inicialmente separada; tras bandPatch B20 debe colocalizarse!)
+    const movMacroAtF5 = makeAntenna('F5-MOV', 'movistar', lat + 0.04 + 5 / 111320, lon, {
       concesiones: [{ ref: 'R10', freq: '852.00 - 862.00' }],
     });
 
@@ -983,7 +983,7 @@ describe('Micros — F6 agrupación multioperador < 18 m (3 clases disjuntas y p
     const oraMicro = makeAntenna(
       'ORA-MIC',
       'orange',
-      baseLat + 5 / 111320,
+      baseLat + 4 / 111320,
       baseLon,
       {
         bandas: ['1800 MHz'],
@@ -1735,7 +1735,7 @@ describe('Micros — F9 carteles de bandas (bandcard-micro:, 1900, vacío, borde
     const microOra = makeAntenna('VM-O1', 'orange', lat + 0.00002, lon, {
       concesiones: [{ ref: 'O1', freq: '3500.00 - 3600.00' }],
     });
-    const macroVf = makeAntenna('VM-V1', 'vodafone', lat, lon, {
+    const macroVf = makeAntenna('VM-V1', 'vodafone', lat + 0.00001, lon, {
       concesiones: [{ ref: 'V1', freq: '801.00 - 811.00' }],
     });
     const cartelMov = makeAntenna('VM-C1', 'movistar', lat, lon, {
@@ -1949,14 +1949,13 @@ describe('Micros — Paridad censal real (public/data/antenas.json, unico-5g.jso
       const ant = derived.byId.get(antId);
       expect(ant).toBeDefined();
       expect(derived.microIds.has(antId)).toBe(false);
-      expect(isMicroAntenna(ant!)).toBe(false);
       expect(isCartel5gAntenna(ant!)).toBe(false);
     }
   }, 20_000);
 });
 
 describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icono MicroCellIcon, MapOverlays, CSS y cableado MapaView/FilterPanel (F13-F15)', () => {
-  it('F11: verifica constantes Decision 7 (0.5×, 4.9125 + 2.4375 = 7.35 px CSS, #0F172A), expresiones de zoom, parseMicroMultiOperatorsFromIconKey y geometría Canvas 2D 64×64 @ 4× del sprite multioperador Micro', async () => {
+  it('F11: verifica constantes visuales Micro (0.9×, 5.39625 + 1.21875 = 6.615 px CSS, borde #0F172A 0.5×, separador amarillo #FACC15 igual que macro), expresiones de zoom, parseMicroMultiOperatorsFromIconKey y geometría Canvas 2D 64×64 @ 4× del sprite multioperador Micro', async () => {
     const fsSpecifier = 'node:fs';
     const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
       readFileSync: (path: URL, encoding: string) => string;
@@ -2006,8 +2005,16 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
         .replace(/\s+as\s+maplibregl\.ExpressionSpecification/g, '');
     };
 
-    // 1. Constantes exactas Decision 7 leídas directamente de AntenasMap.tsx
+    // 1. Constantes exactas leídas directamente de AntenasMap.tsx
+    expect(mapSource).toContain("const ANTENNA_BORDER_COLOR = '#FACC15';");
     expect(mapSource).toContain("const MICRO_BORDER_COLOR = '#0F172A';");
+    expect(mapSource).toContain(
+      'const MICRO_MULTI_SPRITE_SEPARATOR_COLOR = ANTENNA_BORDER_COLOR;',
+    );
+    expect(mapSource).toContain("borderColor = '#FACC15'");
+    expect(mapSource).toContain(
+      'const cacheKey = `micro-dark-border-yellow-sep:${iconKey}`;',
+    );
     const microFillCssRadius = readNumericConst('MICRO_FILL_BASE_CSS_RADIUS');
     const microBorderCssWidth = readNumericConst('MICRO_BORDER_BASE_CSS_WIDTH');
     const microPixelRatio = readNumericConst('MICRO_MULTI_SPRITE_PIXEL_RATIO');
@@ -2015,11 +2022,21 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
     const microSeparatorPx = readNumericConst(
       'MICRO_MULTI_SPRITE_SEPARATOR_WIDTH_PX',
     );
-    expect(microFillCssRadius).toBeCloseTo(4.9125, 6);
-    expect(microBorderCssWidth).toBeCloseTo(2.4375, 6);
+    expect(microBorderCssWidth).toBeCloseTo(1.21875, 6);
+    expect(microBorderCssWidth).toBeCloseTo(2.4375 * 0.5, 6);
+    expect(microFillCssRadius).toBeCloseTo(5.39625, 6);
     const microOuterCssRadius = microFillCssRadius + microBorderCssWidth;
-    expect(microOuterCssRadius).toBeCloseTo(7.35, 6);
-    expect(microOuterCssRadius).toBeCloseTo(14.7 * 0.5, 6);
+    expect(microOuterCssRadius).toBeCloseTo(6.615, 6);
+    expect(microOuterCssRadius).toBeCloseTo(7.35 * 0.9, 6);
+    expect(microOuterCssRadius).toBeCloseTo(14.7 * 0.5 * 0.9, 6);
+    // Reclaiming 50% of the border increases the visible colored fill ratio
+    expect(microFillCssRadius / microOuterCssRadius).toBeCloseTo(
+      5.39625 / 6.615,
+      6,
+    );
+    expect(microFillCssRadius / microOuterCssRadius).toBeGreaterThan(
+      4.9125 / 7.35,
+    );
     expect(microPixelRatio).toBe(4);
     expect(microCanvasPx).toBe(64);
     expect(microSeparatorPx).toBeCloseTo(4, 6);
@@ -2055,6 +2072,7 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
         'OPERATOR_META',
         'MICRO_MULTI_ICON_KEY_PREFIX',
         'MICRO_BORDER_COLOR',
+        'MICRO_MULTI_SPRITE_SEPARATOR_COLOR',
         'MICRO_FILL_BASE_CSS_RADIUS',
         'MICRO_BORDER_BASE_CSS_WIDTH',
         'MICRO_MULTI_SPRITE_PIXEL_RATIO',
@@ -2070,6 +2088,7 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
         OPERATOR_META,
         'micro-multi:',
         '#0F172A',
+        '#FACC15',
         microFillCssRadius,
         microBorderCssWidth,
         microPixelRatio,
@@ -2112,7 +2131,7 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
       helpers.parseMicroMultiOperatorsFromIconKey('micro:movistar'),
     ).toEqual([]);
 
-    // 3. Expresiones de zoom (clustered y unclustered): radio + borde = exacto 0.5× en todos los stops
+    // 3. Expresiones de zoom (clustered y unclustered): radio + borde = exacto 0.9× del tamaño Micro previo (0.45× macro base) en todos los stops
     for (const [disableClustering, expectedStops] of [
       [false, clusteredStops],
       [true, unclusteredStops],
@@ -2132,9 +2151,9 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
         const s = Number(strokeExpr[3 + i * 2 + 1]);
         expect(radiusExpr[3 + i * 2]).toBe(zoom);
         expect(strokeExpr[3 + i * 2]).toBe(zoom);
-        expect(r).toBeCloseTo(4.9125 * scale, 4);
-        expect(s).toBeCloseTo(2.4375 * scale, 4);
-        expect(r + s).toBeCloseTo(14.7 * 0.5 * scale, 3);
+        expect(r).toBeCloseTo(5.39625 * scale, 4);
+        expect(s).toBeCloseTo(1.21875 * scale, 4);
+        expect(r + s).toBeCloseTo(6.615 * scale, 3);
       }
     }
 
@@ -2244,7 +2263,7 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
     expect(tri.fillEvents).toHaveLength(4);
     expect(tri.fillEvents[0].arc.cx).toBe(32);
     expect(tri.fillEvents[0].arc.cy).toBe(32);
-    expect(tri.fillEvents[0].arc.r).toBeCloseTo(19.65, 6);
+    expect(tri.fillEvents[0].arc.r).toBeCloseTo(21.585, 6);
     expect(tri.fillEvents[0].fillStyle).toBe(OPERATOR_META.movistar.color);
 
     const expectedOps: OperatorKey[] = ['movistar', 'orange', 'vodafone'];
@@ -2252,45 +2271,50 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
     for (let i = 0; i < 3; i++) {
       const ev = tri.fillEvents[i + 1];
       expect(ev.fillStyle).toBe(OPERATOR_META[expectedOps[i]].color);
-      expect(ev.arc.r).toBeCloseTo(19.65, 6);
+      expect(ev.arc.r).toBeCloseTo(21.585, 6);
       const start = -Math.PI / 2 + i * sliceAngle;
       const end = start + sliceAngle + (i < 2 ? 0.014 : 0);
       expect(ev.arc.start).toBeCloseTo(start, 6);
       expect(ev.arc.end).toBeCloseTo(end, 6);
     }
 
-    // 3 separadores radiales #0F172A de 4 px (1 CSS px) + 1 anillo exterior #0F172A de 9.75 px (2.4375 CSS px)
+    // 3 separadores radiales amarillos #FACC15 (igual que macro) de 4 px (1 CSS px) + 1 anillo exterior #0F172A de 4.875 px (1.21875 CSS px)
     expect(tri.strokeEvents).toHaveLength(4);
     for (let i = 0; i < 3; i++) {
       const sep = tri.strokeEvents[i];
-      expect(sep.strokeStyle).toBe('#0F172A');
+      expect(sep.strokeStyle).toBe('#FACC15');
       expect(sep.lineWidth).toBeCloseTo(4, 6);
       expect(sep.lineCap).toBe('round');
       expect(sep.line).toBeDefined();
       expect(sep.line!.x0).toBe(32);
       expect(sep.line!.y0).toBe(32);
       const dist = Math.hypot(sep.line!.x1 - 32, sep.line!.y1 - 32);
-      expect(dist).toBeCloseTo(19.65, 6);
+      expect(dist).toBeCloseTo(21.585, 6);
     }
     const rim = tri.strokeEvents[3];
     expect(rim.strokeStyle).toBe('#0F172A');
-    expect(rim.lineWidth).toBeCloseTo(9.75, 6);
+    expect(rim.lineWidth).toBeCloseTo(4.875, 6);
     expect(rim.arc).toBeDefined();
     expect(rim.arc!.cx).toBe(32);
     expect(rim.arc!.cy).toBe(32);
-    expect(rim.arc!.r).toBeCloseTo(24.525, 6);
-    // Borde exterior total = 24.525 + 9.75 / 2 = 29.4 px @ 4x = 7.35 CSS px; margen transparente 2.6 px en cada lado
+    expect(rim.arc!.r).toBeCloseTo(24.0225, 6);
+    // Borde exterior total = 24.0225 + 4.875 / 2 = 26.46 px @ 4x = 6.615 CSS px (idéntico al círculo Micro individual); margen transparente 5.54 px en cada lado
     const outerEdgePx = rim.arc!.r + rim.lineWidth / 2;
-    expect(outerEdgePx).toBeCloseTo(29.4, 6);
-    expect(outerEdgePx / 4).toBeCloseTo(7.35, 6);
+    expect(outerEdgePx).toBeCloseTo(26.46, 6);
+    expect(outerEdgePx / 4).toBeCloseTo(6.615, 6);
+    expect(outerEdgePx / 4).toBeCloseTo(microOuterCssRadius, 6);
+    expect(rim.lineWidth / 4).toBeCloseTo(microBorderCssWidth, 6);
     expect(32 - outerEdgePx).toBeGreaterThan(2);
 
-    // 2-op Micro: orange + vodafone
+    // 2-op Micro: orange + vodafone (separadores amarillos)
     const bi = runWithMockCanvas(['orange', 'vodafone']);
     expect(bi.fillEvents).toHaveLength(3);
     expect(bi.strokeEvents).toHaveLength(3);
     expect(bi.fillEvents[1].fillStyle).toBe(OPERATOR_META.orange.color);
     expect(bi.fillEvents[2].fillStyle).toBe(OPERATOR_META.vodafone.color);
+    expect(bi.strokeEvents[0].strokeStyle).toBe('#FACC15');
+    expect(bi.strokeEvents[1].strokeStyle).toBe('#FACC15');
+    expect(bi.strokeEvents[2].strokeStyle).toBe('#0F172A');
   });
 
   it('F11-F12: verifica capas WebGL, filtros de exclusión, z-order, clustering sync, prioridad de hit-test, resolvedor de sprites y guardas MapLibre en AntenasMap.tsx', async () => {
@@ -2353,11 +2377,16 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
     expect(microBandsBlock).toContain("'icon-ignore-placement': true");
     expect(microBandsBlock).not.toMatch(/\bminzoom\s*:/);
     expect(microBandsBlock).not.toMatch(/\bmaxzoom\s*:/);
-    // Exacto 60% de icon-size (0.468, 0.54, 0.6) e icon-offset calibrado
-    expect(microBandsBlock).toMatch(/6,\s*0\.468,\s*12,\s*0\.54,\s*15,\s*0\.6/);
+    // Exacto 0.9× del tamaño Micro previo (0.468, 0.54, 0.6 -> 0.4212, 0.486, 0.54) e icon-offset calibrado
+    expect(microBandsBlock).toMatch(/6,\s*0\.4212,\s*12,\s*0\.486,\s*15,\s*0\.54/);
     expect(microBandsBlock).toMatch(
       /5,\s*\['literal',\s*\[0,\s*5\.5\]\],\s*11,\s*\['literal',\s*\[0,\s*8\.5\]\],\s*14,\s*\['literal',\s*\[0,\s*11\]\],\s*17,\s*\['literal',\s*\[0,\s*14\]\]/,
     );
+    // Macros y Carteles 5G permanecen sin cambios (0.8 en z15; sin doble escalado en bandCard.ts)
+    expect(normalBandsBlock).toMatch(/15,\s*0\.8/);
+    const cartelBandsBlock = extractLayerBlock('LAYER_UNCLUSTERED_CARTEL_5G_BANDS');
+    expect(cartelBandsBlock).toMatch(/15,\s*0\.8/);
+    expect(MICRO_BAND_CARD_BORDER_WIDTH_PX).toBe(6.0);
 
     // 3. Orden Z estricto en ensureCustomSourcesAndLayers
     const idxUnclustered = mapSource.indexOf('id: LAYER_UNCLUSTERED,');
@@ -3758,7 +3787,7 @@ describe('Micros — Tier 5 White-Box Adversarial Hardening (REAL_GAP-1 a REAL_G
       expect(Array.from(run.declaredMasks)).toEqual(expectedRmr);
     }
 
-    // Parte B: pila 0 m con esquemas mixtos v1/v2 + Micro 1910-1915 con B20 eliminado en historial
+    // Parte B: pila con esquemas mixtos v1/v2 + Micro 1910-1915 con B20 eliminado en historial
     const stackLat = 40.416775;
     const stackLon = -3.70379;
     const movV2Empty = makeAntenna('STK-MV', 'movistar', stackLat, stackLon, {
@@ -3779,9 +3808,55 @@ describe('Micros — Tier 5 White-Box Adversarial Hardening (REAL_GAP-1 a REAL_G
       frecuencias: [],
     });
 
-    const stackAll = [
+    // En coordenada exacta (0 m) junto a Macros, las 2 candidatas Micro se reclasifican como Macro y las 5 se fusionan en 1 solo sitio
+    const stackExact0m = [
       movV2Empty,
       oraV1B3,
+      digiV2Empty,
+      vfV2B20,
+      otrosV1Empty,
+    ];
+    const stackExact0mIndex = buildColocatedSiteIndex(
+      stackExact0m,
+      MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+    );
+    for (const idxOpt of [undefined, stackExact0mIndex]) {
+      const vmExact0m = buildAntennaCardViewModel({
+        antenna: movV2Empty,
+        allAntenas: stackExact0m,
+        colocatedSiteIndex: idxOpt,
+      });
+      expect(vmExact0m.sections.map((s) => s.operatorKey)).toEqual([
+        'movistar',
+        'digi',
+        'orange',
+        'vodafone',
+        'otros',
+      ]);
+      expect(vmExact0m.sections.every((s) => !s.isMicro)).toBe(true);
+    }
+
+    // Separadas ~3 m (< 18 m, > 0 m), las 2 Micros (v2 [] + v1 B3) se mantienen aisladas de las 3 Macros
+    const movV2EmptyNear = makeAntenna(
+      'STK-MV',
+      'movistar',
+      stackLat + 3 / 111320,
+      stackLon,
+      { concesiones: [] },
+    );
+    const oraV1B3Near = makeAntenna(
+      'STK-OR',
+      'orange',
+      stackLat + 3 / 111320,
+      stackLon,
+      {
+        bandas: ['1800 MHz'],
+        frecuencias: ['1805.00 - 1825.00'],
+      },
+    );
+    const stackAll = [
+      movV2EmptyNear,
+      oraV1B3Near,
       digiV2Empty,
       vfV2B20,
       otrosV1Empty,
@@ -3794,7 +3869,7 @@ describe('Micros — Tier 5 White-Box Adversarial Hardening (REAL_GAP-1 a REAL_G
     for (const idxOpt of [undefined, stackIndex]) {
       // Abrir cualquier Micro muestra únicamente las 2 Micros (Movistar v2 [] + Orange v1 B3)
       const vmMicro = buildAntennaCardViewModel({
-        antenna: movV2Empty,
+        antenna: movV2EmptyNear,
         allAntenas: stackAll,
         colocatedSiteIndex: idxOpt,
       });
@@ -4214,4 +4289,361 @@ describe('Micros — G9 en Comunidad de Madrid y confirmación B3+G9 en rango de
   });
 });
 
+describe('Micros — exclusión por coordenada exacta (0 m) con macro', () => {
+  const B3_CONC = [{ ref: 'M-B3', freq: '1805.10 - 1825.10' }];
+  const B7_CONC = [{ ref: 'M-B7', freq: '2620.00 - 2640.00' }];
+  const B20_CONC = [{ ref: 'M-B20', freq: '791.00 - 801.00' }];
+  const G9_CONC = [{ ref: 'M-G9', freq: '935.10 - 949.90' }];
+  const N78_CONC = [{ ref: 'M-N78', freq: '3500.00 - 3600.00' }];
+  const B3_G9_CONC = [...B3_CONC, ...G9_CONC];
 
+  it('descalifica Micros intrínsecas a 0 m de cualquier macro (otra op, Movistar 2×N78, DIGI) y preserva Micros a 0 m de Cartel 5G o a > 0 m de macros', () => {
+    const lat = 40.42;
+    const lon = -3.7;
+
+    // 1. Otra operadora a 0 m -> descalificada y fusionada como multi:<op1>|<op2> macro
+    const oraMicro0m = makeAntenna('Z-OR-0M', 'orange', lat, lon, {
+      concesiones: B3_CONC,
+    });
+    const vfMacro0m = makeAntenna('Z-VF-MAC', 'vodafone', lat, lon, {
+      concesiones: B20_CONC,
+    });
+    expect(Array.from(computeMicroMaskForAntenas([oraMicro0m, vfMacro0m]))).toEqual([
+      0, 0,
+    ]);
+    const sitesOtherOp = groupColocatedAntennasForMap([oraMicro0m, vfMacro0m]);
+    const idxOtherOp = buildColocatedSiteIndex([oraMicro0m, vfMacro0m]);
+    expect(
+      groupColocatedAntennasForMap(
+        [oraMicro0m, vfMacro0m],
+        MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+        idxOtherOp,
+      ),
+    ).toEqual(sitesOtherOp);
+    expect(sitesOtherOp).toHaveLength(1);
+    expect(sitesOtherOp[0].isMicro).toBe(false);
+    expect(sitesOtherOp[0].isMultiOperator).toBe(true);
+    expect(sitesOtherOp[0].iconKey).toBe('multi:orange|vodafone');
+
+    // 2. Misma operadora Movistar 2×N78 a 0 m (no se fusionan por tener ambas N78; una es macro N78+B20 y la otra N78)
+    const movN78Macro = makeAntenna('Z-MV-MAC', 'movistar', lat + 0.01, lon, {
+      concesiones: [...N78_CONC, ...B20_CONC],
+    });
+    const movN78MicroByBands = makeAntenna('Z-MV-MIC', 'movistar', lat + 0.01, lon, {
+      concesiones: N78_CONC,
+    });
+    const derivedMov2x = buildDerivedAntenasStructures(
+      makeDataset([movN78Macro, movN78MicroByBands]),
+    );
+    expect(derivedMov2x.dataset.antenas).toHaveLength(2);
+    expect(Array.from(derivedMov2x.microMask)).toEqual([0, 0]);
+    expect(derivedMov2x.microIds.size).toBe(0);
+
+    // 3. Macro DIGI a 0 m (tanto con B3 como con concesiones: []) descalifica Micro de otra op
+    const digiB3 = makeAntenna('Z-DG-B3', 'digi', lat + 0.02, lon, {
+      concesiones: B3_CONC,
+    });
+    const oraNearDigiB3 = makeAntenna('Z-OR-DG1', 'orange', lat + 0.02, lon, {
+      concesiones: B7_CONC,
+    });
+    const digiEmpty = makeAntenna('Z-DG-E', 'digi', lat + 0.03, lon, {
+      concesiones: [],
+    });
+    const vfNearDigiEmpty = makeAntenna('Z-VF-DG2', 'vodafone', lat + 0.03, lon, {
+      concesiones: B3_CONC,
+    });
+    expect(
+      Array.from(
+        computeMicroMaskForAntenas([
+          digiB3,
+          oraNearDigiB3,
+          digiEmpty,
+          vfNearDigiEmpty,
+        ]),
+      ),
+    ).toEqual([0, 0, 0, 0]);
+
+    // 4. Cartel 5G (Movistar N78+B3 o N78+B7) a 0 m NO es macro -> la Micro sigue siendo Micro
+    const cartelB3 = makeAntenna('Z-C5G-B3', 'movistar', lat + 0.04, lon, {
+      concesiones: [...N78_CONC, ...B3_CONC],
+    });
+    const cartelB7 = makeAntenna('Z-C5G-B7', 'movistar', lat + 0.05, lon, {
+      concesiones: [...N78_CONC, ...B7_CONC],
+    });
+    const oraAtCartelB3 = makeAntenna('Z-OR-C1', 'orange', lat + 0.04, lon, {
+      concesiones: B3_CONC,
+    });
+    const vfAtCartelB7 = makeAntenna('Z-VF-C2', 'vodafone', lat + 0.05, lon, {
+      concesiones: B7_CONC,
+    });
+    expect(
+      Array.from(
+        computeMicroMaskForAntenas([
+          cartelB3,
+          oraAtCartelB3,
+          cartelB7,
+          vfAtCartelB7,
+        ]),
+      ),
+    ).toEqual([0, 1, 0, 1]);
+
+    // 5. Micro a > 0 m (1 m y 5 m) de una macro SÍ sigue siendo Micro
+    const baseMacro = makeAntenna('Z-MAC-D', 'vodafone', lat + 0.06, lon, {
+      concesiones: B20_CONC,
+    });
+    const oraAt1m = makeAntenna(
+      'Z-OR-1M',
+      'orange',
+      lat + 0.06 + 1 / 111320,
+      lon,
+      { concesiones: B3_CONC },
+    );
+    const movAt5m = makeAntenna(
+      'Z-MV-5M',
+      'movistar',
+      lat + 0.06 + 5 / 111320,
+      lon,
+      { concesiones: B7_CONC },
+    );
+    expect(
+      Array.from(computeMicroMaskForAntenas([baseMacro, oraAt1m, movAt5m])),
+    ).toEqual([0, 1, 1]);
+  });
+
+  it('maneja cascada B3+G9, igualdad -0/+0, seguridad NaN/Infinity y maxDistanceMeters === 0', () => {
+    const lat = 41.38;
+    const lon = 2.17;
+
+    // 1. B3+G9 a 0 m de una macro queda macro aunque tenga otra Micro intrínseca superviviente a ~5 m
+    const macroAtCand = makeAntenna('B3G9-MAC', 'vodafone', lat, lon, {
+      prov: 'BARCELONA',
+      concesiones: B20_CONC,
+    });
+    const candAtMacro = makeAntenna('B3G9-CAND', 'movistar', lat, lon, {
+      prov: 'BARCELONA',
+      concesiones: B3_G9_CONC,
+    });
+    const survivingMicro = makeAntenna(
+      'B3G9-SURV',
+      'orange',
+      lat + 5 / 111320,
+      lon,
+      { prov: 'BARCELONA', concesiones: B7_CONC },
+    );
+    expect(
+      Array.from(
+        computeMicroMaskForAntenas([macroAtCand, candAtMacro, survivingMicro]),
+      ),
+    ).toEqual([0, 0, 1]);
+
+    // 2. Cascada: B3+G9 pierde confirmación cuando su ÚNICA Micro intrínseca vecina (< 18 m) es descalificada por una macro a 0 m
+    const macroDisqualifyingNeighbor = makeAntenna(
+      'CAS-MAC',
+      'vodafone',
+      lat + 0.01,
+      lon,
+      { prov: 'BARCELONA', concesiones: B20_CONC },
+    );
+    const neighborDisqualified = makeAntenna(
+      'CAS-NEIGH',
+      'orange',
+      lat + 0.01,
+      lon,
+      { prov: 'BARCELONA', concesiones: B7_CONC },
+    );
+    const candDependent = makeAntenna(
+      'CAS-CAND',
+      'movistar',
+      lat + 0.01 + 6 / 111320,
+      lon,
+      { prov: 'BARCELONA', concesiones: B3_G9_CONC },
+    );
+    expect(
+      Array.from(
+        computeMicroMaskForAntenas([
+          macroDisqualifyingNeighbor,
+          neighborDisqualified,
+          candDependent,
+        ]),
+      ),
+    ).toEqual([0, 0, 0]);
+
+    // 3. B3+G9 a 0 m de una Micro intrínseca superviviente (sin macro a 0 m): confirma si maxDistanceMeters > 0, no si === 0
+    const oraSurviving0m = makeAntenna('B3G9-S0', 'orange', lat + 0.02, lon, {
+      prov: 'BARCELONA',
+      concesiones: B7_CONC,
+    });
+    const movCandAt0m = makeAntenna('B3G9-C0', 'movistar', lat + 0.02, lon, {
+      prov: 'BARCELONA',
+      concesiones: B3_G9_CONC,
+    });
+    expect(
+      Array.from(computeMicroMaskForAntenas([oraSurviving0m, movCandAt0m], 18)),
+    ).toEqual([1, 1]);
+    expect(
+      Array.from(computeMicroMaskForAntenas([oraSurviving0m, movCandAt0m], 0)),
+    ).toEqual([1, 0]);
+
+    // 4. Igualdad -0 / +0 (descalifica Micro incluso con maxDistanceMeters === 0)
+    const macroNegZero = makeAntenna('NZ-MAC', 'vodafone', -0, -0, {
+      concesiones: B20_CONC,
+    });
+    const microPosZero = makeAntenna('PZ-MIC', 'orange', +0, +0, {
+      concesiones: B3_CONC,
+    });
+    expect(
+      Array.from(computeMicroMaskForAntenas([macroNegZero, microPosZero], 0)),
+    ).toEqual([0, 0]);
+
+    // 5. Seguridad NaN / ±Infinity: jamás descalifican ni confirman ni lanzan errores
+    const badNaNMacro = makeAntenna('BAD-NAN-MAC', 'vodafone', Number.NaN, 0, {
+      concesiones: B20_CONC,
+    });
+    const badInfMacro = makeAntenna(
+      'BAD-INF-MAC',
+      'vodafone',
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      { concesiones: B20_CONC },
+    );
+    const badNaNMicro = makeAntenna('BAD-NAN-MIC', 'orange', Number.NaN, 0, {
+      concesiones: B3_CONC,
+    });
+    const badInfMicro = makeAntenna(
+      'BAD-INF-MIC',
+      'movistar',
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      { concesiones: B7_CONC },
+    );
+    const badNaNCand = makeAntenna('BAD-NAN-CAND', 'otros', Number.NaN, 0, {
+      prov: 'BARCELONA',
+      concesiones: B3_G9_CONC,
+    });
+    expect(
+      Array.from(
+        computeMicroMaskForAntenas([
+          badNaNMacro,
+          badInfMacro,
+          badNaNMicro,
+          badInfMicro,
+          badNaNCand,
+          oraSurviving0m,
+        ]),
+      ),
+    ).toEqual([0, 0, 1, 1, 0, 1]);
+  });
+
+  it('live delta bandPatch convierte Micro en macro a 0 m de otra Micro, la descalifica y fusiona ambas; UNICO/RMR sin realMicroMask respetan la regla 0 m', () => {
+    const lat = 40.51;
+    const lon = -3.72;
+
+    const movMicro = makeAntenna('LD-MV', 'movistar', lat, lon, {
+      concesiones: N78_CONC,
+    });
+    const oraMicro = makeAntenna('LD-OR', 'orange', lat, lon, {
+      concesiones: N78_CONC,
+    });
+    const baseDataset = makeDataset([movMicro, oraMicro]);
+    const baseDerived = buildDerivedAntenasStructures(baseDataset);
+    expect(Array.from(baseDerived.microMask)).toEqual([1, 1]);
+    expect(baseDerived.colocatedSiteIndex.fullSites).toHaveLength(1);
+    expect(baseDerived.colocatedSiteIndex.fullSites[0].isMicro).toBe(true);
+    expect(baseDerived.colocatedSiteIndex.fullSites[0].iconKey).toBe(
+      'micro-multi:movistar|orange',
+    );
+
+    // bandPatch añade B20 a movMicro -> ahora ambas pasan a macro y se fusionan como multi:movistar|orange
+    const patchToMacro: LiveBandPatch = {
+      id: movMicro.id,
+      gid: movMicro.gid,
+      bandas: ['800 MHz', '3500 MHz'],
+      frecuencias: ['791.00 - 801.00', '3500.00 - 3600.00'],
+      concesiones: [
+        { ref: 'LD1', freq: '791.00 - 801.00' },
+        { ref: 'LD2', freq: '3500.00 - 3600.00' },
+      ],
+      bandsScannedAt: '2026-12-19T12:00:00Z',
+    };
+    const delta = makeLiveDelta({
+      bandPatchesById: new Map([[movMicro.id, patchToMacro]]),
+    });
+    const { derived: afterDerived } = getSharedMergedAndDerivedForBaseAndDelta(
+      baseDataset,
+      delta,
+    );
+    expect(Array.from(afterDerived.microMask)).toEqual([0, 0]);
+    expect(afterDerived.microIds.size).toBe(0);
+    expect(afterDerived.colocatedSiteIndex.fullSites).toHaveLength(1);
+    const mergedSite = afterDerived.colocatedSiteIndex.fullSites[0];
+    expect(mergedSite.isMicro).toBe(false);
+    expect(mergedSite.isMultiOperator).toBe(true);
+    expect(mergedSite.iconKey).toBe('multi:movistar|orange');
+    expect(new Set(mergedSite.memberIds)).toEqual(
+      new Set([movMicro.id, oraMicro.id]),
+    );
+
+    // UNICO y RMR sin pasar realMicroMask deben seguir respetando la exclusión a 0 m (rescatan oraMicro)
+    const oraRescued = makeAntenna('UR-OR-0M', 'orange', lat + 0.02, lon, {
+      concesiones: [{ ref: 'MM-2600001', freq: '3500.00 - 3600.00' }],
+    });
+    const digiAnchor = makeAntenna('UR-DG-0M', 'digi', lat + 0.02, lon, {
+      concesiones: B3_CONC,
+    });
+    const unicoTarget = makeUnico({
+      id: 'u-0m',
+      op: 'orange',
+      lat: lat + 0.02,
+      lon,
+    });
+    const rmrTarget = makeRmr({
+      id: 'r-0m',
+      op: 'orange',
+      lat: lat + 0.02,
+      lon,
+    });
+    const urDerived = buildDerivedAntenasStructures(
+      makeDataset([oraRescued, digiAnchor]),
+    );
+    for (const res of [
+      matchUnicoDeclaredAntennas([unicoTarget], urDerived.dataset.antenas),
+      matchUnicoDeclaredAntennas(
+        [unicoTarget],
+        urDerived.dataset.antenas,
+        urDerived.bandCodeMasks,
+      ),
+      matchUnicoDeclaredAntennas(
+        [unicoTarget],
+        urDerived.dataset.antenas,
+        urDerived.bandCodeMasks,
+        urDerived.cartel5gMask,
+        urDerived.microMask,
+      ),
+    ]) {
+      expect(Array.from(res.declaredMasks)).toEqual([UNICO_BIT_N78]);
+      expect(res.declaredRealAntennasById.has(oraRescued.id)).toBe(true);
+    }
+    for (const res of [
+      matchRedesMuyRuralesDeclaredAntennas(
+        [rmrTarget],
+        urDerived.dataset.antenas,
+      ),
+      matchRedesMuyRuralesDeclaredAntennas(
+        [rmrTarget],
+        urDerived.dataset.antenas,
+        urDerived.bandCodeMasks,
+      ),
+      matchRedesMuyRuralesDeclaredAntennas(
+        [rmrTarget],
+        urDerived.dataset.antenas,
+        urDerived.bandCodeMasks,
+        urDerived.cartel5gMask,
+        undefined,
+        urDerived.microMask,
+      ),
+    ]) {
+      expect(Array.from(res.declaredMasks)).toEqual([UNICO_BIT_N78]);
+      expect(res.declaredRealAntennasById.has(oraRescued.id)).toBe(true);
+    }
+  });
+});

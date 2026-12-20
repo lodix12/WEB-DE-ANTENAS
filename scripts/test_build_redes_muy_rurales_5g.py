@@ -978,6 +978,129 @@ class TestBuildRedesMuyRurales5g(unittest.TestCase):
             [0, BIT_N28, BIT_N78, 0, BIT_N78 | BIT_N28, 0, BIT_N28_PLUS],
         )
 
+    def test_micro_at_exact_zero_meters_from_macro_eligible_for_rmr(self) -> None:
+        lat, lon = 42.5000, -4.5000
+        rmr = [
+            {"id": "rmr-or-digi-0m", "op": "orange", "lat": lat, "lon": lon},
+            {"id": "rmr-mv-sameop-0m", "op": "movistar", "lat": lat + 0.1, "lon": lon},
+            {"id": "rmr-or-cartel-0m", "op": "orange", "lat": lat + 0.2, "lon": lon},
+            {"id": "rmr-or-digi-5m", "op": "orange", "lat": lat + 0.3, "lon": lon},
+            {"id": "rmr-mv-unico-claimed", "op": "movistar", "lat": lat + 0.4, "lon": lon},
+        ]
+        real = [
+            # Orange N78+B3 (2026) a 0 m de DIGI -> rescatada como macro, elegible en RMR
+            {
+                "id": "OR-RESCUED-BY-DIGI",
+                "op": "orange",
+                "lat": lat,
+                "lon": lon,
+                "concesiones": [
+                    {"ref": "MM-2600001", "freq": "1825.10 - 1845.10"},
+                    {"ref": "MM-2600002", "freq": "3600.00 - 3710.00"},
+                ],
+            },
+            {
+                "id": "DIGI-MACRO-0M",
+                "op": "digi",
+                "opRaw": "DIGI SPAIN TELECOM, S.L.U.",
+                "lat": lat,
+                "lon": lon,
+                "concesiones": [{"ref": "DG-2600001", "freq": "1805.00 - 1815.00"}],
+            },
+            # Movistar N78+B3+B7 (2027) a 0 m de macro Movistar B20 -> rescatada como macro, elegible en RMR
+            {
+                "id": "MV-RESCUED-BY-SAMEOP",
+                "op": "movistar",
+                "lat": lat + 0.1,
+                "lon": lon,
+                "concesiones": [
+                    {"ref": "MM-2700001", "freq": "1805.10 - 1825.10"},
+                    {"ref": "MM-2700002", "freq": "2620.00 - 2640.00"},
+                    {"ref": "MM-2700003", "freq": "3460.00 - 3600.00"},
+                ],
+            },
+            {
+                "id": "MV-MACRO-B20-0M",
+                "op": "movistar",
+                "lat": lat + 0.1,
+                "lon": lon,
+                "concesiones": [{"ref": "MM-1600001", "freq": "801.00 - 811.00"}],
+            },
+            # Orange N78+B7 (2026) a 0 m de Cartel 5G de Movistar -> sigue Micro, excluida de RMR
+            {
+                "id": "OR-WITH-CARTEL-0M",
+                "op": "orange",
+                "lat": lat + 0.2,
+                "lon": lon,
+                "concesiones": [
+                    {"ref": "MM-2600010", "freq": "2620.00 - 2640.00"},
+                    {"ref": "MM-2600011", "freq": "3600.00 - 3710.00"},
+                ],
+            },
+            {
+                "id": "MV-CARTEL-5G-0M",
+                "op": "movistar",
+                "lat": lat + 0.2,
+                "lon": lon,
+                "concesiones": [
+                    {"ref": "MM-2600012", "freq": "1805.10 - 1825.10"},
+                    {"ref": "MM-2600013", "freq": "3460.00 - 3600.00"},
+                ],
+            },
+            # Orange N78+B3 (2026) a ~5 m (> 0 m) de macro DIGI -> sigue Micro, excluida de RMR
+            {
+                "id": "OR-NEAR-DIGI-5M",
+                "op": "orange",
+                "lat": lat + 0.300045,
+                "lon": lon,
+                "concesiones": [
+                    {"ref": "MM-2600020", "freq": "1825.10 - 1845.10"},
+                    {"ref": "MM-2600021", "freq": "3600.00 - 3710.00"},
+                ],
+            },
+            {
+                "id": "DIGI-MACRO-5M",
+                "op": "digi",
+                "opRaw": "DIGI SPAIN TELECOM, S.L.U.",
+                "lat": lat + 0.3,
+                "lon": lon,
+                "concesiones": [{"ref": "DG-2600020", "freq": "1805.00 - 1815.00"}],
+            },
+            # Movistar N78+B3+B7 (2026) rescatada por macro B20 a 0 m: UNICO la reclama -> RMR la excluye
+            {
+                "id": "MV-RESCUED-2026-CLAIMED",
+                "op": "movistar",
+                "lat": lat + 0.4,
+                "lon": lon,
+                "concesiones": [
+                    {"ref": "MM-2600030", "freq": "1805.10 - 1825.10"},
+                    {"ref": "MM-2600031", "freq": "2620.00 - 2640.00"},
+                    {"ref": "MM-2600032", "freq": "3460.00 - 3600.00"},
+                ],
+            },
+            {
+                "id": "MV-MACRO-B20-2026",
+                "op": "movistar",
+                "lat": lat + 0.4,
+                "lon": lon,
+                "concesiones": [{"ref": "MM-1600030", "freq": "801.00 - 811.00"}],
+            },
+        ]
+        unico = [{"id": "u-mv-2026", "op": "movistar", "lat": lat + 0.4, "lon": lon}]
+        self.assertEqual(
+            bu.match_unico_declared_antennas_masks(unico, real),
+            [BIT_N78],
+        )
+        self.assertEqual(
+            br.match_rmr_declared_antennas_masks(rmr, real, unico_antenas=unico),
+            [BIT_N78, BIT_N78, 0, 0, 0],
+        )
+        # Sin UNICO reclamándola, MV-RESCUED-2026-CLAIMED sí queda disponible para RMR
+        self.assertEqual(
+            br.match_rmr_declared_antennas_masks(rmr, real),
+            [BIT_N78, BIT_N78, 0, 0, BIT_N78],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -861,7 +861,9 @@ def is_micro_antenna(
     precomputed_raw_mask: int | None = None,
 ) -> bool:
     """
-    Determina si una estación (tras fusión de misma operadora) pertenece intrínsecamente a "Micro".
+    Determina si una estación (tras fusión de misma operadora) pertenece intrínsecamente a "Micro"
+    según sus bandas y provincia (antes de aplicar la regla contextual de exclusión a 0 m de una
+    macro y la confirmación `B3+G9` en `compute_micro_mask_for_antenas`).
     Excluye DIGI y Carteles 5G de Movistar, incluye estaciones ya escaneadas con
     `concesiones: []` (sin incluir pendientes `concesiones is None` ni v1 sin `concesiones`),
     y cuando existen bits RF exige `is_micro_band_mask` o bien `"G9"` exclusivo en la
@@ -899,29 +901,64 @@ def is_micro_antenna(
     )
 
 
+def _extract_normalized_finite_coord(ant: dict[str, Any]) -> tuple[float, float] | None:
+    """Extrae `(lat, lon)` finitos normalizando `-0.0` a `0.0` (excluye booleanos y `None`)."""
+    raw_lat = ant.get("lat")
+    raw_lon = ant.get("lon")
+    if (
+        raw_lat is None
+        or raw_lon is None
+        or isinstance(raw_lat, bool)
+        or isinstance(raw_lon, bool)
+    ):
+        return None
+    try:
+        lat = float(raw_lat)
+        lon = float(raw_lon)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(lat) and math.isfinite(lon)):
+        return None
+    return (0.0 if lat == 0.0 else lat, 0.0 if lon == 0.0 else lon)
+
+
 def compute_micro_mask_for_antenas(
     antenas: list[dict[str, Any]],
     max_distance_meters: float = MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
+    precomputed_raw_masks: list[int] | None = None,
 ) -> list[bool]:
     """
     Espejo exacto de `computeMicroMaskForAntenas` en `src/utils/geo.ts`:
-    - Marca todas las Micros intrínsecas (14 máscaras, 1900–1920 MHz, `concesiones: []` no-DIGI
-      y `"G9"` en la Comunidad de Madrid).
-    - Confirma como Micro cualquier candidata `"B3+G9"` no-DIGI que tenga al menos una Micro
-      intrínseca de otra operadora a `< max_distance_meters` (`18 m` por defecto).
+    1. Clasifica cada estación en Cartel 5G (ni Micro ni Macro), Micro intrínseca (14 máscaras,
+       1900–1920 MHz, `concesiones: []` no-DIGI y `"G9"` en la Comunidad de Madrid), candidata
+       `"B3+G9"` no-DIGI o Macro inicial (incluye DIGI y cualquier otra operadora). Registra las
+       coordenadas exactas finitas `(lat, lon)` (normalizando `-0.0` a `0.0`) de las Macros iniciales.
+    2. Descalifica como Micro cualquier Micro intrínseca que coincida exactamente (0 m) con alguna
+       Macro inicial de cualquier operadora (pasa a ser Macro).
+    3. Confirma como Micro cualquier candidata `"B3+G9"` no-DIGI que NO coincida exactamente (0 m)
+       con ninguna Macro inicial y tenga al menos una Micro intrínseca superviviente de otra
+       operadora a `< max_distance_meters` (`18 m` por defecto).
     """
     n = len(antenas)
     result = [False] * n
     if n == 0:
         return result
 
+    has_precomputed_raw_masks = (
+        precomputed_raw_masks is not None and len(precomputed_raw_masks) == n
+    )
     intrinsic_indices: list[int] = []
     b3_g9_candidates: list[int] = []
+    exact_macro_coords: set[tuple[float, float]] = set()
 
     for i, ant in enumerate(antenas):
         if not isinstance(ant, dict):
             continue
-        raw_mask = compute_antenna_rf_band_mask_raw(ant)
+        raw_mask = (
+            precomputed_raw_masks[i]
+            if has_precomputed_raw_masks
+            else compute_antenna_rf_band_mask_raw(ant)
+        )
         if is_cartel_5g_antenna(ant, raw_mask):
             continue
         if is_micro_antenna(ant, raw_mask):
@@ -929,8 +966,20 @@ def compute_micro_mask_for_antenas(
             intrinsic_indices.append(i)
         elif is_micro_b3_g9_candidate_antenna(ant, raw_mask):
             b3_g9_candidates.append(i)
+        else:
+            coord = _extract_normalized_finite_coord(ant)
+            if coord is not None:
+                exact_macro_coords.add(coord)
 
-    if not b3_g9_candidates or not intrinsic_indices or max_distance_meters <= 0:
+    surviving_intrinsic_indices: list[int] = []
+    for idx in intrinsic_indices:
+        coord = _extract_normalized_finite_coord(antenas[idx])
+        if coord is not None and coord in exact_macro_coords:
+            result[idx] = False
+        else:
+            surviving_intrinsic_indices.append(idx)
+
+    if not b3_g9_candidates or not surviving_intrinsic_indices or max_distance_meters <= 0:
         return result
 
     cell_deg = max(0.0006, max_distance_meters / 111320.0 / 0.65)
@@ -938,24 +987,12 @@ def compute_micro_mask_for_antenas(
     max_lat_diff_deg = (max_distance_meters / 110_500.0) * 1.05
     grid: dict[tuple[int, int], list[tuple[int, str, float, float]]] = {}
 
-    for idx in intrinsic_indices:
+    for idx in surviving_intrinsic_indices:
         rec = antenas[idx]
-        raw_lat = rec.get("lat")
-        raw_lon = rec.get("lon")
-        if (
-            raw_lat is None
-            or raw_lon is None
-            or isinstance(raw_lat, bool)
-            or isinstance(raw_lon, bool)
-        ):
+        coord = _extract_normalized_finite_coord(rec)
+        if coord is None:
             continue
-        try:
-            lat = float(raw_lat)
-            lon = float(raw_lon)
-        except (TypeError, ValueError):
-            continue
-        if not (math.isfinite(lat) and math.isfinite(lon)):
-            continue
+        lat, lon = coord
         op = resolve_canonical_operator_key(rec) or str(rec.get("op") or "")
         row = math.floor((lat + 90.0) / cell_deg)
         col = math.floor((lon + 180.0) / cell_deg)
@@ -966,22 +1003,10 @@ def compute_micro_mask_for_antenas(
 
     for cand_idx in b3_g9_candidates:
         cand = antenas[cand_idx]
-        raw_lat = cand.get("lat")
-        raw_lon = cand.get("lon")
-        if (
-            raw_lat is None
-            or raw_lon is None
-            or isinstance(raw_lat, bool)
-            or isinstance(raw_lon, bool)
-        ):
+        coord = _extract_normalized_finite_coord(cand)
+        if coord is None or coord in exact_macro_coords:
             continue
-        try:
-            lat = float(raw_lat)
-            lon = float(raw_lon)
-        except (TypeError, ValueError):
-            continue
-        if not (math.isfinite(lat) and math.isfinite(lon)):
-            continue
+        lat, lon = coord
         cand_op = resolve_canonical_operator_key(cand) or str(cand.get("op") or "")
         row = math.floor((lat + 90.0) / cell_deg)
         col = math.floor((lon + 180.0) / cell_deg)
@@ -1116,8 +1141,8 @@ def match_unico_declared_antennas_detailed(
     - Una vez elegible la estación, se conservan todas sus bandas 5G activas (`N28`, `N28+`, `N78`)
       en la máscara declarada y en la prioridad de bandas.
     - Un "Cartel 5G" de Telefónica/Movistar (small cell exclusiva `N78 + B3` o `N78 + B7`) y
-      cualquier antena "Micro" (`is_micro_antenna`) nunca pueden ser seleccionados como declaración
-      de una antena UNICO 5G.
+      cualquier antena "Micro" (`compute_micro_mask_for_antenas`, incluyendo la exclusión a 0 m de
+      una macro) nunca pueden ser seleccionados como declaración de una antena UNICO 5G.
     - Prioridad de banda: toda antena con `N78` o `N28+` (nivel 0) tiene preferencia frente a una
       antena que tenga solo `N28` (nivel 1), aunque la de `N78`/`N28+` esté más lejos dentro de <= 1.200 m.
     - Dentro de cada nivel de prioridad, las asignaciones se resuelven de más cercano a lejano
@@ -1136,6 +1161,15 @@ def match_unico_declared_antennas_detailed(
     claimed_ids_by_op: dict[str, set[str]] = {op_key: set() for op_key in OPERATOR_ORDER}
     if n_unico == 0 or not real_antenas:
         return result, claimed_by_op, claimed_ids_by_op
+
+    raw_masks = [
+        compute_antenna_rf_band_mask_raw(ant) if isinstance(ant, dict) else 0
+        for ant in real_antenas
+    ]
+    micro_mask = compute_micro_mask_for_antenas(
+        real_antenas,
+        precomputed_raw_masks=raw_masks,
+    )
 
     spatial_buckets: dict[str, dict[int, list[tuple[int, str, float, float, int, int]]]] = {
         op_key: {} for op_key in OPERATOR_ORDER
@@ -1165,13 +1199,13 @@ def match_unico_declared_antennas_detailed(
         if not (math.isfinite(lat) and math.isfinite(lon)):
             continue
 
-        raw_mask = compute_antenna_rf_band_mask_raw(ant)
+        raw_mask = raw_masks[station_idx]
         declared_bits = raw_mask & UNICO_DECLARED_ANY_MASK
         if declared_bits == 0:
             continue
         if target_op == "movistar" and is_cartel_5g_band_mask(raw_mask):
             continue
-        if is_micro_antenna(ant, raw_mask):
+        if micro_mask[station_idx]:
             continue
         if not has_eligible_5g_declaration_in_year_range(
             ant, UNICO_ELIGIBLE_5G_MIN_YEAR, UNICO_ELIGIBLE_5G_MAX_YEAR

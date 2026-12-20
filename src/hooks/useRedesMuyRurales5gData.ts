@@ -26,14 +26,15 @@ import {
   type DatasetJsonImportOptions,
 } from '../utils/datasetCache';
 import { normalizeSearchText } from '../utils/export';
-import { haversineDistanceKm } from '../utils/geo';
+import {
+  computeMicroMaskForAntenas,
+  haversineDistanceKm,
+} from '../utils/geo';
 import { hasEligible5gDeclarationInYearRange } from '../utils/rfBands';
 import {
   computeAntennaRfBandMaskRaw,
   isCartel5gAntenna,
   isCartel5gBandMask,
-  isMicroAntenna,
-  isMicroBandMask,
   useAntenasData,
   type DerivedAntenasStructures,
 } from './useAntenasData';
@@ -479,6 +480,11 @@ export function matchRedesMuyRuralesDeclaredAntennas(
     };
   }
 
+  const effectiveMicroMask =
+    realMicroMask !== undefined && realMicroMask.length >= realAntenas.length
+      ? realMicroMask
+      : computeMicroMaskForAntenas(realAntenas);
+
   const spatialBuckets: Record<
     RedesMuyRuralesOperatorKey,
     Map<number, IndexedRealStation[]>
@@ -519,13 +525,7 @@ export function matchRedesMuyRuralesDeclaredAntennas(
       if (isCartel5g) continue;
     }
 
-    const isMicro =
-      realMicroMask !== undefined && i < realMicroMask.length
-        ? realMicroMask[i] === 1
-        : hasPrecomputedBandMask
-          ? isMicroBandMask(rawMask) && isMicroAntenna(ant)
-          : isMicroAntenna(ant, rawMask);
-    if (isMicro) continue;
+    if (effectiveMicroMask[i] === 1) continue;
 
     if (
       !hasEligible5gDeclarationInYearRange(

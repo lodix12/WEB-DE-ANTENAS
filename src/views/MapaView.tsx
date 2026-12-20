@@ -649,9 +649,7 @@ export function MapaView() {
         setDeclarationYearRange(null);
       }
       const foundIsCartel5g = isCartel5gAntenna(found);
-      const foundIsMicro =
-        !foundIsCartel5g &&
-        (derived.microIds.has(found.id) || isMicroAntenna(found));
+      const foundIsMicro = !foundIsCartel5g && derived.microIds.has(found.id);
       const { nextCarteles5gMode, nextMicrosMode } =
         relaxSmallCellModesForAntenna(
           carteles5gMode,
