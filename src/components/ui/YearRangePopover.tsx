@@ -18,6 +18,8 @@ import {
 export interface YearRangePopoverProps {
   /** Rango de años actualmente aplicado (o `null` si no hay filtro por año) */
   appliedRange: DeclarationYearRange | null;
+  /** Si está activo el modo "Solo antenas nuevas" en el filtro de año */
+  appliedOnlyNewAntennas?: boolean;
   /** Conjunto de años que cuentan con al menos una antena o frecuencia declarada */
   availableYears: ReadonlySet<number>;
   /** Elemento ancla (botón `AÑO`) para posicionar el popover en escritorio */
@@ -27,7 +29,7 @@ export interface YearRangePopoverProps {
   /** Si la interfaz está en vista móvil (`isMobileView`) */
   isMobileView?: boolean;
   /** Aplicar el rango confirmado (`null` limpia el filtro de año) */
-  onApply: (range: DeclarationYearRange | null) => void;
+  onApply: (range: DeclarationYearRange | null, onlyNewAntennas?: boolean) => void;
   /** Cerrar el popover sin aplicar cambios en borrador */
   onClose: () => void;
 }
@@ -42,7 +44,7 @@ interface DesktopCoords {
 }
 
 const COMPACT_POPOVER_BREAKPOINT_PX = 640;
-const DESKTOP_POPOVER_MAX_WIDTH = 320;
+const DESKTOP_POPOVER_MAX_WIDTH = 340;
 const VIEWPORT_MARGIN_PX = 12;
 const POPOVER_OFFSET_PX = 12;
 
@@ -51,6 +53,7 @@ const useIsomorphicLayoutEffect =
 
 export function YearRangePopover({
   appliedRange,
+  appliedOnlyNewAntennas = false,
   availableYears,
   anchorRef,
   triggerRef,
@@ -63,6 +66,9 @@ export function YearRangePopover({
   );
   const [draftEnd, setDraftEnd] = useState<number | null>(() =>
     appliedRange ? normalizeDeclarationYearRange(appliedRange).end : null,
+  );
+  const [draftOnlyNew, setDraftOnlyNew] = useState<boolean>(
+    appliedOnlyNewAntennas,
   );
   const [selectionStep, setSelectionStep] = useState<SelectionStep>(() =>
     appliedRange !== null ? 'complete' : 'idle',
@@ -251,7 +257,7 @@ export function YearRangePopover({
   }
 
   function handleClear() {
-    onApply(null);
+    onApply(null, false);
   }
 
   function handleApply() {
@@ -260,6 +266,7 @@ export function YearRangePopover({
     }
     onApply(
       normalizeDeclarationYearRange({ start: draftStart, end: draftEnd }),
+      draftOnlyNew,
     );
   }
 
@@ -442,6 +449,20 @@ export function YearRangePopover({
             title="Quitar el filtro por año de declaración"
           >
             Limpiar
+          </button>
+          <button
+            type="button"
+            id="year-popover-only-new-btn"
+            className={`year-range-btn-only-new${draftOnlyNew ? ' is-active' : ''}`}
+            aria-pressed={draftOnlyNew}
+            onClick={() => setDraftOnlyNew((prev) => !prev)}
+            title={
+              draftOnlyNew
+                ? 'Mostrando solo antenas totalmente nuevas declaradas en el periodo (pulsa para incluir ampliaciones de frecuencia)'
+                : 'Mostrar solo antenas totalmente nuevas declaradas en el periodo'
+            }
+          >
+            Solo nuevas
           </button>
           <button
             type="button"

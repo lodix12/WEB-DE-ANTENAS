@@ -121,7 +121,11 @@ export interface FilterPanelProps {
   onlyNovedades?: boolean;
   onOnlyNovedadesChange?: (only: boolean) => void;
   novedadesDateRange?: NovedadesDateRange | null;
-  onApplyNovedadesDateRange?: (range: NovedadesDateRange | null) => void;
+  novedadesOnlyNewAntennas?: boolean;
+  onApplyNovedadesDateRange?: (
+    range: NovedadesDateRange | null,
+    onlyNewAntennas?: boolean,
+  ) => void;
   novedadesCalendarOpen?: boolean;
   onNovedadesCalendarOpenChange?: (open: boolean) => void;
   availableNovedadesDates?: ReadonlySet<string>;
@@ -129,7 +133,11 @@ export interface FilterPanelProps {
   novedadesMatchedIds?: ReadonlySet<string> | null;
   novedadBandMaskById?: ReadonlyMap<string, number> | null;
   declarationYearRange?: DeclarationYearRange | null;
-  onApplyDeclarationYearRange?: (range: DeclarationYearRange | null) => void;
+  yearOnlyNewAntennas?: boolean;
+  onApplyDeclarationYearRange?: (
+    range: DeclarationYearRange | null,
+    onlyNewAntennas?: boolean,
+  ) => void;
   yearPopoverOpen?: boolean;
   onYearPopoverOpenChange?: (open: boolean) => void;
   availableDeclarationYears?: ReadonlySet<number>;
@@ -199,6 +207,7 @@ export function FilterPanel({
   onlyNovedades = false,
   onOnlyNovedadesChange,
   novedadesDateRange = null,
+  novedadesOnlyNewAntennas = false,
   onApplyNovedadesDateRange,
   novedadesCalendarOpen,
   onNovedadesCalendarOpenChange,
@@ -207,6 +216,7 @@ export function FilterPanel({
   novedadesMatchedIds,
   novedadBandMaskById,
   declarationYearRange = null,
+  yearOnlyNewAntennas = false,
   onApplyDeclarationYearRange,
   yearPopoverOpen,
   onYearPopoverOpenChange,
@@ -290,6 +300,8 @@ export function FilterPanel({
     }
   };
   const hasCustomNovedadesRange = novedadesDateRange !== null;
+  const hasCustomNovedadesIndicator =
+    hasCustomNovedadesRange || novedadesOnlyNewAntennas;
   const hasActiveYearRange = declarationYearRange !== null;
 
   useEffect(() => {
@@ -1037,7 +1049,7 @@ export function FilterPanel({
         cemeteryMode
           ? 'No aplicable en modo Cementerio'
           : hasActiveYearRange
-            ? `Filtrando por año de declaración: ${yearRangeLabel}`
+            ? `Filtrando por año de declaración: ${yearRangeLabel}${yearOnlyNewAntennas ? ' (solo antenas nuevas)' : ''}`
             : 'Filtrar antenas nuevas o con frecuencias declaradas en un rango de años'
       }
     >
@@ -1680,8 +1692,10 @@ export function FilterPanel({
                       : novedadesStatus === 'loading'
                         ? 'Cargando catálogo de novedades…'
                         : hasCustomNovedadesRange && novedadesDateRange
-                          ? `Mostrar solo antenas con novedades del ${formatIsoDateToDmy(novedadesDateRange.start)} al ${formatIsoDateToDmy(novedadesDateRange.end)}`
-                          : 'Mostrar solo antenas con novedades en los últimos 7 días'
+                          ? `Mostrar solo ${novedadesOnlyNewAntennas ? 'antenas nuevas' : 'antenas con novedades'} del ${formatIsoDateToDmy(novedadesDateRange.start)} al ${formatIsoDateToDmy(novedadesDateRange.end)}`
+                          : novedadesOnlyNewAntennas
+                            ? 'Mostrar solo antenas nuevas en los últimos 7 días'
+                            : 'Mostrar solo antenas con novedades en los últimos 7 días'
                 }
               >
                 <label
@@ -1717,7 +1731,7 @@ export function FilterPanel({
                   ref={novedadesCalendarBtnRef}
                   type="button"
                   id="filter-novedades-calendar-btn"
-                  className={`novedades-calendar-trigger-btn${hasCustomNovedadesRange ? ' has-custom-range' : ''}${!cemeteryMode && isNovedadesCalendarOpen ? ' is-open' : ''}`}
+                  className={`novedades-calendar-trigger-btn${hasCustomNovedadesIndicator ? ' has-custom-range' : ''}${!cemeteryMode && isNovedadesCalendarOpen ? ' is-open' : ''}`}
                   disabled={cemeteryMode}
                   onClick={() => {
                     if (!cemeteryMode) {
@@ -1736,8 +1750,10 @@ export function FilterPanel({
                     cemeteryMode
                       ? 'No aplicable en modo Cementerio'
                       : hasCustomNovedadesRange && novedadesDateRange
-                        ? `Rango personalizado: ${formatIsoDateToDmy(novedadesDateRange.start)} – ${formatIsoDateToDmy(novedadesDateRange.end)}`
-                        : 'Elegir rango de fechas personalizado (por defecto últimos 7 días)'
+                        ? `Rango personalizado: ${formatIsoDateToDmy(novedadesDateRange.start)} – ${formatIsoDateToDmy(novedadesDateRange.end)}${novedadesOnlyNewAntennas ? ' · Solo antenas nuevas' : ''}`
+                        : novedadesOnlyNewAntennas
+                          ? 'Últimos 7 días · Solo antenas nuevas'
+                          : 'Elegir rango de fechas personalizado (por defecto últimos 7 días)'
                   }
                 >
                   <CalendarDays
@@ -1745,7 +1761,7 @@ export function FilterPanel({
                     strokeWidth={2.2}
                     aria-hidden="true"
                   />
-                  {hasCustomNovedadesRange && (
+                  {hasCustomNovedadesIndicator && (
                     <span
                       className="novedades-calendar-custom-dot"
                       aria-hidden="true"
@@ -1783,14 +1799,15 @@ export function FilterPanel({
       {!cemeteryMode && isNovedadesCalendarOpen && (
         <NovedadesDateRangePopover
           appliedRange={novedadesDateRange}
+          appliedOnlyNewAntennas={novedadesOnlyNewAntennas}
           availableDates={availableNovedadesDates}
           anchorRef={novedadesCardRef}
           triggerRef={novedadesCalendarBtnRef}
           isMobileView={isMobileView}
           isLoadingDates={novedadesStatus === 'loading'}
-          onApply={(range) => {
+          onApply={(range, onlyNew) => {
             if (onApplyNovedadesDateRange) {
-              onApplyNovedadesDateRange(range);
+              onApplyNovedadesDateRange(range, onlyNew);
             } else {
               onOnlyNovedadesChange?.(true);
               setNovedadesCalendarOpen(false);
@@ -1803,12 +1820,13 @@ export function FilterPanel({
       {!cemeteryMode && isYearPopoverOpen && (
         <YearRangePopover
           appliedRange={declarationYearRange}
+          appliedOnlyNewAntennas={yearOnlyNewAntennas}
           availableYears={availableDeclarationYears}
           anchorRef={yearCardBtnRef}
           triggerRef={yearCardBtnRef}
           isMobileView={isMobileView}
-          onApply={(range) => {
-            onApplyDeclarationYearRange?.(range);
+          onApply={(range, onlyNew) => {
+            onApplyDeclarationYearRange?.(range, onlyNew);
             setYearPopoverOpen(false);
           }}
           onClose={() => setYearPopoverOpen(false)}

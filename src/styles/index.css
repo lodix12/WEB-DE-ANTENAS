@@ -2736,7 +2736,8 @@ body::-webkit-scrollbar {
   flex-shrink: 0;
 }
 
-.novedades-cal-last7-btn {
+.novedades-cal-only-new-btn,
+.year-range-btn-only-new {
   height: 29px;
   padding: 0 11px;
   border-radius: 999px;
@@ -2744,29 +2745,37 @@ body::-webkit-scrollbar {
   background: transparent;
   color: var(--text-secondary);
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
   transition:
     background-color 0.14s ease,
     border-color 0.14s ease,
-    color 0.14s ease;
+    color 0.14s ease,
+    box-shadow 0.14s ease;
 }
 
-.novedades-cal-last7-btn:hover {
+.novedades-cal-only-new-btn:hover,
+.year-range-btn-only-new:hover {
   background: var(--bg-surface-hover);
   border-color: var(--border-strong);
   color: var(--text-primary);
 }
 
-.novedades-cal-last7-btn.is-default {
-  border-color: rgba(202, 138, 4, 0.45);
-  color: #a16207;
+.novedades-cal-only-new-btn.is-active,
+.year-range-btn-only-new.is-active {
+  border-color: #16c60c;
+  background: rgba(22, 198, 12, 0.14);
+  color: #14532d;
+  box-shadow: 0 0 0 1px rgba(22, 198, 12, 0.25);
 }
 
-[data-theme='dark'] .novedades-cal-last7-btn.is-default {
-  border-color: rgba(250, 204, 21, 0.45);
-  color: #fde047;
+[data-theme='dark'] .novedades-cal-only-new-btn.is-active,
+[data-theme='dark'] .year-range-btn-only-new.is-active {
+  border-color: #39ff14;
+  background: rgba(57, 255, 20, 0.15);
+  color: #86efac;
+  box-shadow: 0 0 0 1px rgba(57, 255, 20, 0.28);
 }
 
 .novedades-cal-apply-btn {
@@ -2919,7 +2928,7 @@ body::-webkit-scrollbar {
   gap: 8px;
 }
 
-.novedades-cal-popover.is-compact-tabs .novedades-cal-last7-btn,
+.novedades-cal-popover.is-compact-tabs .novedades-cal-only-new-btn,
 .novedades-cal-popover.is-compact-tabs .novedades-cal-apply-btn {
   height: 34px;
   justify-content: center;
@@ -3321,12 +3330,20 @@ body::-webkit-scrollbar {
 
 .year-range-popover.is-compact-tabs .year-range-footer {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 6px;
 }
 
 .year-range-popover.is-compact-tabs .year-range-btn-clear,
+.year-range-popover.is-compact-tabs .year-range-btn-only-new,
 .year-range-popover.is-compact-tabs .year-range-btn-apply {
   height: 36px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.year-range-popover.is-compact-tabs .year-range-btn-apply {
+  padding: 0 12px;
 }
 
 .filter-reset-btn {

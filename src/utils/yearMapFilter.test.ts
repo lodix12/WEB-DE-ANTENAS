@@ -586,6 +586,14 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
     expect(activeHtml).toContain('year-filter-card is-active');
     expect(activeHtml).toContain('year-filter-range-badge mono">2022–2024<');
 
+    const activeOnlyNewHtml = renderPanel({
+      declarationYearRange: { start: 2022, end: 2024 },
+      yearOnlyNewAntennas: true,
+    });
+    expect(activeOnlyNewHtml).toContain(
+      'Filtrando por año de declaración: 2022–2024 (solo antenas nuevas)',
+    );
+
     const cemeteryHtml = renderPanel({
       cemeteryMode: true,
       declarationYearRange: { start: 2023, end: 2023 },
@@ -617,8 +625,35 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
     expect(desktopHtml).toContain('is-empty-year');
     expect(desktopHtml).toContain('year-range-cell-dot');
     expect(desktopHtml).toContain('id="year-popover-clear-btn"');
+    expect(desktopHtml).toContain('id="year-popover-only-new-btn"');
+    expect(desktopHtml).toContain('Solo nuevas');
     expect(desktopHtml).toContain('id="year-popover-apply-btn"');
+    expect(desktopHtml.indexOf('id="year-popover-clear-btn"')).toBeLessThan(
+      desktopHtml.indexOf('id="year-popover-only-new-btn"'),
+    );
+    expect(desktopHtml.indexOf('id="year-popover-only-new-btn"')).toBeLessThan(
+      desktopHtml.indexOf('id="year-popover-apply-btn"'),
+    );
+    expect(desktopHtml).toMatch(
+      /id="year-popover-only-new-btn"[^>]*class="year-range-btn-only-new"[^>]*aria-pressed="false"/,
+    );
     expect(desktopHtml).toContain('year-range-caret');
+
+    const activeOnlyNewPopoverHtml = renderToStaticMarkup(
+      createElement(YearRangePopover, {
+        appliedRange: { start: 2022, end: 2024 },
+        appliedOnlyNewAntennas: true,
+        availableYears: new Set([2022, 2024]),
+        anchorRef,
+        triggerRef: anchorRef,
+        isMobileView: false,
+        onApply: () => {},
+        onClose: () => {},
+      }),
+    );
+    expect(activeOnlyNewPopoverHtml).toMatch(
+      /id="year-popover-only-new-btn"[^>]*class="year-range-btn-only-new is-active"[^>]*aria-pressed="true"/,
+    );
 
     const mobileHtml = renderToStaticMarkup(
       createElement(YearRangePopover, {
@@ -632,6 +667,7 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
     );
     expect(mobileHtml).toContain('year-range-mobile-backdrop');
     expect(mobileHtml).toContain('is-compact-tabs');
+    expect(mobileHtml).toContain('id="year-popover-only-new-btn"');
     expect(mobileHtml).toContain('disabled=""');
     expect(mobileHtml).not.toContain('year-range-caret');
   });

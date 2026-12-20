@@ -563,11 +563,35 @@ describe('FilterPanel & NovedadesDateRangePopover — SSR, estilos Versión 3 y 
     expect(desktopHtml).toContain('id="novedades-cal-year-start"');
     expect(desktopHtml).toContain('id="novedades-cal-year-end"');
     expect(desktopHtml).toContain('26/11/2026 – 02/12/2026');
-    expect(desktopHtml).toContain('Últimos 7 días');
+    expect(desktopHtml).not.toContain('id="novedades-cal-last7-btn"');
+    expect(desktopHtml).not.toContain('Últimos 7 días');
+    expect(desktopHtml).toContain('id="novedades-cal-only-new-btn"');
+    expect(desktopHtml).toContain('Solo nuevas');
     expect(desktopHtml).toContain('Aplicar');
+    expect(
+      desktopHtml.indexOf('id="novedades-cal-only-new-btn"'),
+    ).toBeLessThan(desktopHtml.indexOf('id="novedades-cal-apply-btn"'));
+    expect(desktopHtml).toMatch(
+      /id="novedades-cal-only-new-btn"[^>]*class="novedades-cal-only-new-btn"[^>]*aria-pressed="false"/,
+    );
     expect(desktopHtml).toContain('novedades-cal-day-dot');
     expect(desktopHtml).toContain('novedades-cal-caret');
     expect(desktopHtml).not.toContain('novedades-cal-mobile-tabs');
+
+    const activeOnlyNewHtml = renderToStaticMarkup(
+      createElement(NovedadesDateRangePopover, {
+        appliedRange: { start: '2026-11-26', end: '2026-12-02' },
+        appliedOnlyNewAntennas: true,
+        availableDates,
+        anchorRef,
+        isMobileView: false,
+        onApply: () => {},
+        onClose: () => {},
+      }),
+    );
+    expect(activeOnlyNewHtml).toMatch(
+      /id="novedades-cal-only-new-btn"[^>]*class="novedades-cal-only-new-btn is-active"[^>]*aria-pressed="true"/,
+    );
 
     const mobileHtml = renderToStaticMarkup(
       createElement(NovedadesDateRangePopover, {
@@ -583,7 +607,45 @@ describe('FilterPanel & NovedadesDateRangePopover — SSR, estilos Versión 3 y 
     expect(mobileHtml).toContain('is-compact-tabs');
     expect(mobileHtml).toContain('id="novedades-cal-tab-start"');
     expect(mobileHtml).toContain('id="novedades-cal-tab-end"');
+    expect(mobileHtml).toContain('id="novedades-cal-only-new-btn"');
     expect(mobileHtml).not.toContain('novedades-cal-caret');
+  });
+
+  it('muestra el indicador personalizado y tooltip cuando novedadesOnlyNewAntennas está activo', () => {
+    const html = renderToStaticMarkup(
+      createElement(FilterPanel, {
+        derived: sampleDerived,
+        filteredAntenas: sampleDerived.dataset.antenas,
+        collapsed: false,
+        mobileOpen: false,
+        onCollapseDesktop: () => {},
+        onCloseMobile: () => {},
+        searchQuery: '',
+        onSearchChange: () => {},
+        selectedBands: [],
+        onToggleBand: () => {},
+        onClearBands: () => {},
+        exclusiveBands: false,
+        onExclusiveBandsChange: () => {},
+        onlyNovedades: true,
+        novedadesOnlyNewAntennas: true,
+        onOnlyNovedadesChange: () => {},
+        novedadesDateRange: null,
+        onApplyNovedadesDateRange: () => {},
+        availableNovedadesDates: new Set<string>(),
+        novedadesStatus: 'ready',
+        activeOperators: [...OPERATOR_ORDER],
+        onToggleOperator: () => {},
+        onSelectAllOperators: () => {},
+        onClearAllOperators: () => {},
+        hasActiveFilters: true,
+        onResetFilters: () => {},
+        onFlyTo: () => {},
+      }),
+    );
+    expect(html).toContain('novedades-calendar-custom-dot');
+    expect(html).toContain('Últimos 7 días · Solo antenas nuevas');
+    expect(html).toContain('Mostrar solo antenas nuevas en los últimos 7 días');
   });
 
   it('marca en newAntennaIds solo antenas nuevas (tipo="antena") dentro del rango, incluyendo mergedGids', () => {

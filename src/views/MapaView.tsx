@@ -90,8 +90,12 @@ export function MapaView() {
     setOnlyNovedades,
     novedadesDateRange,
     setNovedadesDateRange,
+    novedadesOnlyNewAntennas,
+    setNovedadesOnlyNewAntennas,
     declarationYearRange,
     setDeclarationYearRange,
+    yearOnlyNewAntennas,
+    setYearOnlyNewAntennas,
     carteles5gMode,
     setCarteles5gMode,
     microsMode,
@@ -315,7 +319,9 @@ export function MapaView() {
 
   const activeNovedadesMatchedIds =
     onlyNovedades && novedadesMatchIndex
-      ? novedadesMatchIndex.matchedAntennaIds
+      ? novedadesOnlyNewAntennas
+        ? novedadesMatchIndex.newAntennaIds
+        : novedadesMatchIndex.matchedAntennaIds
       : undefined;
   const activeNovedadBandMaskById =
     onlyNovedades && novedadesMatchIndex
@@ -341,7 +347,9 @@ export function MapaView() {
 
   const activeYearMatchedIds =
     !cemeteryMode && yearMatchIndex
-      ? yearMatchIndex.matchedAntennaIds
+      ? yearOnlyNewAntennas
+        ? yearMatchIndex.newAntennaIds
+        : yearMatchIndex.matchedAntennaIds
       : undefined;
   const activeYearBandMaskById =
     !cemeteryMode && yearMatchIndex
@@ -399,27 +407,34 @@ export function MapaView() {
   }, []);
 
   const handleApplyNovedadesDateRange = useCallback(
-    (range: NovedadesDateRange | null) => {
+    (range: NovedadesDateRange | null, onlyNew?: boolean) => {
       setNovedadesDateRange(range);
+      if (onlyNew !== undefined) {
+        setNovedadesOnlyNewAntennas(onlyNew);
+      }
       setOnlyNovedades(true);
       setNovedadesCalendarOpen(false);
     },
-    [setNovedadesDateRange, setOnlyNovedades],
+    [setNovedadesDateRange, setNovedadesOnlyNewAntennas, setOnlyNovedades],
   );
 
   const handleApplyDeclarationYearRange = useCallback(
-    (range: DeclarationYearRange | null) => {
+    (range: DeclarationYearRange | null, onlyNew?: boolean) => {
       setDeclarationYearRange(range);
+      setYearOnlyNewAntennas(range !== null ? Boolean(onlyNew) : false);
       setYearPopoverOpen(false);
     },
-    [setDeclarationYearRange],
+    [setDeclarationYearRange, setYearOnlyNewAntennas],
   );
 
   const antennaMatchesActiveNovedades = useCallback(
     (antenna: AntennaRecord): boolean => {
       if (!onlyNovedades) return true;
       if (!novedadesMatchIndex) return true;
-      if (!novedadesMatchIndex.matchedAntennaIds.has(antenna.id)) {
+      const targetIds = novedadesOnlyNewAntennas
+        ? novedadesMatchIndex.newAntennaIds
+        : novedadesMatchIndex.matchedAntennaIds;
+      if (!targetIds.has(antenna.id)) {
         return false;
       }
       if (selectedBands.length === 0) return true;
@@ -446,6 +461,7 @@ export function MapaView() {
     [
       onlyNovedades,
       novedadesMatchIndex,
+      novedadesOnlyNewAntennas,
       selectedBands,
       exclusiveBands,
       excludeBands,
@@ -458,7 +474,10 @@ export function MapaView() {
     (antenna: AntennaRecord, intersectWithNovedades = true): boolean => {
       if (!declarationYearRange) return true;
       if (!yearMatchIndex) return true;
-      if (!yearMatchIndex.matchedAntennaIds.has(antenna.id)) {
+      const targetIds = yearOnlyNewAntennas
+        ? yearMatchIndex.newAntennaIds
+        : yearMatchIndex.matchedAntennaIds;
+      if (!targetIds.has(antenna.id)) {
         return false;
       }
       if (selectedBands.length === 0) return true;
@@ -490,6 +509,7 @@ export function MapaView() {
     [
       declarationYearRange,
       yearMatchIndex,
+      yearOnlyNewAntennas,
       onlyNovedades,
       novedadesMatchIndex,
       selectedBands,
@@ -1153,6 +1173,7 @@ export function MapaView() {
         onlyNovedades={onlyNovedades}
         onOnlyNovedadesChange={setOnlyNovedades}
         novedadesDateRange={novedadesDateRange}
+        novedadesOnlyNewAntennas={novedadesOnlyNewAntennas}
         onApplyNovedadesDateRange={handleApplyNovedadesDateRange}
         novedadesCalendarOpen={effectiveNovedadesCalendarOpen}
         onNovedadesCalendarOpenChange={handleNovedadesCalendarOpenChange}
@@ -1161,6 +1182,7 @@ export function MapaView() {
         novedadesMatchedIds={activeNovedadesMatchedIds}
         novedadBandMaskById={activeNovedadBandMaskById}
         declarationYearRange={declarationYearRange}
+        yearOnlyNewAntennas={yearOnlyNewAntennas}
         onApplyDeclarationYearRange={handleApplyDeclarationYearRange}
         yearPopoverOpen={effectiveYearPopoverOpen}
         onYearPopoverOpenChange={handleYearPopoverOpenChange}

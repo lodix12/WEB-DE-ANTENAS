@@ -139,8 +139,12 @@ export interface WorkspaceContextValue {
   setOnlyNovedades: (only: boolean) => void;
   novedadesDateRange: NovedadesDateRange | null;
   setNovedadesDateRange: (range: NovedadesDateRange | null) => void;
+  novedadesOnlyNewAntennas: boolean;
+  setNovedadesOnlyNewAntennas: (onlyNew: boolean) => void;
   declarationYearRange: DeclarationYearRange | null;
   setDeclarationYearRange: (range: DeclarationYearRange | null) => void;
+  yearOnlyNewAntennas: boolean;
+  setYearOnlyNewAntennas: (onlyNew: boolean) => void;
   carteles5gMode: Carteles5gMode;
   setCarteles5gMode: (mode: Carteles5gMode) => void;
   microsMode: MicrosMode;

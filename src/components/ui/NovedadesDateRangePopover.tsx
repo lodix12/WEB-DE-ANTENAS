@@ -27,6 +27,8 @@ import {
 export interface NovedadesDateRangePopoverProps {
   /** Rango actualmente aplicado (o `null` si está en el modo por defecto "últimos 7 días") */
   appliedRange: NovedadesDateRange | null;
+  /** Si está activo el modo "Solo antenas nuevas" en el filtro de novedades */
+  appliedOnlyNewAntennas?: boolean;
   /** Conjunto de días `"YYYY-MM-DD"` (Europe/Madrid) que contienen al menos 1 novedad */
   availableDates: ReadonlySet<string>;
   /** Elemento ancla (la tarjeta `NOVEDADES`) para posicionar el popover y su flecha en escritorio */
@@ -38,7 +40,7 @@ export interface NovedadesDateRangePopoverProps {
   /** Estado de carga del catálogo de novedades */
   isLoadingDates?: boolean;
   /** Aplicar el rango confirmado (`null` indica volver al rango por defecto "últimos 7 días") */
-  onApply: (range: NovedadesDateRange | null) => void;
+  onApply: (range: NovedadesDateRange | null, onlyNewAntennas?: boolean) => void;
   /** Cerrar el popover sin aplicar cambios en borrador */
   onClose: () => void;
 }
@@ -87,6 +89,7 @@ function shiftMonthView(
 
 export function NovedadesDateRangePopover({
   appliedRange,
+  appliedOnlyNewAntennas = false,
   availableDates,
   anchorRef,
   triggerRef,
@@ -107,6 +110,9 @@ export function NovedadesDateRangePopover({
 
   const [draftStart, setDraftStart] = useState<string>(initialRange.start);
   const [draftEnd, setDraftEnd] = useState<string>(initialRange.end);
+  const [draftOnlyNew, setDraftOnlyNew] = useState<boolean>(
+    appliedOnlyNewAntennas,
+  );
   const [startView, setStartView] = useState<MonthViewState>(() =>
     monthViewFromIso(initialRange.start, todayIso),
   );
@@ -151,10 +157,6 @@ export function NovedadesDateRangePopover({
   const normalizedDraft = useMemo(
     () => normalizeNovedadesDateRange({ start: draftStart, end: draftEnd }),
     [draftStart, draftEnd],
-  );
-  const isDraftDefault = useMemo(
-    () => isDefaultNovedadesDateRange(normalizedDraft),
-    [normalizedDraft],
   );
 
   const updateDesktopPosition = useCallback(() => {
@@ -296,19 +298,11 @@ export function NovedadesDateRangePopover({
     }
   }
 
-  function handleResetLast7Days() {
-    const freshDefault = getDefaultNovedadesDateRange();
-    setDraftStart(freshDefault.start);
-    setDraftEnd(freshDefault.end);
-    setStartView(monthViewFromIso(freshDefault.start, todayIso));
-    setEndView(monthViewFromIso(freshDefault.end, todayIso));
-  }
-
   function handleConfirmApply() {
     if (isDefaultNovedadesDateRange(normalizedDraft)) {
-      onApply(null);
+      onApply(null, draftOnlyNew);
     } else {
-      onApply(normalizedDraft);
+      onApply(normalizedDraft, draftOnlyNew);
     }
   }
 
@@ -577,14 +571,17 @@ export function NovedadesDateRangePopover({
           <div className="novedades-cal-footer-actions">
             <button
               type="button"
-              id="novedades-cal-last7-btn"
-              className={`novedades-cal-last7-btn${
-                isDraftDefault ? ' is-default' : ''
-              }`}
-              onClick={handleResetLast7Days}
-              title="Restablecer a los últimos 7 días naturales"
+              id="novedades-cal-only-new-btn"
+              className={`novedades-cal-only-new-btn${draftOnlyNew ? ' is-active' : ''}`}
+              aria-pressed={draftOnlyNew}
+              onClick={() => setDraftOnlyNew((prev) => !prev)}
+              title={
+                draftOnlyNew
+                  ? 'Mostrando solo antenas totalmente nuevas en este periodo (pulsa para incluir frecuencias nuevas)'
+                  : 'Mostrar solo antenas totalmente nuevas en este periodo'
+              }
             >
-              Últimos 7 días
+              Solo nuevas
             </button>
             <button
               type="button"
