@@ -142,6 +142,7 @@ import {
   isXferaLegalEntity,
   matchesAntennaBandsFilter,
   matchesRfBandMask,
+  matchesScopedAntennaBandsFilter,
   mergeLiveDeltaIntoAntenasDataset,
   normalizeAntennaBandsList,
   normalizeAntennaCodeInput,
@@ -8386,7 +8387,10 @@ describe('Bandas RF en Filtros y Estadísticas (N28, N28+, B20, G9, B3, B1, B38,
     expect(filterHtml).not.toContain('>1800 MHz<');
     expect(filterHtml).not.toContain('>2600 MHz<');
     expect(filterHtml).toContain('bands-exclusive-compact');
-    expect(filterHtml).toContain('>Exclusivamente<');
+    expect(filterHtml).toContain('id="filter-bands-exclusive-checkbox"');
+    expect(filterHtml).toContain('>U<');
+    expect(filterHtml).toContain('>\u2209<');
+    expect(filterHtml).toContain('>Y<');
     expect(filterHtml).not.toContain('Por defecto:');
   });
 
@@ -10772,7 +10776,7 @@ describe('Mapa — FilterPanel: fila compacta "Exclusivamente" + Reset permanent
     expect(searchSection).not.toContain('Restablecer');
 
     expect(bandsActionsPart).toContain('id="filter-bands-exclusive-checkbox"');
-    expect(bandsActionsPart).toContain('>Exclusivamente<');
+    expect(bandsActionsPart).toContain('>U<');
     expect(bandsActionsPart).not.toContain('Por defecto:');
     expect(bandsActionsPart).not.toContain('bands-exclusive-hint');
     expect(bandsActionsPart).toContain('id="map-reset-filters-btn"');
@@ -12356,20 +12360,21 @@ describe('Mapa — FilterPanel: filtro UNICO 5G compacto a la derecha de "Exclus
     expect(rowHtml).not.toContain('>Reset<');
     expect(rowHtml).toContain('id="sidebar-collapse-btn"');
 
-    const idxExcl = rowHtml.indexOf('id="filter-bands-exclusive-checkbox"');
+    // 1. Estado por defecto: UNICO 5G -> Reset -> X dentro de .bands-actions-row, y U en la fila inferior (.bands-exclude-actions-row)
     const idxUnico = rowHtml.indexOf('id="filter-unico-declared-checkbox"');
     const idxUnicoTitle = rowHtml.indexOf('>UNICO 5G<');
     const idxEuFlagLeft = rowHtml.indexOf('class="unico-filter-eu-flag"');
     const idxEuFlagRight = rowHtml.lastIndexOf('class="unico-filter-eu-flag"');
     const idxReset = rowHtml.indexOf('id="map-reset-filters-btn"');
     const idxClose = rowHtml.indexOf('id="sidebar-collapse-btn"');
-    expect(idxExcl).toBeGreaterThan(-1);
-    expect(idxExcl).toBeLessThan(idxUnico);
+    const idxExcl = rowHtml.indexOf('id="filter-bands-exclusive-checkbox"');
+    expect(idxUnico).toBeGreaterThan(-1);
     expect(idxUnico).toBeLessThan(idxEuFlagLeft);
     expect(idxEuFlagLeft).toBeLessThan(idxUnicoTitle);
     expect(idxUnicoTitle).toBeLessThan(idxEuFlagRight);
     expect(idxEuFlagRight).toBeLessThan(idxReset);
     expect(idxReset).toBeLessThan(idxClose);
+    expect(idxClose).toBeLessThan(idxExcl);
 
     // Sin sección separada debajo ni descripciones/etiquetas extra dentro de la caja UNICO 5G
     expect(afterBandasSection).not.toContain('<section');
@@ -12431,7 +12436,7 @@ describe('Mapa — FilterPanel: filtro UNICO 5G compacto a la derecha de "Exclus
       /\.bands-exclusive-row\.unico-filter-compact\s*\{[^}]*flex:\s*1\s+1\s+auto;[^}]*flex-direction:\s*row;[^}]*align-items:\s*center;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.unico-filter-count-badge\s*\{[^}]*display:\s*inline-flex;[^}]*flex-wrap:\s*nowrap;[^}]*gap:\s*3px;[^}]*row-gap:\s*0;/s,
+      /\.unico-filter-count-badge\s*\{[^}]*display:\s*inline-flex;[^}]*flex-wrap:\s*nowrap;[^}]*gap:\s*2\.5px;[^}]*row-gap:\s*0;/s,
     );
     expect(indexCssSource).toMatch(
       /\.unico-filter-count-number\s*\{[^}]*font-weight:\s*800;/s,
@@ -13448,18 +13453,28 @@ describe('Mapa — FilterPanel: opción "Excluir" debajo de "Exclusivamente" (l�
         }),
       );
 
-    // 1. Modo normal (excludeBands = false): fila actual intacta + fila nueva .bands-exclude-actions-row debajo, píldoras en azul sin is-exclude
+    // 1. Modo normal (excludeBands = false): fila nueva .bands-exclude-actions-row con grupo U | ∉ | Y, píldoras en azul sin is-exclude
     const normalHtml = renderPanel({ excludeBands: false });
     const afterActionsRow = normalHtml.split('class="bands-actions-row"')[1] ?? '';
     const bandsSectionRest = afterActionsRow.split('</section>')[0] ?? '';
     const afterBandsSection = afterActionsRow.split('</section>')[1] ?? '';
 
-    expect(bandsSectionRest).toContain('id="filter-bands-exclusive-checkbox"');
     expect(bandsSectionRest).toContain('class="bands-exclude-actions-row"');
+    expect(bandsSectionRest).toContain('class="band-mode-toggles-group"');
+    expect(bandsSectionRest).toContain('id="filter-bands-exclusive-checkbox"');
     expect(bandsSectionRest).toContain('id="filter-bands-exclude-checkbox"');
-    expect(bandsSectionRest).toContain('>EXCLUIR<');
+    expect(bandsSectionRest).toContain('id="filter-bands-match-all-checkbox"');
+    expect(bandsSectionRest).toContain('>U<');
+    expect(bandsSectionRest).toContain('>\u2209<');
+    expect(bandsSectionRest).toContain('>Y<');
+    expect(bandsSectionRest.indexOf('class="bands-exclude-actions-row"')).toBeLessThan(
+      bandsSectionRest.indexOf('id="filter-bands-exclusive-checkbox"'),
+    );
     expect(bandsSectionRest.indexOf('id="filter-bands-exclusive-checkbox"')).toBeLessThan(
-      bandsSectionRest.indexOf('class="bands-exclude-actions-row"'),
+      bandsSectionRest.indexOf('id="filter-bands-exclude-checkbox"'),
+    );
+    expect(bandsSectionRest.indexOf('id="filter-bands-exclude-checkbox"')).toBeLessThan(
+      bandsSectionRest.indexOf('id="filter-bands-match-all-checkbox"'),
     );
     expect(bandsSectionRest.indexOf('id="sidebar-collapse-btn"')).toBeLessThan(
       bandsSectionRest.indexOf('id="filter-bands-exclude-checkbox"'),
@@ -13483,8 +13498,10 @@ describe('Mapa — FilterPanel: opción "Excluir" debajo de "Exclusivamente" (l�
       filteredAntenas: excludeFiltered,
       excludeBands: true,
     });
-    expect(excludeHtml).toContain('bands-exclude-row is-active');
-    expect(excludeHtml).toContain('id="filter-bands-exclude-checkbox" type="checkbox" class="bands-exclusive-checkbox bands-exclude-checkbox" checked=""');
+    expect(excludeHtml).toContain('bands-exclude-row band-mode-toggle-btn band-mode-toggle-exclude is-active');
+    expect(excludeHtml).toMatch(
+      /id="filter-bands-exclude-checkbox" type="checkbox" class="bands-exclusive-checkbox bands-exclude-checkbox band-mode-toggle-checkbox"[^>]*checked=""/,
+    );
     expect(excludeHtml).toContain('id="filter-band-n78" class="band-filter-pill is-active is-exclude"');
     expect(excludeHtml).toContain('id="filter-band-b7" class="band-filter-pill is-active is-exclude"');
     expect(excludeHtml).toContain('id="filter-band-g9" class="band-filter-pill"');
@@ -13497,9 +13514,9 @@ describe('Mapa — FilterPanel: opción "Excluir" debajo de "Exclusivamente" (l�
       exclusiveBands: true,
       excludeBands: true,
     });
-    expect(bothHtml).toContain('bands-exclusive-compact is-active');
-    expect(bothHtml).toContain('bands-exclude-row is-active');
-    expect(bothHtml).toContain('Ocultar solo antenas con exactamente las bandas marcadas');
+    expect(bothHtml).toContain('band-mode-toggle-exclusive is-active');
+    expect(bothHtml).toContain('band-mode-toggle-exclude is-active');
+    expect(bothHtml).toContain('ocultar solo antenas con exactamente las bandas marcadas');
 
     // 4. Verificación de estilos rojos (claro y oscuro) y conexión en WorkspaceProvider, useWorkspace y MapaView
     const fsSpecifier = 'node:fs';
@@ -13537,6 +13554,337 @@ describe('Mapa — FilterPanel: opción "Excluir" debajo de "Exclusivamente" (l�
     expect(workspaceProviderSource).toContain('excludeBands ||');
     expect(mapaViewSource).toContain('excludeBands={excludeBands}');
     expect(mapaViewSource).toContain('onExcludeBandsChange={setExcludeBands}');
+  });
+
+  it('modo "Y" (matchAllBands): evalúa 0/1/múltiples bandas, combina con Excluir, respeta precedencia con Exclusivamente, simetría N28/N28+, alcances temporales, facetas y cableado', async () => {
+    const derived = buildDerivedAntenasStructures(createExcludeBandsDataset());
+
+    const queryGids = (
+      selectedBands: string[],
+      options: {
+        exclusiveBands?: boolean;
+        matchAllBands?: boolean;
+        excludeBands?: boolean;
+        activeOperators?: OperatorKey[];
+        onlyNovedades?: boolean;
+        novedadesMatchedIds?: ReadonlySet<string>;
+        novedadBandMaskById?: ReadonlyMap<string, number>;
+        yearMatchedIds?: ReadonlySet<string>;
+        yearBandMaskById?: ReadonlyMap<string, number>;
+      } = {},
+    ) =>
+      filterAntenas({
+        derived,
+        searchQuery: '',
+        selectedProvince: '',
+        activeOperators: options.activeOperators ?? [...OPERATOR_ORDER],
+        selectedBands,
+        exclusiveBands: options.exclusiveBands ?? false,
+        matchAllBands: options.matchAllBands ?? false,
+        excludeBands: options.excludeBands ?? false,
+        onlyNovedades: options.onlyNovedades,
+        novedadesMatchedIds: options.novedadesMatchedIds,
+        novedadBandMaskById: options.novedadBandMaskById,
+        yearMatchedIds: options.yearMatchedIds,
+        yearBandMaskById: options.yearBandMaskById,
+      }).map((a) => a.gid);
+
+    // 1. 0 bandas seleccionadas: no aplica filtro (incluye EX10 sin bandas)
+    expect(queryGids([], { matchAllBands: true })).toEqual([
+      'EX01',
+      'EX02',
+      'EX03',
+      'EX04',
+      'EX05',
+      'EX06',
+      'EX07',
+      'EX08',
+      'EX09',
+      'EX10',
+    ]);
+    expect(queryGids([], { matchAllBands: true, excludeBands: true })).toEqual(
+      queryGids([], { matchAllBands: true }),
+    );
+    expect(matchesRfBandMask(0, 0, false, false, true)).toBe(true);
+    expect(matchesRfBandMask(0, 0, false, true, true)).toBe(true);
+
+    // 2. 1 banda seleccionada: equivale a OR (contiene esa banda aunque tenga otras)
+    expect(queryGids(['N78'], { matchAllBands: true })).toEqual([
+      'EX01',
+      'EX02',
+      'EX03',
+    ]);
+    expect(queryGids(['N28'], { matchAllBands: true })).toEqual([
+      'EX07',
+      'EX08',
+      'EX09',
+    ]);
+    expect(queryGids(['N28+'], { matchAllBands: true })).toEqual([
+      'EX08',
+      'EX09',
+    ]);
+
+    // 3. Múltiples bandas: exige TODAS las seleccionadas, permitiendo bandas adicionales
+    //    EX01 (N78+B7) y EX02 (N78+B7+B3) cumplen; EX03 (solo N78) y EX04 (solo B7) no
+    expect(queryGids(['N78', 'B7'], { matchAllBands: true })).toEqual([
+      'EX01',
+      'EX02',
+    ]);
+    expect(queryGids(['N78', 'B7', 'B3'], { matchAllBands: true })).toEqual([
+      'EX02',
+    ]);
+    expect(queryGids(['N78', 'G9'], { matchAllBands: true })).toEqual([]);
+
+    // 4. Simetría N28 / N28+ con matchAllBands
+    expect(queryGids(['N28', 'B1'], { matchAllBands: true })).toEqual(['EX09']);
+    expect(queryGids(['N28+', 'B1'], { matchAllBands: true })).toEqual(['EX09']);
+    expect(queryGids(['N28', 'N28+'], { matchAllBands: true })).toEqual([
+      'EX08',
+      'EX09',
+    ]);
+    expect(queryGids(['N28', 'N28+', 'B1'], { matchAllBands: true })).toEqual([
+      'EX09',
+    ]);
+
+    // 5. matchAllBands + excludeBands: oculta las que tienen TODAS (y EX10 sin bandas),
+    //    mantiene las que solo tienen un subconjunto o bandas distintas
+    expect(
+      queryGids(['N78', 'B7'], { matchAllBands: true, excludeBands: true }),
+    ).toEqual(['EX03', 'EX04', 'EX05', 'EX06', 'EX07', 'EX08', 'EX09']);
+    expect(
+      queryGids(['N28', 'B1'], { matchAllBands: true, excludeBands: true }),
+    ).toEqual(['EX01', 'EX02', 'EX03', 'EX04', 'EX05', 'EX06', 'EX07', 'EX08']);
+    expect(matchesRfBandMask(0, 1 << 9, false, false, true)).toBe(false);
+    expect(matchesRfBandMask(0, 1 << 9, false, true, true)).toBe(false);
+
+    // 6. Precedencia determinista si exclusiveBands y matchAllBands llegan ambos a true:
+    //    prevalece exclusiveBands (igualdad exacta es más estricta que "Y")
+    expect(
+      queryGids(['N78', 'B7'], { exclusiveBands: true, matchAllBands: true }),
+    ).toEqual(['EX01']);
+    expect(
+      queryGids(['N78', 'B7'], {
+        exclusiveBands: true,
+        matchAllBands: true,
+        excludeBands: true,
+      }),
+    ).toEqual(['EX02', 'EX03', 'EX04', 'EX05', 'EX06', 'EX07', 'EX08', 'EX09']);
+
+    // 7. matchesAntennaBandsFilter directo con matchAllBands
+    expect(
+      matchesAntennaBandsFilter(
+        ['3500 MHz', '2600 MHz', '1800 MHz'],
+        ['N78', 'B7'],
+        false,
+        false,
+        false,
+        undefined,
+        true,
+      ),
+    ).toBe(true);
+    expect(
+      matchesAntennaBandsFilter(
+        ['3500 MHz'],
+        ['N78', 'B7'],
+        false,
+        false,
+        false,
+        undefined,
+        true,
+      ),
+    ).toBe(false);
+    expect(
+      matchesAntennaBandsFilter(
+        ['3500 MHz', '2600 MHz', '1800 MHz'],
+        ['N78', 'B7'],
+        false,
+        true,
+        false,
+        undefined,
+        true,
+      ),
+    ).toBe(false);
+    expect(
+      matchesAntennaBandsFilter(
+        ['3500 MHz'],
+        ['N78', 'B7'],
+        false,
+        true,
+        false,
+        undefined,
+        true,
+      ),
+    ).toBe(true);
+
+    // 8. Alcances temporales (novedadBandMaskById y yearBandMaskById)
+    const ex01Id = derived.dataset.antenas[0].id;
+    const ex02Id = derived.dataset.antenas[1].id;
+    const ex03Id = derived.dataset.antenas[2].id;
+    const n78Mask = computeAntennaRfBandMask({ bandas: ['3500 MHz'] });
+    const n78B7Mask = computeAntennaRfBandMask({ bandas: ['3500 MHz', '2600 MHz'] });
+    const n78B7B3Mask = computeAntennaRfBandMask({
+      bandas: ['3500 MHz', '2600 MHz', '1800 MHz'],
+    });
+    const scopedIds = new Set([ex01Id, ex02Id, ex03Id]);
+    const novMaskById = new Map<string, number>([
+      [ex01Id, n78Mask], // solo N78 en novedades (aunque tenga B7 en total)
+      [ex02Id, n78B7B3Mask], // N78 + B7 + B3 en novedades
+      [ex03Id, n78Mask], // solo N78
+    ]);
+    expect(
+      queryGids(['N78', 'B7'], {
+        matchAllBands: true,
+        onlyNovedades: true,
+        novedadesMatchedIds: scopedIds,
+        novedadBandMaskById: novMaskById,
+      }),
+    ).toEqual(['EX02']);
+    expect(
+      queryGids(['N78', 'B7'], {
+        matchAllBands: true,
+        excludeBands: true,
+        onlyNovedades: true,
+        novedadesMatchedIds: scopedIds,
+        novedadBandMaskById: novMaskById,
+      }),
+    ).toEqual(['EX01', 'EX03']);
+
+    const yearMaskById = new Map<string, number>([
+      [ex01Id, n78B7Mask],
+      [ex02Id, n78Mask],
+      [ex03Id, 0],
+    ]);
+    expect(
+      queryGids(['N78', 'B7'], {
+        matchAllBands: true,
+        yearMatchedIds: scopedIds,
+        yearBandMaskById: yearMaskById,
+      }),
+    ).toEqual(['EX01']);
+    expect(
+      queryGids(['N78', 'B7'], {
+        matchAllBands: true,
+        excludeBands: true,
+        yearMatchedIds: scopedIds,
+        yearBandMaskById: yearMaskById,
+      }),
+    ).toEqual(['EX02']);
+    expect(
+      matchesScopedAntennaBandsFilter(
+        n78B7Mask,
+        n78Mask,
+        buildSelectedRfBandsMask(['N78', 'B7']),
+        false,
+        false,
+        true,
+      ),
+    ).toBe(false);
+    expect(
+      matchesScopedAntennaBandsFilter(
+        n78B7Mask,
+        n78Mask,
+        buildSelectedRfBandsMask(['N78', 'B7']),
+        false,
+        true,
+        true,
+      ),
+    ).toBe(true);
+    // Con exclusiveBands + matchAllBands en alcance temporal, prevalece exclusiveBands
+    expect(
+      matchesScopedAntennaBandsFilter(
+        n78B7Mask,
+        n78Mask,
+        buildSelectedRfBandsMask(['N78', 'B7']),
+        true,
+        false,
+        true,
+      ),
+    ).toBe(true);
+
+    // 9. Contadores dinámicos (computeMapFilterFacetCounts) bajo matchAllBands y matchAllBands + excludeBands
+    const facetsMatchAll = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      selectedBands: ['N78', 'B7'],
+      exclusiveBands: false,
+      matchAllBands: true,
+      excludeBands: false,
+    });
+    expect(facetsMatchAll.operatorCounts).toEqual({
+      movistar: 2,
+      orange: 0,
+      vodafone: 0,
+      digi: 0,
+      otros: 0,
+    });
+    expect(facetsMatchAll.provinceCounts.get('Madrid')).toBe(2);
+    expect(facetsMatchAll.provinceCounts.get('Barcelona')).toBeUndefined();
+    expect(facetsMatchAll.comunidadCounts.get('Comunidad de Madrid')).toBe(2);
+    // Los conteos por banda siguen reflejando el total del ámbito de operadoras/territorio
+    expect(
+      facetsMatchAll.availableBands.find((b) => b.band === 'N78')?.count,
+    ).toBe(3);
+
+    const facetsMatchAllExclude = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      selectedBands: ['N78', 'B7'],
+      exclusiveBands: false,
+      matchAllBands: true,
+      excludeBands: true,
+    });
+    expect(facetsMatchAllExclude.operatorCounts).toEqual({
+      movistar: 1,
+      orange: 3,
+      vodafone: 2,
+      digi: 1,
+      otros: 0,
+    });
+    expect(facetsMatchAllExclude.provinceCounts.get('Madrid')).toBe(1);
+    expect(facetsMatchAllExclude.provinceCounts.get('Barcelona')).toBe(3);
+    expect(facetsMatchAllExclude.provinceCounts.get('Sevilla')).toBe(2);
+    expect(facetsMatchAllExclude.provinceCounts.get('Valencia')).toBe(1);
+    expect(
+      facetsMatchAllExclude.comunidadCounts.get('Comunidad de Madrid'),
+    ).toBe(1);
+    expect(facetsMatchAllExclude.comunidadCounts.get('Cataluña')).toBe(3);
+
+    // 10. Cableado y exclusión mutua en useWorkspace, WorkspaceProvider y MapaView
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const useWorkspaceSource = readFileSync(
+      new URL('./useWorkspace.ts', import.meta.url),
+      'utf-8',
+    );
+    const workspaceProviderSource = readFileSync(
+      new URL('./WorkspaceProvider.tsx', import.meta.url),
+      'utf-8',
+    );
+    const mapaViewSource = readFileSync(
+      new URL('../views/MapaView.tsx', import.meta.url),
+      'utf-8',
+    );
+
+    expect(useWorkspaceSource).toContain('matchAllBands?: boolean;');
+    expect(useWorkspaceSource).toContain(
+      'setMatchAllBands?: (matchAll: boolean) => void;',
+    );
+    expect(workspaceProviderSource).toContain(
+      'const [matchAllBands, setMatchAllBandsState] = useState<boolean>(false);',
+    );
+    expect(workspaceProviderSource).toContain('if (exclusive) {');
+    expect(workspaceProviderSource).toContain('setMatchAllBandsState(false);');
+    expect(workspaceProviderSource).toContain('if (matchAll) {');
+    expect(workspaceProviderSource).toContain('setExclusiveBandsState(false);');
+    expect(workspaceProviderSource).toContain('matchAllBands ||');
+    expect(mapaViewSource).toContain('matchAllBands={matchAllBands}');
+    expect(mapaViewSource).toContain('onMatchAllBandsChange={setMatchAllBands}');
   });
 });
 
@@ -16180,6 +16528,32 @@ describe('Filtro virtual "N78+" (Movistar N78 y DIGI en emplazamiento compartido
       [MOV_LONE_ID, ORANGE_ID, DIGI_C_ID, MOV_NO_N78_ID, DIGI_E_ID].sort(),
     );
 
+    // Modo "Y" (matchAllBands) con N78+ (incluye Movistar N78+ y DIGI co-ubicada virtual)
+    expect(ids(['N78+'], { matchAllBands: true })).toEqual(
+      [DIGI_A_ID, MOV_PLUS_ID].sort(),
+    );
+    expect(ids(['N78+', 'B3'], { matchAllBands: true })).toEqual(
+      [DIGI_A_ID, MOV_PLUS_ID].sort(),
+    );
+    expect(ids(['N78+', 'B3', 'B20'], { matchAllBands: true })).toEqual(
+      [DIGI_A_ID, MOV_PLUS_ID].sort(),
+    );
+    expect(ids(['N78', 'N78+', 'B3'], { matchAllBands: true })).toEqual(
+      [DIGI_A_ID, MOV_PLUS_ID].sort(),
+    );
+    expect(ids(['N78+', 'B20'], { matchAllBands: true })).toEqual(
+      [DIGI_A_ID, MOV_PLUS_ID].sort(),
+    );
+    expect(ids(['N78+', 'G9'], { matchAllBands: true })).toEqual([]);
+    expect(
+      ids(['N78+', 'B3'], { matchAllBands: true, excludeBands: true }),
+    ).toEqual(
+      [MOV_LONE_ID, ORANGE_ID, DIGI_C_ID, MOV_NO_N78_ID, DIGI_E_ID].sort(),
+    );
+    expect(
+      ids(['N78', 'B20'], { matchAllBands: true, excludeBands: true }),
+    ).toEqual([MOV_NO_N78_ID]);
+
     // Combinado con otros filtros
     expect(ids(['N78+'], { activeOperators: ['orange', 'digi'] })).toEqual([
       DIGI_A_ID,
@@ -16643,8 +17017,12 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
       '<strong class="unico-filter-count-number rmr-filter-count-number mono">129</strong> <span class="unico-filter-count-label">Declarados</span>',
     );
     expect(html).not.toContain('Proyectos declarados.');
-    expect(html).toContain('<span class="bands-exclusive-title">EXCLUIR</span>');
+    expect(html).toContain('class="band-mode-toggles-group"');
+    expect(html).toContain('>U<');
+    expect(html).toContain('>\u2209<');
+    expect(html).toContain('>Y<');
     expect(html).not.toContain('>Excluir<');
+    expect(html).not.toContain('>EXCLUIR<');
 
     // Operadoras principales (4 en .operator-pills-grid, Movistar -> TELEFONICA) con OperatorLogo a la derecha, sin mutar OPERATOR_META global ni incluir "otros" en la cuadrícula
     expect(OPERATOR_META.movistar.shortName).toBe('Movistar');
@@ -16671,7 +17049,7 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
       );
     }
 
-    // Cabecera "Bandas" centrada sin contador " · N" ni botón "Limpiar" incluso con bandas seleccionadas, y tarjeta "OTROS" debajo de "EXCLUIR"
+    // Cabecera "Bandas" centrada sin contador " · N" ni botón "Limpiar" incluso con bandas seleccionadas, y tarjeta "OTROS" debajo de .bands-exclude-actions-row
     const renderWave3Panel = (
       overrides: Partial<Parameters<typeof FilterPanel>[0]> = {},
     ) =>
@@ -16783,7 +17161,7 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
       'utf-8',
     );
 
-    // 1. Títulos + iconos centrados en UNICO 5G, 5G Redes Muy Rurales y EXCLUIR, y "Declarados" en negrita centrado
+    // 1. Títulos + iconos centrados en UNICO 5G, 5G MUY RURAL y controles de exclusión, y "Declarados" en negrita centrado
     expect(indexCssSource).toMatch(
       /\.bands-exclusive-row\.unico-filter-compact\s*\{[^}]*justify-content:\s*center;/s,
     );
@@ -16794,10 +17172,10 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
       /\.unico-filter-compact-head\s*\{[^}]*justify-content:\s*center;[^}]*width:\s*100%;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.bands-exclusive-row\.bands-exclude-row\s*\{[^}]*justify-content:\s*center;/s,
+      /\.bands-exclusive-row\.bands-exclude-row:not\(\.band-mode-toggle-btn\)\s*\{[^}]*justify-content:\s*center;/s,
     );
     expect(indexCssSource).toMatch(
-      /html\[data-view-mode='desktop'\]\s+\.bands-exclusive-row\.bands-exclude-row\s*\{[^}]*justify-content:\s*center;/s,
+      /html\[data-view-mode='desktop'\]\s+\.bands-exclusive-row\.bands-exclude-row:not\(\.band-mode-toggle-btn\)\s*\{[^}]*justify-content:\s*center;/s,
     );
     expect(indexCssSource).toMatch(
       /\.unico-filter-count-badge\s*\{[^}]*justify-content:\s*center;[^}]*width:\s*100%;[^}]*text-align:\s*center;[^}]*font-weight:\s*700;/s,
@@ -16806,18 +17184,18 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
       /\.unico-filter-count-label\s*\{[^}]*font-weight:\s*700;/s,
     );
 
-    // 2. Tamaño de fuente maximizado para "5G Redes Muy Rurales" (base/escritorio 12px, <=375px 11px, <=355px 10px)
+    // 2. Tamaño de fuente compactado para "5G MUY RURAL" en la ranura 1 (base/escritorio 9.5px, <=375px 9.2px, <=355px 8.2px)
     expect(indexCssSource).toMatch(
-      /\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*12px;/s,
+      /\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*9\.5px;/s,
     );
     expect(indexCssSource).toMatch(
-      /html\[data-view-mode='desktop'\]\s+\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*12px;/s,
+      /html\[data-view-mode='desktop'\]\s+\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*9\.5px;/s,
     );
     expect(indexCssSource).toMatch(
-      /@media\s*\(max-width:\s*375px\)\s*\{[\s\S]*?\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*11px;/s,
+      /@media\s*\(max-width:\s*375px\)\s*\{[\s\S]*?\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*9\.2px;/s,
     );
     expect(indexCssSource).toMatch(
-      /@media\s*\(max-width:\s*355px\)\s*\{[\s\S]*?\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*10px;/s,
+      /@media\s*\(max-width:\s*355px\)\s*\{[\s\S]*?\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*8\.2px;/s,
     );
 
     // 3. Sin text-shadow en contadores dinámicos; cian 13.5px en operadoras/bandas/OTROS (= .band-filter-pill-label) y verde fosforito en UNICO/RMR

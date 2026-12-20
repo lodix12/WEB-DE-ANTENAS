@@ -84,6 +84,8 @@ export function MapaView() {
     clearBands,
     exclusiveBands,
     setExclusiveBands,
+    matchAllBands = false,
+    setMatchAllBands,
     excludeBands,
     setExcludeBands,
     onlyNovedades,
@@ -456,6 +458,7 @@ export function MapaView() {
         selectedMask,
         exclusiveBands,
         excludeBands,
+        matchAllBands,
       );
     },
     [
@@ -464,6 +467,7 @@ export function MapaView() {
       novedadesOnlyNewAntennas,
       selectedBands,
       exclusiveBands,
+      matchAllBands,
       excludeBands,
       derived,
       n78PlusAntennaIds,
@@ -504,6 +508,7 @@ export function MapaView() {
         selectedMask,
         exclusiveBands,
         excludeBands,
+        matchAllBands,
       );
     },
     [
@@ -514,6 +519,7 @@ export function MapaView() {
       novedadesMatchIndex,
       selectedBands,
       exclusiveBands,
+      matchAllBands,
       excludeBands,
       derived,
       n78PlusAntennaIds,
@@ -550,6 +556,7 @@ export function MapaView() {
           selectedMask,
           exclusiveBands,
           excludeBands,
+          matchAllBands,
         );
       }
       const rawScopedMask =
@@ -565,6 +572,7 @@ export function MapaView() {
         selectedMask,
         exclusiveBands,
         excludeBands,
+        matchAllBands,
       );
     },
     [
@@ -573,6 +581,7 @@ export function MapaView() {
       yearMatchIndex,
       selectedBands,
       exclusiveBands,
+      matchAllBands,
       excludeBands,
     ],
   );
@@ -714,6 +723,7 @@ export function MapaView() {
       ) {
         clearBands();
         setExclusiveBands(false);
+        setMatchAllBands?.(false);
         setExcludeBands(false);
       }
       relaxSubsidyFiltersForAntenna(found.id);
@@ -757,6 +767,7 @@ export function MapaView() {
     clearProvinces,
     clearBands,
     setExclusiveBands,
+    setMatchAllBands,
     setExcludeBands,
     setSearchQuery,
     focusAntennaOnMap,
@@ -773,6 +784,7 @@ export function MapaView() {
     activeOperators,
     selectedBands,
     exclusiveBands,
+    matchAllBands,
     excludeBands,
     onlyNovedades: cemeteryMode ? false : onlyNovedades,
     novedadesMatchedIds: cemeteryMode ? undefined : activeNovedadesMatchedIds,
@@ -909,6 +921,7 @@ export function MapaView() {
     activeOperators,
     selectedBands,
     exclusiveBands,
+    matchAllBands,
     excludeBands,
     onlyNovedades: cemeteryMode ? false : onlyNovedades,
     novedadesMatchedIds: cemeteryMode ? undefined : activeNovedadesMatchedIds,
@@ -992,6 +1005,7 @@ export function MapaView() {
         ) {
           clearBands();
           setExclusiveBands(false);
+          setMatchAllBands?.(false);
           setExcludeBands(false);
         }
         if (!cemeteryMode) {
@@ -1030,6 +1044,7 @@ export function MapaView() {
       selectedBands,
       clearBands,
       setExclusiveBands,
+      setMatchAllBands,
       setExcludeBands,
       relaxSubsidyFiltersForAntenna,
       searchQuery,
@@ -1168,6 +1183,8 @@ export function MapaView() {
         onClearBands={clearBands}
         exclusiveBands={exclusiveBands}
         onExclusiveBandsChange={setExclusiveBands}
+        matchAllBands={matchAllBands}
+        onMatchAllBandsChange={setMatchAllBands}
         excludeBands={excludeBands}
         onExcludeBandsChange={setExcludeBands}
         onlyNovedades={onlyNovedades}

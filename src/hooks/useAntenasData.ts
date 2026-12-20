@@ -3236,6 +3236,7 @@ export interface AntenasFilterInput {
   selectedBand?: string;
   selectedBands?: string[];
   exclusiveBands?: boolean;
+  matchAllBands?: boolean;
   excludeBands?: boolean;
   /** Si es `true` junto con `novedadesMatchedIds`, filtra únicamente antenas con novedades en el rango de fechas */
   onlyNovedades?: boolean;
@@ -3396,6 +3397,7 @@ export function filterAntenas({
   selectedBand = '',
   selectedBands,
   exclusiveBands = false,
+  matchAllBands = false,
   excludeBands = false,
   onlyNovedades = false,
   novedadesMatchedIds,
@@ -3556,12 +3558,14 @@ export function filterAntenas({
             selectedBandsMask,
             exclusiveBands,
             excludeBands,
+            matchAllBands,
           )
         : matchesRfBandMask(
             fullAntMask,
             selectedBandsMask,
             exclusiveBands,
             excludeBands,
+            matchAllBands,
           );
       if (!matchesBands) {
         continue;
@@ -3606,6 +3610,7 @@ export function useFilteredAntenas({
   selectedBand = '',
   selectedBands,
   exclusiveBands = false,
+  matchAllBands = false,
   excludeBands = false,
   onlyNovedades = false,
   novedadesMatchedIds,
@@ -3630,6 +3635,7 @@ export function useFilteredAntenas({
         selectedBand,
         selectedBands,
         exclusiveBands,
+        matchAllBands,
         excludeBands,
         onlyNovedades,
         novedadesMatchedIds,
@@ -3652,6 +3658,7 @@ export function useFilteredAntenas({
       selectedBand,
       selectedBands,
       exclusiveBands,
+      matchAllBands,
       excludeBands,
       onlyNovedades,
       novedadesMatchedIds,
@@ -3722,6 +3729,7 @@ export function computeMapFilterFacetCounts({
   selectedBand = '',
   selectedBands,
   exclusiveBands = false,
+  matchAllBands = false,
   excludeBands = false,
   onlyNovedades = false,
   novedadesMatchedIds,
@@ -4025,12 +4033,14 @@ export function computeMapFilterFacetCounts({
               selectedBandsMask,
               exclusiveBands,
               excludeBands,
+              matchAllBands,
             )
           : matchesRfBandMask(
               fullAntMask,
               selectedBandsMask,
               exclusiveBands,
               excludeBands,
+              matchAllBands,
             );
       }
     }
@@ -4106,6 +4116,7 @@ export function useMapFilterFacetCounts({
   selectedBand = '',
   selectedBands,
   exclusiveBands = false,
+  matchAllBands = false,
   excludeBands = false,
   onlyNovedades = false,
   novedadesMatchedIds,
@@ -4134,6 +4145,7 @@ export function useMapFilterFacetCounts({
         selectedBand,
         selectedBands,
         exclusiveBands,
+        matchAllBands,
         excludeBands,
         onlyNovedades,
         novedadesMatchedIds,
@@ -4160,6 +4172,7 @@ export function useMapFilterFacetCounts({
       selectedBand,
       selectedBands,
       exclusiveBands,
+      matchAllBands,
       excludeBands,
       onlyNovedades,
       novedadesMatchedIds,

@@ -511,12 +511,16 @@ describe('FilterPanel & NovedadesDateRangePopover — SSR, estilos Versión 3 y 
       defaultHtml.split('class="bands-exclude-actions-row"')[1]?.split('</section>')[0] ??
       '';
 
-    expect(excludeRowHtml).toContain('id="filter-bands-exclude-checkbox"');
+    expect(excludeRowHtml).toContain('id="filter-year-btn"');
     expect(excludeRowHtml).toContain('id="filter-novedades-checkbox"');
     expect(excludeRowHtml).toContain('>NOVEDADES<');
     expect(excludeRowHtml).toContain('id="filter-novedades-calendar-btn"');
-    expect(excludeRowHtml.indexOf('id="filter-bands-exclude-checkbox"')).toBeLessThan(
+    expect(excludeRowHtml).toContain('id="filter-bands-exclude-checkbox"');
+    expect(excludeRowHtml.indexOf('id="filter-year-btn"')).toBeLessThan(
       excludeRowHtml.indexOf('id="filter-novedades-checkbox"'),
+    );
+    expect(excludeRowHtml.indexOf('id="filter-novedades-calendar-btn"')).toBeLessThan(
+      excludeRowHtml.indexOf('id="filter-bands-exclude-checkbox"'),
     );
     expect(excludeRowHtml.indexOf('>NOVEDADES<')).toBeLessThan(
       excludeRowHtml.indexOf('id="filter-novedades-calendar-btn"'),
@@ -530,13 +534,14 @@ describe('FilterPanel & NovedadesDateRangePopover — SSR, estilos Versión 3 y 
     expect(customHtml).toContain('novedades-filter-row is-active');
     expect(customHtml).toContain('novedades-calendar-custom-dot');
 
-    // Verificar estilos CSS: borde rojo en Excluir inactivo + mayor ancho, borde amarillo en NOVEDADES
+    // Verificar estilos CSS: borde rojo en Excluir (y min-width solo fuera del grupo compacto U/∉/Y), borde amarillo en NOVEDADES
     const fsSpecifier = 'node:fs';
     const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
       readFileSync: (path: URL, encoding: string) => string;
     };
     const css = readFileSync(new URL('../styles/index.css', import.meta.url), 'utf-8');
-    expect(css).toMatch(/\.bands-exclusive-row\.bands-exclude-row\s*\{[^}]*min-width:\s*80px;[^}]*border-color:\s*#dc2626;/s);
+    expect(css).toMatch(/\.bands-exclusive-row\.bands-exclude-row:not\(\.band-mode-toggle-btn\)\s*\{[^}]*min-width:\s*80px;/s);
+    expect(css).toMatch(/\.bands-exclusive-row\.bands-exclude-row\s*\{[^}]*border-color:\s*#dc2626;/s);
     expect(css).toMatch(/\[data-theme='dark'\]\s+\.bands-exclusive-row\.bands-exclude-row\s*\{[^}]*border-color:\s*#ef4444;/s);
     expect(css).toMatch(/\.bands-exclusive-row\.novedades-filter-row\s*\{[^}]*border-color:\s*#eab308;/s);
     expect(css).toMatch(/\[data-theme='dark'\]\s+\.bands-exclusive-row\.novedades-filter-row\s*\{[^}]*border-color:\s*#facc15;/s);

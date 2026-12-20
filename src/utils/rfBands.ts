@@ -1118,6 +1118,7 @@ export function matchesRfBandMask(
   selectedMask: number,
   exclusiveBands: boolean,
   excludeBands = false,
+  matchAllBands = false,
 ): boolean {
   if (selectedMask === 0) {
     return true;
@@ -1127,27 +1128,38 @@ export function matchesRfBandMask(
   }
   const hasN28Filter = (selectedMask & BIT_N28) !== 0;
   let positiveMatch: boolean;
-  if (!exclusiveBands) {
+  if (exclusiveBands) {
+    // Precedencia determinista: "Exclusivamente" (igualdad exacta) es más estricto que "Y" (matchAllBands)
+    if ((selectedMask & BIT_N78_PLUS_FILTER) !== 0) {
+      // En "Exclusivamente" con N78+ marcado (solo o junto a N78), la N78+ satisface ambos
+      positiveMatch =
+        (antMask & BIT_N78_PLUS_FILTER) !== 0 &&
+        matchesExclusiveRfBandMask(
+          antMask & ~BIT_N78_PLUS_FILTER,
+          (selectedMask & ~BIT_N78_PLUS_FILTER) | BIT_N78,
+          hasN28Filter,
+        );
+    } else {
+      positiveMatch = matchesExclusiveRfBandMask(
+        antMask & ~BIT_N78_PLUS_FILTER,
+        selectedMask,
+        hasN28Filter,
+      );
+    }
+  } else if (matchAllBands) {
+    // Modo "Y" (AND): la antena debe contener TODAS las bandas seleccionadas (y puede tener más).
+    // Si se marca N28, N28+ satisface N28; las N78+ conservan BIT_N78 junto a BIT_N78_PLUS_FILTER.
+    const effectiveAntMask =
+      hasN28Filter && (antMask & BIT_N28_PLUS) !== 0
+        ? antMask | BIT_N28
+        : antMask;
+    positiveMatch = (effectiveAntMask & selectedMask) === selectedMask;
+  } else {
     // "N78" sigue incluyendo las N78+ (tienen el bit N78); "N78+" solo casa con el bit virtual
     const effectiveSelectedMask = hasN28Filter
       ? selectedMask | BIT_N28_PLUS
       : selectedMask;
     positiveMatch = (antMask & effectiveSelectedMask) !== 0;
-  } else if ((selectedMask & BIT_N78_PLUS_FILTER) !== 0) {
-    // En "Exclusivamente" con N78+ marcado (solo o junto a N78), la N78+ satisface ambos
-    positiveMatch =
-      (antMask & BIT_N78_PLUS_FILTER) !== 0 &&
-      matchesExclusiveRfBandMask(
-        antMask & ~BIT_N78_PLUS_FILTER,
-        (selectedMask & ~BIT_N78_PLUS_FILTER) | BIT_N78,
-        hasN28Filter,
-      );
-  } else {
-    positiveMatch = matchesExclusiveRfBandMask(
-      antMask & ~BIT_N78_PLUS_FILTER,
-      selectedMask,
-      hasN28Filter,
-    );
   }
   return excludeBands ? !positiveMatch : positiveMatch;
 }
@@ -1156,10 +1168,12 @@ export function matchesRfBandMask(
  * Evalúa un filtro de bandas RF dentro de un alcance temporal acotado (por ejemplo,
  * `NOVEDADES` o `AÑO`):
  * - Si `selectedBandsMask === 0`, devuelve `true`.
- * - Sin `Exclusivamente`, evalúa la coincidencia únicamente sobre `scopedAntMask`.
- * - Con `Exclusivamente`, exige coincidencia exacta de conjunto sobre la antena completa
- *   (`fullAntMask`) y que al menos una de las bandas seleccionadas esté presente dentro del
- *   alcance temporal (`scopedAntMask`), negando el resultado si `excludeBands` está activo.
+ * - Sin `Exclusivamente`, evalúa la coincidencia únicamente sobre `scopedAntMask`
+ *   (unión OR por defecto, o intersección AND si `matchAllBands` está activo).
+ * - Con `Exclusivamente` (precedencia sobre `matchAllBands`), exige coincidencia exacta de
+ *   conjunto sobre la antena completa (`fullAntMask`) y que al menos una de las bandas
+ *   seleccionadas esté presente dentro del alcance temporal (`scopedAntMask`), negando el
+ *   resultado si `excludeBands` está activo.
  */
 export function matchesScopedAntennaBandsFilter(
   fullAntMask: number,
@@ -1167,6 +1181,7 @@ export function matchesScopedAntennaBandsFilter(
   selectedBandsMask: number,
   exclusiveBands: boolean,
   excludeBands = false,
+  matchAllBands = false,
 ): boolean {
   if (selectedBandsMask === 0) {
     return true;
@@ -1177,14 +1192,15 @@ export function matchesScopedAntennaBandsFilter(
       selectedBandsMask,
       false,
       excludeBands,
+      matchAllBands,
     );
   }
   if (fullAntMask === 0) {
     return false;
   }
   const positiveMatch =
-    matchesRfBandMask(fullAntMask, selectedBandsMask, true, false) &&
-    matchesRfBandMask(scopedAntMask, selectedBandsMask, false, false);
+    matchesRfBandMask(fullAntMask, selectedBandsMask, true, false, false) &&
+    matchesRfBandMask(scopedAntMask, selectedBandsMask, false, false, false);
   return excludeBands ? !positiveMatch : positiveMatch;
 }
 
@@ -1220,10 +1236,11 @@ export type AntennaBandsFilterTarget =
 
 /**
  * Evalúa si las bandas RF de una antena cumplen el filtro multibanda:
- * - Modo por defecto (`exclusiveBands = false`): unión (OR), basta con tener al menos 1 de las bandas seleccionadas.
- * - Modo `"Exclusivamente"` (`exclusiveBands = true`): coincidencia exacta de conjunto ("ni más ni menos").
- * - Modo exclusión (`excludeBands = true`): niega la coincidencia anterior (oculta antenas con alguna de las bandas
- *   seleccionadas si `exclusiveBands = false`, o únicamente las de ese conjunto exacto si `exclusiveBands = true`);
+ * - Modo por defecto (`exclusiveBands = false`, `matchAllBands = false`): unión (OR), basta con tener al menos 1 de las bandas seleccionadas.
+ * - Modo `"Y"` (`matchAllBands = true`): intersección (AND), exige tener TODAS las bandas seleccionadas (permitiendo otras adicionales).
+ * - Modo `"Exclusivamente"` (`exclusiveBands = true`): coincidencia exacta de conjunto ("ni más ni menos"); si ambos flags llegan a `true`, prevalece `exclusiveBands`.
+ * - Modo exclusión (`excludeBands = true`): niega la coincidencia anterior (oculta antenas con alguna banda seleccionada en OR,
+ *   con todas las seleccionadas en `"Y"`, o únicamente las de ese conjunto exacto en `"Exclusivamente"`);
  *   las antenas sin bandas RF registradas permanecen ocultas siempre que haya alguna banda seleccionada.
  * - `isN78PlusAntenna` indica si la antena es una "N78+" (Movistar con N78 o DIGI en emplazamiento compartido
  *   con Movistar N78) para evaluar las opciones `"N78"` y `"N78+"` del filtro.
@@ -1237,6 +1254,7 @@ export function matchesAntennaBandsFilter(
   excludeBands = false,
   isN78PlusAntenna = false,
   injectSharedN78?: boolean,
+  matchAllBands = false,
 ): boolean {
   const selectedMask = buildSelectedRfBandsMask(selectedBands);
   if (selectedMask === 0) {
@@ -1267,6 +1285,7 @@ export function matchesAntennaBandsFilter(
       selectedMask,
       exclusiveBands,
       excludeBands,
+      matchAllBands,
     );
   }
   const target = antOrBands as Pick<
@@ -1278,7 +1297,13 @@ export function matchesAntennaBandsFilter(
     isN78PlusAntenna,
     shouldInjectSharedN78,
   );
-  return matchesRfBandMask(antMask, selectedMask, exclusiveBands, excludeBands);
+  return matchesRfBandMask(
+    antMask,
+    selectedMask,
+    exclusiveBands,
+    excludeBands,
+    matchAllBands,
+  );
 }
 
 /**

@@ -116,6 +116,8 @@ export interface FilterPanelProps {
   onClearBands: () => void;
   exclusiveBands: boolean;
   onExclusiveBandsChange: (exclusive: boolean) => void;
+  matchAllBands?: boolean;
+  onMatchAllBandsChange?: (matchAll: boolean) => void;
   excludeBands?: boolean;
   onExcludeBandsChange?: (exclude: boolean) => void;
   onlyNovedades?: boolean;
@@ -202,6 +204,8 @@ export function FilterPanel({
   onToggleBand,
   exclusiveBands,
   onExclusiveBandsChange,
+  matchAllBands = false,
+  onMatchAllBandsChange,
   excludeBands = false,
   onExcludeBandsChange,
   onlyNovedades = false,
@@ -591,6 +595,7 @@ export function FilterPanel({
             activeOperators,
             selectedBands,
             exclusiveBands,
+            matchAllBands,
             excludeBands,
             onlyNovedades: cemeteryMode ? false : onlyNovedades,
             novedadesMatchedIds: cemeteryMode
@@ -623,6 +628,7 @@ export function FilterPanel({
       activeOperators,
       selectedBands,
       exclusiveBands,
+      matchAllBands,
       excludeBands,
       onlyNovedades,
       novedadesMatchedIds,
@@ -918,6 +924,7 @@ export function FilterPanel({
         className="bands-exclusive-checkbox unico-filter-checkbox rmr-filter-checkbox"
         checked={onlyRedesMuyRuralesDeclared}
         disabled={isRmrDisabled}
+        aria-label={rmrFilterTitle}
         title={cemeteryMode ? 'No aplicable en modo Cementerio' : undefined}
         onChange={(e) => {
           if (!cemeteryMode) {
@@ -929,7 +936,7 @@ export function FilterPanel({
         <span className="unico-filter-compact-head rmr-filter-compact-head">
           <PrtrIcon className="rmr-filter-prtr-icon" />
           <span className="bands-exclusive-title unico-filter-compact-title rmr-filter-compact-title">
-            5G Redes Muy Rurales
+            5G MUY RURAL
           </span>
           <PrtrIcon className="rmr-filter-prtr-icon" />
         </span>
@@ -1025,17 +1032,26 @@ export function FilterPanel({
     declarationYearRange !== null
       ? formatDeclarationYearRangeLabel(declarationYearRange)
       : '';
+  const isSingleYearRange =
+    declarationYearRange !== null &&
+    declarationYearRange.start === declarationYearRange.end;
+  const yearFilterTitle = cemeteryMode
+    ? 'No aplicable en modo Cementerio'
+    : hasActiveYearRange
+      ? `Filtrando por año de declaración: ${yearRangeLabel}${yearOnlyNewAntennas ? ' (solo antenas nuevas)' : ''}`
+      : 'Filtrar antenas nuevas o con frecuencias declaradas en un rango de años';
 
   const yearFilterCard = (
     <button
       ref={yearCardBtnRef}
       type="button"
       id="filter-year-btn"
-      className={`bands-exclusive-row bands-exclusive-compact year-filter-card${hasActiveYearRange ? ' is-active' : ''}${!cemeteryMode && isYearPopoverOpen ? ' is-open' : ''}${cemeteryMode ? ' is-disabled' : ''}`}
+      className={`bands-exclusive-row bands-exclusive-compact year-filter-card${hasActiveYearRange ? ` is-active has-range${isSingleYearRange ? ' is-single-year' : ' is-year-range'}` : ''}${!cemeteryMode && isYearPopoverOpen ? ' is-open' : ''}${cemeteryMode ? ' is-disabled' : ''}`}
       disabled={cemeteryMode}
       aria-haspopup="dialog"
       aria-expanded={!cemeteryMode && isYearPopoverOpen}
       aria-controls="declaration-year-range-popover"
+      aria-label={yearFilterTitle}
       onClick={() => {
         if (!cemeteryMode) {
           const nextOpen = !isYearPopoverOpen;
@@ -1045,25 +1061,120 @@ export function FilterPanel({
           setYearPopoverOpen(nextOpen);
         }
       }}
-      title={
-        cemeteryMode
-          ? 'No aplicable en modo Cementerio'
-          : hasActiveYearRange
-            ? `Filtrando por año de declaración: ${yearRangeLabel}${yearOnlyNewAntennas ? ' (solo antenas nuevas)' : ''}`
-            : 'Filtrar antenas nuevas o con frecuencias declaradas en un rango de años'
-      }
+      title={yearFilterTitle}
     >
-      <CalendarRange
-        size={13}
-        strokeWidth={2.2}
-        className="year-filter-icon"
-        aria-hidden="true"
-      />
-      <span className="bands-exclusive-title year-filter-name">AÑO</span>
+      <span className="year-filter-head">
+        <CalendarRange
+          size={13}
+          strokeWidth={2.2}
+          className="year-filter-icon"
+          aria-hidden="true"
+        />
+        <span className="bands-exclusive-title year-filter-name">AÑO</span>
+      </span>
       {hasActiveYearRange && declarationYearRange && (
         <span className="year-filter-range-badge mono">{yearRangeLabel}</span>
       )}
     </button>
+  );
+
+  const bandModeToggles = (
+    <div
+      className="band-mode-toggles-group"
+      role="group"
+      aria-label="Modo de filtrado por bandas"
+    >
+      <label
+        htmlFor="filter-bands-exclusive-checkbox"
+        className={`bands-exclusive-row bands-exclusive-compact band-mode-toggle-btn band-mode-toggle-exclusive${exclusiveBands ? ' is-active' : ''}`}
+        title={
+          excludeBands
+            ? 'U · Exclusivamente + Excluir: ocultar solo antenas con exactamente las bandas marcadas (incompatible con Y)'
+            : 'U · Exclusivamente: solo antenas con exactamente las bandas marcadas (incompatible con Y)'
+        }
+      >
+        <input
+          id="filter-bands-exclusive-checkbox"
+          type="checkbox"
+          className="bands-exclusive-checkbox band-mode-toggle-checkbox"
+          checked={exclusiveBands}
+          aria-label={
+            excludeBands
+              ? 'Exclusivamente (U) con Excluir: ocultar solo antenas con exactamente las bandas marcadas'
+              : 'Exclusivamente (U): solo antenas con exactamente las bandas marcadas'
+          }
+          onChange={(e) => onExclusiveBandsChange(e.target.checked)}
+        />
+        <span
+          className="bands-exclusive-title band-mode-toggle-symbol"
+          aria-hidden="true"
+        >
+          U
+        </span>
+      </label>
+
+      <label
+        htmlFor="filter-bands-exclude-checkbox"
+        className={`bands-exclusive-row bands-exclusive-compact bands-exclude-row band-mode-toggle-btn band-mode-toggle-exclude${excludeBands ? ' is-active' : ''}`}
+        title={
+          exclusiveBands
+            ? '∉ · Excluir + Exclusivamente: ocultar solo antenas con exactamente las bandas marcadas'
+            : matchAllBands
+              ? '∉ · Excluir + Y: ocultar antenas que tengan todas las bandas marcadas'
+              : '∉ · Excluir: ocultar antenas que contengan cualquiera de las bandas marcadas'
+        }
+      >
+        <input
+          id="filter-bands-exclude-checkbox"
+          type="checkbox"
+          className="bands-exclusive-checkbox bands-exclude-checkbox band-mode-toggle-checkbox"
+          checked={excludeBands}
+          aria-label={
+            exclusiveBands
+              ? 'Excluir (∉) con Exclusivamente: ocultar solo antenas con exactamente las bandas marcadas'
+              : matchAllBands
+                ? 'Excluir (∉) con Y: ocultar antenas que tengan todas las bandas marcadas'
+                : 'Excluir (∉): ocultar antenas que contengan cualquiera de las bandas marcadas'
+          }
+          onChange={(e) => onExcludeBandsChange?.(e.target.checked)}
+        />
+        <span
+          className="bands-exclusive-title band-mode-toggle-symbol band-mode-toggle-symbol-exclude"
+          aria-hidden="true"
+        >
+          {'\u2209'}
+        </span>
+      </label>
+
+      <label
+        htmlFor="filter-bands-match-all-checkbox"
+        className={`bands-exclusive-row bands-exclusive-compact bands-match-all-row band-mode-toggle-btn band-mode-toggle-match-all${matchAllBands ? ' is-active' : ''}`}
+        title={
+          excludeBands
+            ? 'Y · Todas + Excluir: ocultar antenas que tengan todas las bandas marcadas (incompatible con U)'
+            : 'Y · Todas: solo antenas que tengan todas las bandas marcadas, aunque tengan otras (incompatible con U)'
+        }
+      >
+        <input
+          id="filter-bands-match-all-checkbox"
+          type="checkbox"
+          className="bands-exclusive-checkbox bands-match-all-checkbox band-mode-toggle-checkbox"
+          checked={matchAllBands}
+          aria-label={
+            excludeBands
+              ? 'Y (todas) con Excluir: ocultar antenas que tengan todas las bandas marcadas'
+              : 'Y (todas): solo antenas que tengan todas las bandas marcadas, aunque tengan otras'
+          }
+          onChange={(e) => onMatchAllBandsChange?.(e.target.checked)}
+        />
+        <span
+          className="bands-exclusive-title band-mode-toggle-symbol"
+          aria-hidden="true"
+        >
+          Y
+        </span>
+      </label>
+    </div>
   );
 
   return (
@@ -1610,12 +1721,28 @@ export function FilterPanel({
                     aria-pressed={isSelected}
                     title={
                       excludeBands
-                        ? isSelected
-                          ? `Dejar de excluir ${item.band}`
-                          : `Excluir antenas con ${item.band}`
-                        : isSelected
-                          ? `Quitar banda ${item.band}`
-                          : `Filtrar por banda ${item.band}`
+                        ? exclusiveBands
+                          ? isSelected
+                            ? `Dejar de excluir la combinación exacta con ${item.band}`
+                            : `Añadir ${item.band} a la combinación exacta excluida`
+                          : matchAllBands
+                            ? isSelected
+                              ? `Dejar de excluir antenas con todas las bandas (incluida ${item.band})`
+                              : `Añadir ${item.band} a la exclusión combinada (Y)`
+                            : isSelected
+                              ? `Dejar de excluir ${item.band}`
+                              : `Excluir antenas con ${item.band}`
+                        : exclusiveBands
+                          ? isSelected
+                            ? `Quitar ${item.band} del filtro exacto (U)`
+                            : `Añadir ${item.band} al filtro exacto (U)`
+                          : matchAllBands
+                            ? isSelected
+                              ? `Quitar ${item.band} del filtro obligatorio (Y)`
+                              : `Exigir también la banda ${item.band} (Y)`
+                            : isSelected
+                              ? `Quitar banda ${item.band}`
+                              : `Filtrar por banda ${item.band}`
                     }
                   >
                     <span className="band-filter-pill-label mono">
@@ -1637,24 +1764,7 @@ export function FilterPanel({
             </div>
 
             <div className="bands-actions-row">
-              <label
-                htmlFor="filter-bands-exclusive-checkbox"
-                className={`bands-exclusive-row bands-exclusive-compact${exclusiveBands ? ' is-active' : ''}`}
-                title={
-                  excludeBands
-                    ? 'Con Excluir activo: ocultar solo antenas con exactamente las bandas marcadas'
-                    : 'Solo antenas con exactamente las bandas marcadas'
-                }
-              >
-                <input
-                  id="filter-bands-exclusive-checkbox"
-                  type="checkbox"
-                  className="bands-exclusive-checkbox"
-                  checked={exclusiveBands}
-                  onChange={(e) => onExclusiveBandsChange(e.target.checked)}
-                />
-                <span className="bands-exclusive-title">Exclusivamente</span>
-              </label>
+              {rmrDeclaredControl}
 
               {unicoDeclaredControl}
 
@@ -1662,24 +1772,7 @@ export function FilterPanel({
             </div>
 
             <div className="bands-exclude-actions-row">
-              <label
-                htmlFor="filter-bands-exclude-checkbox"
-                className={`bands-exclusive-row bands-exclusive-compact bands-exclude-row${excludeBands ? ' is-active' : ''}`}
-                title={
-                  exclusiveBands
-                    ? 'Ocultar solo antenas con exactamente las bandas marcadas'
-                    : 'Ocultar antenas que contengan cualquiera de las bandas marcadas'
-                }
-              >
-                <input
-                  id="filter-bands-exclude-checkbox"
-                  type="checkbox"
-                  className="bands-exclusive-checkbox bands-exclude-checkbox"
-                  checked={excludeBands}
-                  onChange={(e) => onExcludeBandsChange?.(e.target.checked)}
-                />
-                <span className="bands-exclusive-title">EXCLUIR</span>
-              </label>
+              {yearFilterCard}
 
               <div
                 ref={novedadesCardRef}
@@ -1770,12 +1863,11 @@ export function FilterPanel({
                 </button>
               </div>
 
-              {rmrDeclaredControl}
+              {bandModeToggles}
             </div>
 
             <div className="bands-otros-actions-row">
               {otrosFilterCard}
-              {yearFilterCard}
             </div>
           </section>
         )}
@@ -1783,8 +1875,8 @@ export function FilterPanel({
         {(!derived || displayedBands.length === 0) && (
           <section className="panel-section">
             <div className="bands-actions-row bands-actions-fallback">
-              {unicoDeclaredControl}
               {rmrDeclaredControl}
+              {unicoDeclaredControl}
               <div className="bands-actions-buttons">{panelActionButtons}</div>
             </div>
 

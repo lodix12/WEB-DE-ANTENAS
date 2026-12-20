@@ -184,7 +184,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const selectedComunidad = selectedComunidades[0] ?? '';
   const selectedProvince = selectedProvinces[0] ?? '';
   const [selectedBands, setSelectedBands] = useState<string[]>([]);
-  const [exclusiveBands, setExclusiveBands] = useState<boolean>(false);
+  const [exclusiveBands, setExclusiveBandsState] = useState<boolean>(false);
+  const [matchAllBands, setMatchAllBandsState] = useState<boolean>(false);
   const [excludeBands, setExcludeBands] = useState<boolean>(false);
   const [onlyNovedades, setOnlyNovedades] = useState<boolean>(false);
   const [novedadesDateRange, setNovedadesDateRange] =
@@ -457,6 +458,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setSelectedBands([]);
   }, []);
 
+  const setExclusiveBands = useCallback((exclusive: boolean) => {
+    setExclusiveBandsState(exclusive);
+    if (exclusive) {
+      setMatchAllBandsState(false);
+    }
+  }, []);
+
+  const setMatchAllBands = useCallback((matchAll: boolean) => {
+    setMatchAllBandsState(matchAll);
+    if (matchAll) {
+      setExclusiveBandsState(false);
+    }
+  }, []);
+
   const toggleOperator = useCallback((op: OperatorKey) => {
     setActiveOperators((prev) => computeNextActiveOperators(prev, op));
   }, []);
@@ -490,7 +505,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setSelectedComunidadesState([]);
     setSelectedProvincesState([]);
     setSelectedBands([]);
-    setExclusiveBands(false);
+    setExclusiveBandsState(false);
+    setMatchAllBandsState(false);
     setExcludeBands(false);
     setOnlyNovedades(false);
     setNovedadesDateRange(null);
@@ -511,6 +527,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     selectedProvinces.length > 0 ||
     selectedBands.length > 0 ||
     exclusiveBands ||
+    matchAllBands ||
     excludeBands ||
     onlyNovedades ||
     novedadesDateRange !== null ||
@@ -832,6 +849,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 buildSelectedRfBandsMask(selectedBands),
                 exclusiveBands,
                 excludeBands,
+                matchAllBands,
               )
             : matchesAntennaBandsFilter(
                 ant,
@@ -840,10 +858,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 excludeBands,
                 isN78Plus,
                 isDigi,
+                matchAllBands,
               );
         if (!matchesBands) {
           setSelectedBands([]);
-          setExclusiveBands(false);
+          setExclusiveBandsState(false);
+          setMatchAllBandsState(false);
           setExcludeBands(false);
         }
       }
@@ -870,6 +890,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       declarationYearRange,
       excludeBands,
       exclusiveBands,
+      matchAllBands,
       selectedBands,
       carteles5gMode,
       microsMode,
@@ -912,6 +933,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       clearBands,
       exclusiveBands,
       setExclusiveBands,
+      matchAllBands,
+      setMatchAllBands,
       excludeBands,
       setExcludeBands,
       onlyNovedades,
@@ -1007,6 +1030,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleBand,
       clearBands,
       exclusiveBands,
+      setExclusiveBands,
+      matchAllBands,
+      setMatchAllBands,
       excludeBands,
       onlyNovedades,
       novedadesDateRange,

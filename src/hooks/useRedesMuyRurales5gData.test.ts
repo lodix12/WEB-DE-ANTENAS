@@ -751,7 +751,9 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
     const novIdx = filterHtml.indexOf('id="filter-novedades-checkbox"');
     const rmrFilterIdx = filterHtml.indexOf('id="filter-rmr-declared-checkbox"');
     expect(novIdx).toBeGreaterThan(-1);
-    expect(rmrFilterIdx).toBeGreaterThan(novIdx);
+    expect(rmrFilterIdx).toBeGreaterThan(-1);
+    expect(rmrFilterIdx).toBeLessThan(novIdx);
+    expect(filterHtml).toContain('>5G MUY RURAL<');
     expect(filterHtml).toContain('5G Redes Muy Rurales');
     expect(filterHtml).toContain('rmr-filter-prtr-icon');
     expect(filterHtml).toContain('>4<');

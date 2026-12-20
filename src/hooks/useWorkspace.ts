@@ -133,6 +133,8 @@ export interface WorkspaceContextValue {
   clearBands: () => void;
   exclusiveBands: boolean;
   setExclusiveBands: (exclusive: boolean) => void;
+  matchAllBands?: boolean;
+  setMatchAllBands?: (matchAll: boolean) => void;
   excludeBands: boolean;
   setExcludeBands: (exclude: boolean) => void;
   onlyNovedades: boolean;

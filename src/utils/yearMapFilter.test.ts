@@ -568,22 +568,27 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
       }),
     );
 
-  it('coloca #filter-year-btn inmediatamente tras #filter-op-otros, muestra badge activo y desactiva en Cementerio', () => {
+  it('coloca #filter-year-btn en la primera posición de .bands-exclude-actions-row, muestra badge activo y desactiva en Cementerio', () => {
     const defaultHtml = renderPanel();
-    const otrosRow =
-      defaultHtml.split('class="bands-otros-actions-row"')[1]?.split('</div>')[0] ??
+    const row2 =
+      defaultHtml.split('class="bands-exclude-actions-row"')[1]?.split('class="bands-otros-actions-row"')[0] ??
       '';
-    expect(otrosRow).toContain('id="filter-op-otros"');
-    expect(otrosRow).toContain('id="filter-year-btn"');
-    expect(otrosRow.indexOf('id="filter-op-otros"')).toBeLessThan(
-      otrosRow.indexOf('id="filter-year-btn"'),
+    const otrosRow =
+      defaultHtml.split('class="bands-otros-actions-row"')[1]?.split('</section>')[0] ??
+      '';
+    expect(row2).toContain('id="filter-year-btn"');
+    expect(row2).toContain('id="filter-novedades-checkbox"');
+    expect(row2.indexOf('id="filter-year-btn"')).toBeLessThan(
+      row2.indexOf('id="filter-novedades-checkbox"'),
     );
-    expect(otrosRow).not.toContain('year-filter-range-badge');
+    expect(row2).not.toContain('year-filter-range-badge');
+    expect(otrosRow).toContain('id="filter-op-otros"');
+    expect(otrosRow).not.toContain('id="filter-year-btn"');
 
     const activeHtml = renderPanel({
       declarationYearRange: { start: 2022, end: 2024 },
     });
-    expect(activeHtml).toContain('year-filter-card is-active');
+    expect(activeHtml).toContain('year-filter-card is-active has-range is-year-range');
     expect(activeHtml).toContain('year-filter-range-badge mono">2022–2024<');
 
     const activeOnlyNewHtml = renderPanel({
@@ -598,7 +603,9 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
       cemeteryMode: true,
       declarationYearRange: { start: 2023, end: 2023 },
     });
-    expect(cemeteryHtml).toContain('year-filter-card is-active is-disabled');
+    expect(cemeteryHtml).toContain(
+      'year-filter-card is-active has-range is-single-year is-disabled',
+    );
     expect(cemeteryHtml).toContain('No aplicable en modo Cementerio');
   });
 
