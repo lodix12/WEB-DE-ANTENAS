@@ -70,6 +70,7 @@ function inferRmrOperatorFromCompany(
     norm.includes('MASORANGE') ||
     norm.includes('XFERA') ||
     norm.includes('MASMOVIL') ||
+    norm.includes('RETEVISION MOVIL') ||
     norm.includes('AVATEL')
   ) {
     return 'orange';

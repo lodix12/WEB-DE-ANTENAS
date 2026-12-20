@@ -279,7 +279,8 @@ const BIT_UNMATCHABLE_BAND = 1 << 14;
 
 /**
  * Opción virtual del filtro de bandas del mapa: antenas de Movistar con N78 que comparten
- * emplazamiento multioperador (`< 18 m`) con DIGI (las que la tarjeta de bandas muestra como "N78+").
+ * emplazamiento multioperador (`< 18 m`) con DIGI, así como las antenas de DIGI de esos
+ * emplazamientos (comparten esa banda N78 y la tarjeta de bandas muestra "N78+").
  * No es una banda RF propia, por lo que no forma parte de `ALL_RF_BAND_CODES` ni de las máscaras de 11 bits.
  */
 export const N78_PLUS_FILTER_BAND = 'N78+';
@@ -287,16 +288,22 @@ export const N78_PLUS_FILTER_BAND = 'N78+';
 export const BIT_N78_PLUS_FILTER = 1 << 16;
 
 /**
- * Añade el bit virtual "N78+" a la máscara RF de una antena cuando la antena es una N78+
- * (Movistar con N78 en emplazamiento compartido con DIGI) y la máscara evaluada contiene N78.
+ * Añade el bit virtual "N78+" a la máscara RF de una antena marcada como "N78+".
+ * Cuando `injectSharedN78` es `true` (antena DIGI en emplazamiento compartido con Telefónica N78),
+ * inyecta tanto `BIT_N78` como `BIT_N78_PLUS_FILTER` para que coincida con los filtros "N78" y "N78+".
  */
 export function applyN78PlusFilterBit(
   antMask: number,
   isN78PlusAntenna: boolean | undefined,
+  injectSharedN78 = false,
 ): number {
-  return isN78PlusAntenna === true && (antMask & BIT_N78) !== 0
-    ? antMask | BIT_N78_PLUS_FILTER
-    : antMask;
+  if (isN78PlusAntenna !== true) {
+    return antMask;
+  }
+  if (injectSharedN78) {
+    return antMask | BIT_N78 | BIT_N78_PLUS_FILTER;
+  }
+  return (antMask & BIT_N78) !== 0 ? antMask | BIT_N78_PLUS_FILTER : antMask;
 }
 
 /**
@@ -1206,7 +1213,9 @@ function matchesExclusiveRfBandMask(
 
 export type AntennaBandsFilterTarget =
   | readonly string[]
-  | Pick<AntennaRecord, 'bandas' | 'frecuencias' | 'concesiones'>
+  | (Pick<AntennaRecord, 'bandas' | 'frecuencias' | 'concesiones'> & {
+      op?: OperatorKey;
+    })
   | undefined;
 
 /**
@@ -1216,8 +1225,10 @@ export type AntennaBandsFilterTarget =
  * - Modo exclusión (`excludeBands = true`): niega la coincidencia anterior (oculta antenas con alguna de las bandas
  *   seleccionadas si `exclusiveBands = false`, o únicamente las de ese conjunto exacto si `exclusiveBands = true`);
  *   las antenas sin bandas RF registradas permanecen ocultas siempre que haya alguna banda seleccionada.
- * - `isN78PlusAntenna` indica si la antena es una "N78+" (Movistar con N78 compartiendo emplazamiento con DIGI)
- *   para evaluar la opción virtual `"N78+"` del filtro.
+ * - `isN78PlusAntenna` indica si la antena es una "N78+" (Movistar con N78 o DIGI en emplazamiento compartido
+ *   con Movistar N78) para evaluar las opciones `"N78"` y `"N78+"` del filtro.
+ * - `injectSharedN78` inyecta `BIT_N78 | BIT_N78_PLUS_FILTER` cuando es `true` (por defecto se infiere si
+ *   `antOrBands` es un objeto con `op === 'digi'`).
  */
 export function matchesAntennaBandsFilter(
   antOrBands: AntennaBandsFilterTarget,
@@ -1225,6 +1236,7 @@ export function matchesAntennaBandsFilter(
   exclusiveBands: boolean,
   excludeBands = false,
   isN78PlusAntenna = false,
+  injectSharedN78?: boolean,
 ): boolean {
   const selectedMask = buildSelectedRfBandsMask(selectedBands);
   if (selectedMask === 0) {
@@ -1233,13 +1245,22 @@ export function matchesAntennaBandsFilter(
   if (antOrBands === undefined) {
     return false;
   }
-  if (Array.isArray(antOrBands)) {
-    if (antOrBands.length === 0) {
+  const isBandsArray = Array.isArray(antOrBands);
+  const shouldInjectSharedN78 =
+    injectSharedN78 ??
+    (!isBandsArray &&
+      (antOrBands as { op?: OperatorKey }).op === 'digi');
+  if (isBandsArray) {
+    if (
+      antOrBands.length === 0 &&
+      !(isN78PlusAntenna && shouldInjectSharedN78)
+    ) {
       return false;
     }
     const antMask = applyN78PlusFilterBit(
       computeAntennaRfBandMask({ bandas: antOrBands }),
       isN78PlusAntenna,
+      shouldInjectSharedN78,
     );
     return matchesRfBandMask(
       antMask,
@@ -1255,6 +1276,7 @@ export function matchesAntennaBandsFilter(
   const antMask = applyN78PlusFilterBit(
     computeAntennaRfBandMask(target),
     isN78PlusAntenna,
+    shouldInjectSharedN78,
   );
   return matchesRfBandMask(antMask, selectedMask, exclusiveBands, excludeBands);
 }

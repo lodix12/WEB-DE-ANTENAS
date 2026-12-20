@@ -891,7 +891,7 @@ describe('buildSiteBandCardRows, buildSiteBandCardKey & parseSiteBandCardKey', (
       {
         op: 'digi',
         color: OPERATOR_META.digi.color,
-        text: 'B1 B3',
+        text: 'N78+ B1 B3',
       },
       {
         op: 'orange',
@@ -907,7 +907,7 @@ describe('buildSiteBandCardRows, buildSiteBandCardKey & parseSiteBandCardKey', (
 
     const key = buildSiteBandCardKey(sites[0]);
     expect(key).toBe(
-      'bandcard:movistar:N78+ B3 B20 N28|digi:B1 B3|orange:N258 N78 N28|vodafone:N78 B7 B38 G9 N28',
+      'bandcard:movistar:N78+ B3 B20 N28|digi:N78+ B1 B3|orange:N258 N78 N28|vodafone:N78 B7 B38 G9 N28',
     );
     expect(parseSiteBandCardKey(key)).toEqual(rows);
   });
@@ -983,7 +983,7 @@ describe('buildSiteBandCardRows, buildSiteBandCardKey & parseSiteBandCardKey', (
         color: OPERATOR_META.movistar.color,
         text: 'N258 N78+ B3',
       },
-      { op: 'digi', color: OPERATOR_META.digi.color, text: 'B1 B3' },
+      { op: 'digi', color: OPERATOR_META.digi.color, text: 'N78+ B1 B3' },
       { op: 'orange', color: OPERATOR_META.orange.color, text: 'N78' },
       { op: 'vodafone', color: OPERATOR_META.vodafone.color, text: 'N78' },
       { op: 'otros', color: OPERATOR_META.otros.color, text: 'G9' },
@@ -1018,7 +1018,7 @@ describe('buildSiteBandCardRows, buildSiteBandCardKey & parseSiteBandCardKey', (
       { op: 'vodafone', color: OPERATOR_META.vodafone.color, text: 'N78' },
     ]);
 
-    // 4. Movistar (with N78) + DIGI (empty bandas): Movistar still gets N78+ and empty DIGI row is omitted
+    // 4. Movistar (with N78) + DIGI (empty bandas): ambos reciben N78+ (DIGI comparte la N78 de Telefónica)
     const movWithEmptyDigiSite = {
       members: [
         makeAntenna({
@@ -1037,6 +1037,7 @@ describe('buildSiteBandCardRows, buildSiteBandCardKey & parseSiteBandCardKey', (
     };
     expect(buildSiteBandCardRows(movWithEmptyDigiSite)).toEqual([
       { op: 'movistar', color: OPERATOR_META.movistar.color, text: 'N78+' },
+      { op: 'digi', color: OPERATOR_META.digi.color, text: 'N78+' },
     ]);
   });
 
@@ -1546,7 +1547,7 @@ describe('renderBandCardSprite, getOrCreateBandCardSprite & clearBandCardSpriteC
     const mergedRows = buildSiteBandCardRows(syntheticDuplicateSite);
     expect(mergedRows).toEqual([
       { op: 'movistar', color: OPERATOR_META.movistar.color, text: 'N78+ B3 B20' },
-      { op: 'digi', color: OPERATOR_META.digi.color, text: 'B1 B3' },
+      { op: 'digi', color: OPERATOR_META.digi.color, text: 'N78+ B1 B3' },
       { op: 'orange', color: OPERATOR_META.orange.color, text: 'N78 B7+ B3 G9 B20 N28+' },
     ]);
   });
@@ -1626,11 +1627,16 @@ describe('bandCard O(1) bitmask lookup, reusable willReadFrequently canvas, LRU 
     expect(buildSiteBandCardKey(multiSite, bandCodeMasksById)).toBe(
       buildSiteBandCardKey(multiSite),
     );
-    // Movistar N78 promoted to N78+ even when DIGI has empty bands, and 758.00 - 788.40 classified as N28+
+    // Movistar N78 promoted to N78+ and DIGI empty gets shared N78+, and 758.00 - 788.40 classified as N28+
     expect(rowsFast[0]).toEqual({
       op: 'movistar',
       color: OPERATOR_META.movistar.color,
       text: 'N258 N78+ B7+ B7 B38 B1 B3 G9 B20 N28+',
+    });
+    expect(rowsFast[1]).toEqual({
+      op: 'digi',
+      color: OPERATOR_META.digi.color,
+      text: 'N78+',
     });
     // Unknown 1500 MHz band preserved via fallback
     expect(rowsFast.find((r) => r.op === 'vodafone')?.text).toBe('1500 B20');
@@ -1824,13 +1830,13 @@ describe('Resaltado verde menta (#BBF7D0) de bandas nuevas en carteles con filtr
     const n78Mask = computeAntennaRfBandMask({ frecuencias: ['3500.00 - 3600.00'] });
     const b20Mask = computeAntennaRfBandMask({ frecuencias: ['811.00 - 821.00'] });
 
-    // Caso A: Movistar N78 es nueva (bit 9 -> 0x200), DIGI sin bandas nuevas
+    // Caso A: Movistar N78 es nueva (bit 9 -> 0x200), DIGI sin bandas nuevas -> Movistar N78+ verde menta, DIGI N78+ amarillo
     const keyA = buildSiteBandCardKey(
       site,
       bandMasks,
       new Map([[movistarAnt.id, n78Mask]]),
     );
-    expect(keyA).toBe('bandcard:movistar:N78+ B20~200|digi:N78 B3');
+    expect(keyA).toBe('bandcard:movistar:N78+ B20~200|digi:N78+ B3');
 
     const envA = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
     renderBandCardSprite(parseSiteBandCardKey(keyA));
@@ -1841,7 +1847,7 @@ describe('Resaltado verde menta (#BBF7D0) de bandas nuevas en carteles con filtr
       (e) => e.kind === 'fill' && e.fillStyle === BAND_N78_PLUS_BG_COLOR,
     );
     expect(greenA).toHaveLength(1);
-    expect(yellowA).toHaveLength(0);
+    expect(yellowA).toHaveLength(1);
     const greenIdxA = envA.drawOrder.findIndex(
       (e) => e.kind === 'fill' && e.fillStyle === BAND_NOVEDAD_BG_COLOR,
     );
@@ -1850,8 +1856,16 @@ describe('Resaltado verde menta (#BBF7D0) de bandas nuevas en carteles con filtr
       text: 'N78+',
       fillStyle: '#0066CC',
     });
+    const yellowIdxA = envA.drawOrder.findIndex(
+      (e) => e.kind === 'fill' && e.fillStyle === BAND_N78_PLUS_BG_COLOR,
+    );
+    expect(envA.drawOrder[yellowIdxA + 1]).toMatchObject({
+      kind: 'fillText',
+      text: 'N78+',
+      fillStyle: '#7C3AED',
+    });
 
-    // Caso B: Movistar B20 es nueva (N78 ya existía) y DIGI N78 es nueva -> N78+ sigue amarillo, B20 Movistar y N78 DIGI en verde menta
+    // Caso B: Movistar B20 es nueva (N78 ya existía) y DIGI N78 es nueva -> Movistar N78+ sigue amarillo, B20 Movistar y N78+ DIGI en verde menta
     const keyB = buildSiteBandCardKey(
       site,
       bandMasks,
@@ -1860,7 +1874,7 @@ describe('Resaltado verde menta (#BBF7D0) de bandas nuevas en carteles con filtr
         [digiAnt.id, n78Mask],
       ]),
     );
-    expect(keyB).toBe('bandcard:movistar:N78+ B20~4|digi:N78 B3~200');
+    expect(keyB).toBe('bandcard:movistar:N78+ B20~4|digi:N78+ B3~200');
 
     const envB = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
     renderBandCardSprite(parseSiteBandCardKey(keyB));
@@ -2248,5 +2262,194 @@ describe('buildSiteBandCardRows / buildSiteBandCardKey con n78PlusAntennaIds (N7
         (e) => e.kind === 'fill' && e.fillStyle === BAND_N78_PLUS_BG_COLOR,
       ),
     ).toHaveLength(1);
+  });
+
+  it('inyecta N78+ en la fila de DIGI en emplazamientos compartidos con Movistar N78 (con pastilla amarilla) y no cuando Movistar carece de N78', () => {
+    const digiB1B3 = makeAntenna({
+      id: 'DS MOBILE NETWORKS, S.L. - 2899001',
+      gid: '2899001',
+      op: 'digi',
+      bandas: ['1800 MHz', '2100 MHz'],
+      frecuencias: ['1845.10 - 1855.10', '2110.00 - 2120.00'],
+    });
+    const digiN258B3 = makeAntenna({
+      id: 'DS MOBILE NETWORKS, S.L. - 2899009',
+      gid: '2899009',
+      op: 'digi',
+      bandas: ['26 GHz', '1800 MHz'],
+      frecuencias: ['26500.00 - 27500.00', '1845.10 - 1855.10'],
+    });
+    const masks = new Map<string, number>([
+      [movN78.id, computeAntennaRfBandMask(movN78)],
+      [movNoN78.id, computeAntennaRfBandMask(movNoN78)],
+      [digiB1B3.id, computeAntennaRfBandMask(digiB1B3)],
+      [digiN258B3.id, computeAntennaRfBandMask(digiN258B3)],
+    ]);
+
+    // 1) Movistar N78 + DIGI B1+B3: ambos muestran N78+ (tanto por ruta rápida de máscaras como por fallback)
+    const sharedN78Site = {
+      members: [movN78, digiB1B3],
+      memberIds: [movN78.id, digiB1B3.id],
+    };
+    const keySharedFast = buildSiteBandCardKey(sharedN78Site, masks);
+    const keySharedFallback = buildSiteBandCardKey(sharedN78Site);
+    expect(keySharedFast).toBe('bandcard:movistar:N78+ B3|digi:N78+ B1 B3');
+    expect(keySharedFallback).toBe(keySharedFast);
+
+    // Ambas filas (Movistar y DIGI) pintan pastilla amarilla #FFFF00 detrás de N78+
+    const envBoth = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    renderBandCardSprite(parseSiteBandCardKey(keySharedFast));
+    const yellowBoth = envBoth.drawOrder.filter(
+      (e) => e.kind === 'fill' && e.fillStyle === BAND_N78_PLUS_BG_COLOR,
+    );
+    expect(yellowBoth).toHaveLength(2);
+    const yellowTexts = yellowBoth.map((fill) => {
+      const idx = envBoth.drawOrder.indexOf(fill);
+      const next = envBoth.drawOrder[idx + 1];
+      return next?.kind === 'fillText' ? [next.text, next.fillStyle] : null;
+    });
+    expect(yellowTexts).toEqual([
+      ['N78+', OPERATOR_META.movistar.color],
+      ['N78+', OPERATOR_META.digi.color],
+    ]);
+
+    // 2) Movistar SIN N78 + DIGI B1+B3: DIGI conserva B1 B3 sin N78+ y 0 pastillas amarillas
+    const sharedNoN78Site = {
+      members: [movNoN78, digiB1B3],
+      memberIds: [movNoN78.id, digiB1B3.id],
+    };
+    expect(buildSiteBandCardKey(sharedNoN78Site, masks)).toBe(
+      'bandcard:movistar:B3 B20|digi:B1 B3',
+    );
+    expect(buildSiteBandCardKey(sharedNoN78Site)).toBe(
+      'bandcard:movistar:B3 B20|digi:B1 B3',
+    );
+    const envNoN78 = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    renderBandCardSprite(
+      parseSiteBandCardKey(buildSiteBandCardKey(sharedNoN78Site, masks)),
+    );
+    expect(
+      envNoN78.drawOrder.filter(
+        (e) => e.kind === 'fill' && e.fillStyle === BAND_N78_PLUS_BG_COLOR,
+      ),
+    ).toHaveLength(0);
+
+    // 3) Vista filtrada solo DIGI con n78PlusAntennaIds: mantiene N78+ (amarillo) aunque Movistar esté oculta
+    const digiOnlySite = { members: [digiB1B3], memberIds: [digiB1B3.id] };
+    const digiN78Ids = new Set([digiB1B3.id, digiN258B3.id]);
+    expect(buildSiteBandCardKey(digiOnlySite, masks)).toBe('bandcard:digi:B1 B3');
+    expect(buildSiteBandCardKey(digiOnlySite, masks, undefined, digiN78Ids)).toBe(
+      'bandcard:digi:N78+ B1 B3',
+    );
+    expect(
+      buildSiteBandCardKey(digiOnlySite, undefined, undefined, digiN78Ids),
+    ).toBe('bandcard:digi:N78+ B1 B3');
+
+    const envDigiOnly = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    renderBandCardSprite(
+      parseSiteBandCardKey(
+        buildSiteBandCardKey(digiOnlySite, masks, undefined, digiN78Ids),
+      ),
+    );
+    const yellowDigiOnly = envDigiOnly.drawOrder.filter(
+      (e) => e.kind === 'fill' && e.fillStyle === BAND_N78_PLUS_BG_COLOR,
+    );
+    expect(yellowDigiOnly).toHaveLength(1);
+    const digiPillIdx = envDigiOnly.drawOrder.indexOf(yellowDigiOnly[0]);
+    expect(envDigiOnly.drawOrder[digiPillIdx + 1]).toMatchObject({
+      kind: 'fillText',
+      text: 'N78+',
+      fillStyle: OPERATOR_META.digi.color,
+    });
+
+    // Orden canónico con N258: N258 precede a N78+ inyectada en ambas rutas
+    expect(
+      buildSiteBandCardKey(
+        { members: [digiN258B3], memberIds: [digiN258B3.id] },
+        masks,
+        undefined,
+        digiN78Ids,
+      ),
+    ).toBe('bandcard:digi:N258 N78+ B3');
+    expect(
+      buildSiteBandCardKey(
+        { members: [digiN258B3], memberIds: [digiN258B3.id] },
+        undefined,
+        undefined,
+        digiN78Ids,
+      ),
+    ).toBe('bandcard:digi:N258 N78+ B3');
+
+    // 4) Novedad en B3 de DIGI (sin N78 propia): B3 verde menta y N78+ inyectada siempre amarilla (jamás verde aunque llegase bit N78)
+    const b3AndSpuriousN78Nov = computeAntennaRfBandMask({
+      bandas: ['1800 MHz', '3500 MHz'],
+    });
+    const novMap = new Map([[digiB1B3.id, b3AndSpuriousN78Nov]]);
+    const keyDigiNovFast = buildSiteBandCardKey(
+      digiOnlySite,
+      masks,
+      novMap,
+      digiN78Ids,
+    );
+    const keyDigiNovFallback = buildSiteBandCardKey(
+      digiOnlySite,
+      undefined,
+      novMap,
+      digiN78Ids,
+    );
+    expect(keyDigiNovFast).toBe('bandcard:digi:N78+ B1 B3~10');
+    expect(keyDigiNovFallback).toBe(keyDigiNovFast);
+    const envDigiNov = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    renderBandCardSprite(parseSiteBandCardKey(keyDigiNovFast));
+    expect(
+      envDigiNov.drawOrder.filter(
+        (e) => e.kind === 'fill' && e.fillStyle === BAND_NOVEDAD_BG_COLOR,
+      ),
+    ).toHaveLength(1);
+    expect(
+      envDigiNov.drawOrder.filter(
+        (e) => e.kind === 'fill' && e.fillStyle === BAND_N78_PLUS_BG_COLOR,
+      ),
+    ).toHaveLength(1);
+
+    // 5) Rama hasDuplicateOp con 2 miembros DIGI + Movistar N78 y solo 2 miembros DIGI con n78PlusAntennaIds
+    const digiPartB1 = makeAntenna({
+      id: 'DIGI-DUP-B1',
+      gid: 'DIGI-DUP-B1',
+      op: 'digi',
+      bandas: ['2100 MHz'],
+    });
+    const digiPartB3 = makeAntenna({
+      id: 'DIGI-DUP-B3',
+      gid: 'DIGI-DUP-B3',
+      op: 'digi',
+      bandas: ['1800 MHz'],
+    });
+    const digiEmptyDup1 = makeAntenna({
+      id: 'DIGI-DUP-E1',
+      gid: 'DIGI-DUP-E1',
+      op: 'digi',
+      bandas: [],
+    });
+    const digiEmptyDup2 = makeAntenna({
+      id: 'DIGI-DUP-E2',
+      gid: 'DIGI-DUP-E2',
+      op: 'digi',
+      bandas: [],
+    });
+    expect(
+      buildSiteBandCardKey({ members: [movN78, digiPartB1, digiPartB3] }),
+    ).toBe('bandcard:movistar:N78+ B3|digi:N78+ B1 B3');
+    expect(
+      buildSiteBandCardKey(
+        { members: [digiPartB1, digiPartB3] },
+        undefined,
+        undefined,
+        new Set([digiPartB1.id]),
+      ),
+    ).toBe('bandcard:digi:N78+ B1 B3');
+    expect(
+      buildSiteBandCardKey({ members: [movN78, digiEmptyDup1, digiEmptyDup2] }),
+    ).toBe('bandcard:movistar:N78+ B3|digi:N78+');
   });
 });

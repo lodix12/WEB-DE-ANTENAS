@@ -801,10 +801,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
       if (!options?.skipBandsCheck && selectedBands.length > 0) {
         const isN78Plus = isN78PlusOverride === true;
+        const isDigi = ant.op === 'digi';
         const matchesBands =
           effectiveDeclarationYearRange !== null && matchesActiveYear
             ? matchesScopedAntennaBandsFilter(
-                applyN78PlusFilterBit(computeAntennaRfBandMask(ant), isN78Plus),
+                applyN78PlusFilterBit(
+                  computeAntennaRfBandMask(ant),
+                  isN78Plus,
+                  isDigi,
+                ),
                 applyN78PlusFilterBit(
                   computeAntennaYearRangeBandMask(
                     ant,
@@ -822,6 +827,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 exclusiveBands,
                 excludeBands,
                 isN78Plus,
+                isDigi,
               );
         if (!matchesBands) {
           setSelectedBands([]);

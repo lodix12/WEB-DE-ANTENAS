@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { AntennaRecord } from '../types/antena';
+import {
+  buildSameOperatorIdentityKey,
+  inferOperatorKeyFromAntennaId,
+  isXferaLegalEntity,
+  normalizeOperatorKeyInput,
+  type AntennaRecord,
+} from '../types/antena';
 import {
   MULTI_OPERATOR_SITE_MAX_DISTANCE_METERS,
   SPAIN_REGION_PRESETS,
@@ -991,10 +997,10 @@ describe('groupColocatedAntennasForMap', () => {
 
     // 3) Otros: misma razón social en misma coord exacta fusiona; distinta razón social queda separada
     const otrosA1: AntennaRecord = {
-      id: 'RETEVISION MOVIL SA - R1',
-      gid: 'R1',
+      id: 'TELE CARAVACA, S.L - C1',
+      gid: 'C1',
       op: 'otros',
-      opRaw: 'RETEVISION MOVIL SA',
+      opRaw: 'TELE CARAVACA, S.L',
       lat: 41.4,
       lon: 2.15,
       dir: 'Torre',
@@ -1003,10 +1009,10 @@ describe('groupColocatedAntennasForMap', () => {
       bandas: ['900 MHz'],
     };
     const otrosA2: AntennaRecord = {
-      id: 'RETEVISION MOVIL SA - R2',
-      gid: 'R2',
+      id: 'TELE CARAVACA, S.L - C2',
+      gid: 'C2',
       op: 'otros',
-      opRaw: 'RETEVISIÓN MOVIL SA',
+      opRaw: 'TELE CÁRAVACA, S.L',
       lat: 41.4,
       lon: 2.15,
       dir: 'Torre',
@@ -1028,11 +1034,110 @@ describe('groupColocatedAntennasForMap', () => {
     };
     const otrosSites = groupColocatedAntennasForMap([otrosA1, otrosA2, otrosB]);
     expect(otrosSites).toHaveLength(2);
-    expect(otrosSites.find((s) => s.primary.gid === 'R1')?.primary.mergedGids).toEqual([
-      'R1',
-      'R2',
+    expect(otrosSites.find((s) => s.primary.gid === 'C1')?.primary.mergedGids).toEqual([
+      'C1',
+      'C2',
     ]);
     expect(otrosSites.find((s) => s.primary.gid === 'T1')?.primary.mergedGids).toBeUndefined();
+  });
+
+  it('normalizes and fuses RETEVISION MOVIL SA / RETEVISIÓN MÓVIL, S.A. into orange (canonical priority to ORANGE ESPAGNE) while keeping RETEVISION I, S.A.U. in otros', () => {
+    expect(isXferaLegalEntity('RETEVISION MOVIL SA')).toBe(true);
+    expect(isXferaLegalEntity('RETEVISIÓN MÓVIL, S.A.')).toBe(true);
+    expect(isXferaLegalEntity('RETEVISION I, S.A.U.')).toBe(false);
+
+    expect(normalizeOperatorKeyInput('otros', 'RETEVISION MOVIL SA')).toBe('orange');
+    expect(normalizeOperatorKeyInput('otros', 'RETEVISIÓN MÓVIL, S.A.')).toBe('orange');
+    expect(normalizeOperatorKeyInput('orange', 'RETEVISION MOVIL SA')).toBe('orange');
+    expect(normalizeOperatorKeyInput('otros', 'RETEVISION I, S.A.U.')).toBe('otros');
+
+    expect(inferOperatorKeyFromAntennaId('RETEVISION MOVIL SA - ARAR0632A')).toBe('orange');
+    expect(inferOperatorKeyFromAntennaId('RETEVISIÓN MÓVIL, S.A. - ANDR0133B')).toBe('orange');
+    expect(inferOperatorKeyFromAntennaId('RETEVISION I, S.A.U. - CELL01')).toBeNull();
+
+    expect(
+      buildSameOperatorIdentityKey({ op: 'otros', opRaw: 'RETEVISION MOVIL SA' }),
+    ).toBe('orange');
+    expect(
+      buildSameOperatorIdentityKey({ op: 'otros', opRaw: 'RETEVISIÓN MÓVIL, S.A.' }),
+    ).toBe('orange');
+    expect(
+      buildSameOperatorIdentityKey({ op: 'otros', opRaw: 'RETEVISION I, S.A.U.' }),
+    ).toBe('otros::RETEVISION I, S.A.U.');
+
+    const reteMovil: AntennaRecord = {
+      id: 'RETEVISION MOVIL SA - ANDR0133B',
+      gid: 'ANDR0133B',
+      op: 'otros',
+      opRaw: 'RETEVISION MOVIL SA',
+      lat: 37.376525,
+      lon: -5.959969,
+      dir: 'RD TAMARGUILLO, 1',
+      mun: 'SEVILLA',
+      prov: 'SEVILLA',
+      bandas: ['2100 MHz'],
+    };
+    const reteMovilAccented: AntennaRecord = {
+      id: 'RETEVISIÓN MÓVIL, S.A. - ANDR0133C',
+      gid: 'ANDR0133C',
+      op: 'otros',
+      opRaw: 'RETEVISIÓN MÓVIL, S.A.',
+      lat: 37.376525,
+      lon: -5.959969,
+      dir: 'RD TAMARGUILLO, 1',
+      mun: 'SEVILLA',
+      prov: 'SEVILLA',
+      bandas: ['1800 MHz'],
+    };
+    const orangeEspagne: AntennaRecord = {
+      id: 'ORANGE ESPAGNE, S.A.U. - ANDR0133B',
+      gid: 'ANDR0133B',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      lat: 37.376525,
+      lon: -5.959969,
+      dir: 'RD TAMARGUILLO, 1',
+      mun: 'SEVILLA',
+      prov: 'SEVILLA',
+      bandas: ['800 MHz'],
+    };
+    const retevisionI: AntennaRecord = {
+      id: 'RETEVISION I, S.A.U. - CELL01',
+      gid: 'CELL01',
+      op: 'otros',
+      opRaw: 'RETEVISION I, S.A.U.',
+      lat: 37.376525,
+      lon: -5.959969,
+      dir: 'RD TAMARGUILLO, 1',
+      mun: 'SEVILLA',
+      prov: 'SEVILLA',
+      bandas: ['900 MHz'],
+    };
+
+    const sites = groupColocatedAntennasForMap([
+      reteMovil,
+      reteMovilAccented,
+      orangeEspagne,
+      retevisionI,
+    ]);
+    expect(sites).toHaveLength(1);
+    expect(sites[0].isMultiOperator).toBe(true);
+    expect(sites[0].operators).toEqual(['orange', 'otros']);
+    expect(sites[0].members).toHaveLength(2);
+
+    const orangeMember = sites[0].members.find((m) => m.op === 'orange');
+    const otrosMember = sites[0].members.find((m) => m.op === 'otros');
+    expect(orangeMember?.id).toBe('ORANGE ESPAGNE, S.A.U. - ANDR0133B');
+    expect(orangeMember?.opRaw).toBe('ORANGE ESPAGNE, S.A.U.');
+    expect(orangeMember?.gid).toBe('ANDR0133B');
+    expect(orangeMember?.mergedGids).toEqual(['ANDR0133B', 'ANDR0133C']);
+    expect(orangeMember?.bandas).toEqual(['800 MHz', '1800 MHz', '2100 MHz']);
+
+    expect(otrosMember?.id).toBe('RETEVISION I, S.A.U. - CELL01');
+    expect(otrosMember?.opRaw).toBe('RETEVISION I, S.A.U.');
+    expect(otrosMember?.gid).toBe('CELL01');
+    expect(otrosMember?.mergedGids).toBeUndefined();
+    expect(otrosMember?.bandas).toEqual(['900 MHz']);
   });
 
   it('does NOT fuse two Telefónica (Movistar) antennas at the exact same coordinate when each has band N78, while still fusing Orange N78 duplicates', () => {
@@ -1255,10 +1360,10 @@ describe('groupColocatedAntennasForMap', () => {
 
     // 2) Dos operadores regionales distintos bajo `otros` a ~5 m con Movistar: nunca se fusionan entre sí ni generan 2 miembros `otros` en el mismo site
     const otrosA: AntennaRecord = {
-      id: 'RETEVISION MOVIL SA - R10',
-      gid: 'R10',
+      id: 'TELE CARAVACA, S.L - C10',
+      gid: 'C10',
       op: 'otros',
-      opRaw: 'RETEVISION MOVIL SA',
+      opRaw: 'TELE CARAVACA, S.L',
       lat: 41.5,
       lon: 2.1,
       dir: 'Torre A',

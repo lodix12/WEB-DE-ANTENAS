@@ -167,7 +167,7 @@ export function isUnicoOperatorKey(value: unknown): value is UnicoOperatorKey {
 }
 
 /**
- * Agrupa cualquier proyecto de Orange, UTE Orange, Xfera/MasOrange y Avatel en el único operador 'orange'.
+ * Agrupa cualquier proyecto de Orange, UTE Orange, Xfera/MasOrange, Retevisión Móvil y Avatel en el único operador 'orange'.
  */
 export function normalizeUnicoOperatorInput(raw: string): UnicoOperatorKey {
   const norm = normalizeSearchText(raw).toUpperCase();
@@ -176,6 +176,7 @@ export function normalizeUnicoOperatorInput(raw: string): UnicoOperatorKey {
     norm.includes('MASORANGE') ||
     norm.includes('XFERA') ||
     norm.includes('MASMOVIL') ||
+    norm.includes('RETEVISION MOVIL') ||
     norm.includes('AVATEL')
   ) {
     return 'orange';

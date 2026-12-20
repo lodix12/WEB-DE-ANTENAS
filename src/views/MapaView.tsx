@@ -267,7 +267,7 @@ export function MapaView() {
     [cemeteryMode, eliminacionesDataset, derived],
   );
   const effectiveDerived = cemeteryMode ? cemeteryDerived : derived;
-  // IDs "N78+" (Movistar con N78 en emplazamiento compartido con DIGI) del dataset activo y del efectivo
+  // IDs "N78+" (Movistar con N78 y DIGI en emplazamiento compartido < 18 m) del dataset activo y del efectivo
   const n78PlusAntennaIds = useMemo(
     () => getN78PlusAntennaIds(derived),
     [derived],
@@ -413,6 +413,7 @@ export function MapaView() {
         derived?.bandCodeMasksById.get(antenna.id) ??
           computeAntennaRfBandMask(antenna),
         isN78Plus,
+        antenna.op === 'digi',
       );
       const novMask = applyN78PlusFilterBit(
         novedadesMatchIndex.novedadBandMaskByAntennaId.get(antenna.id) ?? 0,
@@ -451,6 +452,7 @@ export function MapaView() {
         derived?.bandCodeMasksById.get(antenna.id) ??
           computeAntennaRfBandMask(antenna),
         isN78Plus,
+        antenna.op === 'digi',
       );
       const rawYearMask =
         yearMatchIndex.yearBandMaskByAntennaId.get(antenna.id) ?? 0;
@@ -495,6 +497,7 @@ export function MapaView() {
         effectiveDerived?.bandCodeMasksById.get(antenna.id) ??
           computeAntennaRfBandMask(antenna),
         isN78Plus,
+        antenna.op === 'digi',
       );
       const activeNovMask =
         keepNovedades && novedadesMatchIndex

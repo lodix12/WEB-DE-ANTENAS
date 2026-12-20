@@ -1824,10 +1824,10 @@ body::-webkit-scrollbar {
 
 .bands-exclusive-row.otros-filter-card {
   appearance: none;
-  min-width: 80px;
-  padding: 0 9px;
+  min-width: 0;
+  padding: 0 4.5px;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   border: 1.5px solid #64748b;
   background: var(--bg-surface-subtle);
   color: var(--text-primary);
@@ -8249,9 +8249,9 @@ body::-webkit-scrollbar {
     }
 
     .bands-exclusive-row.otros-filter-card {
-      min-width: 64px;
-      padding: 0 7px;
-      gap: 5px;
+      min-width: 0;
+      padding: 0 3.5px;
+      gap: 3.5px;
     }
 
     .bands-exclusive-row.year-filter-card {
@@ -9481,10 +9481,10 @@ html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclude-row {
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.otros-filter-card {
-  min-width: 80px;
-  padding: 0 9px;
+  min-width: 0;
+  padding: 0 4.5px;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.year-filter-card {

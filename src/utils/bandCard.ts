@@ -1,5 +1,6 @@
 import {
   OPERATOR_META,
+  antennaHasN78Band,
   type AntennaRecord,
   type ConcesionBanda,
   type OperatorKey,
@@ -607,6 +608,33 @@ function computeDisplayedTokensMask(tokens: readonly string[]): number {
   return mask;
 }
 
+function withInjectedN78PlusCode(codes: readonly string[]): string[] {
+  if (codes.length === 0) {
+    return ['N78+'];
+  }
+  if (codes.includes('N78')) {
+    return codes.map((code) => (code === 'N78' ? 'N78+' : code));
+  }
+  const result: string[] = [];
+  let inserted = false;
+  for (let i = 0; i < codes.length; i++) {
+    const code = codes[i];
+    if (
+      !inserted &&
+      getBandTokenSortWeightMhz(code, Number.NEGATIVE_INFINITY) <
+        BAND_CODE_SORT_MHZ.N78
+    ) {
+      result.push('N78+');
+      inserted = true;
+    }
+    result.push(code);
+  }
+  if (!inserted) {
+    result.push('N78+');
+  }
+  return result;
+}
+
 export function buildSiteBandCardRows(
   site: Pick<MapSiteEntry, 'members'> & Partial<Pick<MapSiteEntry, 'memberIds'>>,
   bandCodeMasksById?: ReadonlyMap<string, number>,
@@ -614,15 +642,33 @@ export function buildSiteBandCardRows(
   n78PlusAntennaIds?: ReadonlySet<string>,
 ): BandCardRow[] {
   const members = site.members;
+  const canUseMaskLookup =
+    bandCodeMasksById !== undefined &&
+    (site.memberIds === undefined || site.memberIds.length === members.length);
+
   let hasMovistar = false;
+  let hasMovistarWithN78 = false;
   let hasDigi = false;
   let hasDuplicateOp = false;
   let seenOpsMask = 0;
 
   for (let i = 0; i < members.length; i++) {
-    const op = members[i].op;
+    const member = members[i];
+    const op = member.op;
     if (op === 'movistar') {
       hasMovistar = true;
+      if (!hasMovistarWithN78) {
+        const cachedMovMask = canUseMaskLookup
+          ? bandCodeMasksById.get(member.id)
+          : undefined;
+        if (
+          cachedMovMask !== undefined
+            ? (cachedMovMask & BIT_N78_MASK) !== 0
+            : antennaHasN78Band(member)
+        ) {
+          hasMovistarWithN78 = true;
+        }
+      }
     } else if (op === 'digi') {
       hasDigi = true;
     }
@@ -634,17 +680,18 @@ export function buildSiteBandCardRows(
     }
   }
   const hasMovistarAndDigi = hasMovistar && hasDigi;
-  // "N78+" también se mantiene cuando la antena de DIGI del emplazamiento queda oculta por otros filtros
-  // (p. ej. filtrando solo "N78+" u operadora Movistar): se resuelve sobre el dataset completo.
+  // "N78+" también se mantiene cuando la otra operadora del emplazamiento queda oculta por filtros
+  // (p. ej. filtrando solo Movistar, solo DIGI o solo "N78+"): se resuelve sobre el dataset completo.
   const hasN78PlusLookup =
     n78PlusAntennaIds !== undefined && n78PlusAntennaIds.size > 0;
   const isN78PlusMovistarMember = (member: AntennaRecord): boolean =>
     member.op === 'movistar' &&
     (hasMovistarAndDigi ||
       (hasN78PlusLookup && n78PlusAntennaIds!.has(member.id)));
-  const canUseMaskLookup =
-    bandCodeMasksById !== undefined &&
-    (site.memberIds === undefined || site.memberIds.length === members.length);
+  const isN78PlusDigiMember = (member: AntennaRecord): boolean =>
+    member.op === 'digi' &&
+    (hasMovistarWithN78 ||
+      (hasN78PlusLookup && n78PlusAntennaIds!.has(member.id)));
   const hasNovedadLookup =
     novedadBandMasksById !== undefined && novedadBandMasksById.size > 0;
 
@@ -653,18 +700,22 @@ export function buildSiteBandCardRows(
     for (let i = 0; i < members.length; i++) {
       const member = members[i];
       let text = '';
-      let displayedMask = 0;
+      let novedadAllowedMask = 0;
+      const isMovistarN78Plus = isN78PlusMovistarMember(member);
+      const isDigiN78Plus = isN78PlusDigiMember(member);
       const cachedMask = canUseMaskLookup
         ? bandCodeMasksById.get(member.id)
         : undefined;
 
       if (cachedMask !== undefined) {
-        const masked = cachedMask & RF_BAND_BITS_MASK;
+        const baseMasked = cachedMask & RF_BAND_BITS_MASK;
+        const masked = isDigiN78Plus ? baseMasked | BIT_N78_MASK : baseMasked;
         if (masked === 0) {
           continue;
         }
-        displayedMask = masked;
-        text = isN78PlusMovistarMember(member)
+        novedadAllowedMask = baseMasked;
+        text =
+          isMovistarN78Plus || isDigiN78Plus
             ? BAND_MASK_N78_PLUS_TEXT_TABLE[masked]
             : BAND_MASK_TEXT_TABLE[masked];
       } else {
@@ -673,14 +724,16 @@ export function buildSiteBandCardRows(
           member.frecuencias,
           member.concesiones,
         );
-        if (codes.length === 0) {
+        if (codes.length === 0 && !isDigiN78Plus) {
           continue;
         }
-        const displayCodes = isN78PlusMovistarMember(member)
-          ? codes.map((code) => (code === 'N78' ? 'N78+' : code))
-          : codes;
+        const displayCodes = isDigiN78Plus
+          ? withInjectedN78PlusCode(codes)
+          : isMovistarN78Plus
+            ? codes.map((code) => (code === 'N78' ? 'N78+' : code))
+            : codes;
         if (hasNovedadLookup) {
-          displayedMask = computeDisplayedTokensMask(displayCodes);
+          novedadAllowedMask = computeDisplayedTokensMask(codes);
         }
         text = displayCodes.join(' ');
       }
@@ -701,7 +754,7 @@ export function buildSiteBandCardRows(
           }
         }
       }
-      const effectiveNovedadMask = rawNovedadMask & displayedMask;
+      const effectiveNovedadMask = rawNovedadMask & novedadAllowedMask;
 
       rows.push({
         op: member.op,
@@ -721,6 +774,7 @@ export function buildSiteBandCardRows(
         concesiones: Partial<ConcesionBanda>[];
         novedadMask: number;
         isN78Plus: boolean;
+        injectSharedN78Plus: boolean;
       }
     >();
     for (let i = 0; i < members.length; i++) {
@@ -733,11 +787,15 @@ export function buildSiteBandCardRows(
           concesiones: [],
           novedadMask: 0,
           isN78Plus: false,
+          injectSharedN78Plus: false,
         };
         groupedByOp.set(member.op, acc);
       }
       if (isN78PlusMovistarMember(member)) {
         acc.isN78Plus = true;
+      }
+      if (isN78PlusDigiMember(member)) {
+        acc.injectSharedN78Plus = true;
       }
       if (hasNovedadLookup && novedadBandMasksById) {
         acc.novedadMask |=
@@ -766,16 +824,17 @@ export function buildSiteBandCardRows(
         combined.frecuencias.length > 0 ? combined.frecuencias : undefined,
         combined.concesiones.length > 0 ? combined.concesiones : undefined,
       );
-      if (codes.length === 0) {
+      if (codes.length === 0 && !combined.injectSharedN78Plus) {
         continue;
       }
-      const displayCodes =
-        combined.isN78Plus
+      const displayCodes = combined.injectSharedN78Plus
+        ? withInjectedN78PlusCode(codes)
+        : combined.isN78Plus
           ? codes.map((code) => (code === 'N78' ? 'N78+' : code))
           : codes;
       const effectiveNovedadMask =
         combined.novedadMask !== 0
-          ? combined.novedadMask & computeDisplayedTokensMask(displayCodes)
+          ? combined.novedadMask & computeDisplayedTokensMask(codes)
           : 0;
       rows.push({
         op,
@@ -899,7 +958,7 @@ function resolveTokenHighlightBgColor(
     }
   }
   if (
-    (row.op === 'movistar' && token === 'N78+') ||
+    ((row.op === 'movistar' || row.op === 'digi') && token === 'N78+') ||
     token === 'B7+' ||
     token === 'B38' ||
     token === 'N28+'

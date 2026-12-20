@@ -260,7 +260,7 @@ def strip_accents_sort_key(text: str) -> str:
 def normalize_unico_operator(raw_empresa: str) -> str:
     """
     Agrupa todos los proyectos de Orange (Orange Espagne, UTE Orange Espagne y
-    Orange Comunicaciones Fijas, MasOrange, Xfera) y los de Avatel dentro de 'orange'.
+    Orange Comunicaciones Fijas, MasOrange, Xfera, Retevisión Móvil) y los de Avatel dentro de 'orange'.
     """
     upper = strip_accents_sort_key(raw_empresa)
     if (
@@ -269,6 +269,7 @@ def normalize_unico_operator(raw_empresa: str) -> str:
         or "XFERA" in upper
         or "MASMOVIL" in upper
         or "AVATEL" in upper
+        or "RETEVISION MOVIL" in upper
     ):
         return "orange"
     if "TELEFONICA" in upper or "MOVISTAR" in upper:
@@ -1108,6 +1109,7 @@ XFERA_LEGAL_ENTITY_TOKENS: tuple[str, ...] = (
     "EUSKALTEL",
     "R CABLE",
     "TELECABLE",
+    "RETEVISION MOVIL",
 )
 
 

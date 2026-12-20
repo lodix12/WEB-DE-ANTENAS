@@ -1852,7 +1852,8 @@ describe('Micros — Paridad censal real (public/data/antenas.json, unico-5g.jso
     expect(microByOp.movistar).toBeGreaterThan(0);
     expect(microByOp.vodafone).toBeGreaterThan(0);
     expect(microByOp.orange).toBeGreaterThan(0);
-    expect(microByOp.otros).toBeGreaterThan(0);
+    // RETEVISION MOVIL SA - ARAR0632A (la única Micro previa en 'otros') pasó a 'orange'
+    expect(microByOp.otros).toBeGreaterThanOrEqual(0);
     expect(emptyConcesionesMicros).toBeGreaterThan(0);
     expect(totalCarteles).toBeGreaterThan(400);
     expect(orangeB7PlusOnlyCount).toBeGreaterThan(0);

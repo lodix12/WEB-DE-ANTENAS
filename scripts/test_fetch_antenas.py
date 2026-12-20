@@ -95,8 +95,11 @@ class FetchAntenasUnitTests(unittest.TestCase):
             ("EUSKALTEL, S.A.", "orange", True),
             ("R CABLE Y TELECOMUNICACIONES GALICIA, S.A.", "orange", True),
             ("TELECABLE DE ASTURIAS, S.A.", "orange", True),
+            ("RETEVISION MOVIL SA", "orange", True),
+            ("RETEVISIÓN MÓVIL, S.A.", "orange", True),
             ("DS MOBILE NETWORKS, S.L.", "digi", False),
             ("DIGI SPAIN TELECOM, S.L.U.", "digi", False),
+            ("RETEVISION I, S.A.U.", "otros", False),
             ("TELEAST DIGITAL, SL", "otros", False),
             ("TRADIA TELECOM, S.A.", "otros", False),
         ]
@@ -4302,6 +4305,184 @@ class FetchAntenasUnitTests(unittest.TestCase):
             assert loaded_nov is not None
             self.assertEqual(loaded_nov["novedades"][0]["op"], "orange")
 
+    def test_retevision_movil_consolidated_into_orange_fusion_and_diff_migration(
+        self,
+    ) -> None:
+        self.assertEqual(fa.classify_operator("RETEVISION MOVIL SA"), "orange")
+        self.assertEqual(fa.classify_operator("RETEVISIÓN MÓVIL, S.A."), "orange")
+        self.assertEqual(fa.classify_operator("RETEVISION I, S.A.U."), "otros")
+        self.assertTrue(fa.is_xfera_entity("RETEVISION MOVIL SA"))
+        self.assertTrue(fa.is_xfera_entity("RETEVISIÓN MÓVIL, S.A."))
+        self.assertFalse(fa.is_xfera_entity("RETEVISION I, S.A.U."))
+
+        ora_same_gid = {
+            "id": "ORANGE ESPAGNE, S.A.U. - ANDR0133B",
+            "gid": "ANDR0133B",
+            "op": "orange",
+            "opRaw": "ORANGE ESPAGNE, S.A.U.",
+            "lat": 37.376525,
+            "lon": -5.959969,
+            "dir": "RD TAMARGUILLO, 1",
+            "mun": "SEVILLA",
+            "prov": "SEVILLA",
+            "bandas": ["700 MHz", "800 MHz"],
+            "frecuencias": ["758.00 - 768.00", "832.00 - 842.00"],
+            "concesiones": [
+                {"ref": "SESE-2200872", "freq": "758.00 - 768.00"},
+                {"ref": "SESE-2000953", "freq": "832.00 - 842.00"},
+            ],
+            "bandsScannedAt": "2026-12-19T23:00:00Z",
+        }
+        rete_same_gid = {
+            "id": "RETEVISION MOVIL SA - ANDR0133B",
+            "gid": "ANDR0133B",
+            "op": "otros",
+            "opRaw": "RETEVISION MOVIL SA",
+            "lat": 37.376525,
+            "lon": -5.959969,
+            "dir": "RD TAMARGUILLO, 1",
+            "mun": "SEVILLA",
+            "prov": "SEVILLA",
+            "bandas": ["2100 MHz"],
+            "frecuencias": ["2125.00 - 2140.00"],
+            "concesiones": [{"ref": "SESE-0431415", "freq": "2125.00 - 2140.00"}],
+            "bandsScannedAt": "2026-12-19T23:00:00Z",
+        }
+        ora_nearby = {
+            "id": "ORANGE ESPAGNE, S.A.U. - ARAR0900A",
+            "gid": "ARAR0900A",
+            "op": "orange",
+            "opRaw": "ORANGE ESPAGNE, S.A.U.",
+            "lat": 41.650000,
+            "lon": -0.880000,
+            "dir": "CL MAYOR, 10",
+            "mun": "ZARAGOZA",
+            "prov": "ZARAGOZA",
+            "bandas": ["1800 MHz"],
+            "frecuencias": ["1855.10 - 1879.90"],
+            "concesiones": [{"ref": "Z Z -1400100", "freq": "1855.10 - 1879.90"}],
+            "bandsScannedAt": "2026-12-19T23:00:00Z",
+        }
+        rete_nearby = {
+            "id": "RETEVISIÓN MÓVIL, S.A. - ARAR0900R",
+            "gid": "ARAR0900R",
+            "op": "otros",
+            "opRaw": "RETEVISIÓN MÓVIL, S.A.",
+            "lat": 41.650180,  # ~20 m (< 30 m)
+            "lon": -0.880000,
+            "dir": "CL MAYOR, 10",
+            "mun": "ZARAGOZA",
+            "prov": "ZARAGOZA",
+            "bandas": ["2100 MHz"],
+            "frecuencias": ["2125.00 - 2140.00"],
+            "concesiones": [{"ref": "Z Z -0430900", "freq": "2125.00 - 2140.00"}],
+            "bandsScannedAt": "2026-12-19T23:00:00Z",
+        }
+        rete_standalone = {
+            "id": "RETEVISION MOVIL SA - ARAR0632A",
+            "gid": "ARAR0632A",
+            "op": "otros",
+            "opRaw": "RETEVISION MOVIL SA",
+            "lat": 41.125306,
+            "lon": -0.920319,
+            "dir": "VP POLIGONO 17 PARCELA 64, S/N",
+            "mun": "MOYUELA",
+            "prov": "ZARAGOZA",
+            "bandas": ["1800 MHz"],
+            "frecuencias": ["1859.90 - 1879.90"],
+            "concesiones": [{"ref": "Z Z -0430342", "freq": "1859.90 - 1879.90"}],
+            "bandsScannedAt": "2026-12-19T23:00:00Z",
+        }
+        cellnex_retevision_i = {
+            "id": "RETEVISION I, S.A.U. - CELL001",
+            "gid": "CELL001",
+            "op": "otros",
+            "opRaw": "RETEVISION I, S.A.U.",
+            "lat": 41.650000,
+            "lon": -0.880000,
+            "dir": "CL MAYOR, 10",
+            "mun": "ZARAGOZA",
+            "prov": "ZARAGOZA",
+            "bandas": ["2600 MHz"],
+            "frecuencias": ["2595.00 - 2605.00"],
+            "concesiones": [{"ref": "Z Z -1800001", "freq": "2595.00 - 2605.00"}],
+            "bandsScannedAt": "2026-12-19T23:00:00Z",
+        }
+
+        raw_records = [
+            ora_same_gid,
+            rete_same_gid,
+            ora_nearby,
+            rete_nearby,
+            rete_standalone,
+            cellnex_retevision_i,
+        ]
+        self.assertTrue(fa._needs_xfera_fusion([rete_standalone]))
+        self.assertTrue(fa._needs_xfera_fusion(raw_records))
+
+        ds = fa.build_dataset(
+            raw_records,
+            crawl_stats={"requestsCount": 1, "durationSeconds": 0.1},
+            updated_at="2026-12-19T23:38:40Z",
+        )
+        # 6 iniciales - 2 fusionadas (mismo GID + <30 m) = 4 (3 orange + 1 otros)
+        self.assertEqual(ds["total"], 4)
+        self.assertEqual(ds["operators"]["orange"]["count"], 3)
+        self.assertEqual(ds["operators"]["otros"]["count"], 1)
+        self.assertIn("RETEVISION MOVIL SA", ds["operators"]["orange"]["legalEntities"])
+        self.assertEqual(ds["operators"]["otros"]["legalEntities"], ["RETEVISION I, S.A.U."])
+
+        by_id = {a["id"]: a for a in ds["antenas"]}
+        merged_same = by_id["ORANGE ESPAGNE, S.A.U. - ANDR0133B"]
+        self.assertNotIn("mergedGids", merged_same)
+        self.assertEqual(merged_same["opRaw"], "ORANGE ESPAGNE, S.A.U.")
+        self.assertEqual(merged_same["bandas"], ["700 MHz", "800 MHz", "2100 MHz"])
+        self.assertEqual(
+            [c["ref"] for c in merged_same["concesiones"]],
+            ["SESE-2200872", "SESE-2000953", "SESE-0431415"],
+        )
+
+        merged_near = by_id["ORANGE ESPAGNE, S.A.U. - ARAR0900A"]
+        self.assertEqual(merged_near["mergedGids"], ["ARAR0900A", "ARAR0900R"])
+        self.assertEqual(merged_near["bandas"], ["1800 MHz", "2100 MHz"])
+
+        standalone_out = by_id["RETEVISION MOVIL SA - ARAR0632A"]
+        self.assertEqual(standalone_out["op"], "orange")
+        self.assertEqual(standalone_out["opRaw"], "RETEVISION MOVIL SA")
+
+        cellnex_out = by_id["RETEVISION I, S.A.U. - CELL001"]
+        self.assertEqual(cellnex_out["op"], "otros")
+
+        # Migración desde prior con Retevisión Móvil en "otros": 0 novedades y 0 eliminaciones
+        prior_idx = fa.build_prior_antenna_index(
+            {"updatedAt": "2026-12-18T00:00:00Z", "antenas": raw_records}
+        )
+        ant_novs, new_ids = fa.diff_new_antennas(ds["antenas"], prior_idx)
+        ant_elims, rem_ids = fa.diff_removed_antennas(ds["antenas"], prior_idx)
+        self.assertEqual(ant_novs, [])
+        self.assertEqual(new_ids, set())
+        self.assertEqual(ant_elims, [])
+        self.assertEqual(rem_ids, set())
+
+        # HTML detalleEstacion.do combina concesiones de ORANGE ESPAGNE y RETEVISION MOVIL SA
+        detail_html = """
+        <h2>CARACTERISTICAS TÉCNICAS</h2>
+        <table>
+          <tr><th>Operador</th><th>Referencia</th><th>Banda asignada (MHz)</th></tr>
+          <tr><td>ORANGE ESPAGNE, S.A.U.</td><td>SESE-2200872</td><td>758.00 - 768.00</td></tr>
+          <tr><td>RETEVISION MOVIL SA</td><td>SESE-0431415</td><td>2125.00 - 2140.00</td></tr>
+          <tr><td>RETEVISION I, S.A.U.</td><td>SESE-9999999</td><td>2595.00 - 2605.00</td></tr>
+        </table>
+        """
+        parsed_entries = fa.parse_detalle_estacion_html(detail_html)
+        ora_concs = fa._extract_record_concessions_for_gid(
+            merged_same, parsed_entries, [merged_same]
+        )
+        self.assertEqual(
+            [c["referencia"] for c in ora_concs],
+            ["SESE-2200872", "SESE-0431415"],
+        )
+
     def test_keepalive_jsessionid_reuse_and_adaptive_backpressure(self) -> None:
         received_cookies: list[str | None] = []
         lock = threading.Lock()
@@ -6225,10 +6406,10 @@ class FetchAntenasUnitTests(unittest.TestCase):
             },
             # Otros: misma razón social en misma coord exacta -> SÍ fusiona; distinta razón social -> NO fusiona
             {
-                "id": "RETEVISION MOVIL SA - OTR001",
+                "id": "TELE CARAVACA, S.L - OTR001",
                 "gid": "OTR001",
                 "op": "otros",
-                "opRaw": "RETEVISION MOVIL SA",
+                "opRaw": "TELE CARAVACA, S.L",
                 "lat": 41.390000,
                 "lon": 2.160000,
                 "dir": "TORRE COLLSEROLA",
@@ -6240,10 +6421,10 @@ class FetchAntenasUnitTests(unittest.TestCase):
                 "bandsScannedAt": "2026-11-23T23:40:00Z",
             },
             {
-                "id": "RETEVISION MOVIL SA - OTR002",
+                "id": "TELE CARAVACA, S.L - OTR002",
                 "gid": "OTR002",
                 "op": "otros",
-                "opRaw": "RETEVISIÓN MOVIL SA",
+                "opRaw": "TELE CARÁVACA, S.L",
                 "lat": 41.390000,
                 "lon": 2.160000,
                 "dir": "TORRE COLLSEROLA",
@@ -6276,7 +6457,7 @@ class FetchAntenasUnitTests(unittest.TestCase):
             crawl_stats={"requestsCount": 1, "durationSeconds": 0.1, "gridBoxesVisited": 1, "subdividedBoxes": 0, "zoomParam": 7, "delaySeconds": 0.0},
             updated_at="2026-11-24T00:00:00Z",
         )
-        # 11 iniciales - 4 duplicados exactos (1 Movistar + 1 Orange + 1 DIGI + 1 Retevision) = 7
+        # 11 iniciales - 4 duplicados exactos (1 Movistar + 1 Orange + 1 DIGI + 1 Tele Caravaca) = 7
         self.assertEqual(ds["total"], 7)
         self.assertEqual(ds["crawlStats"]["exactCoordFusedDuplicates"], 4)
         self.assertEqual(ds["operators"]["movistar"]["count"], 2)
@@ -7329,10 +7510,10 @@ class FetchAntenasUnitTests(unittest.TestCase):
             },
             # Otros: misma razón social a ~6 m fusiona; distinta razón social a ~6 m NO fusiona
             {
-                "id": "RETEVISION MOVIL SA - RT1",
+                "id": "TELE CARAVACA, S.L - RT1",
                 "gid": "RT1",
                 "op": "otros",
-                "opRaw": "RETEVISION MOVIL SA",
+                "opRaw": "TELE CARAVACA, S.L",
                 "lat": 41.390000,
                 "lon": 2.160000,
                 "dir": "TORRE",
@@ -7344,10 +7525,10 @@ class FetchAntenasUnitTests(unittest.TestCase):
                 "bandsScannedAt": "2026-11-28T10:00:00Z",
             },
             {
-                "id": "RETEVISION MOVIL SA - RT2",
+                "id": "TELE CARAVACA, S.L - RT2",
                 "gid": "RT2",
                 "op": "otros",
-                "opRaw": "RETEVISIÓN MOVIL SA",
+                "opRaw": "TELE CARÁVACA, S.L",
                 "lat": 41.390054,
                 "lon": 2.160000,
                 "dir": "TORRE",

@@ -138,8 +138,29 @@ class TestBuildUnico5g(unittest.TestCase):
             "orange",
         )
         self.assertEqual(normalize_unico_operator("AVATEL TELECOM S.A."), "orange")
+        self.assertEqual(normalize_unico_operator("RETEVISION MOVIL SA"), "orange")
+        self.assertEqual(normalize_unico_operator("RETEVISIÓN MÓVIL, S.A."), "orange")
         self.assertEqual(normalize_unico_operator("TELEFÓNICA MÓVILES ESPAÑA, S.A."), "movistar")
         self.assertEqual(normalize_unico_operator("VODAFONE ESPAÑA S.A."), "vodafone")
+        self.assertEqual(
+            resolve_canonical_operator_key({"op": "otros", "opRaw": "RETEVISION MOVIL SA"}),
+            "orange",
+        )
+        self.assertEqual(
+            resolve_canonical_operator_key({"op": "otros", "opRaw": "RETEVISIÓN MÓVIL, S.A."}),
+            "orange",
+        )
+        self.assertEqual(
+            resolve_canonical_operator_key({"op": "otros", "opRaw": "RETEVISION I, S.A.U."}),
+            "otros",
+        )
+        self.assertEqual(
+            resolve_real_station_unico_op({"op": "otros", "opRaw": "RETEVISION MOVIL SA"}),
+            "orange",
+        )
+        self.assertIsNone(
+            resolve_real_station_unico_op({"op": "otros", "opRaw": "RETEVISION I, S.A.U."}),
+        )
 
     def test_province_and_ccaa_normalization(self) -> None:
         self.assertEqual(normalize_province_and_ccaa("Balears, Illes"), ("ILLES BALEARS", "Illes Balears"))
@@ -1500,7 +1521,7 @@ class TestBuildUnico5g(unittest.TestCase):
         self.assertTrue(is_micro_antenna({"op": "movistar", "concesiones": []}))
         self.assertTrue(is_micro_antenna({"op": "orange", "concesiones": [], "bandas": [], "frecuencias": []}))
         self.assertTrue(is_micro_antenna({"op": "vodafone", "concesiones": []}))
-        self.assertTrue(is_micro_antenna({"op": "otros", "opRaw": "RETEVISION MOVIL SA", "concesiones": []}))
+        self.assertTrue(is_micro_antenna({"op": "otros", "opRaw": "TELEAST DIGITAL, SL", "concesiones": []}))
         self.assertFalse(is_micro_antenna({"op": "digi", "opRaw": "DS MOBILE NETWORKS, S.L.", "concesiones": []}))
         self.assertFalse(is_micro_antenna({"op": "movistar", "concesiones": None}))
         self.assertFalse(is_micro_antenna({"op": "movistar"}))

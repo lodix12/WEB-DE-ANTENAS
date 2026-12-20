@@ -133,6 +133,7 @@ import {
   fuseSameOperatorNearbyInDataset,
   fuseVodafoneAntennasInDataset,
   fuseXferaIntoOrangeInDataset,
+  getAvailableBandsWithVirtualN78,
   getCanonicalSpanishProvince,
   getComunidadAutonomaByProvince,
   getN78PlusAntennaIds,
@@ -8920,10 +8921,10 @@ describe('Fusión de declaraciones de la misma operadora en la misma coordenada 
         },
         // Otros: misma razón social fusiona, distinta razón social se conserva separada
         {
-          id: 'RETEVISION MOVIL SA - R1',
+          id: 'TELE CARAVACA, S.L - R1',
           gid: 'R1',
           op: 'otros',
-          opRaw: 'RETEVISION MOVIL SA',
+          opRaw: 'TELE CARAVACA, S.L',
           lat: 41.39,
           lon: 2.16,
           dir: 'TORRE',
@@ -8932,10 +8933,10 @@ describe('Fusión de declaraciones de la misma operadora en la misma coordenada 
           bandas: ['900 MHz'],
         },
         {
-          id: 'RETEVISION MOVIL SA - R2',
+          id: 'TELE CARAVACA, S.L - R2',
           gid: 'R2',
           op: 'otros',
-          opRaw: 'RETEVISIÓN MOVIL SA',
+          opRaw: 'TELE CARÁVACA, S.L',
           lat: 41.39,
           lon: 2.16,
           dir: 'TORRE',
@@ -9434,10 +9435,10 @@ describe('Fusión de declaraciones de la misma operadora en la misma coordenada 
           frecuencias: ['3500.00 - 3520.00'],
         },
         {
-          id: 'RETEVISION MOVIL SA - R50',
+          id: 'TELE CARAVACA, S.L - R50',
           gid: 'R50',
           op: 'otros',
-          opRaw: 'RETEVISION MOVIL SA',
+          opRaw: 'TELE CARAVACA, S.L',
           lat: 41.4,
           lon: 2.15,
           dir: 'TORRE',
@@ -15820,7 +15821,7 @@ describe('Menú de secciones — tarjetas y botón de cierre con bordes neón de
   });
 });
 
-describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m con DIGI)', () => {
+describe('Filtro virtual "N78+" (Movistar N78 y DIGI en emplazamiento compartido < 18 m)', () => {
   const MOV_PLUS_ID = 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2878001';
   const DIGI_A_ID = 'DIGI SPAIN TELECOM, S.L.U. - 2878002';
   const MOV_LONE_ID = 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 0178003';
@@ -15834,7 +15835,7 @@ describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m
     // Todas con conjuntos de bandas "Macro" (ni Micro ni Cartel 5G N78+B3, que jamás se fusionan con Macro)
     const antenas: AntennaRecord[] = [
       {
-        // Sitio A: Movistar N78 + DIGI a ~1 m -> N78+
+        // Sitio A: Movistar N78 + DIGI a ~1 m -> ambos N78+ (DIGI comparte la N78 de Telefónica)
         id: MOV_PLUS_ID,
         gid: '2878001',
         op: 'movistar',
@@ -15872,7 +15873,7 @@ describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m
         bandas: ['3500 MHz', '800 MHz'],
       },
       {
-        // Sitio C: Orange N78 + DIGI N78 -> ninguna es N78+ (solo Movistar)
+        // Sitio C: Orange N78 + DIGI N78 -> ninguna es N78+ (solo compartido con Movistar N78)
         id: ORANGE_ID,
         gid: '2878004',
         op: 'orange',
@@ -15897,7 +15898,7 @@ describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m
         bandas: ['3500 MHz', '800 MHz'],
       },
       {
-        // Sitio E: Movistar sin N78 + DIGI -> no es N78+
+        // Sitio E: Movistar sin N78 + DIGI -> ninguna es N78+
         id: MOV_NO_N78_ID,
         gid: '0878006',
         op: 'movistar',
@@ -15932,7 +15933,7 @@ describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m
     activeOperators: [...OPERATOR_ORDER],
   };
 
-  it('buildSelectedRfBandsMask y applyN78PlusFilterBit: "N78+" es un bit virtual fuera de las 11 bandas RF', () => {
+  it('buildSelectedRfBandsMask y applyN78PlusFilterBit: "N78+" es un bit virtual fuera de las 11 bandas RF e inyecta N78 para DIGI cuando injectSharedN78=true', () => {
     expect(N78_PLUS_FILTER_BAND).toBe('N78+');
     expect(BIT_N78_PLUS_FILTER).toBe(1 << 16);
     expect(buildSelectedRfBandsMask(['N78+'])).toBe(BIT_N78_PLUS_FILTER);
@@ -15949,9 +15950,17 @@ describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m
     );
     expect(applyN78PlusFilterBit(BIT_N78 | BIT_B3, false)).toBe(BIT_N78 | BIT_B3);
     expect(applyN78PlusFilterBit(BIT_N78, undefined)).toBe(BIT_N78);
-    // Sin N78 no se marca jamás como N78+
+    // Sin N78 y sin injectSharedN78 no se marca como N78+
     expect(applyN78PlusFilterBit(BIT_B3, true)).toBe(BIT_B3);
     expect(applyN78PlusFilterBit(0, true)).toBe(0);
+    // Con injectSharedN78=true (DIGI compartiendo N78 de Telefónica) inyecta BIT_N78 | BIT_N78_PLUS_FILTER
+    expect(applyN78PlusFilterBit(BIT_B3, true, true)).toBe(
+      BIT_B3 | BIT_N78 | BIT_N78_PLUS_FILTER,
+    );
+    expect(applyN78PlusFilterBit(0, true, true)).toBe(
+      BIT_N78 | BIT_N78_PLUS_FILTER,
+    );
+    expect(applyN78PlusFilterBit(BIT_B3, false, true)).toBe(BIT_B3);
   });
 
   it('matchesRfBandMask modo OR: "N78" incluye N78+ y "N78+" solo casa con el bit virtual', () => {
@@ -16061,7 +16070,7 @@ describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m
     ).toBe(false);
   });
 
-  it('matchesAntennaBandsFilter evalúa "N78+" con isN78PlusAntenna', () => {
+  it('matchesAntennaBandsFilter evalúa "N78+" con isN78PlusAntenna e inyección virtual para DIGI', () => {
     const bands = ['3500 MHz', '1800 MHz'];
     expect(matchesAntennaBandsFilter(bands, ['N78+'], false, false, true)).toBe(true);
     expect(matchesAntennaBandsFilter(bands, ['N78+'], false, false, false)).toBe(false);
@@ -16081,18 +16090,36 @@ describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m
     ).toBe(true);
     expect(matchesAntennaBandsFilter(bands, ['N78+'], false, true, true)).toBe(false);
     expect(matchesAntennaBandsFilter(bands, ['N78+'], false, true, false)).toBe(true);
+
+    // DIGI con B1+B3 compartiendo N78 de Telefónica (inferido automáticamente por op === 'digi')
+    const digiObj = { op: 'digi' as const, bandas: ['1800 MHz', '2100 MHz'] };
+    expect(matchesAntennaBandsFilter(digiObj, ['N78'], false, false, true)).toBe(true);
+    expect(matchesAntennaBandsFilter(digiObj, ['N78+'], false, false, true)).toBe(true);
+    expect(matchesAntennaBandsFilter(digiObj, ['N78'], false, false, false)).toBe(false);
+    expect(
+      matchesAntennaBandsFilter(digiObj, ['N78+', 'B1', 'B3'], true, false, true),
+    ).toBe(true);
+    expect(
+      matchesAntennaBandsFilter(digiObj, ['B1', 'B3'], true, false, true),
+    ).toBe(false);
+    expect(matchesAntennaBandsFilter([], ['N78+'], false, false, true, true)).toBe(
+      true,
+    );
+    expect(matchesAntennaBandsFilter([], ['N78+'], false, false, true, false)).toBe(
+      false,
+    );
   });
 
-  it('getN78PlusAntennaIds: solo Movistar con N78 en emplazamiento multioperador con DIGI, cacheado por array', () => {
+  it('getN78PlusAntennaIds: incluye Movistar con N78 y DIGI co-ubicada (< 18 m), cacheado por array', () => {
     const derived = buildDerivedAntenasStructures(createN78PlusDataset());
     const ids = getN78PlusAntennaIds(derived);
-    expect([...ids]).toEqual([MOV_PLUS_ID]);
+    expect([...ids].sort()).toEqual([DIGI_A_ID, MOV_PLUS_ID].sort());
     expect(getN78PlusAntennaIds(derived)).toBe(ids);
 
     // Sin índice de sitios ni máscaras precalculadas: mismo resultado
-    expect([...getN78PlusAntennaIds({ dataset: createN78PlusDataset() })]).toEqual([
-      MOV_PLUS_ID,
-    ]);
+    expect(
+      [...getN78PlusAntennaIds({ dataset: createN78PlusDataset() })].sort(),
+    ).toEqual([DIGI_A_ID, MOV_PLUS_ID].sort());
 
     expect(getN78PlusAntennaIds(null).size).toBe(0);
     expect(getN78PlusAntennaIds(undefined).size).toBe(0);
@@ -16110,34 +16137,38 @@ describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m
     expect(getN78PlusAntennaIds({ dataset: cartel }).size).toBe(0);
   });
 
-  it('filterAntenas con "N78+": solo la Movistar compartida con DIGI; "N78" sigue incluyendo todas', () => {
+  it('filterAntenas con "N78" y "N78+": incluye Movistar y DIGI compartidas y excluye DIGI sin Movistar N78', () => {
     const derived = buildDerivedAntenasStructures(createN78PlusDataset());
     const ids = (selectedBands: string[], extra: Record<string, unknown> = {}) =>
       filterAntenas({ derived, ...baseFilter, selectedBands, ...extra })
         .map((a) => a.id)
         .sort();
 
-    expect(ids(['N78+'])).toEqual([MOV_PLUS_ID]);
+    expect(ids(['N78+'])).toEqual([DIGI_A_ID, MOV_PLUS_ID].sort());
     expect(ids(['N78'])).toEqual(
-      [MOV_PLUS_ID, MOV_LONE_ID, ORANGE_ID, DIGI_C_ID, DIGI_E_ID].sort(),
+      [MOV_PLUS_ID, DIGI_A_ID, MOV_LONE_ID, ORANGE_ID, DIGI_C_ID, DIGI_E_ID].sort(),
     );
     expect(ids(['N78', 'N78+'])).toEqual(ids(['N78']));
     expect(ids(['N78+', 'B3'])).toEqual(
       [MOV_PLUS_ID, DIGI_A_ID, MOV_NO_N78_ID].sort(),
     );
 
-    // Exclusivamente (MOV_PLUS = N78 B3 B20)
+    // Exclusivamente (tanto MOV_PLUS_ID como DIGI_A_ID tienen efectivamente N78+ B3 B20)
     expect(ids(['N78+'], { exclusiveBands: true })).toEqual([]);
     expect(ids(['N78+', 'B3'], { exclusiveBands: true })).toEqual([]);
-    expect(ids(['N78+', 'B3', 'B20'], { exclusiveBands: true })).toEqual([
-      MOV_PLUS_ID,
-    ]);
+    expect(ids(['N78+', 'B3', 'B20'], { exclusiveBands: true })).toEqual(
+      [DIGI_A_ID, MOV_PLUS_ID].sort(),
+    );
     expect(
       ids(['N78', 'N78+', 'B3', 'B20'], { exclusiveBands: true }),
-    ).toEqual([MOV_PLUS_ID]);
-    // "N78" exclusivo incluye también la N78+ con el mismo conjunto exacto
-    expect(ids(['N78', 'B3', 'B20'], { exclusiveBands: true })).toEqual([
-      MOV_PLUS_ID,
+    ).toEqual([DIGI_A_ID, MOV_PLUS_ID].sort());
+    // "N78" exclusivo incluye también las N78+ con el mismo conjunto exacto
+    expect(ids(['N78', 'B3', 'B20'], { exclusiveBands: true })).toEqual(
+      [DIGI_A_ID, MOV_PLUS_ID].sort(),
+    );
+    // B3+B20 exclusivo solo devuelve MOV_NO_N78_ID (DIGI_A_ID tiene N78+ virtual)
+    expect(ids(['B3', 'B20'], { exclusiveBands: true })).toEqual([
+      MOV_NO_N78_ID,
     ]);
     expect(ids(['N78', 'B20'], { exclusiveBands: true })).toEqual(
       [MOV_LONE_ID, ORANGE_ID, DIGI_C_ID, DIGI_E_ID].sort(),
@@ -16146,31 +16177,81 @@ describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m
 
     // Excluir
     expect(ids(['N78+'], { excludeBands: true })).toEqual(
-      [DIGI_A_ID, MOV_LONE_ID, ORANGE_ID, DIGI_C_ID, MOV_NO_N78_ID, DIGI_E_ID].sort(),
+      [MOV_LONE_ID, ORANGE_ID, DIGI_C_ID, MOV_NO_N78_ID, DIGI_E_ID].sort(),
     );
 
     // Combinado con otros filtros
-    expect(ids(['N78+'], { activeOperators: ['orange', 'digi'] })).toEqual([]);
+    expect(ids(['N78+'], { activeOperators: ['orange', 'digi'] })).toEqual([
+      DIGI_A_ID,
+    ]);
+    expect(ids(['N78+'], { activeOperators: ['digi'] })).toEqual([DIGI_A_ID]);
+    expect(ids(['N78'], { activeOperators: ['digi'] })).toEqual(
+      [DIGI_A_ID, DIGI_C_ID, DIGI_E_ID].sort(),
+    );
+    expect(ids(['N78+'], { activeOperators: ['orange'] })).toEqual([]);
     expect(ids(['N78+'], { activeOperators: ['movistar'] })).toEqual([MOV_PLUS_ID]);
     expect(ids(['N78+'], { selectedProvince: 'ÁLAVA' })).toEqual([]);
+
+    // Alcances temporales (NOVEDADES / AÑO): NO inventan N78/N78+ para DIGI si sus concesiones del periodo no tienen N78
+    const b3Mask = computeAntennaRfBandMask({ bandas: ['1800 MHz'] });
+    const digiScopedIds = new Set([DIGI_A_ID]);
+    const digiScopedMasks = new Map([[DIGI_A_ID, b3Mask]]);
+    expect(
+      ids(['N78'], {
+        activeOperators: ['digi'],
+        onlyNovedades: true,
+        novedadesMatchedIds: digiScopedIds,
+        novedadBandMaskById: digiScopedMasks,
+      }),
+    ).toEqual([]);
+    expect(
+      ids(['N78+'], {
+        activeOperators: ['digi'],
+        onlyNovedades: true,
+        novedadesMatchedIds: digiScopedIds,
+        novedadBandMaskById: digiScopedMasks,
+      }),
+    ).toEqual([]);
+    expect(
+      ids(['N78'], {
+        activeOperators: ['digi'],
+        yearMatchedIds: digiScopedIds,
+        yearBandMaskById: digiScopedMasks,
+      }),
+    ).toEqual([]);
+    expect(
+      ids(['N78+'], {
+        activeOperators: ['digi'],
+        yearMatchedIds: digiScopedIds,
+        yearBandMaskById: digiScopedMasks,
+      }),
+    ).toEqual([]);
+    expect(
+      ids(['B3'], {
+        activeOperators: ['digi'],
+        yearMatchedIds: digiScopedIds,
+        yearBandMaskById: digiScopedMasks,
+      }),
+    ).toEqual([DIGI_A_ID]);
   });
 
-  it('computeMapFilterFacetCounts devuelve n78PlusCount y withN78PlusBandOption lo inserta justo tras N78', () => {
+  it('computeMapFilterFacetCounts devuelve n78PlusCount y N78 con DIGI virtual y withN78PlusBandOption lo inserta tras N78', () => {
     const derived = buildDerivedAntenasStructures(createN78PlusDataset());
 
     const all = computeMapFilterFacetCounts({ derived, ...baseFilter });
-    expect(all.n78PlusCount).toBe(1);
+    expect(all.n78PlusCount).toBe(2);
     const allByBand = Object.fromEntries(
       all.availableBands.map((b) => [b.band, b.count]),
     );
-    expect(allByBand.N78).toBe(5);
+    expect(allByBand.N78).toBe(6);
     expect(allByBand['N78+']).toBeUndefined();
+    expect(getAvailableBandsWithVirtualN78(derived)).toBe(all.availableBands);
 
     // Filtros no de banda: el conteo N78+ respeta territorio y operadora
     expect(
       computeMapFilterFacetCounts({ derived, ...baseFilter, selectedProvince: 'MADRID' })
         .n78PlusCount,
-    ).toBe(1);
+    ).toBe(2);
     expect(
       computeMapFilterFacetCounts({ derived, ...baseFilter, selectedProvince: 'ÁLAVA' })
         .n78PlusCount,
@@ -16190,7 +16271,32 @@ describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m
     );
     expect(movByBand.N78).toBe(2);
 
-    // Con "N78+" seleccionado, los contadores de operadora solo cuentan N78+
+    const digiFacets = computeMapFilterFacetCounts({
+      derived,
+      ...baseFilter,
+      activeOperators: ['digi'],
+    });
+    expect(digiFacets.n78PlusCount).toBe(1);
+    const digiByBand = Object.fromEntries(
+      digiFacets.availableBands.map((b) => [b.band, b.count]),
+    );
+    expect(digiByBand.N78).toBe(3);
+
+    // En alcance AÑO/NOVEDADES para DIGI solo con B3, N78 y N78+ quedan en 0
+    const b3Mask = computeAntennaRfBandMask({ bandas: ['1800 MHz'] });
+    const digiYearFacets = computeMapFilterFacetCounts({
+      derived,
+      ...baseFilter,
+      activeOperators: ['digi'],
+      yearMatchedIds: new Set([DIGI_A_ID]),
+      yearBandMaskById: new Map([[DIGI_A_ID, b3Mask]]),
+    });
+    expect(digiYearFacets.n78PlusCount).toBe(0);
+    expect(
+      digiYearFacets.availableBands.find((b) => b.band === 'N78')?.count,
+    ).toBe(0);
+
+    // Con "N78+" seleccionado, los contadores de operadora cuentan Movistar y DIGI compartidas
     const plusFacets = computeMapFilterFacetCounts({
       derived,
       ...baseFilter,
@@ -16199,10 +16305,13 @@ describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m
     expect(plusFacets.operatorCounts).toMatchObject({
       movistar: 1,
       orange: 0,
-      digi: 0,
+      digi: 1,
       vodafone: 0,
     });
-    expect(plusFacets.n78PlusCount).toBe(1);
+    expect(plusFacets.n78PlusCount).toBe(2);
+    expect(
+      plusFacets.availableBands.find((b) => b.band === 'N78')?.count,
+    ).toBe(6);
 
     // Sin derived -> 0
     expect(
@@ -16217,7 +16326,7 @@ describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m
       'N78+',
       'N258',
     ]);
-    expect(withPlus.find((b) => b.band === 'N78+')).toEqual({ band: 'N78+', count: 1 });
+    expect(withPlus.find((b) => b.band === 'N78+')).toEqual({ band: 'N78+', count: 2 });
     expect(all.availableBands.map((b) => b.band)).not.toContain('N78+');
 
     // Idempotente: no duplica una opción N78+ previa y actualiza su conteo
@@ -16230,6 +16339,251 @@ describe('Filtro virtual "N78+" (Movistar N78 en emplazamiento compartido < 18 m
       withN78PlusBandOption([{ band: 'B3', count: 2 }], 0).map((b) => b.band),
     ).toEqual(['B3', 'N78+']);
     expect(withN78PlusBandOption([], 3)).toEqual([]);
+  });
+
+  it('verifica en public/data/antenas.json real DIGI + N78/N78+, Exclusivamente/EXCLUIR, contadores facetados y alcances NOVEDADES/AÑO', async () => {
+    const fsSpecifier = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const rawDataset = JSON.parse(
+      readFileSync(
+        new URL('../../public/data/antenas.json', import.meta.url),
+        'utf-8',
+      ),
+    ) as AntenasDataset;
+    const derived = buildDerivedAntenasStructures(rawDataset);
+
+    const n78PlusIds = getN78PlusAntennaIds(derived);
+    expect(n78PlusIds.size).toBe(4286);
+
+    const digiN78 = filterAntenas({
+      derived,
+      ...baseFilter,
+      activeOperators: ['digi'],
+      selectedBands: ['N78'],
+    });
+    const digiN78Plus = filterAntenas({
+      derived,
+      ...baseFilter,
+      activeOperators: ['digi'],
+      selectedBands: ['N78+'],
+    });
+    expect(digiN78).toHaveLength(2143);
+    expect(digiN78Plus).toHaveLength(2143);
+    expect(digiN78.every((a) => a.op === 'digi')).toBe(true);
+    expect(digiN78.map((a) => a.id)).toEqual(digiN78Plus.map((a) => a.id));
+
+    // Las 10 DIGI sin Movistar N78 (3 aisladas + 7 con Movistar sin N78) quedan fuera de N78/N78+
+    const digiExcludedN78 = filterAntenas({
+      derived,
+      ...baseFilter,
+      activeOperators: ['digi'],
+      selectedBands: ['N78'],
+      excludeBands: true,
+    });
+    const digiExcludedN78Plus = filterAntenas({
+      derived,
+      ...baseFilter,
+      activeOperators: ['digi'],
+      selectedBands: ['N78+'],
+      excludeBands: true,
+    });
+    expect(digiExcludedN78).toHaveLength(10);
+    expect(digiExcludedN78Plus).toHaveLength(10);
+
+    // Exclusivamente con DIGI: B1+B3 -> solo las 7 con Movistar sin N78; N78+/N78 + B1 + B3 -> 2.140
+    const digiOnlyB1B3 = filterAntenas({
+      derived,
+      ...baseFilter,
+      activeOperators: ['digi'],
+      selectedBands: ['B1', 'B3'],
+      exclusiveBands: true,
+    });
+    const digiExclN78PlusB1B3 = filterAntenas({
+      derived,
+      ...baseFilter,
+      activeOperators: ['digi'],
+      selectedBands: ['N78+', 'B1', 'B3'],
+      exclusiveBands: true,
+    });
+    const digiExclN78B1B3 = filterAntenas({
+      derived,
+      ...baseFilter,
+      activeOperators: ['digi'],
+      selectedBands: ['N78', 'B1', 'B3'],
+      exclusiveBands: true,
+    });
+    expect(digiOnlyB1B3).toHaveLength(7);
+    expect(digiExclN78PlusB1B3).toHaveLength(2140);
+    expect(digiExclN78B1B3).toHaveLength(2140);
+
+    // Todas las operadoras: N78+ = 4.286 (2.143 Movistar + 2.143 DIGI), N78 = 22.108 (19.965 + 2.143)
+    const allN78Plus = filterAntenas({
+      derived,
+      ...baseFilter,
+      selectedBands: ['N78+'],
+    });
+    const allN78 = filterAntenas({
+      derived,
+      ...baseFilter,
+      selectedBands: ['N78'],
+    });
+    expect(allN78Plus).toHaveLength(4286);
+    expect(allN78).toHaveLength(22108);
+
+    // Fast-path sin filtros de computeMapFilterFacetCounts coincide con el cálculo filtrado
+    const unfilteredFacets = computeMapFilterFacetCounts({
+      derived,
+      ...baseFilter,
+    });
+    expect(unfilteredFacets.n78PlusCount).toBe(4286);
+    expect(
+      unfilteredFacets.availableBands.find((b) => b.band === 'N78')?.count,
+    ).toBe(22108);
+
+    const n78PlusSelectedFacets = computeMapFilterFacetCounts({
+      derived,
+      ...baseFilter,
+      selectedBands: ['N78+'],
+    });
+    expect(n78PlusSelectedFacets.operatorCounts).toMatchObject({
+      movistar: 2143,
+      digi: 2143,
+      orange: 0,
+      vodafone: 0,
+      otros: 0,
+    });
+    expect(
+      n78PlusSelectedFacets.availableBands.find((b) => b.band === 'N78')?.count,
+    ).toBe(22108);
+
+    const digiOnlyFacets = computeMapFilterFacetCounts({
+      derived,
+      ...baseFilter,
+      activeOperators: ['digi'],
+    });
+    expect(digiOnlyFacets.n78PlusCount).toBe(2143);
+    expect(
+      digiOnlyFacets.availableBands.find((b) => b.band === 'N78')?.count,
+    ).toBe(2143);
+
+    // Alcances NOVEDADES y AÑO con DIGI + N78 / N78+ devuelven 0 resultados (sin fechas inventadas)
+    const sampleDigi = digiN78[0];
+    const sampleDigiRealMask = computeAntennaRfBandMask(sampleDigi);
+    const sampleSet = new Set([sampleDigi.id]);
+    const sampleMaskMap = new Map([[sampleDigi.id, sampleDigiRealMask]]);
+    expect(
+      filterAntenas({
+        derived,
+        ...baseFilter,
+        activeOperators: ['digi'],
+        selectedBands: ['N78'],
+        onlyNovedades: true,
+        novedadesMatchedIds: sampleSet,
+        novedadBandMaskById: sampleMaskMap,
+      }),
+    ).toHaveLength(0);
+    expect(
+      filterAntenas({
+        derived,
+        ...baseFilter,
+        activeOperators: ['digi'],
+        selectedBands: ['N78+'],
+        yearMatchedIds: sampleSet,
+        yearBandMaskById: sampleMaskMap,
+      }),
+    ).toHaveLength(0);
+  });
+
+  it('normaliza y fusiona RETEVISION MOVIL SA en Orange conservando RETEVISION I, S.A.U. en otros', () => {
+    expect(isXferaLegalEntity('RETEVISION MOVIL SA')).toBe(true);
+    expect(isXferaLegalEntity('RETEVISIÓN MÓVIL, S.A.')).toBe(true);
+    expect(isXferaLegalEntity('RETEVISION I, S.A.U.')).toBe(false);
+    expect(normalizeOperatorKeyInput('otros', 'RETEVISION MOVIL SA')).toBe(
+      'orange',
+    );
+    expect(normalizeOperatorKeyInput('otros', 'RETEVISION I, S.A.U.')).toBe(
+      'otros',
+    );
+
+    const base = createSampleCustomDataset();
+    const dataset: AntenasDataset = {
+      ...base,
+      total: 4,
+      provinces: [],
+      antenas: [
+        {
+          id: 'ORANGE ESPAGNE, S.A.U. - ANDR0133B',
+          gid: 'ANDR0133B',
+          op: 'orange',
+          opRaw: 'ORANGE ESPAGNE, S.A.U.',
+          lat: 37.376525,
+          lon: -5.959969,
+          dir: 'RD TAMARGUILLO, 1',
+          mun: 'SEVILLA',
+          prov: 'SEVILLA',
+          bandas: ['1800 MHz'],
+          frecuencias: ['1855.10 - 1879.90'],
+        },
+        {
+          id: 'RETEVISION MOVIL SA - ANDR0133B',
+          gid: 'ANDR0133B',
+          op: 'otros',
+          opRaw: 'RETEVISION MOVIL SA',
+          lat: 37.376525,
+          lon: -5.959969,
+          dir: 'RD TAMARGUILLO, 1',
+          mun: 'SEVILLA',
+          prov: 'SEVILLA',
+          bandas: ['2100 MHz'],
+          frecuencias: ['2125.00 - 2140.00'],
+        },
+        {
+          id: 'RETEVISION MOVIL SA - ARAR0632A',
+          gid: 'ARAR0632A',
+          op: 'otros',
+          opRaw: 'RETEVISION MOVIL SA',
+          lat: 41.125306,
+          lon: -0.920319,
+          dir: 'VP POLIGONO 17 PARCELA 64, S/N',
+          mun: 'MOYUELA',
+          prov: 'ZARAGOZA',
+          bandas: ['1800 MHz'],
+          frecuencias: ['1859.90 - 1879.90'],
+        },
+        {
+          id: 'RETEVISION I, S.A.U. - CELL01',
+          gid: 'CELL01',
+          op: 'otros',
+          opRaw: 'RETEVISION I, S.A.U.',
+          lat: 40.42,
+          lon: -3.7,
+          dir: 'TORRESPAÑA',
+          mun: 'MADRID',
+          prov: 'MADRID',
+          bandas: ['900 MHz'],
+        },
+      ],
+    };
+
+    const derived = buildDerivedAntenasStructures(dataset);
+    expect(derived.dataset.total).toBe(3);
+    expect(derived.operatorCounts.orange).toBe(2);
+    expect(derived.operatorCounts.otros).toBe(1);
+
+    const fusedOrange = derived.byGid.get('ANDR0133B');
+    expect(fusedOrange?.op).toBe('orange');
+    expect(fusedOrange?.opRaw).toBe('ORANGE ESPAGNE, S.A.U.');
+    expect(fusedOrange?.bandas).toEqual(['1800 MHz', '2100 MHz']);
+
+    const standaloneRetevision = derived.byGid.get('ARAR0632A');
+    expect(standaloneRetevision?.op).toBe('orange');
+    expect(standaloneRetevision?.opRaw).toBe('RETEVISION MOVIL SA');
+
+    const cellnex = derived.byGid.get('CELL01');
+    expect(cellnex?.op).toBe('otros');
+    expect(cellnex?.opRaw).toBe('RETEVISION I, S.A.U.');
   });
 });
 
@@ -16572,7 +16926,7 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
       /\.bands-otros-actions-row\s*\{[^}]*margin-top:\s*6px;[^}]*display:\s*flex;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.bands-exclusive-row\.otros-filter-card\s*\{[^}]*border:\s*1\.5px\s+solid\s+#64748b;/s,
+      /\.bands-exclusive-row\.otros-filter-card\s*\{[^}]*min-width:\s*0;[^}]*padding:\s*0\s+4\.5px;[^}]*justify-content:\s*center;[^}]*gap:\s*4px;[^}]*border:\s*1\.5px\s+solid\s+#64748b;/s,
     );
     expect(indexCssSource).toMatch(
       /\.bands-exclusive-row\.otros-filter-card\.is-active\s*\{[^}]*background:\s*var\(--bg-surface-subtle\);[^}]*border-color:\s*#64748b;/s,
@@ -16593,10 +16947,10 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
       /\[data-theme='dark'\]\s+\.otros-filter-card\s+\.otros-filter-count,\s*\[data-theme='dark'\]\s+\.otros-filter-card\.is-selected\s+\.otros-filter-count\s*\{[^}]*color:\s*#67e8f9;/s,
     );
     expect(indexCssSource).toMatch(
-      /@media\s*\(max-width:\s*355px\)\s*\{[\s\S]*?\.bands-exclusive-row\.otros-filter-card\s*\{[^}]*min-width:\s*64px;/s,
+      /@media\s*\(max-width:\s*355px\)\s*\{[\s\S]*?\.bands-exclusive-row\.otros-filter-card\s*\{[^}]*min-width:\s*0;[^}]*padding:\s*0\s+3\.5px;[^}]*gap:\s*3\.5px;/s,
     );
     expect(indexCssSource).toMatch(
-      /html\[data-view-mode='desktop'\]\s+\.bands-exclusive-row\.otros-filter-card\s*\{[^}]*min-width:\s*80px;[^}]*justify-content:\s*center;/s,
+      /html\[data-view-mode='desktop'\]\s+\.bands-exclusive-row\.otros-filter-card\s*\{[^}]*min-width:\s*0;[^}]*padding:\s*0\s+4\.5px;[^}]*justify-content:\s*center;[^}]*gap:\s*4px;/s,
     );
   });
 });

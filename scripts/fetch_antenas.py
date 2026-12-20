@@ -360,6 +360,7 @@ _XFERA_TOKENS: tuple[str, ...] = (
     "EUSKALTEL",
     "R CABLE",
     "TELECABLE",
+    "RETEVISION MOVIL",
 )
 
 
@@ -370,7 +371,7 @@ def _is_xfera_entity_cached(op_raw: str) -> bool:
 
 
 def is_xfera_entity(op_raw: str) -> bool:
-    """Indica si la razón social pertenece al antiguo grupo Xfera / MásMóvil / Yoigo (integrado en MasOrange)."""
+    """Indica si la razón social pertenece a entidades secundarias integradas en Orange (Xfera / MásMóvil / Yoigo o Retevisión Móvil, antigua razón social de Orange/Amena, sin capturar Retevisión I / Cellnex)."""
     return _is_xfera_entity_cached(op_raw or "")
 
 
@@ -11770,6 +11771,7 @@ def main(argv: list[str] | None = None) -> int:
                 isinstance(r, dict) and r.get("op") == "masmovil"
                 for r in (dataset.get("antenas") or [])
             )
+            or _needs_xfera_fusion(dataset.get("antenas") or [])
             or _needs_exact_coord_fusion(dataset.get("antenas") or [])
             or _needs_same_operator_nearby_fusion(dataset.get("antenas") or [])
         ):

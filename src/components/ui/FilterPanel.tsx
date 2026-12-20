@@ -22,6 +22,7 @@ import {
   bandCodeToDomId,
   computeMapFilterFacetCounts,
   findAntennasByCode,
+  getAvailableBandsWithVirtualN78,
   getN78PlusAntennaIds,
   normalizeAntennaCodeInput,
   withN78PlusBandOption,
@@ -624,13 +625,13 @@ export function FilterPanel({
     ],
   );
   const resolvedFacetCounts = facetCounts ?? fallbackFacetCounts;
-  // Píldora virtual "N78+" (Movistar con N78 en emplazamiento compartido con DIGI) justo después de "N78"
+  // Píldora virtual "N78+" (Movistar con N78 y DIGI en emplazamiento compartido < 18 m) justo después de "N78"
   const displayedBands = useMemo(
     () =>
       withN78PlusBandOption(
         resolvedFacetCounts
           ? resolvedFacetCounts.availableBands
-          : (derived?.availableBands ?? []),
+          : getAvailableBandsWithVirtualN78(derived),
         resolvedFacetCounts?.n78PlusCount ??
           getN78PlusAntennaIds(derived).size,
       ),

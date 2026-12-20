@@ -24,7 +24,7 @@ function makeAntenna(
     digi: 'DIGI SPAIN TELECOM, S.L.U.',
     orange: 'ORANGE ESPAGNE, S.A.U.',
     vodafone: 'VODAFONE ESPAÑA, S.A.U.',
-    otros: 'RETEVISIÓN MOVIL, S.A.',
+    otros: 'TELEAST DIGITAL, SL',
   };
   return {
     opRaw: defaultOpRawByOp[overrides.op],
@@ -546,10 +546,10 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
     const baseLat = 40.416775;
     const baseLon = -3.70379;
     const otrosAnt = makeAntenna({
-      id: 'RETEVISIÓN MOVIL, S.A. - 90005',
+      id: 'TELEAST DIGITAL, SL - 90005',
       gid: '90005',
       op: 'otros',
-      opRaw: 'RETEVISIÓN MOVIL, S.A.',
+      opRaw: 'TELEAST DIGITAL, SL',
       lat: baseLat + 0.00004,
       lon: baseLon,
     });
@@ -614,7 +614,7 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
     expect(fiveOpHtml).toContain('>DIGI<');
     expect(fiveOpHtml).toContain('>ORANGE<');
     expect(fiveOpHtml).toContain('>VODAFONE<');
-    expect(fiveOpHtml).toContain('>RETEVISIÓN MOVIL, S.A.<');
+    expect(fiveOpHtml).toContain('>TELEAST DIGITAL, SL<');
     expect(fiveOpHtml).toContain('--antenna-op-color:#0066CC');
     expect(fiveOpHtml).toContain('--antenna-op-color:#7C3AED');
     expect(fiveOpHtml).toContain('--antenna-op-color:#EA580C');
@@ -943,10 +943,10 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
       ],
     });
     const colocatedMacro = makeAntenna({
-      id: 'RETEVISIÓN MOVIL, S.A. - 2890099',
+      id: 'TELEAST DIGITAL, SL - 2890099',
       gid: '2890099',
       op: 'otros',
-      opRaw: 'RETEVISIÓN MOVIL, S.A.',
+      opRaw: 'TELEAST DIGITAL, SL',
       lat: baseLat + 0.00001,
       lon: baseLon,
       concesiones: [
@@ -1617,6 +1617,67 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
     expect(html).not.toContain(
       'Frecuencias pendientes de sincronización incremental desde MINETUR.',
     );
+  });
+
+  it('no muestra N78 ni N78+ en la sección de DIGI cuando comparte emplazamiento (< 18 m) con una antena Movistar con N78', () => {
+    const sharedLat = 40.416775;
+    const sharedLon = -3.70379;
+    const movistarN78 = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2806035',
+      gid: '2806035',
+      op: 'movistar',
+      lat: sharedLat,
+      lon: sharedLon,
+      concesiones: [
+        { ref: 'M M -2500800', freq: '852.00 - 862.00' },
+        { ref: 'M M -2503500', freq: '3460.00 - 3600.00' },
+      ],
+    });
+    const digiAnt = makeAntenna({
+      id: 'DS MOBILE NETWORKS, S.L. - 2806035',
+      gid: '2806035',
+      op: 'digi',
+      opRaw: 'DS MOBILE NETWORKS, S.L.',
+      lat: sharedLat + 0.00005, // ~5.5 m (< 18 m)
+      lon: sharedLon,
+      concesiones: [
+        { ref: 'DG-2501800', freq: '1845.10 - 1855.10' },
+        { ref: 'DG-2502100', freq: '2110.00 - 2120.00' },
+      ],
+    });
+
+    for (const selected of [digiAnt, movistarN78]) {
+      const html = renderToStaticMarkup(
+        createElement(AntennaInfoCard, {
+          antenna: selected,
+          allAntenas: [movistarN78, digiAnt],
+          onClose: () => {},
+        }),
+      );
+
+      expect(html).toContain('>2 operadoras<');
+      const idxMov = html.indexOf('id="operator-section-movistar"');
+      const idxDigi = html.indexOf('id="operator-section-digi"');
+      expect(idxMov).toBeGreaterThan(-1);
+      expect(idxDigi).toBeGreaterThan(idxMov);
+
+      const movSlice = html.slice(idxMov, idxDigi);
+      const digiSectionEnd = html.indexOf('</section>', idxDigi);
+      expect(digiSectionEnd).toBeGreaterThan(idxDigi);
+      const digiSlice = html.slice(idxDigi, digiSectionEnd);
+
+      expect(movSlice).toContain('data-freq="3460.00 - 3600.00"');
+      expect(movSlice).not.toContain('>N78<');
+      expect(movSlice).not.toContain('>N78+<');
+
+      expect(digiSlice).toContain('data-freq="1845.10 - 1855.10"');
+      expect(digiSlice).toContain('data-freq="2110.00 - 2120.00"');
+      expect(digiSlice).not.toContain('data-freq="3460.00 - 3600.00"');
+      expect(digiSlice).not.toContain('N78');
+      expect(digiSlice).not.toContain('N78+');
+      expect(digiSlice).not.toContain('3460.00');
+      expect(digiSlice).not.toContain('3500');
+    }
   });
 });
 

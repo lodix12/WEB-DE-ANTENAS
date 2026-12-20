@@ -381,6 +381,7 @@ const XFERA_LEGAL_ENTITY_TOKENS = [
   'EUSKALTEL',
   'R CABLE',
   'TELECABLE',
+  'RETEVISION MOVIL',
 ] as const;
 
 const XFERA_LEGAL_ENTITY_CACHE = new Map<string, boolean>();
@@ -389,8 +390,9 @@ const XFERA_LEGAL_ENTITY_CACHE_MAX_SIZE = 512;
 const VALID_OPERATOR_KEYS = new Set<string>(OPERATOR_ORDER);
 
 /**
- * Determina si una razón social declarada en MINETUR pertenece a XFERA MÓVILES, S.A.U.
- * (Yoigo / Grupo MásMóvil / Euskaltel / R Cable / Telecable), integrada en Orange (MasOrange).
+ * Determina si una razón social declarada en MINETUR pertenece a entidades integradas en
+ * Orange (MasOrange): XFERA MÓVILES, S.A.U. (Yoigo / Grupo MásMóvil / Euskaltel / R Cable /
+ * Telecable) o Retevisión Móvil (antigua razón social de Orange/Amena, sin capturar Retevisión I / Cellnex).
  */
 export function isXferaLegalEntity(opRaw: string): boolean {
   if (typeof opRaw !== 'string' || !opRaw) return false;
