@@ -583,4 +583,125 @@ describe('FilterPanel & NovedadesDateRangePopover — SSR, estilos Versión 3 y 
     expect(mobileHtml).toContain('id="novedades-cal-tab-end"');
     expect(mobileHtml).not.toContain('novedades-cal-caret');
   });
+
+  it('marca en newAntennaIds solo antenas nuevas (tipo="antena") dentro del rango, incluyendo mergedGids', () => {
+    const antFreqOnly = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 5101',
+      gid: '5101',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      prov: 'Madrid',
+      concesiones: [{ ref: 'M-2600001', freq: '811.00 - 821.00' }],
+    });
+    const antBrandNew = makeAntenna({
+      id: 'ORANGE ESPAGNE, S.A.U. - 5202',
+      gid: '5202',
+      mergedGids: ['5202', '5202B'],
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      prov: 'Valencia',
+      concesiones: [{ ref: 'O-2600002', freq: '3600.00 - 3700.00' }],
+    });
+    const antOldRange = makeAntenna({
+      id: 'VODAFONE ESPAÑA, S.A.U. - 5303',
+      gid: '5303',
+      op: 'vodafone',
+      opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+      prov: 'Sevilla',
+      concesiones: [{ ref: 'V-2600003', freq: '1805.10 - 1825.10' }],
+    });
+
+    const ds = buildDerivedAntenasStructures(
+      makeDataset([antFreqOnly, antBrandNew, antOldRange]),
+    );
+    const novs: NovedadRecord[] = [
+      makeNovedad({
+        id: 'freq:5101:B20',
+        tipo: 'frecuencia',
+        op: 'movistar',
+        opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+        codigo: '5101',
+        antennaId: antFreqOnly.id,
+        codigoBanda: 'M-2600001',
+        frecuencia: '811.00 - 821.00 MHz',
+        scannedAt: '2026-12-01T10:00:00Z',
+        fecha: '01/12/2026 11:00:00',
+      }),
+      makeNovedad({
+        id: 'ant:5202B',
+        tipo: 'antena',
+        op: 'orange',
+        opRaw: 'ORANGE ESPAGNE, S.A.U.',
+        codigo: '5202B',
+        antennaId: 'ORANGE ESPAGNE, S.A.U. - 5202B',
+        scannedAt: '2026-12-01T10:00:00Z',
+        fecha: '01/12/2026 11:00:00',
+      }),
+      makeNovedad({
+        id: 'freq:5202B:N78',
+        tipo: 'frecuencia',
+        op: 'orange',
+        opRaw: 'ORANGE ESPAGNE, S.A.U.',
+        codigo: '5202B',
+        antennaId: 'ORANGE ESPAGNE, S.A.U. - 5202B',
+        codigoBanda: 'O-2600002',
+        frecuencia: '3600.00 - 3700.00 MHz',
+        scannedAt: '2026-12-01T10:00:00Z',
+        fecha: '01/12/2026 11:00:00',
+      }),
+      makeNovedad({
+        id: 'ant:5303',
+        tipo: 'antena',
+        op: 'vodafone',
+        opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+        codigo: '5303',
+        antennaId: antOldRange.id,
+        scannedAt: '2026-11-10T10:00:00Z',
+        fecha: '10/11/2026 11:00:00',
+      }),
+    ];
+
+    const idx = buildNovedadesMapMatchIndex(ds, novs, {
+      start: '2026-11-26',
+      end: '2026-12-02',
+    });
+
+    expect(Array.from(idx.newAntennaIds)).toEqual([antBrandNew.id]);
+    expect(idx.newAntennaIds.has(antFreqOnly.id)).toBe(false);
+    expect(idx.newAntennaIds.has(antOldRange.id)).toBe(false);
+    expect(idx.novedadBandMaskByAntennaId.has(antBrandNew.id)).toBe(true);
+    expect(idx.novedadBandMaskByAntennaId.has(antFreqOnly.id)).toBe(true);
+  });
+
+  it('conecta newAntennaIds en MapaView/AntenasMap preservando el borde de mapa de Cartel 5G y Micro', async () => {
+    const fsSpecifier = ['node', 'fs'].join(':');
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    const mapaViewSrc = readFileSync(
+      new URL('../views/MapaView.tsx', import.meta.url),
+      'utf-8',
+    );
+    const antenasMapSrc = readFileSync(
+      new URL('../components/map/AntenasMap.tsx', import.meta.url),
+      'utf-8',
+    );
+
+    expect(mapaViewSrc).toContain('combineScopedNewAntennaIds');
+    expect(mapaViewSrc).toMatch(
+      /newAntennaIds=\{\s*cemeteryMode\s*\?\s*undefined\s*:\s*activeScopedNewAntennaIds\s*\}/s,
+    );
+    expect(antenasMapSrc).toContain('NEW_ANTENNA_BORDER_COLOR_LIGHT');
+    expect(antenasMapSrc).toContain('NEW_ANTENNA_BORDER_COLOR_DARK');
+    expect(antenasMapSrc).toContain('buildUnclusteredStrokeColorExpr');
+    expect(antenasMapSrc).toMatch(
+      /site\.isMultiOperator\s*&&\s*!site\.isMicro\s*&&\s*isNewAntenna/,
+    );
+    expect(antenasMapSrc).toMatch(
+      /id:\s*LAYER_UNCLUSTERED_CARTEL_5G,[\s\S]*?'icon-image':\s*CARTEL_5G_ICON_KEY/,
+    );
+    expect(antenasMapSrc).toMatch(
+      /id:\s*LAYER_UNCLUSTERED_MICRO,[\s\S]*?'circle-stroke-color':\s*MICRO_BORDER_COLOR/,
+    );
+  });
 });

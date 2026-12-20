@@ -15,6 +15,11 @@ export interface DeclarationYearRange {
 export interface YearMapMatchIndex {
   matchedAntennaIds: ReadonlySet<string>;
   yearBandMaskByAntennaId: ReadonlyMap<string, number>;
+  /**
+   * IDs de antenas cuyas concesiones fueron declaradas en su totalidad dentro del
+   * rango de años activo (antena totalmente nueva en dicho periodo).
+   */
+  newAntennaIds: ReadonlySet<string>;
 }
 
 /**
@@ -168,12 +173,14 @@ export function buildYearMapMatchIndex(
     return {
       matchedAntennaIds: new Set<string>(),
       yearBandMaskByAntennaId: new Map<string, number>(),
+      newAntennaIds: new Set<string>(),
     };
   }
 
   const { start, end } = normalizeDeclarationYearRange(range);
   const matchedAntennaIds = new Set<string>();
   const yearBandMaskByAntennaId = new Map<string, number>();
+  const newAntennaIds = new Set<string>();
   const { antenas } = derived.dataset;
 
   for (let i = 0; i < antenas.length; i++) {
@@ -184,6 +191,7 @@ export function buildYearMapMatchIndex(
     }
 
     let hasInRange = false;
+    let allInRange = true;
     let frecuencias: string[] | null = null;
     for (let j = 0; j < concesiones.length; j++) {
       const item = concesiones[j];
@@ -197,6 +205,8 @@ export function buildYearMapMatchIndex(
             frecuencias.push(item.freq);
           }
         }
+      } else {
+        allInRange = false;
       }
     }
 
@@ -205,6 +215,9 @@ export function buildYearMapMatchIndex(
     }
 
     matchedAntennaIds.add(ant.id);
+    if (allInRange) {
+      newAntennaIds.add(ant.id);
+    }
     if (frecuencias !== null && frecuencias.length > 0) {
       const mask = computeAntennaRfBandMask({ frecuencias });
       if (mask !== 0) {
@@ -213,7 +226,7 @@ export function buildYearMapMatchIndex(
     }
   }
 
-  return { matchedAntennaIds, yearBandMaskByAntennaId };
+  return { matchedAntennaIds, yearBandMaskByAntennaId, newAntennaIds };
 }
 
 /**
@@ -249,6 +262,38 @@ export function combineScopedBandHighlightMasks(
   }
   if (yearBandMaskById != null) {
     return yearBandMaskById;
+  }
+  return undefined;
+}
+
+/**
+ * Combina los conjuntos de antenas totalmente nuevas entre `NOVEDADES` y `AÑO`:
+ * - Si ambos conjuntos están definidos, devuelve su intersección.
+ * - Si solo uno está definido, lo devuelve directamente sin copiar.
+ * - Si ninguno está definido, devuelve `undefined`.
+ */
+export function combineScopedNewAntennaIds(
+  novedadNewAntennaIds?: ReadonlySet<string> | null,
+  yearNewAntennaIds?: ReadonlySet<string> | null,
+): ReadonlySet<string> | undefined {
+  if (novedadNewAntennaIds != null && yearNewAntennaIds != null) {
+    const combined = new Set<string>();
+    const [smaller, larger] =
+      novedadNewAntennaIds.size <= yearNewAntennaIds.size
+        ? [novedadNewAntennaIds, yearNewAntennaIds]
+        : [yearNewAntennaIds, novedadNewAntennaIds];
+    for (const id of smaller) {
+      if (larger.has(id)) {
+        combined.add(id);
+      }
+    }
+    return combined;
+  }
+  if (novedadNewAntennaIds != null) {
+    return novedadNewAntennaIds;
+  }
+  if (yearNewAntennaIds != null) {
+    return yearNewAntennaIds;
   }
   return undefined;
 }

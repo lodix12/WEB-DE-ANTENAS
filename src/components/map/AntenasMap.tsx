@@ -53,9 +53,12 @@ import {
 } from '../../types/unico5g';
 import {
   BAND_CARD_PIXEL_RATIO,
+  NEW_ANTENNA_BORDER_COLOR_DARK,
+  NEW_ANTENNA_BORDER_COLOR_LIGHT,
   buildSiteBandCardKey,
   getOrCreateBandCardSprite,
   isBandCardKey,
+  type BandCardBorderVariant,
 } from '../../utils/bandCard';
 import {
   EMPTY_CODE_HIGHLIGHT_GEOJSON,
@@ -187,6 +190,7 @@ interface AntennaFeatureProperties {
   isMicro: boolean;
   isUnicoDeclared: boolean;
   isRmrDeclared: boolean;
+  isNewAntenna: boolean;
   iconKey: string;
   bandCardKey: string;
   stationCount: number;
@@ -239,16 +243,51 @@ function isValidOperatorKey(value: unknown): value is OperatorKey {
 
 const MULTI_ICON_KEY_PREFIX = 'multi:';
 const MULTI_CEMETERY_ICON_KEY_PREFIX = 'multi-cemetery:';
+const MULTI_NEW_LIGHT_ICON_KEY_PREFIX = 'multi-new-light:';
+const MULTI_NEW_DARK_ICON_KEY_PREFIX = 'multi-new-dark:';
+
+function resolveMultiOperatorIconSpec(iconKey: string): {
+  prefix: string;
+  borderColor: string;
+  cachePrefix: string;
+} | null {
+  if (iconKey.startsWith(MULTI_CEMETERY_ICON_KEY_PREFIX)) {
+    return {
+      prefix: MULTI_CEMETERY_ICON_KEY_PREFIX,
+      borderColor: CEMETERY_ANTENNA_BORDER_COLOR,
+      cachePrefix: 'cemetery-border',
+    };
+  }
+  if (iconKey.startsWith(MULTI_NEW_LIGHT_ICON_KEY_PREFIX)) {
+    return {
+      prefix: MULTI_NEW_LIGHT_ICON_KEY_PREFIX,
+      borderColor: NEW_ANTENNA_BORDER_COLOR_LIGHT,
+      cachePrefix: 'new-light-border',
+    };
+  }
+  if (iconKey.startsWith(MULTI_NEW_DARK_ICON_KEY_PREFIX)) {
+    return {
+      prefix: MULTI_NEW_DARK_ICON_KEY_PREFIX,
+      borderColor: NEW_ANTENNA_BORDER_COLOR_DARK,
+      cachePrefix: 'new-dark-border',
+    };
+  }
+  if (iconKey.startsWith(MULTI_ICON_KEY_PREFIX)) {
+    return {
+      prefix: MULTI_ICON_KEY_PREFIX,
+      borderColor: ANTENNA_BORDER_COLOR,
+      cachePrefix: 'yellow-border',
+    };
+  }
+  return null;
+}
 
 function parseOperatorsFromIconKey(iconKey: string): OperatorKey[] {
-  let rawOperators = '';
-  if (iconKey.startsWith('multi:')) {
-    rawOperators = iconKey.slice('multi:'.length);
-  } else if (iconKey.startsWith('multi-cemetery:')) {
-    rawOperators = iconKey.slice('multi-cemetery:'.length);
-  } else {
+  const spec = resolveMultiOperatorIconSpec(iconKey);
+  if (!spec) {
     return [];
   }
+  const rawOperators = iconKey.slice(spec.prefix.length);
   const parts = rawOperators.split('|');
   const operators: OperatorKey[] = [];
   for (let i = 0; i < parts.length; i++) {
@@ -258,6 +297,40 @@ function parseOperatorsFromIconKey(iconKey: string): OperatorKey[] {
     }
   }
   return operators;
+}
+
+function isSiteTotallyNew(
+  site: Pick<MapSiteEntry, 'memberIds'>,
+  newAntennaIds: ReadonlySet<string> | undefined,
+): boolean {
+  if (
+    !newAntennaIds ||
+    newAntennaIds.size === 0 ||
+    site.memberIds.length === 0
+  ) {
+    return false;
+  }
+  for (let i = 0; i < site.memberIds.length; i++) {
+    if (!newAntennaIds.has(site.memberIds[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function buildUnclusteredStrokeColorExpr(
+  cemeteryMode: boolean,
+  isDark: boolean,
+): string | maplibregl.ExpressionSpecification {
+  if (cemeteryMode) {
+    return CEMETERY_ANTENNA_BORDER_COLOR;
+  }
+  return [
+    'case',
+    ['==', ['get', 'isNewAntenna'], true],
+    isDark ? NEW_ANTENNA_BORDER_COLOR_DARK : NEW_ANTENNA_BORDER_COLOR_LIGHT,
+    ANTENNA_BORDER_COLOR,
+  ] as maplibregl.ExpressionSpecification;
 }
 
 const ANTENNA_BORDER_COLOR = '#FACC15';
@@ -387,26 +460,18 @@ function registerMultiOperatorSprite(
   map: maplibregl.Map,
   iconKey: string,
 ): void {
-  const isCemetery = iconKey.startsWith(MULTI_CEMETERY_ICON_KEY_PREFIX);
-  if (
-    (!isCemetery && !iconKey.startsWith(MULTI_ICON_KEY_PREFIX)) ||
-    map.hasImage(iconKey)
-  ) {
+  const spec = resolveMultiOperatorIconSpec(iconKey);
+  if (!spec || map.hasImage(iconKey)) {
     return;
   }
   const operators = parseOperatorsFromIconKey(iconKey);
   if (operators.length === 0) {
     return;
   }
-  const cacheKey = isCemetery
-    ? `cemetery-border:${iconKey}`
-    : `yellow-border:${iconKey}`;
+  const cacheKey = `${spec.cachePrefix}:${iconKey}`;
   let imageData = MULTI_SPRITE_CACHE.get(cacheKey);
   if (!imageData) {
-    imageData = createMultiOperatorSprite(
-      operators,
-      isCemetery ? CEMETERY_ANTENNA_BORDER_COLOR : ANTENNA_BORDER_COLOR,
-    );
+    imageData = createMultiOperatorSprite(operators, spec.borderColor);
     MULTI_SPRITE_CACHE.set(cacheKey, imageData);
   }
   if (!map.hasImage(iconKey)) {
@@ -1471,7 +1536,19 @@ const EMPTY_ANTENAS_GEOJSON: FeatureCollection<
 const UNICO_COALESCE_FALLBACK_MS = 300;
 const CODE_HIGHLIGHT_FADEOUT_WINDOW_MS = 1000;
 
-function applyDarkModeLayerPaint(map: maplibregl.Map, isDark: boolean): void {
+function applyDarkModeLayerPaint(
+  map: maplibregl.Map,
+  isDark: boolean,
+  cemeteryMode = false,
+): void {
+  if (map.getLayer(LAYER_UNCLUSTERED)) {
+    map.setPaintProperty(
+      LAYER_UNCLUSTERED,
+      'circle-stroke-color',
+      buildUnclusteredStrokeColorExpr(cemeteryMode, isDark),
+    );
+  }
+
   if (map.getLayer(LAYER_UNICO_DECLARED_HALO)) {
     map.setPaintProperty(
       LAYER_UNICO_DECLARED_HALO,
@@ -1685,6 +1762,7 @@ export function AntenasMap(props: AntenasMapProps) {
     bandCodeMasksById,
     n78PlusAntennaIds,
     novedadBandMasksById,
+    newAntennaIds,
     colocatedSiteIndex,
     isUnicoDeclaredPending = false,
     isRmrDeclaredPending = false,
@@ -2050,7 +2128,6 @@ export function AntenasMap(props: AntenasMapProps) {
     antenasById,
     sitesById,
     siteByMemberId,
-    multiIconKeys,
   } = useMemo(() => {
     const byId = new Map<string, AntennaRecord>();
     for (let i = 0; i < antenas.length; i++) {
@@ -2067,20 +2144,12 @@ export function AntenasMap(props: AntenasMapProps) {
     );
     const bySiteId = new Map<string, MapSiteEntry>();
     const byMemberId = new Map<string, MapSiteEntry>();
-    const iconKeys = new Set<string>();
 
     for (let i = 0; i < sites.length; i++) {
       const site = sites[i];
       bySiteId.set(site.siteId, site);
       for (let m = 0; m < site.memberIds.length; m++) {
         byMemberId.set(site.memberIds[m], site);
-      }
-      if (site.isMultiOperator) {
-        iconKeys.add(
-          cemeteryMode
-            ? `${MULTI_CEMETERY_ICON_KEY_PREFIX}${site.operators.join('|')}`
-            : site.iconKey,
-        );
       }
     }
 
@@ -2089,33 +2158,76 @@ export function AntenasMap(props: AntenasMapProps) {
       antenasById: byId,
       sitesById: bySiteId,
       siteByMemberId: byMemberId,
+    };
+  }, [antenas, colocatedSiteIndex]);
+
+  // Cálculo ligero de banderas de antena totalmente nueva y claves de icono multioperador
+  // desacoplado de la agrupación espacial para no recalcular clustering al cambiar estilo/filtro.
+  const { siteNewFlags, multiIconKeys } = useMemo(() => {
+    const hasNewLookup =
+      !cemeteryMode && Boolean(newAntennaIds && newAntennaIds.size > 0);
+    const flags = hasNewLookup ? new Uint8Array(groupedSites.length) : null;
+    const iconKeys = new Set<string>();
+    const newMultiPrefix = effectiveIsDarkStyle
+      ? MULTI_NEW_DARK_ICON_KEY_PREFIX
+      : MULTI_NEW_LIGHT_ICON_KEY_PREFIX;
+
+    for (let i = 0; i < groupedSites.length; i++) {
+      const site = groupedSites[i];
+      const isNew = flags !== null && isSiteTotallyNew(site, newAntennaIds);
+      if (isNew && flags) {
+        flags[i] = 1;
+      }
+      if (site.isMultiOperator) {
+        if (cemeteryMode) {
+          iconKeys.add(
+            `${MULTI_CEMETERY_ICON_KEY_PREFIX}${site.operators.join('|')}`,
+          );
+        } else if (isNew && !site.isMicro) {
+          iconKeys.add(`${newMultiPrefix}${site.operators.join('|')}`);
+        } else {
+          iconKeys.add(site.iconKey);
+        }
+      }
+    }
+
+    return {
+      siteNewFlags: flags,
       multiIconKeys: Array.from(iconKeys),
     };
-  }, [antenas, colocatedSiteIndex, cemeteryMode]);
+  }, [groupedSites, newAntennaIds, cemeteryMode, effectiveIsDarkStyle]);
 
   // Cálculo perezoso de claves de tarjetas de bandas (0 ms mientras "Ver bandas" está desactivado; O(1) por máscara al activarse)
   const siteBandCardKeys = useMemo<string[] | null>(() => {
     if (!effectiveShowBandsOnMap) {
       return null;
     }
+    const newBorderVariant: BandCardBorderVariant = effectiveIsDarkStyle
+      ? 'new-dark'
+      : 'new-light';
     const keys = new Array<string>(groupedSites.length);
     for (let i = 0; i < groupedSites.length; i++) {
       const site = groupedSites[i];
+      const isNew =
+        !cemeteryMode && siteNewFlags !== null && siteNewFlags[i] === 1;
       keys[i] = buildSiteBandCardKey(
         cemeteryMode && site.isMicro ? { ...site, isMicro: false } : site,
         bandCodeMasksById,
         novedadBandMasksById,
         n78PlusAntennaIds,
+        isNew ? newBorderVariant : 'default',
       );
     }
     return keys;
   }, [
     groupedSites,
+    siteNewFlags,
     effectiveShowBandsOnMap,
     bandCodeMasksById,
     novedadBandMasksById,
     n78PlusAntennaIds,
     cemeteryMode,
+    effectiveIsDarkStyle,
   ]);
 
   // Construcción ligera de geometrías puntuales para el motor WebGL de MapLibre GL JS
@@ -2127,6 +2239,9 @@ export function AntenasMap(props: AntenasMapProps) {
       !cemeteryMode && Boolean(unicoDeclaredById && unicoDeclaredById.size > 0);
     const hasRmrLookup =
       !cemeteryMode && Boolean(rmrDeclaredById && rmrDeclaredById.size > 0);
+    const newMultiPrefix = effectiveIsDarkStyle
+      ? MULTI_NEW_DARK_ICON_KEY_PREFIX
+      : MULTI_NEW_LIGHT_ICON_KEY_PREFIX;
 
     for (let i = 0; i < groupedSites.length; i++) {
       const site = groupedSites[i];
@@ -2154,6 +2269,12 @@ export function AntenasMap(props: AntenasMapProps) {
       const primary = site.primary;
       const bandCardKey = siteBandCardKeys ? siteBandCardKeys[i] : '';
       const memberIdsPipe = `|${site.memberIds.join('|')}|`;
+      const isNewAntenna =
+        !cemeteryMode && siteNewFlags !== null && siteNewFlags[i] === 1;
+      const normalIconKey =
+        site.isMultiOperator && !site.isMicro && isNewAntenna
+          ? `${newMultiPrefix}${site.operators.join('|')}`
+          : site.iconKey;
       features.push({
         type: 'Feature',
         geometry: {
@@ -2169,6 +2290,7 @@ export function AntenasMap(props: AntenasMapProps) {
               isMicro: false,
               isUnicoDeclared: false,
               isRmrDeclared: false,
+              isNewAntenna: false,
               iconKey: site.isMultiOperator
                 ? `${MULTI_CEMETERY_ICON_KEY_PREFIX}${site.operators.join('|')}`
                 : `single:${primary.op}`,
@@ -2184,7 +2306,8 @@ export function AntenasMap(props: AntenasMapProps) {
               isMicro: site.isMicro,
               isUnicoDeclared,
               isRmrDeclared,
-              iconKey: site.iconKey,
+              isNewAntenna,
+              iconKey: normalIconKey,
               bandCardKey,
               stationCount: site.members.length,
               memberIdsPipe,
@@ -2198,10 +2321,12 @@ export function AntenasMap(props: AntenasMapProps) {
     };
   }, [
     groupedSites,
+    siteNewFlags,
     siteBandCardKeys,
     unicoDeclaredById,
     rmrDeclaredById,
     cemeteryMode,
+    effectiveIsDarkStyle,
   ]);
 
   // Construcción perezosa del GeoJSON puntual con las 9.291 coordenadas oficiales exactas de proyectos UNICO 5G
@@ -2449,7 +2574,7 @@ export function AntenasMap(props: AntenasMapProps) {
     applyPitchLock(map, effectiveLock3dPitch);
   }, [effectiveLock3dPitch]);
 
-  // Sincronización inmediata en GPU del borde oscuro (#0F172A) de marcadores de 1 operadora en modo Cementerio
+  // Sincronización inmediata en GPU del borde oscuro (#0F172A) en modo Cementerio y borde verde fosforito en antenas totalmente nuevas
   useEffect(() => {
     cemeteryModeRef.current = cemeteryMode;
     const map = mapRef.current;
@@ -2460,10 +2585,10 @@ export function AntenasMap(props: AntenasMapProps) {
       map.setPaintProperty(
         LAYER_UNCLUSTERED,
         'circle-stroke-color',
-        cemeteryMode ? CEMETERY_ANTENNA_BORDER_COLOR : ANTENNA_BORDER_COLOR,
+        buildUnclusteredStrokeColorExpr(cemeteryMode, effectiveIsDarkStyle),
       );
     }
-  }, [cemeteryMode]);
+  }, [cemeteryMode, effectiveIsDarkStyle]);
 
   // Sincronización inmediata en GPU de la visibilidad de tarjetas flotantes de bandas ("Ver bandas")
   useEffect(() => {
@@ -2873,9 +2998,7 @@ export function AntenasMap(props: AntenasMapProps) {
       map.setPaintProperty(
         LAYER_UNCLUSTERED,
         'circle-stroke-color',
-        cemeteryModeRef.current
-          ? CEMETERY_ANTENNA_BORDER_COLOR
-          : ANTENNA_BORDER_COLOR,
+        buildUnclusteredStrokeColorExpr(cemeteryModeRef.current, isDark),
       );
     }
 
@@ -3616,10 +3739,7 @@ export function AntenasMap(props: AntenasMapProps) {
         registerCartel5gSprite(map);
       } else if (id.startsWith('micro-multi:')) {
         registerMicroMultiOperatorSprite(map, id);
-      } else if (
-        id.startsWith('multi:') ||
-        id.startsWith(MULTI_CEMETERY_ICON_KEY_PREFIX)
-      ) {
+      } else if (resolveMultiOperatorIconSpec(id) !== null) {
         registerMultiOperatorSprite(map, id);
       } else if (isBandCardKey(id)) {
         registerBandCardSprite(map, id);
@@ -4986,7 +5106,7 @@ export function AntenasMap(props: AntenasMapProps) {
           effectiveGoogleDarkMode ? '#0b1120' : '#e5e3df',
         );
       }
-      applyDarkModeLayerPaint(map, effectiveIsDarkStyle);
+      applyDarkModeLayerPaint(map, effectiveIsDarkStyle, cemeteryModeRef.current);
       return;
     }
 
@@ -5045,7 +5165,7 @@ export function AntenasMap(props: AntenasMapProps) {
           effectiveOsmDarkMode ? '#0b1120' : '#f2efe9',
         );
       }
-      applyDarkModeLayerPaint(map, effectiveIsDarkStyle);
+      applyDarkModeLayerPaint(map, effectiveIsDarkStyle, cemeteryModeRef.current);
       return;
     }
 

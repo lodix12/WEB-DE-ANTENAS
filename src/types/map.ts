@@ -430,8 +430,10 @@ export interface AntenasMapProps {
   bandCodeMasksById?: ReadonlyMap<string, number>;
   /** IDs de las antenas "N78+" (Movistar con N78 en emplazamiento compartido con DIGI) del dataset completo, para que la tarjeta de bandas siga mostrando "N78+" aunque la antena de DIGI esté oculta por filtros */
   n78PlusAntennaIds?: ReadonlySet<string>;
-  /** Mapa O(1) de máscaras de 11 bits de bandas nuevas por ID de antena (solo activo con el filtro NOVEDADES) */
+  /** Mapa O(1) de máscaras de 11 bits de bandas nuevas por ID de antena (solo activo con el filtro NOVEDADES/AÑO) */
   novedadBandMasksById?: ReadonlyMap<string, number>;
+  /** IDs de antenas totalmente nuevas declaradas en el periodo activo de NOVEDADES/AÑO (borde verde fosforito en círculo y tarjeta de bandas) */
+  newAntennaIds?: ReadonlySet<string>;
   /** Índice precomputado de componentes conectados `< 18 m` del dataset base */
   colocatedSiteIndex?: ColocatedSiteIndex;
   /** Si `unico-5g.json` sigue cargando sin emparejamientos resueltos (coalescencia del primer `setData`) */

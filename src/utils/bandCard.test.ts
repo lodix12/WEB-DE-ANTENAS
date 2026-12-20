@@ -5,6 +5,11 @@ import {
   ALL_BAND_CODES_ASC,
   BAND_CARD_BORDER_COLOR,
   BAND_CARD_KEY_PREFIX,
+  BAND_CARD_MICRO_KEY_PREFIX,
+  BAND_CARD_MICRO_NEW_DARK_KEY_PREFIX,
+  BAND_CARD_MICRO_NEW_LIGHT_KEY_PREFIX,
+  BAND_CARD_NEW_DARK_KEY_PREFIX,
+  BAND_CARD_NEW_LIGHT_KEY_PREFIX,
   BAND_CARD_OPERATOR_ORDER,
   BAND_CARD_PIXEL_RATIO,
   BAND_CARD_SPRITE_CACHE_MAX_ENTRIES,
@@ -13,6 +18,10 @@ import {
   BAND_SEPARATOR_DOT_COLOR,
   BAND_SEPARATOR_DOT_RADIUS,
   BAND_SEPARATOR_GAP_PX,
+  MICRO_BAND_CARD_BORDER_WIDTH_PX,
+  NEW_ANTENNA_BORDER_COLOR_DARK,
+  NEW_ANTENNA_BORDER_COLOR_LIGHT,
+  NEW_BAND_CARD_BORDER_WIDTH_PX,
   buildSiteBandCardKey,
   buildSiteBandCardRows,
   classifyFrequencyRangeToBandCode,
@@ -22,6 +31,7 @@ import {
   formatAntennaBandsCompact,
   formatCompactBandToken,
   getOrCreateBandCardSprite,
+  isBandCardKey,
   parseSiteBandCardKey,
   renderBandCardSprite,
   type BandCardRow,
@@ -2451,5 +2461,109 @@ describe('buildSiteBandCardRows / buildSiteBandCardKey con n78PlusAntennaIds (N7
     expect(
       buildSiteBandCardKey({ members: [movN78, digiEmptyDup1, digiEmptyDup2] }),
     ).toBe('bandcard:movistar:N78+ B3|digi:N78+');
+  });
+});
+
+describe('bandCard — borde verde fosforito para antenas totalmente nuevas', () => {
+  afterEach(() => {
+    clearBandCardSpriteCache();
+    vi.unstubAllGlobals();
+  });
+
+  it('genera claves distintas para normal/micro en variantes default, new-light y new-dark y mantiene pastillas verdes', () => {
+    const movNew = makeAntenna({
+      id: 'MOV-NEW',
+      gid: 'MOV-NEW',
+      op: 'movistar',
+      bandas: ['3500 MHz', '1800 MHz'],
+    });
+    const masks = new Map<string, number>([
+      [movNew.id, computeAntennaRfBandMask(movNew)],
+    ]);
+    const novMasks = new Map<string, number>([
+      [movNew.id, computeAntennaRfBandMask(movNew)],
+    ]);
+
+    expect(NEW_ANTENNA_BORDER_COLOR_LIGHT).toBe('#16C60C');
+    expect(NEW_ANTENNA_BORDER_COLOR_DARK).toBe('#39FF14');
+    expect(NEW_BAND_CARD_BORDER_WIDTH_PX).toBe(3.0);
+
+    const normalDefault = buildSiteBandCardKey({ members: [movNew] }, masks, novMasks);
+    const normalLight = buildSiteBandCardKey(
+      { members: [movNew] },
+      masks,
+      novMasks,
+      undefined,
+      'new-light',
+    );
+    const normalDark = buildSiteBandCardKey(
+      { members: [movNew] },
+      masks,
+      novMasks,
+      undefined,
+      'new-dark',
+    );
+    const microDefault = buildSiteBandCardKey(
+      { members: [movNew], isMicro: true },
+      masks,
+      novMasks,
+    );
+    const microLight = buildSiteBandCardKey(
+      { members: [movNew], isMicro: true },
+      masks,
+      novMasks,
+      undefined,
+      'new-light',
+    );
+    const microDark = buildSiteBandCardKey(
+      { members: [movNew], isMicro: true },
+      masks,
+      novMasks,
+      undefined,
+      'new-dark',
+    );
+
+    expect(normalDefault.startsWith(BAND_CARD_KEY_PREFIX)).toBe(true);
+    expect(normalLight.startsWith(BAND_CARD_NEW_LIGHT_KEY_PREFIX)).toBe(true);
+    expect(normalDark.startsWith(BAND_CARD_NEW_DARK_KEY_PREFIX)).toBe(true);
+    expect(microDefault.startsWith(BAND_CARD_MICRO_KEY_PREFIX)).toBe(true);
+    expect(microLight.startsWith(BAND_CARD_MICRO_NEW_LIGHT_KEY_PREFIX)).toBe(true);
+    expect(microDark.startsWith(BAND_CARD_MICRO_NEW_DARK_KEY_PREFIX)).toBe(true);
+
+    for (const k of [normalLight, normalDark, microLight, microDark]) {
+      expect(isBandCardKey(k)).toBe(true);
+      expect(parseSiteBandCardKey(k)).toEqual(parseSiteBandCardKey(normalDefault));
+    }
+
+    const env = createMockCanvasEnvironment();
+
+    getOrCreateBandCardSprite(normalLight);
+    getOrCreateBandCardSprite(normalDark);
+    getOrCreateBandCardSprite(microLight);
+    getOrCreateBandCardSprite(microDark);
+
+    expect(env.strokes).toEqual([
+      {
+        strokeStyle: NEW_ANTENNA_BORDER_COLOR_LIGHT,
+        lineWidth: NEW_BAND_CARD_BORDER_WIDTH_PX,
+        shadowBlur: 0,
+      },
+      {
+        strokeStyle: NEW_ANTENNA_BORDER_COLOR_DARK,
+        lineWidth: NEW_BAND_CARD_BORDER_WIDTH_PX,
+        shadowBlur: 0,
+      },
+      {
+        strokeStyle: NEW_ANTENNA_BORDER_COLOR_LIGHT,
+        lineWidth: MICRO_BAND_CARD_BORDER_WIDTH_PX,
+        shadowBlur: 0,
+      },
+      {
+        strokeStyle: NEW_ANTENNA_BORDER_COLOR_DARK,
+        lineWidth: MICRO_BAND_CARD_BORDER_WIDTH_PX,
+        shadowBlur: 0,
+      },
+    ]);
+    expect(env.fills.some((f) => f.fillStyle === BAND_NOVEDAD_BG_COLOR)).toBe(true);
   });
 });

@@ -21,6 +21,7 @@ import {
   buildYearMapMatchIndex,
   collectAvailableDeclarationYears,
   combineScopedBandHighlightMasks,
+  combineScopedNewAntennaIds,
   computeAntennaYearRangeBandMask,
   formatDeclarationYearRangeLabel,
   getSelectableDeclarationYearsGrid,
@@ -633,5 +634,64 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
     expect(mobileHtml).toContain('is-compact-tabs');
     expect(mobileHtml).toContain('disabled=""');
     expect(mobileHtml).not.toContain('year-range-caret');
+  });
+
+  it('marca en newAntennaIds solo antenas con todas sus concesiones dentro del rango y combina con NOVEDADES', () => {
+    const antAllInRange = makeAntenna({
+      id: 'ORANGE ESPAGNE, S.A.U. - 6001',
+      gid: '6001',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      prov: 'Madrid',
+      concesiones: [
+        { ref: 'OO-2600001', freq: '3600.00 - 3700.00' },
+        { ref: 'OO-2600002', freq: '758.00 - 788.00' },
+      ],
+    });
+    const antMixedYears = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 6002',
+      gid: '6002',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      prov: 'Madrid',
+      concesiones: [
+        { ref: 'MM-2000001', freq: '811.00 - 821.00' },
+        { ref: 'MM-2600002', freq: '3460.00 - 3600.00' },
+      ],
+    });
+    const antWithUnknownYear = makeAntenna({
+      id: 'VODAFONE ESPAÑA, S.A.U. - 6003',
+      gid: '6003',
+      op: 'vodafone',
+      opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+      prov: 'Sevilla',
+      concesiones: [
+        { ref: 'VV-2600001', freq: '1805.10 - 1825.10' },
+        { ref: 'SIN-AÑO', freq: '925.10 - 935.10' },
+      ],
+    });
+
+    const ds = buildDerivedAntenasStructures(
+      makeDataset([antAllInRange, antMixedYears, antWithUnknownYear]),
+    );
+    const idx = buildYearMapMatchIndex(ds, { start: 2026, end: 2026 });
+
+    expect(Array.from(idx.matchedAntennaIds).sort()).toEqual(
+      [antAllInRange.id, antMixedYears.id, antWithUnknownYear.id].sort(),
+    );
+    expect(Array.from(idx.newAntennaIds)).toEqual([antAllInRange.id]);
+
+    expect(buildYearMapMatchIndex(null, { start: 2026, end: 2026 }).newAntennaIds.size).toBe(0);
+
+    // Combinación con NOVEDADES
+    const novSet = new Set([antAllInRange.id, antMixedYears.id]);
+    expect(combineScopedNewAntennaIds(undefined, undefined)).toBeUndefined();
+    expect(combineScopedNewAntennaIds(novSet, undefined)).toBe(novSet);
+    expect(combineScopedNewAntennaIds(undefined, idx.newAntennaIds)).toBe(
+      idx.newAntennaIds,
+    );
+    expect(Array.from(combineScopedNewAntennaIds(novSet, idx.newAntennaIds)!)).toEqual([
+      antAllInRange.id,
+    ]);
   });
 });

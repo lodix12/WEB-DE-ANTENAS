@@ -24,6 +24,11 @@ export interface NovedadesMapMatchIndex {
    * `'frecuencia'` detectadas para cada antena dentro del rango de fechas activo.
    */
   novedadBandMaskByAntennaId: ReadonlyMap<string, number>;
+  /**
+   * IDs canónicos de `antenas.json` que fueron registrados como antena nueva
+   * (`tipo === 'antena'`) dentro del rango de fechas activo.
+   */
+  newAntennaIds: ReadonlySet<string>;
 }
 
 export interface CalendarDayCell {
@@ -292,9 +297,10 @@ export function buildNovedadesMapMatchIndex(
 ): NovedadesMapMatchIndex {
   const matchedAntennaIds = new Set<string>();
   const novedadBandMaskByAntennaId = new Map<string, number>();
+  const newAntennaIds = new Set<string>();
 
   if (!derived || !novedades || novedades.length === 0) {
-    return { matchedAntennaIds, novedadBandMaskByAntennaId };
+    return { matchedAntennaIds, novedadBandMaskByAntennaId, newAntennaIds };
   }
 
   const { start, end } = normalizeNovedadesDateRange(range);
@@ -314,7 +320,9 @@ export function buildNovedadesMapMatchIndex(
 
     matchedAntennaIds.add(canonicalId);
 
-    if (row.tipo === 'frecuencia' && row.frecuencia.trim()) {
+    if (row.tipo === 'antena') {
+      newAntennaIds.add(canonicalId);
+    } else if (row.tipo === 'frecuencia' && row.frecuencia.trim()) {
       let list = freqsByAntennaId.get(canonicalId);
       if (!list) {
         list = [];
@@ -331,7 +339,7 @@ export function buildNovedadesMapMatchIndex(
     }
   });
 
-  return { matchedAntennaIds, novedadBandMaskByAntennaId };
+  return { matchedAntennaIds, novedadBandMaskByAntennaId, newAntennaIds };
 }
 
 /**

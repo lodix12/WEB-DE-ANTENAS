@@ -57,8 +57,14 @@ export const BAND_CARD_OPERATOR_ORDER: readonly OperatorKey[] = [
   'vodafone',
   'otros',
 ];
+export type BandCardBorderVariant = 'default' | 'new-light' | 'new-dark';
+
 export const BAND_CARD_KEY_PREFIX = 'bandcard:';
+export const BAND_CARD_NEW_LIGHT_KEY_PREFIX = 'bandcard-new-light:';
+export const BAND_CARD_NEW_DARK_KEY_PREFIX = 'bandcard-new-dark:';
 export const BAND_CARD_MICRO_KEY_PREFIX = 'bandcard-micro:';
+export const BAND_CARD_MICRO_NEW_LIGHT_KEY_PREFIX = 'bandcard-micro-new-light:';
+export const BAND_CARD_MICRO_NEW_DARK_KEY_PREFIX = 'bandcard-micro-new-dark:';
 export const BAND_CARD_PIXEL_RATIO = 2;
 export const BAND_SEPARATOR_DOT_COLOR = '#1E293B';
 export const BAND_SEPARATOR_DOT_RADIUS = 2.2;
@@ -68,12 +74,89 @@ export const BAND_NOVEDAD_BG_COLOR = '#BBF7D0';
 export const BAND_CARD_BORDER_COLOR = '#0F172A';
 export const MICRO_BAND_CARD_BORDER_COLOR = '#0F172A';
 export const MICRO_BAND_CARD_BORDER_WIDTH_PX = 6.0;
+export const NEW_ANTENNA_BORDER_COLOR_LIGHT = '#16C60C';
+export const NEW_ANTENNA_BORDER_COLOR_DARK = '#39FF14';
+export const NEW_BAND_CARD_BORDER_WIDTH_PX = 3.0;
+
+const BAND_CARD_PREFIX_SPECS: ReadonlyArray<{
+  prefix: string;
+  isMicro: boolean;
+  borderVariant: BandCardBorderVariant;
+}> = [
+  {
+    prefix: BAND_CARD_MICRO_NEW_LIGHT_KEY_PREFIX,
+    isMicro: true,
+    borderVariant: 'new-light',
+  },
+  {
+    prefix: BAND_CARD_MICRO_NEW_DARK_KEY_PREFIX,
+    isMicro: true,
+    borderVariant: 'new-dark',
+  },
+  {
+    prefix: BAND_CARD_MICRO_KEY_PREFIX,
+    isMicro: true,
+    borderVariant: 'default',
+  },
+  {
+    prefix: BAND_CARD_NEW_LIGHT_KEY_PREFIX,
+    isMicro: false,
+    borderVariant: 'new-light',
+  },
+  {
+    prefix: BAND_CARD_NEW_DARK_KEY_PREFIX,
+    isMicro: false,
+    borderVariant: 'new-dark',
+  },
+  {
+    prefix: BAND_CARD_KEY_PREFIX,
+    isMicro: false,
+    borderVariant: 'default',
+  },
+];
+
+function getBandCardKeyPrefix(
+  isMicro: boolean,
+  borderVariant: BandCardBorderVariant,
+): string {
+  if (isMicro) {
+    if (borderVariant === 'new-light') {
+      return BAND_CARD_MICRO_NEW_LIGHT_KEY_PREFIX;
+    }
+    if (borderVariant === 'new-dark') {
+      return BAND_CARD_MICRO_NEW_DARK_KEY_PREFIX;
+    }
+    return BAND_CARD_MICRO_KEY_PREFIX;
+  }
+  if (borderVariant === 'new-light') {
+    return BAND_CARD_NEW_LIGHT_KEY_PREFIX;
+  }
+  if (borderVariant === 'new-dark') {
+    return BAND_CARD_NEW_DARK_KEY_PREFIX;
+  }
+  return BAND_CARD_KEY_PREFIX;
+}
+
+function parseBandCardKeyMeta(key: string): {
+  prefixLength: number;
+  isMicro: boolean;
+  borderVariant: BandCardBorderVariant;
+} | null {
+  for (let i = 0; i < BAND_CARD_PREFIX_SPECS.length; i++) {
+    const spec = BAND_CARD_PREFIX_SPECS[i];
+    if (key.startsWith(spec.prefix)) {
+      return {
+        prefixLength: spec.prefix.length,
+        isMicro: spec.isMicro,
+        borderVariant: spec.borderVariant,
+      };
+    }
+  }
+  return null;
+}
 
 export function isBandCardKey(key: string): boolean {
-  return (
-    key.startsWith(BAND_CARD_KEY_PREFIX) ||
-    key.startsWith(BAND_CARD_MICRO_KEY_PREFIX)
-  );
+  return parseBandCardKeyMeta(key) !== null;
 }
 
 const BAND_CARD_OPERATOR_RANK: Record<OperatorKey, number> = {
@@ -864,6 +947,7 @@ export function buildSiteBandCardKey(
   bandCodeMasksById?: ReadonlyMap<string, number>,
   novedadBandMasksById?: ReadonlyMap<string, number>,
   n78PlusAntennaIds?: ReadonlySet<string>,
+  borderVariant: BandCardBorderVariant = 'default',
 ): string {
   const rows = buildSiteBandCardRows(
     site,
@@ -879,9 +963,7 @@ export function buildSiteBandCardKey(
       ? `${row.op}:${row.text}~${(row.novedadMask & RF_BAND_BITS_MASK).toString(16)}`
       : `${row.op}:${row.text}`;
 
-  const prefix = site.isMicro
-    ? BAND_CARD_MICRO_KEY_PREFIX
-    : BAND_CARD_KEY_PREFIX;
+  const prefix = getBandCardKeyPrefix(Boolean(site.isMicro), borderVariant);
   let result = `${prefix}${formatRowSegment(rows[0])}`;
   for (let i = 1; i < rows.length; i++) {
     result += `|${formatRowSegment(rows[i])}`;
@@ -890,15 +972,11 @@ export function buildSiteBandCardKey(
 }
 
 export function parseSiteBandCardKey(key: string): BandCardRow[] {
-  let prefixLength = 0;
-  if (key.startsWith(BAND_CARD_KEY_PREFIX)) {
-    prefixLength = BAND_CARD_KEY_PREFIX.length;
-  } else if (key.startsWith(BAND_CARD_MICRO_KEY_PREFIX)) {
-    prefixLength = BAND_CARD_MICRO_KEY_PREFIX.length;
-  } else {
+  const meta = parseBandCardKeyMeta(key);
+  if (!meta) {
     return [];
   }
-  const payload = key.slice(prefixLength);
+  const payload = key.slice(meta.prefixLength);
   if (!payload) {
     return [];
   }
@@ -1035,6 +1113,7 @@ function drawSeparatorDot(
 
 export interface RenderBandCardSpriteOptions {
   isMicro?: boolean;
+  borderVariant?: BandCardBorderVariant;
 }
 
 export function renderBandCardSprite(
@@ -1042,6 +1121,8 @@ export function renderBandCardSprite(
   options?: RenderBandCardSpriteOptions,
 ): ImageData {
   const isMicro = options?.isMicro === true;
+  const borderVariant: BandCardBorderVariant =
+    options?.borderVariant ?? 'default';
   const { canvas, ctx } = getReusableBandCardCanvas();
 
   if (ctx) {
@@ -1112,10 +1193,21 @@ export function renderBandCardSprite(
   traceRoundedRectPath(ctx, boxX, boxY, boxW, boxH, CORNER_RADIUS);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
-  ctx.lineWidth = isMicro ? MICRO_BAND_CARD_BORDER_WIDTH_PX : 1.5;
-  ctx.strokeStyle = isMicro
-    ? MICRO_BAND_CARD_BORDER_COLOR
-    : BAND_CARD_BORDER_COLOR;
+  const isNewAntennaBorder =
+    borderVariant === 'new-light' || borderVariant === 'new-dark';
+  ctx.lineWidth = isMicro
+    ? MICRO_BAND_CARD_BORDER_WIDTH_PX
+    : isNewAntennaBorder
+      ? NEW_BAND_CARD_BORDER_WIDTH_PX
+      : 1.5;
+  ctx.strokeStyle =
+    borderVariant === 'new-light'
+      ? NEW_ANTENNA_BORDER_COLOR_LIGHT
+      : borderVariant === 'new-dark'
+        ? NEW_ANTENNA_BORDER_COLOR_DARK
+        : isMicro
+          ? MICRO_BAND_CARD_BORDER_COLOR
+          : BAND_CARD_BORDER_COLOR;
   ctx.stroke();
 
   ctx.font = BAND_CARD_FONT;
@@ -1180,12 +1272,17 @@ export function getOrCreateBandCardSprite(key: string): ImageData | null {
     BAND_CARD_SPRITE_CACHE.set(key, cached);
     return cached;
   }
+  const meta = parseBandCardKeyMeta(key);
+  if (!meta) {
+    return null;
+  }
   const rows = parseSiteBandCardKey(key);
   if (rows.length === 0) {
     return null;
   }
   const sprite = renderBandCardSprite(rows, {
-    isMicro: key.startsWith(BAND_CARD_MICRO_KEY_PREFIX),
+    isMicro: meta.isMicro,
+    borderVariant: meta.borderVariant,
   });
   if (BAND_CARD_SPRITE_CACHE.size >= BAND_CARD_SPRITE_CACHE_MAX_ENTRIES) {
     const oldestKey = BAND_CARD_SPRITE_CACHE.keys().next().value;

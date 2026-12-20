@@ -52,6 +52,7 @@ import {
   buildYearMapMatchIndex,
   collectAvailableDeclarationYears,
   combineScopedBandHighlightMasks,
+  combineScopedNewAntennaIds,
   type DeclarationYearRange,
 } from '../utils/yearMapFilter';
 
@@ -320,6 +321,10 @@ export function MapaView() {
     onlyNovedades && novedadesMatchIndex
       ? novedadesMatchIndex.novedadBandMaskByAntennaId
       : undefined;
+  const activeNovedadesNewAntennaIds =
+    onlyNovedades && novedadesMatchIndex
+      ? novedadesMatchIndex.newAntennaIds
+      : undefined;
 
   const availableDeclarationYears = useMemo(
     () => collectAvailableDeclarationYears(derived?.dataset.antenas),
@@ -342,6 +347,8 @@ export function MapaView() {
     !cemeteryMode && yearMatchIndex
       ? yearMatchIndex.yearBandMaskByAntennaId
       : undefined;
+  const activeYearNewAntennaIds =
+    !cemeteryMode && yearMatchIndex ? yearMatchIndex.newAntennaIds : undefined;
 
   const activeScopedHighlightBandMaskById = useMemo(
     () =>
@@ -350,6 +357,15 @@ export function MapaView() {
         activeYearBandMaskById,
       ),
     [cemeteryMode, activeNovedadBandMaskById, activeYearBandMaskById],
+  );
+
+  const activeScopedNewAntennaIds = useMemo(
+    () =>
+      combineScopedNewAntennaIds(
+        cemeteryMode ? undefined : activeNovedadesNewAntennaIds,
+        activeYearNewAntennaIds,
+      ),
+    [cemeteryMode, activeNovedadesNewAntennaIds, activeYearNewAntennaIds],
   );
 
   const phaseFilteredUnico = useMemo(
@@ -1280,6 +1296,9 @@ export function MapaView() {
             n78PlusAntennaIds={effectiveN78PlusAntennaIds}
             novedadBandMasksById={
               cemeteryMode ? undefined : activeScopedHighlightBandMaskById
+            }
+            newAntennaIds={
+              cemeteryMode ? undefined : activeScopedNewAntennaIds
             }
             colocatedSiteIndex={effectiveDerived?.colocatedSiteIndex}
             cemeteryMode={cemeteryMode}
