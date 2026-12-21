@@ -4140,10 +4140,10 @@ body::-webkit-scrollbar {
 /* Declaración 5G Muy Rural compacto en el primer hueco de .bands-actions-row en FilterPanel */
 
 .bands-exclusive-row.unico-filter-compact.rmr-filter-row {
-  flex: 1.25 1 0%;
+  flex: 1.06 1 0%;
   min-width: 0;
   max-width: 100%;
-  padding: 1px 1px 0.5px;
+  padding: 1px 0 0.5px;
   gap: 1.5px;
   border-color: #8b4513;
 }
@@ -4168,7 +4168,7 @@ body::-webkit-scrollbar {
 }
 
 .rmr-filter-compact-head {
-  gap: 1.5px;
+  gap: 1px;
   width: auto;
   align-items: center;
   flex-wrap: nowrap;
@@ -4187,8 +4187,8 @@ body::-webkit-scrollbar {
 
 .rmr-filter-prtr-icon {
   display: block;
-  width: 12px;
-  height: 10px;
+  width: 11px;
+  height: 9.5px;
   flex-shrink: 0;
 }
 
@@ -8323,13 +8323,13 @@ body::-webkit-scrollbar {
     }
 
     .bands-exclusive-row.unico-filter-compact.rmr-filter-row {
-      flex: 1.25 1 0%;
-      padding: 1px 1px 0.5px;
+      flex: 1.06 1 0%;
+      padding: 1px 0 0.5px;
       gap: 1.5px;
     }
 
     .rmr-filter-compact-head {
-      gap: 1.5px;
+      gap: 1px;
     }
 
     .bands-exclusive-row.unico-filter-compact.rmr-filter-row .rmr-filter-compact-title {
@@ -8340,8 +8340,8 @@ body::-webkit-scrollbar {
     }
 
     .rmr-filter-prtr-icon {
-      width: 11.5px;
-      height: 9.8px;
+      width: 10.5px;
+      height: 9px;
     }
 
     .bands-exclusive-row.unico-filter-compact {
@@ -8609,8 +8609,8 @@ body::-webkit-scrollbar {
     }
 
     .bands-exclusive-row.unico-filter-compact.rmr-filter-row {
-      flex: 1.22 1 0%;
-      padding: 1px 1px 0.5px;
+      flex: 1.04 1 0%;
+      padding: 1px 0 0.5px;
       gap: 1px;
     }
 
@@ -8626,8 +8626,8 @@ body::-webkit-scrollbar {
     }
 
     .rmr-filter-prtr-icon {
-      width: 10px;
-      height: 8.5px;
+      width: 9px;
+      height: 8px;
     }
 
     .unico-filter-eu-flag {
@@ -9201,7 +9201,7 @@ html[data-view-mode='mobile'] .sections-drawer .sidebar-scroll {
   }
 
   html[data-view-mode='mobile'] .bands-exclusive-row.unico-filter-compact.rmr-filter-row {
-    flex: 1.07 1 0%;
+    flex: 0.92 1 0%;
   }
 
   html[data-view-mode='mobile'] .unico-filter-count-badge,
@@ -9910,13 +9910,13 @@ html[data-view-mode='desktop'] .unico-filter-compact-head {
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.unico-filter-compact.rmr-filter-row {
-  flex: 1.25 1 0%;
-  padding: 1px 1px 0.5px;
+  flex: 1.06 1 0%;
+  padding: 1px 0 0.5px;
   gap: 1.5px;
 }
 
 html[data-view-mode='desktop'] .rmr-filter-compact-head {
-  gap: 1.5px;
+  gap: 1px;
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.unico-filter-compact.rmr-filter-row .rmr-filter-compact-title {
@@ -9927,8 +9927,8 @@ html[data-view-mode='desktop'] .bands-exclusive-row.unico-filter-compact.rmr-fil
 }
 
 html[data-view-mode='desktop'] .rmr-filter-prtr-icon {
-  width: 12px;
-  height: 10px;
+  width: 11px;
+  height: 9.5px;
 }
 
 html[data-view-mode='desktop'] .unico-filter-eu-flag {
