@@ -782,7 +782,8 @@ body::-webkit-scrollbar {
   color: #ffffff;
 }
 
-.filter-sidebar .field-label.bands-field-label {
+.filter-sidebar .field-label.bands-field-label,
+.filter-sidebar .field-label.operators-field-label {
   justify-content: center;
   text-align: center;
   font-size: 13px;
@@ -790,14 +791,40 @@ body::-webkit-scrollbar {
   margin-bottom: 5px;
 }
 
-.filter-sidebar .field-label.bands-field-label > span {
+.filter-sidebar .field-label.operators-field-label {
+  position: relative;
+}
+
+.filter-sidebar .field-label.bands-field-label > span,
+.filter-sidebar .field-label.operators-field-label > .operators-field-title {
   display: inline-block;
   padding-bottom: 1px;
   border-bottom: 2px solid #eab308;
 }
 
-[data-theme='dark'] .filter-sidebar .field-label.bands-field-label > span {
+[data-theme='dark'] .filter-sidebar .field-label.bands-field-label > span,
+[data-theme='dark'] .filter-sidebar .field-label.operators-field-label > .operators-field-title {
   border-bottom-color: #facc15;
+}
+
+.filter-sidebar .field-label.operators-field-label > .operators-field-actions {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  align-items: center;
+  line-height: 1;
+}
+
+.filter-sidebar .field-label.operators-field-label .text-link-btn {
+  padding: 1px 2.5px;
+  font-size: 11px;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.filter-sidebar .field-label.operators-field-label .operators-field-actions-sep {
+  line-height: 1;
 }
 
 .search-input-wrap {
@@ -2079,8 +2106,8 @@ body::-webkit-scrollbar {
 }
 
 .bands-exclusive-row.year-filter-card.has-range {
-  padding: 2px 2px;
-  gap: 1px;
+  padding: 0 1px;
+  gap: 0;
 }
 
 .year-filter-head {
@@ -2135,11 +2162,6 @@ body::-webkit-scrollbar {
   flex-shrink: 0;
 }
 
-.bands-exclusive-row.year-filter-card.has-range .year-filter-icon {
-  width: 11px;
-  height: 11px;
-}
-
 .bands-exclusive-row.year-filter-card.is-active .year-filter-icon,
 .bands-exclusive-row.year-filter-card.is-open .year-filter-icon {
   color: #0f766e;
@@ -2155,28 +2177,33 @@ body::-webkit-scrollbar {
   line-height: 1.05;
 }
 
-.bands-exclusive-row.bands-exclusive-compact.year-filter-card.has-range .year-filter-name {
-  font-size: 10.5px;
-  line-height: 1;
-}
-
 .year-filter-range-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   max-width: 100%;
-  padding: 1px 4px;
-  border-radius: 999px;
-  background: rgba(13, 148, 136, 0.16);
-  color: #0f766e;
-  font-size: 9.8px;
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -0.03em;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #000000;
+  font-size: 13.8px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.05em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+}
+
+.bands-exclusive-row.year-filter-card.has-range.is-single-year .year-filter-range-badge {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.bands-exclusive-row.year-filter-card.has-range.is-year-range .year-filter-range-badge {
+  font-size: 13.8px;
+  letter-spacing: -0.05em;
 }
 
 [data-theme='dark'] .bands-exclusive-row.year-filter-card {
@@ -2224,9 +2251,11 @@ body::-webkit-scrollbar {
   color: #5eead4;
 }
 
-[data-theme='dark'] .year-filter-range-badge {
-  background: rgba(45, 212, 191, 0.2);
-  color: #99f6e4;
+[data-theme='dark'] .year-filter-range-badge,
+[data-theme='dark'] .bands-exclusive-row.year-filter-card.has-range .year-filter-range-badge,
+[data-theme='dark'] .bands-exclusive-row.year-filter-card.has-range.is-open .year-filter-range-badge {
+  background: transparent;
+  color: #ffffff;
 }
 
 /* Filtro compacto NOVEDADES con bordeado amarillo y disparador de calendario */
@@ -3941,13 +3970,13 @@ body::-webkit-scrollbar {
 /* Declaración UNICO 5G compacto junto a "Exclusivamente" en FilterPanel */
 
 .bands-exclusive-row.unico-filter-compact {
-  flex: 1 1 auto;
+  flex: 1 1 0%;
   min-width: 0;
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  padding: 2px 2.5px;
-  gap: 2.5px;
+  padding: 2px 1px 1px;
+  gap: 2px;
 }
 
 .unico-filter-compact-copy {
@@ -3955,7 +3984,7 @@ body::-webkit-scrollbar {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 1.5px;
   width: 100%;
   min-width: 0;
   flex: 1 1 auto;
@@ -3966,7 +3995,7 @@ body::-webkit-scrollbar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 2.5px;
+  gap: 2px;
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -3974,7 +4003,7 @@ body::-webkit-scrollbar {
 }
 
 .bands-exclusive-row.unico-filter-compact .unico-filter-compact-title {
-  font-size: 10.2px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 1.1;
   letter-spacing: -0.02em;
@@ -3983,8 +4012,8 @@ body::-webkit-scrollbar {
 
 .unico-filter-eu-flag {
   display: block;
-  width: 13.5px;
-  height: 9px;
+  width: 13px;
+  height: 8.7px;
   border-radius: 1.5px;
   flex-shrink: 0;
   box-shadow: 0 0 0 0.5px rgba(15, 23, 42, 0.18);
@@ -3999,28 +4028,29 @@ body::-webkit-scrollbar {
   flex-wrap: nowrap;
   align-items: baseline;
   justify-content: center;
-  gap: 2.5px;
+  gap: 1.5px;
   row-gap: 0;
   width: 100%;
   max-width: 100%;
   text-align: center;
-  font-size: 10px;
+  font-size: 10.2px;
   font-weight: 700;
-  line-height: 1.08;
+  line-height: 1.05;
   color: #003399;
   text-transform: none;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.05em;
   white-space: nowrap;
 }
 
 .unico-filter-count-number {
-  font-size: 10.5px;
+  font-size: 10.2px;
   font-weight: 800;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.05em;
   color: #16c60c;
 }
 
 .unico-filter-count-label {
+  font-size: 10.2px;
   font-weight: 700;
 }
 
@@ -4110,10 +4140,10 @@ body::-webkit-scrollbar {
 /* Declaración 5G Muy Rural compacto en el primer hueco de .bands-actions-row en FilterPanel */
 
 .bands-exclusive-row.unico-filter-compact.rmr-filter-row {
-  flex: 0 0 auto;
+  flex: 1.25 1 0%;
   min-width: 0;
   max-width: 100%;
-  padding: 2px 2.5px;
+  padding: 2px 2px 1px;
   gap: 1.5px;
   border-color: #8b4513;
 }
@@ -4134,7 +4164,7 @@ body::-webkit-scrollbar {
 
 .rmr-filter-compact-copy {
   gap: 1.5px;
-  width: auto;
+  width: 100%;
 }
 
 .rmr-filter-compact-head {
@@ -4145,10 +4175,10 @@ body::-webkit-scrollbar {
 }
 
 .bands-exclusive-row.unico-filter-compact.rmr-filter-row .rmr-filter-compact-title {
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 1.1;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.03em;
   white-space: nowrap;
   text-align: center;
   min-width: 0;
@@ -4157,16 +4187,16 @@ body::-webkit-scrollbar {
 
 .rmr-filter-prtr-icon {
   display: block;
-  width: 11px;
-  height: 9.5px;
+  width: 12px;
+  height: 10px;
   flex-shrink: 0;
 }
 
 .unico-filter-count-badge.rmr-filter-count-badge {
-  gap: 2px;
+  gap: 1.5px;
   row-gap: 0;
-  font-size: 9.4px;
-  letter-spacing: -0.03em;
+  font-size: 10.2px;
+  letter-spacing: -0.05em;
   color: #8b4513;
 }
 
@@ -4175,7 +4205,7 @@ body::-webkit-scrollbar {
 }
 
 .unico-filter-count-number.rmr-filter-count-number {
-  font-size: 9.8px;
+  font-size: 10.2px;
   color: #16c60c;
 }
 
@@ -8293,7 +8323,8 @@ body::-webkit-scrollbar {
     }
 
     .bands-exclusive-row.unico-filter-compact.rmr-filter-row {
-      padding: 2px 2.5px;
+      flex: 1.25 1 0%;
+      padding: 2px 2px 1px;
       gap: 1.5px;
     }
 
@@ -8302,56 +8333,59 @@ body::-webkit-scrollbar {
     }
 
     .bands-exclusive-row.unico-filter-compact.rmr-filter-row .rmr-filter-compact-title {
-      font-size: 9.2px;
+      font-size: 9.8px;
       line-height: 1.05;
-      letter-spacing: -0.035em;
+      letter-spacing: -0.03em;
       white-space: nowrap;
     }
 
     .rmr-filter-prtr-icon {
-      width: 11px;
-      height: 9.5px;
+      width: 11.5px;
+      height: 9.8px;
     }
 
     .bands-exclusive-row.unico-filter-compact {
-      padding: 2px 2.5px;
-      gap: 2px;
+      flex: 1 1 0%;
+      padding: 2px 1px 1px;
+      gap: 1.5px;
     }
 
     .unico-filter-compact-head {
-      gap: 2px;
+      gap: 1.5px;
     }
 
     .bands-exclusive-row.unico-filter-compact .unico-filter-compact-title {
-      font-size: 10px;
+      font-size: 9.8px;
       letter-spacing: -0.02em;
     }
 
     .unico-filter-eu-flag {
-      width: 13px;
-      height: 8.7px;
+      width: 12.5px;
+      height: 8.5px;
     }
 
     .unico-filter-count-badge {
-      gap: 2px;
+      gap: 1.5px;
       row-gap: 0;
-      font-size: 9.6px;
-      letter-spacing: -0.03em;
+      font-size: 10px;
+      letter-spacing: -0.05em;
     }
 
-    .unico-filter-count-number {
+    .unico-filter-count-number,
+    .unico-filter-count-label {
       font-size: 10px;
     }
 
     .unico-filter-count-badge.rmr-filter-count-badge {
-      gap: 2px;
+      gap: 1.5px;
       row-gap: 0;
-      font-size: 9px;
-      letter-spacing: -0.03em;
+      font-size: 10px;
+      letter-spacing: -0.05em;
     }
 
+    .unico-filter-count-number.rmr-filter-count-number,
     .rmr-filter-count-number {
-      font-size: 9.4px;
+      font-size: 10px;
     }
 
     .region-modal-body,
@@ -8406,6 +8440,20 @@ body::-webkit-scrollbar {
     .filter-sidebar .sidebar-scroll {
       padding-left: 8px;
       padding-right: 8px;
+    }
+
+    .filter-sidebar .field-label.operators-field-label > .operators-field-actions {
+      gap: 1px !important;
+    }
+
+    .filter-sidebar .field-label.operators-field-label .text-link-btn {
+      padding: 1px 1.5px;
+      font-size: 9.5px;
+      letter-spacing: -0.02em;
+    }
+
+    .filter-sidebar .field-label.operators-field-label .operators-field-actions-sep {
+      font-size: 9.5px;
     }
 
     .operator-pill {
@@ -8483,10 +8531,25 @@ body::-webkit-scrollbar {
       gap: 1px;
     }
 
+    .bands-exclusive-row.year-filter-card.has-range {
+      padding: 0 1px;
+      gap: 0;
+    }
+
     .year-filter-range-badge {
-      padding: 1px 3px;
-      font-size: 8.8px;
-      letter-spacing: -0.04em;
+      padding: 0;
+      font-size: 12px;
+      letter-spacing: -0.05em;
+    }
+
+    .bands-exclusive-row.year-filter-card.has-range.is-single-year .year-filter-range-badge {
+      font-size: 20px;
+      letter-spacing: -0.02em;
+    }
+
+    .bands-exclusive-row.year-filter-card.has-range.is-year-range .year-filter-range-badge {
+      font-size: 12px;
+      letter-spacing: -0.05em;
     }
 
     .bands-exclusive-row.novedades-filter-row {
@@ -8517,10 +8580,6 @@ body::-webkit-scrollbar {
       font-size: 11.5px;
     }
 
-    .bands-exclusive-row.bands-exclusive-compact.year-filter-card.has-range .year-filter-name {
-      font-size: 9.8px;
-    }
-
     .bands-exclusive-row.bands-exclusive-compact.band-mode-toggle-btn .band-mode-toggle-symbol {
       font-size: 15px;
     }
@@ -8535,7 +8594,8 @@ body::-webkit-scrollbar {
     }
 
     .bands-exclusive-row.unico-filter-compact {
-      padding: 2px 2px;
+      flex: 1 1 0%;
+      padding: 2px 1px 1px;
       gap: 1.5px;
     }
 
@@ -8544,7 +8604,8 @@ body::-webkit-scrollbar {
     }
 
     .bands-exclusive-row.unico-filter-compact.rmr-filter-row {
-      padding: 2px 2px;
+      flex: 1.22 1 0%;
+      padding: 2px 1.5px 1px;
       gap: 1px;
     }
 
@@ -8553,9 +8614,9 @@ body::-webkit-scrollbar {
     }
 
     .bands-exclusive-row.unico-filter-compact.rmr-filter-row .rmr-filter-compact-title {
-      font-size: 8.2px;
+      font-size: 8.8px;
       line-height: 1.05;
-      letter-spacing: -0.04em;
+      letter-spacing: -0.035em;
       white-space: nowrap;
     }
 
@@ -8565,30 +8626,32 @@ body::-webkit-scrollbar {
     }
 
     .unico-filter-eu-flag {
-      width: 11.5px;
+      width: 11px;
       height: 7.5px;
     }
 
     .unico-filter-count-badge {
-      gap: 1.5px;
+      gap: 1px;
       row-gap: 0;
-      font-size: 8.6px;
-      letter-spacing: -0.035em;
+      font-size: 9px;
+      letter-spacing: -0.05em;
     }
 
-    .unico-filter-count-number {
+    .unico-filter-count-number,
+    .unico-filter-count-label {
       font-size: 9px;
     }
 
     .unico-filter-count-badge.rmr-filter-count-badge {
-      gap: 1.5px;
+      gap: 1px;
       row-gap: 0;
-      font-size: 8.2px;
-      letter-spacing: -0.035em;
+      font-size: 9px;
+      letter-spacing: -0.05em;
     }
 
+    .unico-filter-count-number.rmr-filter-count-number,
     .rmr-filter-count-number {
-      font-size: 8.6px;
+      font-size: 9px;
     }
 
     .filter-close-btn {
@@ -9130,6 +9193,10 @@ html[data-view-mode='mobile'] .sections-drawer .sidebar-scroll {
   html[data-view-mode='mobile'] .bands-actions-buttons .filter-reset-btn,
   html[data-view-mode='mobile'] .bands-actions-buttons .filter-close-btn {
     width: 64px;
+  }
+
+  html[data-view-mode='mobile'] .bands-exclusive-row.unico-filter-compact.rmr-filter-row {
+    flex: 1.07 1 0%;
   }
 }
 
@@ -9755,14 +9822,24 @@ html[data-view-mode='desktop'] .bands-exclusive-row.year-filter-card {
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.year-filter-card.has-range {
-  padding: 2px 2px;
-  gap: 1px;
+  padding: 0 1px;
+  gap: 0;
 }
 
 html[data-view-mode='desktop'] .year-filter-range-badge {
-  padding: 1px 4px;
-  font-size: 9.8px;
-  letter-spacing: -0.03em;
+  padding: 0;
+  font-size: 13.8px;
+  letter-spacing: -0.05em;
+}
+
+html[data-view-mode='desktop'] .bands-exclusive-row.year-filter-card.has-range.is-single-year .year-filter-range-badge {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+html[data-view-mode='desktop'] .bands-exclusive-row.year-filter-card.has-range.is-year-range .year-filter-range-badge {
+  font-size: 13.8px;
+  letter-spacing: -0.05em;
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.novedades-filter-row {
@@ -9794,11 +9871,6 @@ html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclusive-compact.year
   line-height: 1.05;
 }
 
-html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclusive-compact.year-filter-card.has-range .year-filter-name {
-  font-size: 10.5px;
-  line-height: 1;
-}
-
 html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclusive-compact.band-mode-toggle-btn .band-mode-toggle-symbol {
   font-size: 16px;
 }
@@ -9808,22 +9880,23 @@ html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclusive-compact.band
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.unico-filter-compact .unico-filter-compact-title {
-  font-size: 10.2px;
+  font-size: 10px;
   letter-spacing: -0.02em;
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.unico-filter-compact {
-  padding: 2px 2.5px;
-  gap: 2.5px;
+  flex: 1 1 0%;
+  padding: 2px 1px 1px;
+  gap: 2px;
 }
 
 html[data-view-mode='desktop'] .unico-filter-compact-head {
-  gap: 2.5px;
+  gap: 2px;
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.unico-filter-compact.rmr-filter-row {
-  flex: 0 0 auto;
-  padding: 2px 2.5px;
+  flex: 1.25 1 0%;
+  padding: 2px 2px 1px;
   gap: 1.5px;
 }
 
@@ -9832,42 +9905,43 @@ html[data-view-mode='desktop'] .rmr-filter-compact-head {
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.unico-filter-compact.rmr-filter-row .rmr-filter-compact-title {
-  font-size: 9.5px;
+  font-size: 10px;
   line-height: 1.1;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.03em;
   white-space: nowrap;
 }
 
 html[data-view-mode='desktop'] .rmr-filter-prtr-icon {
-  width: 11px;
-  height: 9.5px;
+  width: 12px;
+  height: 10px;
 }
 
 html[data-view-mode='desktop'] .unico-filter-eu-flag {
-  width: 13.5px;
-  height: 9px;
+  width: 13px;
+  height: 8.7px;
 }
 
 html[data-view-mode='desktop'] .unico-filter-count-badge {
-  gap: 2.5px;
+  gap: 1.5px;
   row-gap: 0;
-  font-size: 10px;
-  letter-spacing: -0.03em;
+  font-size: 10.2px;
+  letter-spacing: -0.05em;
 }
 
-html[data-view-mode='desktop'] .unico-filter-count-number {
-  font-size: 10.5px;
+html[data-view-mode='desktop'] .unico-filter-count-number,
+html[data-view-mode='desktop'] .unico-filter-count-label {
+  font-size: 10.2px;
 }
 
 html[data-view-mode='desktop'] .unico-filter-count-badge.rmr-filter-count-badge {
-  gap: 2px;
+  gap: 1.5px;
   row-gap: 0;
-  font-size: 9.4px;
-  letter-spacing: -0.03em;
+  font-size: 10.2px;
+  letter-spacing: -0.05em;
 }
 
 html[data-view-mode='desktop'] .rmr-filter-count-number {
-  font-size: 9.8px;
+  font-size: 10.2px;
 }
 
 html[data-view-mode='desktop'] .filter-close-btn {

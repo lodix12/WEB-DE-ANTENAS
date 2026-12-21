@@ -1032,9 +1032,12 @@ export function FilterPanel({
     declarationYearRange !== null
       ? formatDeclarationYearRangeLabel(declarationYearRange)
       : '';
+  const yearButtonDisplayLabel = yearRangeLabel.replace(/–/g, '-');
   const isSingleYearRange =
     declarationYearRange !== null &&
     declarationYearRange.start === declarationYearRange.end;
+  const showYearRangeOnly =
+    hasActiveYearRange && declarationYearRange !== null;
   const yearFilterTitle = cemeteryMode
     ? 'No aplicable en modo Cementerio'
     : hasActiveYearRange
@@ -1046,7 +1049,7 @@ export function FilterPanel({
       ref={yearCardBtnRef}
       type="button"
       id="filter-year-btn"
-      className={`bands-exclusive-row bands-exclusive-compact year-filter-card${hasActiveYearRange ? ` is-active has-range${isSingleYearRange ? ' is-single-year' : ' is-year-range'}` : ''}${!cemeteryMode && isYearPopoverOpen ? ' is-open' : ''}${cemeteryMode ? ' is-disabled' : ''}`}
+      className={`bands-exclusive-row bands-exclusive-compact year-filter-card${showYearRangeOnly ? ` is-active has-range${isSingleYearRange ? ' is-single-year' : ' is-year-range'}` : ''}${!cemeteryMode && isYearPopoverOpen ? ' is-open' : ''}${cemeteryMode ? ' is-disabled' : ''}`}
       disabled={cemeteryMode}
       aria-haspopup="dialog"
       aria-expanded={!cemeteryMode && isYearPopoverOpen}
@@ -1063,17 +1066,20 @@ export function FilterPanel({
       }}
       title={yearFilterTitle}
     >
-      <span className="year-filter-head">
-        <CalendarRange
-          size={13}
-          strokeWidth={2.2}
-          className="year-filter-icon"
-          aria-hidden="true"
-        />
-        <span className="bands-exclusive-title year-filter-name">AÑO</span>
-      </span>
-      {hasActiveYearRange && declarationYearRange && (
-        <span className="year-filter-range-badge mono">{yearRangeLabel}</span>
+      {showYearRangeOnly ? (
+        <span className="year-filter-range-badge mono">
+          {yearButtonDisplayLabel}
+        </span>
+      ) : (
+        <span className="year-filter-head">
+          <CalendarRange
+            size={13}
+            strokeWidth={2.2}
+            className="year-filter-icon"
+            aria-hidden="true"
+          />
+          <span className="bands-exclusive-title year-filter-name">AÑO</span>
+        </span>
       )}
     </button>
   );
@@ -1604,9 +1610,12 @@ export function FilterPanel({
 
         {/* Operadores */}
         <section className="panel-section">
-          <div className="field-label">
-            <span>Operadores de Red</span>
-            <span style={{ display: 'inline-flex', gap: 4 }}>
+          <div className="field-label operators-field-label">
+            <span className="operators-field-title">Operadoras</span>
+            <span
+              className="operators-field-actions"
+              style={{ display: 'inline-flex', gap: 4 }}
+            >
               <button
                 type="button"
                 className="text-link-btn"
@@ -1615,7 +1624,12 @@ export function FilterPanel({
               >
                 Todos
               </button>
-              <span style={{ color: 'var(--border-default)' }}>/</span>
+              <span
+                className="operators-field-actions-sep"
+                style={{ color: 'var(--border-default)' }}
+              >
+                /
+              </span>
               <button
                 type="button"
                 className="text-link-btn"

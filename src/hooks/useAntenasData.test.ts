@@ -12433,10 +12433,10 @@ describe('Mapa — FilterPanel: filtro UNICO 5G compacto a la derecha de "Exclus
       /html\[data-view-mode='desktop'\]\s+\.bands-actions-buttons\s+\.filter-reset-btn,\s*html\[data-view-mode='desktop'\]\s+\.bands-actions-buttons\s+\.filter-close-btn\s*\{[^}]*width:\s*58px;[^}]*min-height:\s*41px;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.bands-exclusive-row\.unico-filter-compact\s*\{[^}]*flex:\s*1\s+1\s+auto;[^}]*flex-direction:\s*row;[^}]*align-items:\s*center;/s,
+      /\.bands-exclusive-row\.unico-filter-compact\s*\{[^}]*flex:\s*1\s+1\s+0%;[^}]*flex-direction:\s*row;[^}]*align-items:\s*center;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.unico-filter-count-badge\s*\{[^}]*display:\s*inline-flex;[^}]*flex-wrap:\s*nowrap;[^}]*gap:\s*2\.5px;[^}]*row-gap:\s*0;/s,
+      /\.unico-filter-count-badge\s*\{[^}]*display:\s*inline-flex;[^}]*flex-wrap:\s*nowrap;[^}]*gap:\s*1\.5px;[^}]*row-gap:\s*0;/s,
     );
     expect(indexCssSource).toMatch(
       /\.unico-filter-count-number\s*\{[^}]*font-weight:\s*800;/s,
@@ -17184,18 +17184,18 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
       /\.unico-filter-count-label\s*\{[^}]*font-weight:\s*700;/s,
     );
 
-    // 2. Tamaño de fuente compactado para "5G MUY RURAL" en la ranura 1 (base/escritorio 9.5px, <=375px 9.2px, <=355px 8.2px)
+    // 2. Tamaño de fuente compactado para "5G MUY RURAL" en la ranura 1 (base/escritorio 10px, <=375px 9.8px, <=355px 8.8px)
     expect(indexCssSource).toMatch(
-      /\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*9\.5px;/s,
+      /\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*10px;/s,
     );
     expect(indexCssSource).toMatch(
-      /html\[data-view-mode='desktop'\]\s+\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*9\.5px;/s,
+      /html\[data-view-mode='desktop'\]\s+\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*10px;/s,
     );
     expect(indexCssSource).toMatch(
-      /@media\s*\(max-width:\s*375px\)\s*\{[\s\S]*?\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*9\.2px;/s,
+      /@media\s*\(max-width:\s*375px\)\s*\{[\s\S]*?\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*9\.8px;/s,
     );
     expect(indexCssSource).toMatch(
-      /@media\s*\(max-width:\s*355px\)\s*\{[\s\S]*?\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*8\.2px;/s,
+      /@media\s*\(max-width:\s*355px\)\s*\{[\s\S]*?\.bands-exclusive-row\.unico-filter-compact\.rmr-filter-row\s+\.rmr-filter-compact-title\s*\{[^}]*font-size:\s*8\.8px;/s,
     );
 
     // 3. Sin text-shadow en contadores dinámicos; cian 13.5px en operadoras/bandas/OTROS (= .band-filter-pill-label) y verde fosforito en UNICO/RMR
@@ -17269,7 +17269,7 @@ describe('Mapa — FilterPanel: títulos centrados, 5G RMR ampliado, contadores 
       /\[data-theme='dark'\]\s+\.filter-sidebar\s+\.field-label\s*\{[^}]*color:\s*#ffffff;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.filter-sidebar\s+\.field-label\.bands-field-label\s*\{[^}]*justify-content:\s*center;[^}]*text-align:\s*center;/s,
+      /\.filter-sidebar\s+\.field-label\.bands-field-label,\s*\.filter-sidebar\s+\.field-label\.operators-field-label\s*\{[^}]*justify-content:\s*center;[^}]*text-align:\s*center;/s,
     );
     expect(indexCssSource).toMatch(
       /\.filter-sidebar\s+\.select-control\s*\{[^}]*border-width:\s*1\.5px;/s,
@@ -17855,15 +17855,15 @@ describe('Mapa — Mejoras UI de filtros (Modal Región 2 líneas/fuente móvil,
       /#mobile-open-filters-btn\s+\.mono,\s*#sidebar-reopen-btn\s+\.mono\s*\{[^}]*text-shadow:/s,
     );
 
-    // 4. Título BANDAS: fuente algo mayor sin aumentar separación vertical y subrayado amarillo en claro y oscuro
+    // 4. Títulos BANDAS y OPERADORAS: misma fuente algo mayor sin aumentar separación vertical y subrayado amarillo en claro y oscuro
     expect(indexCssSource).toMatch(
-      /\.filter-sidebar\s+\.field-label\.bands-field-label\s*\{[^}]*justify-content:\s*center;[^}]*text-align:\s*center;[^}]*font-size:\s*13px;[^}]*line-height:\s*1\.15;[^}]*margin-bottom:\s*5px;/s,
+      /\.filter-sidebar\s+\.field-label\.bands-field-label,\s*\.filter-sidebar\s+\.field-label\.operators-field-label\s*\{[^}]*justify-content:\s*center;[^}]*text-align:\s*center;[^}]*font-size:\s*13px;[^}]*line-height:\s*1\.15;[^}]*margin-bottom:\s*5px;/s,
     );
     expect(indexCssSource).toMatch(
-      /\.filter-sidebar\s+\.field-label\.bands-field-label\s*>\s*span\s*\{[^}]*display:\s*inline-block;[^}]*border-bottom:\s*2px\s+solid\s+#eab308;/s,
+      /\.filter-sidebar\s+\.field-label\.bands-field-label\s*>\s*span,\s*\.filter-sidebar\s+\.field-label\.operators-field-label\s*>\s*\.operators-field-title\s*\{[^}]*display:\s*inline-block;[^}]*border-bottom:\s*2px\s+solid\s+#eab308;/s,
     );
     expect(indexCssSource).toMatch(
-      /\[data-theme='dark'\]\s+\.filter-sidebar\s+\.field-label\.bands-field-label\s*>\s*span\s*\{[^}]*border-bottom-color:\s*#facc15;/s,
+      /\[data-theme='dark'\]\s+\.filter-sidebar\s+\.field-label\.bands-field-label\s*>\s*span,\s*\[data-theme='dark'\]\s+\.filter-sidebar\s+\.field-label\.operators-field-label\s*>\s*\.operators-field-title\s*\{[^}]*border-bottom-color:\s*#facc15;/s,
     );
   });
 });

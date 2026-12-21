@@ -581,6 +581,9 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
     expect(row2.indexOf('id="filter-year-btn"')).toBeLessThan(
       row2.indexOf('id="filter-novedades-checkbox"'),
     );
+    expect(row2).toContain('year-filter-head');
+    expect(row2).toContain('>AÑO<');
+    expect(row2).toContain('lucide-calendar-range');
     expect(row2).not.toContain('year-filter-range-badge');
     expect(otrosRow).toContain('id="filter-op-otros"');
     expect(otrosRow).not.toContain('id="filter-year-btn"');
@@ -588,8 +591,13 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
     const activeHtml = renderPanel({
       declarationYearRange: { start: 2022, end: 2024 },
     });
+    const activeYearBtn =
+      activeHtml.split('id="filter-year-btn"')[1]?.split('</button>')[0] ?? '';
     expect(activeHtml).toContain('year-filter-card is-active has-range is-year-range');
-    expect(activeHtml).toContain('year-filter-range-badge mono">2022–2024<');
+    expect(activeHtml).toContain('year-filter-range-badge mono">2022-2024<');
+    expect(activeYearBtn).not.toContain('year-filter-head');
+    expect(activeYearBtn).not.toContain('>AÑO<');
+    expect(activeYearBtn).not.toContain('lucide-calendar-range');
 
     const activeOnlyNewHtml = renderPanel({
       declarationYearRange: { start: 2022, end: 2024 },
