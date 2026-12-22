@@ -3412,25 +3412,26 @@ body::-webkit-scrollbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 9px 12px;
+  gap: 2px;
+  padding: 8px;
   background: var(--yr-footer-bg);
   border-top: 1px solid var(--yr-grid-line);
   border-radius: 0 0 13px 13px;
 }
 
 .year-range-btn-clear {
-  height: 30px;
-  padding: 0 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px;
   border-radius: 999px;
   border: 1px solid var(--border-default);
   background: transparent;
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  flex-shrink: 0;
   transition:
     background-color 0.14s ease,
     border-color 0.14s ease,
@@ -3444,18 +3445,19 @@ body::-webkit-scrollbar {
 }
 
 .year-range-btn-show-all {
-  height: 29px;
-  padding: 0 11px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px;
   border-radius: 999px;
   border: 1px solid var(--border-default);
   background: transparent;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 700;
   letter-spacing: 0.02em;
   cursor: pointer;
   white-space: nowrap;
-  flex-shrink: 0;
   transition:
     background-color 0.14s ease,
     border-color 0.14s ease,
@@ -3484,22 +3486,27 @@ body::-webkit-scrollbar {
 }
 
 .year-range-btn-only-new {
-  flex-shrink: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px;
+  font-size: 12.5px;
 }
 
 .year-range-btn-apply {
-  height: 30px;
-  padding: 0 16px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
   border-radius: 999px;
   border: 1px solid var(--yr-accent-strong);
   background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%);
   color: #ffffff;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 800;
   letter-spacing: 0.01em;
   cursor: pointer;
   white-space: nowrap;
-  flex-shrink: 0;
   box-shadow: 0 2px 8px rgba(13, 148, 136, 0.28);
   transition:
     filter 0.14s ease,
@@ -3513,7 +3520,7 @@ body::-webkit-scrollbar {
 .year-range-btn-only-new:focus-visible,
 .year-range-btn-apply:focus-visible {
   outline: 2px solid var(--yr-accent-strong);
-  outline-offset: 2px;
+  outline-offset: 1px;
 }
 
 .year-range-btn-apply:hover:not(:disabled) {
@@ -3568,23 +3575,24 @@ body::-webkit-scrollbar {
   align-items: center;
   justify-content: space-between;
   flex-wrap: nowrap;
-  gap: 4px;
-  padding: 9px 8px;
+  gap: 2px;
+  padding: 8px 6px;
 }
 
 .year-range-popover.is-compact-tabs .year-range-btn-clear,
 .year-range-popover.is-compact-tabs .year-range-btn-show-all,
 .year-range-popover.is-compact-tabs .year-range-btn-only-new,
 .year-range-popover.is-compact-tabs .year-range-btn-apply {
-  height: 36px;
-  padding: 0 8px;
-  font-size: 11px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  padding: 0 5px;
+  font-size: 11.5px;
   white-space: nowrap;
-  flex-shrink: 0;
 }
 
 .year-range-popover.is-compact-tabs .year-range-btn-apply {
-  padding: 0 9px;
+  padding: 0 7px;
 }
 
 .filter-reset-btn {
