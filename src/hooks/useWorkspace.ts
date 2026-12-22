@@ -147,6 +147,8 @@ export interface WorkspaceContextValue {
   setDeclarationYearRange: (range: DeclarationYearRange | null) => void;
   yearOnlyNewAntennas: boolean;
   setYearOnlyNewAntennas: (onlyNew: boolean) => void;
+  yearShowAllAntennas: boolean;
+  setYearShowAllAntennas: (showAll: boolean) => void;
   carteles5gMode: Carteles5gMode;
   setCarteles5gMode: (mode: Carteles5gMode) => void;
   microsMode: MicrosMode;

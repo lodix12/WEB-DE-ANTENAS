@@ -13768,7 +13768,8 @@ describe('Mapa — FilterPanel: opción "Excluir" debajo de "Exclusivamente" (l�
         yearMatchedIds: scopedIds,
         yearBandMaskById: yearMaskById,
       }),
-    ).toEqual(['EX02']);
+      // EX03 tiene fullAntMask !== 0 y scopedAntMask === 0, por lo que no cumple N78+B7 en el rango al excluir.
+    ).toEqual(['EX02', 'EX03']);
     expect(
       matchesScopedAntennaBandsFilter(
         n78B7Mask,

@@ -20,6 +20,13 @@ export interface YearMapMatchIndex {
    * rango de años activo (antena totalmente nueva en dicho periodo).
    */
   newAntennaIds: ReadonlySet<string>;
+  /**
+   * Máscara RF de 11 bits por ID de antena correspondiente a las bandas cuyas
+   * concesiones son todas estrictamente posteriores al año final del rango (`year > end`,
+   * sin ninguna concesión `<= end`). Se calcula para todas las antenas (incluido el modo
+   * `TODAS`) y se omite cuando vale `0`.
+   */
+  futureBandMaskByAntennaId: ReadonlyMap<string, number>;
 }
 
 /**
@@ -163,7 +170,8 @@ export function computeAntennaYearRangeBandMask(
 
 /**
  * Construye en un único barrido el conjunto de IDs de antenas y las máscaras RF por ID
- * correspondientes a las concesiones declaradas en el rango de años activo.
+ * correspondientes a las concesiones declaradas en el rango de años activo, así como la
+ * máscara de bandas cuyas concesiones son todas estrictamente posteriores a `end`.
  */
 export function buildYearMapMatchIndex(
   derived: DerivedAntenasStructures | null,
@@ -174,6 +182,7 @@ export function buildYearMapMatchIndex(
       matchedAntennaIds: new Set<string>(),
       yearBandMaskByAntennaId: new Map<string, number>(),
       newAntennaIds: new Set<string>(),
+      futureBandMaskByAntennaId: new Map<string, number>(),
     };
   }
 
@@ -181,6 +190,7 @@ export function buildYearMapMatchIndex(
   const matchedAntennaIds = new Set<string>();
   const yearBandMaskByAntennaId = new Map<string, number>();
   const newAntennaIds = new Set<string>();
+  const futureBandMaskByAntennaId = new Map<string, number>();
   const { antenas } = derived.dataset;
 
   for (let i = 0; i < antenas.length; i++) {
@@ -192,21 +202,61 @@ export function buildYearMapMatchIndex(
 
     let hasInRange = false;
     let allInRange = true;
-    let frecuencias: string[] | null = null;
+    let inRangeFreqs: string[] | null = null;
+    let upToEndFreqs: string[] | null = null;
+    let postEndFreqs: string[] | null = null;
+
     for (let j = 0; j < concesiones.length; j++) {
       const item = concesiones[j];
       const year = extractConcessionDeclarationYear(item?.ref);
-      if (year !== null && year >= start && year <= end) {
-        hasInRange = true;
-        if (typeof item.freq === 'string') {
-          if (frecuencias === null) {
-            frecuencias = [item.freq];
+      const freq = typeof item?.freq === 'string' ? item.freq : null;
+      if (year !== null && year <= end) {
+        if (freq !== null) {
+          if (upToEndFreqs === null) {
+            upToEndFreqs = [freq];
           } else {
-            frecuencias.push(item.freq);
+            upToEndFreqs.push(freq);
+          }
+        }
+        if (year >= start) {
+          hasInRange = true;
+          if (freq !== null) {
+            if (inRangeFreqs === null) {
+              inRangeFreqs = [freq];
+            } else {
+              inRangeFreqs.push(freq);
+            }
+          }
+        } else {
+          allInRange = false;
+        }
+      } else if (year !== null && year > end) {
+        allInRange = false;
+        if (freq !== null) {
+          if (postEndFreqs === null) {
+            postEndFreqs = [freq];
+          } else {
+            postEndFreqs.push(freq);
           }
         }
       } else {
         allInRange = false;
+      }
+    }
+
+    if (postEndFreqs !== null && postEndFreqs.length > 0) {
+      const postEndMask = computeAntennaRfBandMask({
+        frecuencias: postEndFreqs,
+      });
+      if (postEndMask !== 0) {
+        const upToEndMask =
+          upToEndFreqs !== null && upToEndFreqs.length > 0
+            ? computeAntennaRfBandMask({ frecuencias: upToEndFreqs })
+            : 0;
+        const futureMask = postEndMask & ~upToEndMask;
+        if (futureMask !== 0) {
+          futureBandMaskByAntennaId.set(ant.id, futureMask);
+        }
       }
     }
 
@@ -218,15 +268,20 @@ export function buildYearMapMatchIndex(
     if (allInRange) {
       newAntennaIds.add(ant.id);
     }
-    if (frecuencias !== null && frecuencias.length > 0) {
-      const mask = computeAntennaRfBandMask({ frecuencias });
+    if (inRangeFreqs !== null && inRangeFreqs.length > 0) {
+      const mask = computeAntennaRfBandMask({ frecuencias: inRangeFreqs });
       if (mask !== 0) {
         yearBandMaskByAntennaId.set(ant.id, mask);
       }
     }
   }
 
-  return { matchedAntennaIds, yearBandMaskByAntennaId, newAntennaIds };
+  return {
+    matchedAntennaIds,
+    yearBandMaskByAntennaId,
+    newAntennaIds,
+    futureBandMaskByAntennaId,
+  };
 }
 
 /**

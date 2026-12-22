@@ -1960,6 +1960,7 @@ export function AntenasMap(props: AntenasMapProps) {
     bandCodeMasksById,
     n78PlusAntennaIds,
     novedadBandMasksById,
+    futureBandMasksById,
     newAntennaIds,
     colocatedSiteIndex,
     isUnicoDeclaredPending = false,
@@ -2429,6 +2430,7 @@ export function AntenasMap(props: AntenasMapProps) {
         novedadBandMasksById,
         n78PlusAntennaIds,
         hasAnyNewOp ? newBorderVariant : 'default',
+        futureBandMasksById,
       );
     }
     return keys;
@@ -2438,6 +2440,7 @@ export function AntenasMap(props: AntenasMapProps) {
     effectiveShowBandsOnMap,
     bandCodeMasksById,
     novedadBandMasksById,
+    futureBandMasksById,
     n78PlusAntennaIds,
     cemeteryMode,
     effectiveIsDarkStyle,

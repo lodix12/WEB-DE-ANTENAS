@@ -13,6 +13,7 @@ import {
   BAND_CARD_OPERATOR_ORDER,
   BAND_CARD_PIXEL_RATIO,
   BAND_CARD_SPRITE_CACHE_MAX_ENTRIES,
+  BAND_FUTURE_YEAR_BG_COLOR,
   BAND_N78_PLUS_BG_COLOR,
   BAND_NOVEDAD_BG_COLOR,
   BAND_SEPARATOR_DOT_COLOR,
@@ -2565,5 +2566,231 @@ describe('bandCard — borde verde fosforito para antenas totalmente nuevas', ()
       },
     ]);
     expect(env.fills.some((f) => f.fillStyle === BAND_NOVEDAD_BG_COLOR)).toBe(true);
+  });
+});
+
+describe('bandCard — pastillas grises para bandas declaradas tras el año final (futureMask)', () => {
+  afterEach(() => {
+    clearBandCardSpriteCache();
+    vi.unstubAllGlobals();
+  });
+
+  it('expone BAND_FUTURE_YEAR_BG_COLOR = #D1D5DB y serializa/parsea ~, ^, ~hex^hex y ^hex~hex', () => {
+    expect(BAND_FUTURE_YEAR_BG_COLOR).toBe('#D1D5DB');
+
+    const mov = makeAntenna({
+      id: 'MOV-FUT-KEY',
+      gid: 'MOV-FUT-KEY',
+      op: 'movistar',
+      bandas: ['3500 MHz', '1800 MHz', '800 MHz'],
+    });
+    const b3Mask = computeAntennaRfBandMask({ bandas: ['1800 MHz'] });
+    const n78Mask = computeAntennaRfBandMask({ bandas: ['3500 MHz'] });
+    const b20Mask = computeAntennaRfBandMask({ bandas: ['800 MHz'] });
+    const bandMasks = new Map([[mov.id, b3Mask | n78Mask | b20Mask]]);
+
+    // Solo novedad (~)
+    const novOnlyKey = buildSiteBandCardKey(
+      { members: [mov] },
+      bandMasks,
+      new Map([[mov.id, n78Mask]]),
+    );
+    expect(novOnlyKey).toBe(
+      `bandcard:movistar:N78 B3 B20~${n78Mask.toString(16)}`,
+    );
+    expect(parseSiteBandCardKey(novOnlyKey)).toEqual([
+      {
+        op: 'movistar',
+        color: OPERATOR_META.movistar.color,
+        text: 'N78 B3 B20',
+        novedadMask: n78Mask,
+      },
+    ]);
+
+    // Solo futureMask (^)
+    const futOnlyKey = buildSiteBandCardKey(
+      { members: [mov] },
+      bandMasks,
+      undefined,
+      undefined,
+      'default',
+      new Map([[mov.id, b20Mask]]),
+    );
+    expect(futOnlyKey).toBe(
+      `bandcard:movistar:N78 B3 B20^${b20Mask.toString(16)}`,
+    );
+    expect(parseSiteBandCardKey(futOnlyKey)).toEqual([
+      {
+        op: 'movistar',
+        color: OPERATOR_META.movistar.color,
+        text: 'N78 B3 B20',
+        futureMask: b20Mask,
+      },
+    ]);
+
+    // Ambas máscaras (~hex^hex)
+    const bothKey = buildSiteBandCardKey(
+      { members: [mov] },
+      bandMasks,
+      new Map([[mov.id, n78Mask]]),
+      undefined,
+      'default',
+      new Map([[mov.id, b20Mask]]),
+    );
+    expect(bothKey).toBe(
+      `bandcard:movistar:N78 B3 B20~${n78Mask.toString(16)}^${b20Mask.toString(16)}`,
+    );
+    const parsedBoth = parseSiteBandCardKey(bothKey);
+    expect(parsedBoth).toEqual([
+      {
+        op: 'movistar',
+        color: OPERATOR_META.movistar.color,
+        text: 'N78 B3 B20',
+        novedadMask: n78Mask,
+        futureMask: b20Mask,
+      },
+    ]);
+
+    // Tolerancia del parser para orden invertido (^hex~hex)
+    const reversedKey = `bandcard:movistar:N78 B3 B20^${b20Mask.toString(16)}~${n78Mask.toString(16)}`;
+    expect(parseSiteBandCardKey(reversedKey)).toEqual(parsedBoth);
+  });
+
+  it('aplica prioridad de resaltado verde (#BBF7D0) > gris (#D1D5DB) > amarillo (#FFFF00) incluyendo N28+, B7+, B38 y Movistar N78+', () => {
+    const n78Mask = computeAntennaRfBandMask({ frecuencias: ['3460.00 - 3600.00'] });
+    const b7PlusMask = computeAntennaRfBandMask({ frecuencias: ['2680.00 - 2690.00'] });
+    const b38Mask = computeAntennaRfBandMask({ frecuencias: ['2575.00 - 2595.00'] });
+    const n28PlusMask = computeAntennaRfBandMask({ frecuencias: ['758.00 - 788.00'] });
+    const b3Mask = computeAntennaRfBandMask({ frecuencias: ['1805.00 - 1825.00'] });
+
+    const mov = makeAntenna({
+      id: 'MOV-PRIO',
+      gid: 'MOV-PRIO',
+      op: 'movistar',
+      frecuencias: [
+        '3460.00 - 3600.00', // N78+
+        '2680.00 - 2690.00', // B7+
+        '2575.00 - 2595.00', // B38
+        '1805.00 - 1825.00', // B3
+        '758.00 - 788.00', // N28+
+      ],
+    });
+    const bandMasks = new Map([
+      [mov.id, n78Mask | b7PlusMask | b38Mask | b3Mask | n28PlusMask],
+    ]);
+
+    // Todas las bandas amarillas especiales declaradas tras end -> deben pintarse en gris, NO amarillo
+    const allSpecialFutureKey = buildSiteBandCardKey(
+      { members: [mov] },
+      bandMasks,
+      undefined,
+      new Set([mov.id]),
+      'default',
+      new Map([[mov.id, n78Mask | b7PlusMask | b38Mask | n28PlusMask]]),
+    );
+    expect(parseSiteBandCardKey(allSpecialFutureKey)[0].text).toBe(
+      'N78+ B7+ B38 B3 N28+',
+    );
+
+    const collectTokenPillColors = (key: string) => {
+      const env = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+      renderBandCardSprite(parseSiteBandCardKey(key));
+      const pillColors = new Map<string, string>();
+      for (let i = 0; i < env.drawOrder.length - 1; i++) {
+        const entry = env.drawOrder[i];
+        const next = env.drawOrder[i + 1];
+        if (
+          entry.kind === 'fill' &&
+          next.kind === 'fillText' &&
+          (entry.fillStyle === BAND_NOVEDAD_BG_COLOR ||
+            entry.fillStyle === BAND_FUTURE_YEAR_BG_COLOR ||
+            entry.fillStyle === BAND_N78_PLUS_BG_COLOR)
+        ) {
+          pillColors.set(next.text, entry.fillStyle);
+        }
+      }
+      return pillColors;
+    };
+
+    const futureColors = collectTokenPillColors(allSpecialFutureKey);
+    expect(futureColors.get('N78+')).toBe(BAND_FUTURE_YEAR_BG_COLOR);
+    expect(futureColors.get('B7+')).toBe(BAND_FUTURE_YEAR_BG_COLOR);
+    expect(futureColors.get('B38')).toBe(BAND_FUTURE_YEAR_BG_COLOR);
+    expect(futureColors.get('N28+')).toBe(BAND_FUTURE_YEAR_BG_COLOR);
+    expect(futureColors.has('B3')).toBe(false);
+
+    // Verde > gris > amarillo: N78+ en novedad Y futura -> verde; B7+ y B38 futuras -> gris; N28+ ni nov ni futura -> amarillo
+    const mixedKey = buildSiteBandCardKey(
+      { members: [mov] },
+      bandMasks,
+      new Map([[mov.id, n78Mask]]),
+      new Set([mov.id]),
+      'default',
+      new Map([[mov.id, n78Mask | b7PlusMask | b38Mask]]),
+    );
+    const mixedColors = collectTokenPillColors(mixedKey);
+    expect(mixedColors.get('N78+')).toBe(BAND_NOVEDAD_BG_COLOR);
+    expect(mixedColors.get('B7+')).toBe(BAND_FUTURE_YEAR_BG_COLOR);
+    expect(mixedColors.get('B38')).toBe(BAND_FUTURE_YEAR_BG_COLOR);
+    expect(mixedColors.get('N28+')).toBe(BAND_N78_PLUS_BG_COLOR);
+    expect(mixedColors.has('B3')).toBe(false);
+  });
+
+  it('en fusión hasDuplicateOp no pinta gris una banda presente sin futureMask en otro miembro de la misma operadora', () => {
+    const memberA = makeAntenna({
+      id: 'MOV-DUP-A',
+      gid: 'MOV-DUP-A',
+      op: 'movistar',
+      bandas: ['1800 MHz'], // B3 no futura
+    });
+    const memberB = makeAntenna({
+      id: 'MOV-DUP-B',
+      gid: 'MOV-DUP-B',
+      op: 'movistar',
+      bandas: ['1800 MHz', '3500 MHz'], // B3 y N78 ambas futuras en B
+    });
+    const b3Mask = computeAntennaRfBandMask({ bandas: ['1800 MHz'] });
+    const n78Mask = computeAntennaRfBandMask({ bandas: ['3500 MHz'] });
+    const bandMasks = new Map([
+      [memberA.id, b3Mask],
+      [memberB.id, b3Mask | n78Mask],
+    ]);
+    const futureMasks = new Map([[memberB.id, b3Mask | n78Mask]]);
+
+    const rowsFast = buildSiteBandCardRows(
+      { members: [memberA, memberB] },
+      bandMasks,
+      undefined,
+      undefined,
+      futureMasks,
+    );
+    const rowsFallback = buildSiteBandCardRows(
+      { members: [memberA, memberB] },
+      undefined,
+      undefined,
+      undefined,
+      futureMasks,
+    );
+    expect(rowsFast).toEqual([
+      {
+        op: 'movistar',
+        color: OPERATOR_META.movistar.color,
+        text: 'N78 B3',
+        futureMask: n78Mask,
+      },
+    ]);
+    expect(rowsFallback).toEqual(rowsFast);
+
+    const env = createMockCanvasEnvironment({ measureWidthPerChar: 12 });
+    renderBandCardSprite(rowsFast);
+    const grayFills = env.drawOrder.filter(
+      (e) => e.kind === 'fill' && e.fillStyle === BAND_FUTURE_YEAR_BG_COLOR,
+    );
+    expect(grayFills).toHaveLength(1);
+    const grayIdx = env.drawOrder.indexOf(grayFills[0]);
+    expect(env.drawOrder[grayIdx + 1]).toMatchObject({
+      kind: 'fillText',
+      text: 'N78',
+    });
   });
 });

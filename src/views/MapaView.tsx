@@ -98,6 +98,8 @@ export function MapaView() {
     setDeclarationYearRange,
     yearOnlyNewAntennas,
     setYearOnlyNewAntennas,
+    yearShowAllAntennas,
+    setYearShowAllAntennas,
     carteles5gMode,
     setCarteles5gMode,
     microsMode,
@@ -348,7 +350,7 @@ export function MapaView() {
   );
 
   const activeYearMatchedIds =
-    !cemeteryMode && yearMatchIndex
+    !cemeteryMode && yearMatchIndex && !yearShowAllAntennas
       ? yearOnlyNewAntennas
         ? yearMatchIndex.newAntennaIds
         : yearMatchIndex.matchedAntennaIds
@@ -359,6 +361,10 @@ export function MapaView() {
       : undefined;
   const activeYearNewAntennaIds =
     !cemeteryMode && yearMatchIndex ? yearMatchIndex.newAntennaIds : undefined;
+  const activeYearFutureBandMaskById =
+    !cemeteryMode && yearMatchIndex
+      ? yearMatchIndex.futureBandMaskByAntennaId
+      : undefined;
 
   const activeScopedHighlightBandMaskById = useMemo(
     () =>
@@ -421,12 +427,28 @@ export function MapaView() {
   );
 
   const handleApplyDeclarationYearRange = useCallback(
-    (range: DeclarationYearRange | null, onlyNew?: boolean) => {
+    (
+      range: DeclarationYearRange | null,
+      onlyNew?: boolean,
+      showAll?: boolean,
+    ) => {
       setDeclarationYearRange(range);
-      setYearOnlyNewAntennas(range !== null ? Boolean(onlyNew) : false);
+      if (range === null) {
+        setYearOnlyNewAntennas(false);
+        setYearShowAllAntennas(false);
+      } else if (showAll) {
+        setYearShowAllAntennas(true);
+        setYearOnlyNewAntennas(false);
+      } else if (onlyNew) {
+        setYearOnlyNewAntennas(true);
+        setYearShowAllAntennas(false);
+      } else {
+        setYearOnlyNewAntennas(false);
+        setYearShowAllAntennas(false);
+      }
       setYearPopoverOpen(false);
     },
-    [setDeclarationYearRange, setYearOnlyNewAntennas],
+    [setDeclarationYearRange, setYearOnlyNewAntennas, setYearShowAllAntennas],
   );
 
   const antennaMatchesActiveNovedades = useCallback(
@@ -478,11 +500,13 @@ export function MapaView() {
     (antenna: AntennaRecord, intersectWithNovedades = true): boolean => {
       if (!declarationYearRange) return true;
       if (!yearMatchIndex) return true;
-      const targetIds = yearOnlyNewAntennas
-        ? yearMatchIndex.newAntennaIds
-        : yearMatchIndex.matchedAntennaIds;
-      if (!targetIds.has(antenna.id)) {
-        return false;
+      if (!yearShowAllAntennas) {
+        const targetIds = yearOnlyNewAntennas
+          ? yearMatchIndex.newAntennaIds
+          : yearMatchIndex.matchedAntennaIds;
+        if (!targetIds.has(antenna.id)) {
+          return false;
+        }
       }
       if (selectedBands.length === 0) return true;
       const selectedMask = buildSelectedRfBandsMask(selectedBands);
@@ -515,6 +539,7 @@ export function MapaView() {
       declarationYearRange,
       yearMatchIndex,
       yearOnlyNewAntennas,
+      yearShowAllAntennas,
       onlyNovedades,
       novedadesMatchIndex,
       selectedBands,
@@ -1200,6 +1225,7 @@ export function MapaView() {
         novedadBandMaskById={activeNovedadBandMaskById}
         declarationYearRange={declarationYearRange}
         yearOnlyNewAntennas={yearOnlyNewAntennas}
+        yearShowAllAntennas={yearShowAllAntennas}
         onApplyDeclarationYearRange={handleApplyDeclarationYearRange}
         yearPopoverOpen={effectiveYearPopoverOpen}
         onYearPopoverOpenChange={handleYearPopoverOpenChange}
@@ -1335,6 +1361,9 @@ export function MapaView() {
             n78PlusAntennaIds={effectiveN78PlusAntennaIds}
             novedadBandMasksById={
               cemeteryMode ? undefined : activeScopedHighlightBandMaskById
+            }
+            futureBandMasksById={
+              cemeteryMode ? undefined : activeYearFutureBandMaskById
             }
             newAntennaIds={
               cemeteryMode ? undefined : activeScopedNewAntennaIds

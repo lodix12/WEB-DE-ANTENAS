@@ -3456,6 +3456,8 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       setDeclarationYearRange: () => {},
       yearOnlyNewAntennas: false,
       setYearOnlyNewAntennas: () => {},
+      yearShowAllAntennas: false,
+      setYearShowAllAntennas: () => {},
       carteles5gMode: 'show',
       setCarteles5gMode: () => {},
       microsMode: 'show',

@@ -432,6 +432,8 @@ export interface AntenasMapProps {
   n78PlusAntennaIds?: ReadonlySet<string>;
   /** Mapa O(1) de máscaras de 11 bits de bandas nuevas por ID de antena (solo activo con el filtro NOVEDADES/AÑO) */
   novedadBandMasksById?: ReadonlyMap<string, number>;
+  /** Mapa O(1) de máscaras de 11 bits de bandas declaradas únicamente tras el año final del filtro AÑO (fondo gris en tarjetas de bandas) */
+  futureBandMasksById?: ReadonlyMap<string, number>;
   /** IDs de antenas totalmente nuevas declaradas en el periodo activo de NOVEDADES/AÑO (borde verde fosforito en círculo y tarjeta de bandas) */
   newAntennaIds?: ReadonlySet<string>;
   /** Índice precomputado de componentes conectados `< 18 m` del dataset base */

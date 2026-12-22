@@ -48,6 +48,13 @@ export interface BandCardRow {
    * con pastilla verde menta (`BAND_NOVEDAD_BG_COLOR`). Se omite cuando vale `0`.
    */
   novedadMask?: number;
+  /**
+   * Máscara opcional de 11 bits (`ALL_BAND_CODES_ASC`) correspondiente a las bandas
+   * cuyas concesiones son todas estrictamente posteriores al año final del filtro AÑO
+   * (`year > end`) para resaltarlas con pastilla gris (`BAND_FUTURE_YEAR_BG_COLOR`).
+   * Se omite cuando vale `0`.
+   */
+  futureMask?: number;
 }
 
 export const BAND_CARD_OPERATOR_ORDER: readonly OperatorKey[] = [
@@ -71,6 +78,7 @@ export const BAND_SEPARATOR_DOT_RADIUS = 2.2;
 export const BAND_SEPARATOR_GAP_PX = 14;
 export const BAND_N78_PLUS_BG_COLOR = '#FFFF00';
 export const BAND_NOVEDAD_BG_COLOR = '#BBF7D0';
+export const BAND_FUTURE_YEAR_BG_COLOR = '#D1D5DB';
 export const BAND_CARD_BORDER_COLOR = '#0F172A';
 export const MICRO_BAND_CARD_BORDER_COLOR = '#0F172A';
 export const MICRO_BAND_CARD_BORDER_WIDTH_PX = 6.0;
@@ -723,6 +731,7 @@ export function buildSiteBandCardRows(
   bandCodeMasksById?: ReadonlyMap<string, number>,
   novedadBandMasksById?: ReadonlyMap<string, number>,
   n78PlusAntennaIds?: ReadonlySet<string>,
+  futureBandMasksById?: ReadonlyMap<string, number>,
 ): BandCardRow[] {
   const members = site.members;
   const canUseMaskLookup =
@@ -777,13 +786,15 @@ export function buildSiteBandCardRows(
       (hasN78PlusLookup && n78PlusAntennaIds!.has(member.id)));
   const hasNovedadLookup =
     novedadBandMasksById !== undefined && novedadBandMasksById.size > 0;
+  const hasFutureLookup =
+    futureBandMasksById !== undefined && futureBandMasksById.size > 0;
 
   const rows: BandCardRow[] = [];
   if (!hasDuplicateOp) {
     for (let i = 0; i < members.length; i++) {
       const member = members[i];
       let text = '';
-      let novedadAllowedMask = 0;
+      let highlightAllowedMask = 0;
       const isMovistarN78Plus = isN78PlusMovistarMember(member);
       const isDigiN78Plus = isN78PlusDigiMember(member);
       const cachedMask = canUseMaskLookup
@@ -796,7 +807,7 @@ export function buildSiteBandCardRows(
         if (masked === 0) {
           continue;
         }
-        novedadAllowedMask = baseMasked;
+        highlightAllowedMask = baseMasked;
         text =
           isMovistarN78Plus || isDigiN78Plus
             ? BAND_MASK_N78_PLUS_TEXT_TABLE[masked]
@@ -815,8 +826,8 @@ export function buildSiteBandCardRows(
           : isMovistarN78Plus
             ? codes.map((code) => (code === 'N78' ? 'N78+' : code))
             : codes;
-        if (hasNovedadLookup) {
-          novedadAllowedMask = computeDisplayedTokensMask(codes);
+        if (hasNovedadLookup || hasFutureLookup) {
+          highlightAllowedMask = computeDisplayedTokensMask(codes);
         }
         text = displayCodes.join(' ');
       }
@@ -837,7 +848,25 @@ export function buildSiteBandCardRows(
           }
         }
       }
-      const effectiveNovedadMask = rawNovedadMask & novedadAllowedMask;
+      const effectiveNovedadMask = rawNovedadMask & highlightAllowedMask;
+
+      let rawFutureMask = 0;
+      if (hasFutureLookup && futureBandMasksById) {
+        rawFutureMask =
+          (futureBandMasksById.get(member.id) ?? 0) & RF_BAND_BITS_MASK;
+        if (
+          members.length === 1 &&
+          site.memberIds &&
+          site.memberIds.length > 1
+        ) {
+          for (let m = 0; m < site.memberIds.length; m++) {
+            rawFutureMask |=
+              (futureBandMasksById.get(site.memberIds[m]) ?? 0) &
+              RF_BAND_BITS_MASK;
+          }
+        }
+      }
+      const effectiveFutureMask = rawFutureMask & highlightAllowedMask;
 
       rows.push({
         op: member.op,
@@ -845,6 +874,9 @@ export function buildSiteBandCardRows(
         text,
         ...(effectiveNovedadMask !== 0
           ? { novedadMask: effectiveNovedadMask }
+          : {}),
+        ...(effectiveFutureMask !== 0
+          ? { futureMask: effectiveFutureMask }
           : {}),
       });
     }
@@ -856,6 +888,8 @@ export function buildSiteBandCardRows(
         frecuencias: string[];
         concesiones: Partial<ConcesionBanda>[];
         novedadMask: number;
+        futureMask: number;
+        nonFutureMask: number;
         isN78Plus: boolean;
         injectSharedN78Plus: boolean;
       }
@@ -869,6 +903,8 @@ export function buildSiteBandCardRows(
           frecuencias: [],
           concesiones: [],
           novedadMask: 0,
+          futureMask: 0,
+          nonFutureMask: 0,
           isN78Plus: false,
           injectSharedN78Plus: false,
         };
@@ -883,6 +919,25 @@ export function buildSiteBandCardRows(
       if (hasNovedadLookup && novedadBandMasksById) {
         acc.novedadMask |=
           (novedadBandMasksById.get(member.id) ?? 0) & RF_BAND_BITS_MASK;
+      }
+      if (hasFutureLookup && futureBandMasksById) {
+        const memberFuture =
+          (futureBandMasksById.get(member.id) ?? 0) & RF_BAND_BITS_MASK;
+        const cachedMemberMask = canUseMaskLookup
+          ? bandCodeMasksById.get(member.id)
+          : undefined;
+        const memberFull =
+          (cachedMemberMask !== undefined
+            ? cachedMemberMask
+            : computeDisplayedTokensMask(
+                extractAntennaBandCodes(
+                  member.bandas,
+                  member.frecuencias,
+                  member.concesiones,
+                ),
+              )) & RF_BAND_BITS_MASK;
+        acc.futureMask |= memberFuture;
+        acc.nonFutureMask |= memberFull & ~memberFuture;
       }
       if (member.bandas) {
         for (let b = 0; b < member.bandas.length; b++) {
@@ -915,9 +970,16 @@ export function buildSiteBandCardRows(
         : combined.isN78Plus
           ? codes.map((code) => (code === 'N78' ? 'N78+' : code))
           : codes;
+      const displayedMask =
+        combined.novedadMask !== 0 || combined.futureMask !== 0
+          ? computeDisplayedTokensMask(codes)
+          : 0;
       const effectiveNovedadMask =
-        combined.novedadMask !== 0
-          ? combined.novedadMask & computeDisplayedTokensMask(codes)
+        combined.novedadMask !== 0 ? combined.novedadMask & displayedMask : 0;
+      // Si otra estación fusionada de la misma operadora ya tenía la banda <= end, no se pinta en gris.
+      const effectiveFutureMask =
+        combined.futureMask !== 0
+          ? combined.futureMask & ~combined.nonFutureMask & displayedMask
           : 0;
       rows.push({
         op,
@@ -925,6 +987,9 @@ export function buildSiteBandCardRows(
         text: displayCodes.join(' '),
         ...(effectiveNovedadMask !== 0
           ? { novedadMask: effectiveNovedadMask }
+          : {}),
+        ...(effectiveFutureMask !== 0
+          ? { futureMask: effectiveFutureMask }
           : {}),
       });
     }
@@ -948,20 +1013,27 @@ export function buildSiteBandCardKey(
   novedadBandMasksById?: ReadonlyMap<string, number>,
   n78PlusAntennaIds?: ReadonlySet<string>,
   borderVariant: BandCardBorderVariant = 'default',
+  futureBandMasksById?: ReadonlyMap<string, number>,
 ): string {
   const rows = buildSiteBandCardRows(
     site,
     bandCodeMasksById,
     novedadBandMasksById,
     n78PlusAntennaIds,
+    futureBandMasksById,
   );
   if (rows.length === 0) {
     return '';
   }
-  const formatRowSegment = (row: BandCardRow): string =>
-    row.novedadMask
-      ? `${row.op}:${row.text}~${(row.novedadMask & RF_BAND_BITS_MASK).toString(16)}`
-      : `${row.op}:${row.text}`;
+  const formatRowSegment = (row: BandCardRow): string => {
+    const novPart = row.novedadMask
+      ? `~${(row.novedadMask & RF_BAND_BITS_MASK).toString(16)}`
+      : '';
+    const futPart = row.futureMask
+      ? `^${(row.futureMask & RF_BAND_BITS_MASK).toString(16)}`
+      : '';
+    return `${row.op}:${row.text}${novPart}${futPart}`;
+  };
 
   const prefix = getBandCardKeyPrefix(Boolean(site.isMicro), borderVariant);
   let result = `${prefix}${formatRowSegment(rows[0])}`;
@@ -992,17 +1064,38 @@ export function parseSiteBandCardKey(key: string): BandCardRow[] {
     const opRaw = segment.slice(0, colonIdx);
     const rawValue = segment.slice(colonIdx + 1);
     const tildeIdx = rawValue.indexOf('~');
-    const text = (
-      tildeIdx >= 0 ? rawValue.slice(0, tildeIdx) : rawValue
-    ).trim();
+    const caretIdx = rawValue.indexOf('^');
+    let textEnd = rawValue.length;
+    if (tildeIdx >= 0 && tildeIdx < textEnd) {
+      textEnd = tildeIdx;
+    }
+    if (caretIdx >= 0 && caretIdx < textEnd) {
+      textEnd = caretIdx;
+    }
+    const text = rawValue.slice(0, textEnd).trim();
     if (!isValidOperatorKey(opRaw) || text.length === 0) {
       continue;
     }
     let novedadMask = 0;
     if (tildeIdx >= 0) {
-      const parsed = Number.parseInt(rawValue.slice(tildeIdx + 1).trim(), 16);
+      const novEnd = caretIdx > tildeIdx ? caretIdx : rawValue.length;
+      const parsed = Number.parseInt(
+        rawValue.slice(tildeIdx + 1, novEnd).trim(),
+        16,
+      );
       if (Number.isFinite(parsed) && parsed > 0) {
         novedadMask = parsed & RF_BAND_BITS_MASK;
+      }
+    }
+    let futureMask = 0;
+    if (caretIdx >= 0) {
+      const futEnd = tildeIdx > caretIdx ? tildeIdx : rawValue.length;
+      const parsed = Number.parseInt(
+        rawValue.slice(caretIdx + 1, futEnd).trim(),
+        16,
+      );
+      if (Number.isFinite(parsed) && parsed > 0) {
+        futureMask = parsed & RF_BAND_BITS_MASK;
       }
     }
     rows.push({
@@ -1010,6 +1103,7 @@ export function parseSiteBandCardKey(key: string): BandCardRow[] {
       color: OPERATOR_META[opRaw].color,
       text,
       ...(novedadMask !== 0 ? { novedadMask } : {}),
+      ...(futureMask !== 0 ? { futureMask } : {}),
     });
   }
 
@@ -1029,10 +1123,16 @@ function resolveTokenHighlightBgColor(
   token: string,
 ): string | null {
   const novMask = row.novedadMask ?? 0;
-  if (novMask !== 0) {
+  const futMask = row.futureMask ?? 0;
+  if (novMask !== 0 || futMask !== 0) {
     const tokenBit = BAND_TOKEN_BIT_MAP.get(token);
-    if (tokenBit !== undefined && (novMask & tokenBit) !== 0) {
-      return BAND_NOVEDAD_BG_COLOR;
+    if (tokenBit !== undefined) {
+      if ((novMask & tokenBit) !== 0) {
+        return BAND_NOVEDAD_BG_COLOR;
+      }
+      if ((futMask & tokenBit) !== 0) {
+        return BAND_FUTURE_YEAR_BG_COLOR;
+      }
     }
   }
   if (
@@ -1224,7 +1324,7 @@ export function renderBandCardSprite(
     for (let t = 0; t < tokens.length; t++) {
       const pillBgColor = tokenPillBgColors[t];
       if (pillBgColor !== null) {
-        // Tanto la pastilla verde menta (novedad) como la amarilla (N78+, B7+, B38, N28+) se centran sobre el glifo real
+        // Tanto la pastilla verde menta (novedad), la gris (año posterior) como la amarilla (N78+, B7+, B38, N28+) se centran sobre el glifo real
         // para sobresalir exactamente igual por arriba que por debajo de la banda.
         const pillVert = computeHighlightPillVerticalBounds(
           ctx,

@@ -3247,11 +3247,16 @@ export interface AntenasFilterInput {
    * en el rango de fechas activo (para evaluar los filtros de bandas a nivel de novedad).
    */
   novedadBandMaskById?: ReadonlyMap<string, number> | null;
-  /** Conjunto O(1) de IDs canónicos de antenas con al menos una concesión declarada en el rango de años activo */
+  /**
+   * Conjunto O(1) de IDs canónicos de antenas con al menos una concesión declarada en el
+   * rango de años activo. En modo `TODAS` se omite (`undefined`) para mostrar todas las
+   * antenas de la red mientras `yearBandMaskById` acota filtros y contadores de banda.
+   */
   yearMatchedIds?: ReadonlySet<string> | null;
   /**
    * Máscara RF de 11 bits por ID de antena correspondiente únicamente a las bandas con
-   * concesión declarada en el rango de años activo (para evaluar los filtros de bandas a nivel de año).
+   * concesión declarada en el rango de años activo (para evaluar los filtros y contadores
+   * de bandas a nivel de año, incluido el modo `TODAS` cuando `yearMatchedIds` es `undefined`).
    */
   yearBandMaskById?: ReadonlyMap<string, number> | null;
   /** Modo de filtrado de "Carteles 5G" de Telefónica ('hide' | 'show' | 'exclusive'). Por defecto `'show'`. */
@@ -3267,10 +3272,10 @@ function resolveScopedBandMask(
   rawFullMask: number,
   applyNovedadesFilter: boolean,
   novedadBandMaskById: ReadonlyMap<string, number> | null | undefined,
-  applyYearFilter: boolean,
+  applyYearMask: boolean,
   yearBandMaskById: ReadonlyMap<string, number> | null | undefined,
 ): number {
-  if (applyNovedadesFilter && applyYearFilter) {
+  if (applyNovedadesFilter && applyYearMask) {
     const novMask = novedadBandMaskById
       ? (novedadBandMaskById.get(antennaId) ?? 0)
       : rawFullMask;
@@ -3284,7 +3289,7 @@ function resolveScopedBandMask(
       ? (novedadBandMaskById.get(antennaId) ?? 0)
       : rawFullMask;
   }
-  if (applyYearFilter) {
+  if (applyYearMask) {
     return yearBandMaskById
       ? (yearBandMaskById.get(antennaId) ?? 0)
       : rawFullMask;
@@ -3438,7 +3443,10 @@ export function filterAntenas({
     novedadesMatchedIds !== null;
   const applyYearFilter =
     yearMatchedIds !== undefined && yearMatchedIds !== null;
-  const hasScopedBandFilter = applyNovedadesFilter || applyYearFilter;
+  const applyYearBandScope =
+    yearBandMaskById !== undefined && yearBandMaskById !== null;
+  const applyYearMask = applyYearFilter || applyYearBandScope;
+  const hasScopedBandFilter = applyNovedadesFilter || applyYearMask;
   const effectiveCarteles5gMode = resolveCarteles5gFilterMode(
     carteles5gMode,
     showCarteles5g,
@@ -3533,7 +3541,7 @@ export function filterAntenas({
             rawFullMask,
             applyNovedadesFilter,
             novedadBandMaskById,
-            applyYearFilter,
+            applyYearMask,
             yearBandMaskById,
           )
         : rawFullMask;
@@ -3714,7 +3722,7 @@ export interface MapFilterFacetCounts {
  * Calcula en un único barrido los contadores dinámicos (facetados) del panel de filtros del mapa:
  * - Cada operadora muestra cuántas antenas tiene cumpliendo búsqueda, territorio, bandas, subvenciones 5G, novedades y año.
  * - Cada banda RF muestra cuántas antenas la tienen cumpliendo búsqueda, territorio, operadoras, subvenciones 5G, novedades y año
- *   (con `N28` incluyendo también `N28+`; con `onlyNovedades` o `yearMatchedIds` activos se evalúa sobre la máscara del alcance temporal).
+ *   (con `N28` incluyendo también `N28+`; con `onlyNovedades`, `yearMatchedIds` o `yearBandMaskById` activos se evalúa sobre la máscara del alcance temporal).
  * - Cada comunidad autónoma y provincia muestra cuántas antenas cumplen búsqueda, operadoras, bandas, subvenciones 5G, novedades y año.
  */
 export function computeMapFilterFacetCounts({
@@ -3810,7 +3818,10 @@ export function computeMapFilterFacetCounts({
     novedadesMatchedIds !== null;
   const applyYearFilter =
     yearMatchedIds !== undefined && yearMatchedIds !== null;
-  const hasScopedBandFilter = applyNovedadesFilter || applyYearFilter;
+  const applyYearBandScope =
+    yearBandMaskById !== undefined && yearBandMaskById !== null;
+  const applyYearMask = applyYearFilter || applyYearBandScope;
+  const hasScopedBandFilter = applyNovedadesFilter || applyYearMask;
   const effectiveCarteles5gMode = resolveCarteles5gFilterMode(
     carteles5gMode,
     showCarteles5g,
@@ -3838,7 +3849,7 @@ export function computeMapFilterFacetCounts({
       matchers.length > 0 ||
       applySubsidyFilter ||
       applyNovedadesFilter ||
-      applyYearFilter ||
+      applyYearMask ||
       applySmallCellFilter,
   );
   const hasNonTerritorialFilters = Boolean(
@@ -4007,7 +4018,7 @@ export function computeMapFilterFacetCounts({
             rawFullMask,
             applyNovedadesFilter,
             novedadBandMaskById,
-            applyYearFilter,
+            applyYearMask,
             yearBandMaskById,
           )
         : rawFullMask;

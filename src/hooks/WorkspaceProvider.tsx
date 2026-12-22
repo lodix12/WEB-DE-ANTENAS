@@ -194,7 +194,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     useState<boolean>(false);
   const [declarationYearRange, setDeclarationYearRangeState] =
     useState<DeclarationYearRange | null>(null);
-  const [yearOnlyNewAntennas, setYearOnlyNewAntennas] =
+  const [yearOnlyNewAntennas, setYearOnlyNewAntennasState] =
+    useState<boolean>(false);
+  const [yearShowAllAntennas, setYearShowAllAntennasState] =
     useState<boolean>(false);
   const [carteles5gMode, setCarteles5gMode] = useState<Carteles5gMode>(
     DEFAULT_CARTELES_5G_MODE,
@@ -494,11 +496,26 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         range ? normalizeDeclarationYearRange(range) : null,
       );
       if (range === null) {
-        setYearOnlyNewAntennas(false);
+        setYearOnlyNewAntennasState(false);
+        setYearShowAllAntennasState(false);
       }
     },
     [],
   );
+
+  const setYearOnlyNewAntennas = useCallback((onlyNew: boolean) => {
+    setYearOnlyNewAntennasState(onlyNew);
+    if (onlyNew) {
+      setYearShowAllAntennasState(false);
+    }
+  }, []);
+
+  const setYearShowAllAntennas = useCallback((showAll: boolean) => {
+    setYearShowAllAntennasState(showAll);
+    if (showAll) {
+      setYearOnlyNewAntennasState(false);
+    }
+  }, []);
 
   const resetAllFilters = useCallback(() => {
     setSearchQuery('');
@@ -512,7 +529,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setNovedadesDateRange(null);
     setNovedadesOnlyNewAntennas(false);
     setDeclarationYearRangeState(null);
-    setYearOnlyNewAntennas(false);
+    setYearOnlyNewAntennasState(false);
+    setYearShowAllAntennasState(false);
     setCarteles5gMode(DEFAULT_CARTELES_5G_MODE);
     setMicrosMode(DEFAULT_MICROS_MODE);
     setOnlyUnicoDeclared(false);
@@ -534,6 +552,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     novedadesOnlyNewAntennas ||
     declarationYearRange !== null ||
     yearOnlyNewAntennas ||
+    yearShowAllAntennas ||
     carteles5gMode !== DEFAULT_CARTELES_5G_MODE ||
     microsMode !== DEFAULT_MICROS_MODE ||
     onlyUnicoDeclared ||
@@ -823,10 +842,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         : declarationYearRange;
       const matchesActiveYear =
         effectiveDeclarationYearRange === null ||
+        yearShowAllAntennas ||
         antennaHasDeclarationInYearRange(ant, effectiveDeclarationYearRange);
       if (!matchesActiveYear) {
         setDeclarationYearRangeState(null);
-        setYearOnlyNewAntennas(false);
+        setYearOnlyNewAntennasState(false);
+        setYearShowAllAntennasState(false);
       }
       if (!options?.skipBandsCheck && selectedBands.length > 0) {
         const isN78Plus = isN78PlusOverride === true;
@@ -888,6 +909,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     },
     [
       declarationYearRange,
+      yearShowAllAntennas,
       excludeBands,
       exclusiveBands,
       matchAllBands,
@@ -947,6 +969,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setDeclarationYearRange,
       yearOnlyNewAntennas,
       setYearOnlyNewAntennas,
+      yearShowAllAntennas,
+      setYearShowAllAntennas,
       carteles5gMode,
       setCarteles5gMode,
       microsMode,
@@ -1040,6 +1064,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       declarationYearRange,
       setDeclarationYearRange,
       yearOnlyNewAntennas,
+      setYearOnlyNewAntennas,
+      yearShowAllAntennas,
+      setYearShowAllAntennas,
       carteles5gMode,
       microsMode,
       onlyUnicoDeclared,

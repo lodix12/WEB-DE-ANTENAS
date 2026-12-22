@@ -1168,8 +1168,10 @@ export function matchesRfBandMask(
  * Evalúa un filtro de bandas RF dentro de un alcance temporal acotado (por ejemplo,
  * `NOVEDADES` o `AÑO`):
  * - Si `selectedBandsMask === 0`, devuelve `true`.
- * - Sin `Exclusivamente`, evalúa la coincidencia únicamente sobre `scopedAntMask`
- *   (unión OR por defecto, o intersección AND si `matchAllBands` está activo).
+ * - Si `fullAntMask === 0`, devuelve `false` (incluso con `excludeBands`, alineado con `matchesRfBandMask`).
+ * - Sin `Exclusivamente`, evalúa la coincidencia positiva únicamente sobre `scopedAntMask`
+ *   (unión OR por defecto, o intersección AND si `matchAllBands` está activo) y niega el
+ *   resultado si `excludeBands` está activo (de modo que `scopedAntMask === 0` se conserva al excluir).
  * - Con `Exclusivamente` (precedencia sobre `matchAllBands`), exige coincidencia exacta de
  *   conjunto sobre la antena completa (`fullAntMask`) y que al menos una de las bandas
  *   seleccionadas esté presente dentro del alcance temporal (`scopedAntMask`), negando el
@@ -1186,17 +1188,18 @@ export function matchesScopedAntennaBandsFilter(
   if (selectedBandsMask === 0) {
     return true;
   }
+  if (fullAntMask === 0) {
+    return false;
+  }
   if (!exclusiveBands) {
-    return matchesRfBandMask(
+    const positiveMatch = matchesRfBandMask(
       scopedAntMask,
       selectedBandsMask,
       false,
-      excludeBands,
+      false,
       matchAllBands,
     );
-  }
-  if (fullAntMask === 0) {
-    return false;
+    return excludeBands ? !positiveMatch : positiveMatch;
   }
   const positiveMatch =
     matchesRfBandMask(fullAntMask, selectedBandsMask, true, false, false) &&

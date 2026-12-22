@@ -15,7 +15,14 @@ import {
 } from '../types/antena';
 import { buildSiteBandCardKey, parseSiteBandCardKey } from './bandCard';
 import { buildNovedadesMapMatchIndex } from './novedadesMapFilter';
-import { BIT_N28_PLUS, BIT_N78 } from './rfBands';
+import {
+  BIT_B3,
+  BIT_N28,
+  BIT_N28_PLUS,
+  BIT_N258,
+  BIT_N78,
+  computeAntennaRfBandMask,
+} from './rfBands';
 import {
   antennaHasDeclarationInYearRange,
   buildYearMapMatchIndex,
@@ -607,6 +614,14 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
       'Filtrando por año de declaración: 2022–2024 (solo antenas nuevas)',
     );
 
+    const activeShowAllHtml = renderPanel({
+      declarationYearRange: { start: 2022, end: 2024 },
+      yearShowAllAntennas: true,
+    });
+    expect(activeShowAllHtml).toContain(
+      'Mostrando todas las antenas con resaltado de 2022–2024',
+    );
+
     const cemeteryHtml = renderPanel({
       cemeteryMode: true,
       declarationYearRange: { start: 2023, end: 2023 },
@@ -640,19 +655,47 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
     expect(desktopHtml).toContain('is-empty-year');
     expect(desktopHtml).toContain('year-range-cell-dot');
     expect(desktopHtml).toContain('id="year-popover-clear-btn"');
+    expect(desktopHtml).toContain('id="year-popover-show-all-btn"');
+    expect(desktopHtml).toContain('>TODAS<');
     expect(desktopHtml).toContain('id="year-popover-only-new-btn"');
     expect(desktopHtml).toContain('Solo nuevas');
     expect(desktopHtml).toContain('id="year-popover-apply-btn"');
     expect(desktopHtml.indexOf('id="year-popover-clear-btn"')).toBeLessThan(
+      desktopHtml.indexOf('id="year-popover-show-all-btn"'),
+    );
+    expect(desktopHtml.indexOf('id="year-popover-show-all-btn"')).toBeLessThan(
       desktopHtml.indexOf('id="year-popover-only-new-btn"'),
     );
     expect(desktopHtml.indexOf('id="year-popover-only-new-btn"')).toBeLessThan(
       desktopHtml.indexOf('id="year-popover-apply-btn"'),
     );
     expect(desktopHtml).toMatch(
+      /id="year-popover-show-all-btn"[^>]*class="year-range-btn-show-all"[^>]*aria-pressed="false"/,
+    );
+    expect(desktopHtml).toMatch(
       /id="year-popover-only-new-btn"[^>]*class="year-range-btn-only-new"[^>]*aria-pressed="false"/,
     );
     expect(desktopHtml).toContain('year-range-caret');
+
+    const activeShowAllPopoverHtml = renderToStaticMarkup(
+      createElement(YearRangePopover, {
+        appliedRange: { start: 2022, end: 2024 },
+        appliedShowAllAntennas: true,
+        appliedOnlyNewAntennas: true,
+        availableYears: new Set([2022, 2024]),
+        anchorRef,
+        triggerRef: anchorRef,
+        isMobileView: false,
+        onApply: () => {},
+        onClose: () => {},
+      }),
+    );
+    expect(activeShowAllPopoverHtml).toMatch(
+      /id="year-popover-show-all-btn"[^>]*class="year-range-btn-show-all is-active"[^>]*aria-pressed="true"/,
+    );
+    expect(activeShowAllPopoverHtml).toMatch(
+      /id="year-popover-only-new-btn"[^>]*class="year-range-btn-only-new"[^>]*aria-pressed="false"/,
+    );
 
     const activeOnlyNewPopoverHtml = renderToStaticMarkup(
       createElement(YearRangePopover, {
@@ -665,6 +708,9 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
         onApply: () => {},
         onClose: () => {},
       }),
+    );
+    expect(activeOnlyNewPopoverHtml).toMatch(
+      /id="year-popover-show-all-btn"[^>]*class="year-range-btn-show-all"[^>]*aria-pressed="false"/,
     );
     expect(activeOnlyNewPopoverHtml).toMatch(
       /id="year-popover-only-new-btn"[^>]*class="year-range-btn-only-new is-active"[^>]*aria-pressed="true"/,
@@ -682,6 +728,7 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
     );
     expect(mobileHtml).toContain('year-range-mobile-backdrop');
     expect(mobileHtml).toContain('is-compact-tabs');
+    expect(mobileHtml).toContain('id="year-popover-show-all-btn"');
     expect(mobileHtml).toContain('id="year-popover-only-new-btn"');
     expect(mobileHtml).toContain('disabled=""');
     expect(mobileHtml).not.toContain('year-range-caret');
@@ -744,5 +791,286 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
     expect(Array.from(combineScopedNewAntennaIds(novSet, idx.newAntennaIds)!)).toEqual([
       antAllInRange.id,
     ]);
+  });
+});
+
+describe('yearMapFilter — futureBandMaskByAntennaId y modo TODAS', () => {
+  const BIT_B7 = computeAntennaRfBandMask({ frecuencias: ['2620.00 - 2640.00'] });
+  const BIT_B7_PLUS = computeAntennaRfBandMask({
+    frecuencias: ['2680.00 - 2690.00'],
+  });
+
+  it('calcula futureBandMaskByAntennaId excluyendo bandas <= end, separando N28/N28+ y B7/B7+ e ignorando ref sin año', () => {
+    const antMixed = makeAntenna({
+      id: 'MOV-FUTURE-1',
+      gid: '7001',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      prov: 'Madrid',
+      lat: 40.4001,
+      lon: -3.7001,
+      concesiones: [
+        { ref: 'MM-1800001', freq: '811.00 - 821.00' }, // B20 (2018)
+        { ref: 'MM-2400002', freq: '3460.00 - 3600.00' }, // N78 (2024)
+        { ref: 'MM-2500003', freq: '2620.00 - 2640.00' }, // B7 (2025)
+        { ref: 'MM-2600004', freq: '25.70 - 26.70' }, // N258 (2026)
+      ],
+    });
+    const antRepeatedB3 = makeAntenna({
+      id: 'ORA-FUTURE-2',
+      gid: '7002',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      prov: 'Valencia',
+      lat: 39.4699,
+      lon: -0.3763,
+      concesiones: [
+        { ref: 'OO-2000001', freq: '1805.10 - 1825.10' }, // B3 (2020)
+        { ref: 'OO-2400002', freq: '3600.00 - 3700.00' }, // N78 (2024)
+        { ref: 'OO-2500003', freq: '1825.10 - 1845.10' }, // B3 (2025, repetida)
+      ],
+    });
+    const antN28PlusUpgrade = makeAntenna({
+      id: 'VOD-FUTURE-3',
+      gid: '7003',
+      op: 'vodafone',
+      opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+      prov: 'Sevilla',
+      lat: 37.3891,
+      lon: -5.9845,
+      concesiones: [
+        { ref: 'VV-2200001', freq: '758.00 - 768.00' }, // N28 (2022)
+        { ref: 'VV-2500002', freq: '758.00 - 788.00' }, // N28+ (2025)
+      ],
+    });
+    const antB7PlusUpgrade = makeAntenna({
+      id: 'MOV-FUTURE-4',
+      gid: '7004',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      prov: 'Bilbao',
+      lat: 43.263,
+      lon: -2.935,
+      concesiones: [
+        { ref: 'MM-1600001', freq: '2620.00 - 2640.00' }, // B7 (2016)
+        { ref: 'MM-2500002', freq: '2680.00 - 2690.00' }, // B7+ (2025)
+      ],
+    });
+    const antOldWithFutureN78 = makeAntenna({
+      id: 'ORA-FUTURE-5',
+      gid: '7005',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      prov: 'Barcelona',
+      lat: 41.3874,
+      lon: 2.1686,
+      concesiones: [
+        { ref: 'OO-1800001', freq: '811.00 - 821.00' }, // B20 (2018)
+        { ref: 'OO-2500002', freq: '3600.00 - 3700.00' }, // N78 (2025)
+      ],
+    });
+    const antUnparseableRef = makeAntenna({
+      id: 'DIGI-FUTURE-6',
+      gid: '7006',
+      op: 'digi',
+      opRaw: 'DIGI SPAIN TELECOM, S.L.',
+      prov: 'Madrid',
+      lat: 40.45,
+      lon: -3.69,
+      concesiones: [
+        { ref: 'MM-2400001', freq: '1805.10 - 1825.10' }, // B3 (2024)
+        { ref: 'SIN-AÑO', freq: '3600.00 - 3700.00' }, // N78 (año null)
+      ],
+    });
+
+    const ds = buildDerivedAntenasStructures(
+      makeDataset([
+        antMixed,
+        antRepeatedB3,
+        antN28PlusUpgrade,
+        antB7PlusUpgrade,
+        antOldWithFutureN78,
+        antUnparseableRef,
+      ]),
+    );
+    const idx = buildYearMapMatchIndex(ds, { start: 2024, end: 2024 });
+
+    expect(buildYearMapMatchIndex(null, { start: 2024, end: 2024 }).futureBandMaskByAntennaId.size).toBe(0);
+
+    // Mixta 2018 + 2024 + 2025 + 2026
+    expect(idx.yearBandMaskByAntennaId.get(antMixed.id)).toBe(BIT_N78);
+    expect(idx.futureBandMaskByAntennaId.get(antMixed.id)).toBe(
+      BIT_B7 | BIT_N258,
+    );
+
+    // Banda B3 repetida en 2020 y 2025 -> NO es futura
+    expect(idx.yearBandMaskByAntennaId.get(antRepeatedB3.id)).toBe(BIT_N78);
+    expect(idx.futureBandMaskByAntennaId.has(antRepeatedB3.id)).toBe(false);
+    expect((idx.futureBandMaskByAntennaId.get(antRepeatedB3.id) ?? 0) & BIT_B3).toBe(0);
+
+    // N28 (2022) + N28+ (2025) -> solo N28+ es futura
+    expect(idx.futureBandMaskByAntennaId.get(antN28PlusUpgrade.id)).toBe(
+      BIT_N28_PLUS,
+    );
+    expect((idx.futureBandMaskByAntennaId.get(antN28PlusUpgrade.id) ?? 0) & BIT_N28).toBe(0);
+
+    // B7 (2016) + B7+ (2025) -> solo B7+ es futura
+    expect(idx.futureBandMaskByAntennaId.get(antB7PlusUpgrade.id)).toBe(
+      BIT_B7_PLUS,
+    );
+    expect((idx.futureBandMaskByAntennaId.get(antB7PlusUpgrade.id) ?? 0) & BIT_B7).toBe(0);
+
+    // Antena sin concesión en 2024: fuera de matchedAntennaIds, pero con futureBandMaskByAntennaId
+    expect(idx.matchedAntennaIds.has(antOldWithFutureN78.id)).toBe(false);
+    expect(idx.futureBandMaskByAntennaId.get(antOldWithFutureN78.id)).toBe(
+      BIT_N78,
+    );
+
+    // Concesión sin año parseable (year === null) NO entra en futureBandMaskByAntennaId
+    expect(idx.matchedAntennaIds.has(antUnparseableRef.id)).toBe(true);
+    expect(idx.futureBandMaskByAntennaId.has(antUnparseableRef.id)).toBe(false);
+  });
+
+  it('en modo TODAS (yearMatchedIds undefined, yearBandMaskById activo) conserva todas las antenas, acota bandas/facetas y combina con NOVEDADES', () => {
+    const ant2018Only = makeAntenna({
+      id: 'MOV-TODAS-2018',
+      gid: '8001',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      prov: 'Sevilla',
+      lat: 37.3891,
+      lon: -5.9845,
+      concesiones: [{ ref: 'MM-1800001', freq: '811.00 - 821.00' }], // B20 (2018)
+    });
+    const ant2018And2025N78 = makeAntenna({
+      id: 'ORA-TODAS-2025',
+      gid: '8002',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      prov: 'Valencia',
+      lat: 39.4699,
+      lon: -0.3763,
+      concesiones: [
+        { ref: 'OO-1800001', freq: '811.00 - 821.00' }, // B20 (2018)
+        { ref: 'OO-2500002', freq: '3600.00 - 3700.00' }, // N78 (2025)
+      ],
+    });
+    const ant2024PureN78 = makeAntenna({
+      id: 'VOD-TODAS-2024-PURE',
+      gid: '8003',
+      op: 'vodafone',
+      opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+      prov: 'Madrid',
+      lat: 40.42,
+      lon: -3.71,
+      concesiones: [{ ref: 'VV-2400001', freq: '3700.00 - 3800.00' }], // N78 (2024)
+    });
+    const ant2024ExpandedN78 = makeAntenna({
+      id: 'MOV-TODAS-2024-EXP',
+      gid: '8004',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      prov: 'Madrid',
+      lat: 40.45,
+      lon: -3.69,
+      concesiones: [
+        { ref: 'MM-1800001', freq: '811.00 - 821.00' }, // B20 (2018)
+        { ref: 'MM-2400002', freq: '3460.00 - 3600.00' }, // N78 (2024)
+      ],
+    });
+
+    const ds = buildDerivedAntenasStructures(
+      makeDataset([
+        ant2018Only,
+        ant2018And2025N78,
+        ant2024PureN78,
+        ant2024ExpandedN78,
+      ]),
+    );
+    const idx = buildYearMapMatchIndex(ds, { start: 2024, end: 2024 });
+    const todasInput = {
+      derived: ds,
+      searchQuery: '',
+      selectedProvince: '',
+      activeOperators: [...OPERATOR_ORDER],
+      selectedBands: [] as string[],
+      yearMatchedIds: undefined,
+      yearBandMaskById: idx.yearBandMaskByAntennaId,
+    };
+
+    // Sin banda seleccionada: devuelve TODAS las antenas
+    expect(filterAntenas(todasInput).map((a) => a.id).sort()).toEqual(
+      [
+        ant2018Only.id,
+        ant2018And2025N78.id,
+        ant2024PureN78.id,
+        ant2024ExpandedN78.id,
+      ].sort(),
+    );
+
+    // Facetas sin banda ni otros filtros: bandas acotadas a 2024, operadoras/territorio sobre toda la red
+    const facets = computeMapFilterFacetCounts(todasInput);
+    const bandCounts = new Map(facets.availableBands.map((b) => [b.band, b.count]));
+    expect(bandCounts.get('N78')).toBe(2);
+    expect(bandCounts.get('B20')).toBe(0);
+    expect(facets.operatorCounts.movistar).toBe(2);
+    expect(facets.operatorCounts.orange).toBe(1);
+    expect(facets.operatorCounts.vodafone).toBe(1);
+    expect(facets.provinceCounts.get('Madrid')).toBe(2);
+    expect(facets.provinceCounts.get('Sevilla')).toBe(1);
+    expect(facets.provinceCounts.get('Valencia')).toBe(1);
+
+    // selectedBands: ['N78'] -> solo antenas con N78 en 2024 (NO la de 2025)
+    expect(
+      filterAntenas({ ...todasInput, selectedBands: ['N78'] })
+        .map((a) => a.id)
+        .sort(),
+    ).toEqual([ant2024PureN78.id, ant2024ExpandedN78.id].sort());
+
+    // selectedBands: ['N78'], excludeBands: true -> oculta N78 de 2024, conserva 2018-only y 2025 N78
+    expect(
+      filterAntenas({
+        ...todasInput,
+        selectedBands: ['N78'],
+        excludeBands: true,
+      })
+        .map((a) => a.id)
+        .sort(),
+    ).toEqual([ant2018Only.id, ant2018And2025N78.id].sort());
+
+    // selectedBands: ['N78'], exclusiveBands: true -> Opción 2 (bandas completas exactas + N78 en 2024)
+    expect(
+      filterAntenas({
+        ...todasInput,
+        selectedBands: ['N78'],
+        exclusiveBands: true,
+      }).map((a) => a.id),
+    ).toEqual([ant2024PureN78.id]);
+
+    // Combinado TODAS + NOVEDADES: filtra por novedades e intersecta máscara de bandas con 2024
+    const novMatched = new Set([ant2018And2025N78.id, ant2024PureN78.id]);
+    const novMasks = new Map<string, number>([
+      [ant2018And2025N78.id, BIT_N78],
+      [ant2024PureN78.id, BIT_N78],
+    ]);
+    expect(
+      filterAntenas({
+        ...todasInput,
+        onlyNovedades: true,
+        novedadesMatchedIds: novMatched,
+        novedadBandMaskById: novMasks,
+      })
+        .map((a) => a.id)
+        .sort(),
+    ).toEqual([ant2018And2025N78.id, ant2024PureN78.id].sort());
+    expect(
+      filterAntenas({
+        ...todasInput,
+        selectedBands: ['N78'],
+        onlyNovedades: true,
+        novedadesMatchedIds: novMatched,
+        novedadBandMaskById: novMasks,
+      }).map((a) => a.id),
+    ).toEqual([ant2024PureN78.id]);
   });
 });

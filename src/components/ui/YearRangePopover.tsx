@@ -20,6 +20,8 @@ export interface YearRangePopoverProps {
   appliedRange: DeclarationYearRange | null;
   /** Si está activo el modo "Solo antenas nuevas" en el filtro de año */
   appliedOnlyNewAntennas?: boolean;
+  /** Si está activo el modo "TODAS" (muestra todas las antenas de la red manteniendo el resaltado del año) */
+  appliedShowAllAntennas?: boolean;
   /** Conjunto de años que cuentan con al menos una antena o frecuencia declarada */
   availableYears: ReadonlySet<number>;
   /** Elemento ancla (botón `AÑO`) para posicionar el popover en escritorio */
@@ -29,7 +31,11 @@ export interface YearRangePopoverProps {
   /** Si la interfaz está en vista móvil (`isMobileView`) */
   isMobileView?: boolean;
   /** Aplicar el rango confirmado (`null` limpia el filtro de año) */
-  onApply: (range: DeclarationYearRange | null, onlyNewAntennas?: boolean) => void;
+  onApply: (
+    range: DeclarationYearRange | null,
+    onlyNewAntennas?: boolean,
+    showAllAntennas?: boolean,
+  ) => void;
   /** Cerrar el popover sin aplicar cambios en borrador */
   onClose: () => void;
 }
@@ -44,7 +50,7 @@ interface DesktopCoords {
 }
 
 const COMPACT_POPOVER_BREAKPOINT_PX = 640;
-const DESKTOP_POPOVER_MAX_WIDTH = 340;
+const DESKTOP_POPOVER_MAX_WIDTH = 396;
 const VIEWPORT_MARGIN_PX = 12;
 const POPOVER_OFFSET_PX = 12;
 
@@ -54,6 +60,7 @@ const useIsomorphicLayoutEffect =
 export function YearRangePopover({
   appliedRange,
   appliedOnlyNewAntennas = false,
+  appliedShowAllAntennas = false,
   availableYears,
   anchorRef,
   triggerRef,
@@ -68,7 +75,10 @@ export function YearRangePopover({
     appliedRange ? normalizeDeclarationYearRange(appliedRange).end : null,
   );
   const [draftOnlyNew, setDraftOnlyNew] = useState<boolean>(
-    appliedOnlyNewAntennas,
+    appliedOnlyNewAntennas && !appliedShowAllAntennas,
+  );
+  const [draftShowAll, setDraftShowAll] = useState<boolean>(
+    appliedShowAllAntennas,
   );
   const [selectionStep, setSelectionStep] = useState<SelectionStep>(() =>
     appliedRange !== null ? 'complete' : 'idle',
@@ -257,7 +267,7 @@ export function YearRangePopover({
   }
 
   function handleClear() {
-    onApply(null, false);
+    onApply(null, false, false);
   }
 
   function handleApply() {
@@ -267,6 +277,7 @@ export function YearRangePopover({
     onApply(
       normalizeDeclarationYearRange({ start: draftStart, end: draftEnd }),
       draftOnlyNew,
+      draftShowAll,
     );
   }
 
@@ -452,10 +463,40 @@ export function YearRangePopover({
           </button>
           <button
             type="button"
+            id="year-popover-show-all-btn"
+            className={`year-range-btn-show-all${draftShowAll ? ' is-active' : ''}`}
+            aria-pressed={draftShowAll}
+            onClick={() => {
+              setDraftShowAll((prev) => {
+                const next = !prev;
+                if (next) {
+                  setDraftOnlyNew(false);
+                }
+                return next;
+              });
+            }}
+            title={
+              draftShowAll
+                ? 'Mostrando todas las antenas de la red con el resaltado del año elegido (pulsa para volver a filtrar por el periodo)'
+                : 'Mostrar todas las antenas de la red manteniendo el resaltado en verde, verde fosforito y gris del periodo elegido'
+            }
+          >
+            TODAS
+          </button>
+          <button
+            type="button"
             id="year-popover-only-new-btn"
             className={`year-range-btn-only-new${draftOnlyNew ? ' is-active' : ''}`}
             aria-pressed={draftOnlyNew}
-            onClick={() => setDraftOnlyNew((prev) => !prev)}
+            onClick={() => {
+              setDraftOnlyNew((prev) => {
+                const next = !prev;
+                if (next) {
+                  setDraftShowAll(false);
+                }
+                return next;
+              });
+            }}
             title={
               draftOnlyNew
                 ? 'Mostrando solo antenas totalmente nuevas declaradas en el periodo (pulsa para incluir ampliaciones de frecuencia)'

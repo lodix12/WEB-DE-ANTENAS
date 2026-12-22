@@ -136,9 +136,11 @@ export interface FilterPanelProps {
   novedadBandMaskById?: ReadonlyMap<string, number> | null;
   declarationYearRange?: DeclarationYearRange | null;
   yearOnlyNewAntennas?: boolean;
+  yearShowAllAntennas?: boolean;
   onApplyDeclarationYearRange?: (
     range: DeclarationYearRange | null,
     onlyNewAntennas?: boolean,
+    showAllAntennas?: boolean,
   ) => void;
   yearPopoverOpen?: boolean;
   onYearPopoverOpenChange?: (open: boolean) => void;
@@ -221,6 +223,7 @@ export function FilterPanel({
   novedadBandMaskById,
   declarationYearRange = null,
   yearOnlyNewAntennas = false,
+  yearShowAllAntennas = false,
   onApplyDeclarationYearRange,
   yearPopoverOpen,
   onYearPopoverOpenChange,
@@ -1041,7 +1044,9 @@ export function FilterPanel({
   const yearFilterTitle = cemeteryMode
     ? 'No aplicable en modo Cementerio'
     : hasActiveYearRange
-      ? `Filtrando por año de declaración: ${yearRangeLabel}${yearOnlyNewAntennas ? ' (solo antenas nuevas)' : ''}`
+      ? yearShowAllAntennas
+        ? `Mostrando todas las antenas con resaltado de ${yearRangeLabel}`
+        : `Filtrando por año de declaración: ${yearRangeLabel}${yearOnlyNewAntennas ? ' (solo antenas nuevas)' : ''}`
       : 'Filtrar antenas nuevas o con frecuencias declaradas en un rango de años';
 
   const yearFilterCard = (
@@ -1927,12 +1932,13 @@ export function FilterPanel({
         <YearRangePopover
           appliedRange={declarationYearRange}
           appliedOnlyNewAntennas={yearOnlyNewAntennas}
+          appliedShowAllAntennas={yearShowAllAntennas}
           availableYears={availableDeclarationYears}
           anchorRef={yearCardBtnRef}
           triggerRef={yearCardBtnRef}
           isMobileView={isMobileView}
-          onApply={(range, onlyNew) => {
-            onApplyDeclarationYearRange?.(range, onlyNew);
+          onApply={(range, onlyNew, showAll) => {
+            onApplyDeclarationYearRange?.(range, onlyNew, showAll);
             setYearPopoverOpen(false);
           }}
           onClose={() => setYearPopoverOpen(false)}
