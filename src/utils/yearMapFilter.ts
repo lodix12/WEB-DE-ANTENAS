@@ -16,8 +16,9 @@ export interface YearMapMatchIndex {
   matchedAntennaIds: ReadonlySet<string>;
   yearBandMaskByAntennaId: ReadonlyMap<string, number>;
   /**
-   * IDs de antenas cuyas concesiones fueron declaradas en su totalidad dentro del
-   * rango de años activo (antena totalmente nueva en dicho periodo).
+   * IDs de antenas cuya primera concesión se declaró dentro del rango de años activo
+   * (sin ninguna concesión anterior a `start` ni con año desconocido), permitiendo
+   * ampliaciones posteriores (`year > end`).
    */
   newAntennaIds: ReadonlySet<string>;
   /**
@@ -201,7 +202,7 @@ export function buildYearMapMatchIndex(
     }
 
     let hasInRange = false;
-    let allInRange = true;
+    let hasBeforeStartOrUnknown = false;
     let inRangeFreqs: string[] | null = null;
     let upToEndFreqs: string[] | null = null;
     let postEndFreqs: string[] | null = null;
@@ -228,10 +229,9 @@ export function buildYearMapMatchIndex(
             }
           }
         } else {
-          allInRange = false;
+          hasBeforeStartOrUnknown = true;
         }
       } else if (year !== null && year > end) {
-        allInRange = false;
         if (freq !== null) {
           if (postEndFreqs === null) {
             postEndFreqs = [freq];
@@ -240,7 +240,7 @@ export function buildYearMapMatchIndex(
           }
         }
       } else {
-        allInRange = false;
+        hasBeforeStartOrUnknown = true;
       }
     }
 
@@ -265,7 +265,7 @@ export function buildYearMapMatchIndex(
     }
 
     matchedAntennaIds.add(ant.id);
-    if (allInRange) {
+    if (!hasBeforeStartOrUnknown) {
       newAntennaIds.add(ant.id);
     }
     if (inRangeFreqs !== null && inRangeFreqs.length > 0) {

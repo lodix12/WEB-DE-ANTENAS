@@ -734,7 +734,7 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
     expect(mobileHtml).not.toContain('year-range-caret');
   });
 
-  it('marca en newAntennaIds solo antenas con todas sus concesiones dentro del rango y combina con NOVEDADES', () => {
+  it('marca en newAntennaIds antenas cuya primera concesión está en el rango (permitiendo ampliaciones posteriores) y combina con NOVEDADES', () => {
     const antAllInRange = makeAntenna({
       id: 'ORANGE ESPAGNE, S.A.U. - 6001',
       gid: '6001',
@@ -742,8 +742,20 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
       opRaw: 'ORANGE ESPAGNE, S.A.U.',
       prov: 'Madrid',
       concesiones: [
-        { ref: 'OO-2600001', freq: '3600.00 - 3700.00' },
-        { ref: 'OO-2600002', freq: '758.00 - 788.00' },
+        { ref: 'OO-2400001', freq: '3600.00 - 3700.00' },
+        { ref: 'OO-2400002', freq: '758.00 - 788.00' },
+      ],
+    });
+    const antFirstInRangeWithLater = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 6004',
+      gid: '6004',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      prov: 'Madrid',
+      concesiones: [
+        { ref: 'MM-2400001', freq: '935.10 - 949.90' },
+        { ref: 'MM-2500002', freq: '1805.10 - 1825.10' },
+        { ref: 'MM-2600003', freq: '3460.00 - 3600.00' },
       ],
     });
     const antMixedYears = makeAntenna({
@@ -754,7 +766,7 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
       prov: 'Madrid',
       concesiones: [
         { ref: 'MM-2000001', freq: '811.00 - 821.00' },
-        { ref: 'MM-2600002', freq: '3460.00 - 3600.00' },
+        { ref: 'MM-2400002', freq: '3460.00 - 3600.00' },
       ],
     });
     const antWithUnknownYear = makeAntenna({
@@ -764,22 +776,37 @@ describe('FilterPanel & YearRangePopover — renderizado SSR', () => {
       opRaw: 'VODAFONE ESPAÑA, S.A.U.',
       prov: 'Sevilla',
       concesiones: [
-        { ref: 'VV-2600001', freq: '1805.10 - 1825.10' },
+        { ref: 'VV-2400001', freq: '1805.10 - 1825.10' },
         { ref: 'SIN-AÑO', freq: '925.10 - 935.10' },
       ],
     });
 
     const ds = buildDerivedAntenasStructures(
-      makeDataset([antAllInRange, antMixedYears, antWithUnknownYear]),
+      makeDataset([
+        antAllInRange,
+        antFirstInRangeWithLater,
+        antMixedYears,
+        antWithUnknownYear,
+      ]),
     );
-    const idx = buildYearMapMatchIndex(ds, { start: 2026, end: 2026 });
+    const idx = buildYearMapMatchIndex(ds, { start: 2024, end: 2024 });
 
     expect(Array.from(idx.matchedAntennaIds).sort()).toEqual(
-      [antAllInRange.id, antMixedYears.id, antWithUnknownYear.id].sort(),
+      [
+        antAllInRange.id,
+        antFirstInRangeWithLater.id,
+        antMixedYears.id,
+        antWithUnknownYear.id,
+      ].sort(),
     );
-    expect(Array.from(idx.newAntennaIds)).toEqual([antAllInRange.id]);
+    expect(Array.from(idx.newAntennaIds).sort()).toEqual(
+      [antAllInRange.id, antFirstInRangeWithLater.id].sort(),
+    );
 
-    expect(buildYearMapMatchIndex(null, { start: 2026, end: 2026 }).newAntennaIds.size).toBe(0);
+    expect(
+      buildYearMapMatchIndex(null, { start: 2024, end: 2024 }).newAntennaIds
+        .size,
+    ).toBe(0);
 
     // Combinación con NOVEDADES
     const novSet = new Set([antAllInRange.id, antMixedYears.id]);
