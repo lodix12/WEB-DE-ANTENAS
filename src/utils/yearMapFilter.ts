@@ -1,5 +1,6 @@
 import type { DerivedAntenasStructures } from '../hooks/useAntenasData';
-import type { AntennaRecord } from '../types/antena';
+import type { AntennaRecord, EliminacionRecord } from '../types/antena';
+import { resolveNovedadCanonicalAntennaId } from './novedadesMapFilter';
 import {
   computeAntennaRfBandMask,
   extractConcessionDeclarationYear,
@@ -171,12 +172,16 @@ export function computeAntennaYearRangeBandMask(
 
 /**
  * Construye en un único barrido el conjunto de IDs de antenas y las máscaras RF por ID
- * correspondientes a las concesiones declaradas en el rango de años activo, así como la
- * máscara de bandas cuyas concesiones son todas estrictamente posteriores a `end`.
+ * correspondientes a las concesiones activas declaradas en el rango de años activo, así
+ * como la máscara de bandas cuyas concesiones activas son todas estrictamente posteriores
+ * a `end`. Si se pasan `eliminaciones`, las frecuencias retiradas (`tipo: 'frecuencia'`)
+ * con año válido en `codigoBanda` se conservan como referencia del año de primera
+ * declaración para determinar cuándo una antena es nueva.
  */
 export function buildYearMapMatchIndex(
   derived: DerivedAntenasStructures | null,
   range: DeclarationYearRange | null,
+  eliminaciones?: readonly EliminacionRecord[],
 ): YearMapMatchIndex {
   if (!derived || !range) {
     return {
@@ -185,6 +190,31 @@ export function buildYearMapMatchIndex(
       newAntennaIds: new Set<string>(),
       futureBandMaskByAntennaId: new Map<string, number>(),
     };
+  }
+
+  let earliestRemovedYearByAntennaId: Map<string, number> | null = null;
+  if (eliminaciones && eliminaciones.length > 0) {
+    for (let i = 0; i < eliminaciones.length; i++) {
+      const row = eliminaciones[i];
+      if (!row || row.tipo !== 'frecuencia') {
+        continue;
+      }
+      const removedYear = extractConcessionDeclarationYear(row.codigoBanda);
+      if (removedYear === null) {
+        continue;
+      }
+      const canonicalId = resolveNovedadCanonicalAntennaId(row, derived);
+      if (!canonicalId) {
+        continue;
+      }
+      if (earliestRemovedYearByAntennaId === null) {
+        earliestRemovedYearByAntennaId = new Map<string, number>();
+      }
+      const prev = earliestRemovedYearByAntennaId.get(canonicalId);
+      if (prev === undefined || removedYear < prev) {
+        earliestRemovedYearByAntennaId.set(canonicalId, removedYear);
+      }
+    }
   }
 
   const { start, end } = normalizeDeclarationYearRange(range);
@@ -201,7 +231,7 @@ export function buildYearMapMatchIndex(
       continue;
     }
 
-    let hasInRange = false;
+    let hasActiveInRange = false;
     let hasBeforeStartOrUnknown = false;
     let inRangeFreqs: string[] | null = null;
     let upToEndFreqs: string[] | null = null;
@@ -220,7 +250,7 @@ export function buildYearMapMatchIndex(
           }
         }
         if (year >= start) {
-          hasInRange = true;
+          hasActiveInRange = true;
           if (freq !== null) {
             if (inRangeFreqs === null) {
               inRangeFreqs = [freq];
@@ -244,6 +274,17 @@ export function buildYearMapMatchIndex(
       }
     }
 
+    const minRemovedYear =
+      earliestRemovedYearByAntennaId?.get(ant.id) ?? null;
+    if (minRemovedYear !== null && minRemovedYear < start) {
+      hasBeforeStartOrUnknown = true;
+    }
+    const isFirstRemovedInRange =
+      minRemovedYear !== null &&
+      minRemovedYear >= start &&
+      minRemovedYear <= end &&
+      !hasBeforeStartOrUnknown;
+
     if (postEndFreqs !== null && postEndFreqs.length > 0) {
       const postEndMask = computeAntennaRfBandMask({
         frecuencias: postEndFreqs,
@@ -260,7 +301,7 @@ export function buildYearMapMatchIndex(
       }
     }
 
-    if (!hasInRange) {
+    if (!hasActiveInRange && !isFirstRemovedInRange) {
       continue;
     }
 

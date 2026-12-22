@@ -245,7 +245,8 @@ export function MapaView() {
     isError: isNovedadesError,
   } = useNovedadesData({ enabled: novedadesEnabled });
 
-  const eliminacionesEnabled = cemeteryMode || selectedAntenna !== null;
+  const eliminacionesEnabled =
+    cemeteryMode || selectedAntenna !== null || declarationYearRange !== null;
   const {
     data: eliminacionesDataset,
     isLoading: isEliminacionesLoading,
@@ -344,9 +345,18 @@ export function MapaView() {
   const yearMatchIndex = useMemo(
     () =>
       !cemeteryMode && declarationYearRange
-        ? buildYearMapMatchIndex(derived, declarationYearRange)
+        ? buildYearMapMatchIndex(
+            derived,
+            declarationYearRange,
+            eliminacionesDataset?.eliminaciones,
+          )
         : null,
-    [cemeteryMode, declarationYearRange, derived],
+    [
+      cemeteryMode,
+      declarationYearRange,
+      derived,
+      eliminacionesDataset?.eliminaciones,
+    ],
   );
 
   const activeYearMatchedIds =

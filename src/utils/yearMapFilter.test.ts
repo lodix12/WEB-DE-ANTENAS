@@ -12,6 +12,7 @@ import {
   OPERATOR_ORDER,
   type AntenasDataset,
   type AntennaRecord,
+  type EliminacionRecord,
 } from '../types/antena';
 import { buildSiteBandCardKey, parseSiteBandCardKey } from './bandCard';
 import { buildNovedadesMapMatchIndex } from './novedadesMapFilter';
@@ -1099,5 +1100,318 @@ describe('yearMapFilter — futureBandMaskByAntennaId y modo TODAS', () => {
         novedadBandMaskById: novMasks,
       }).map((a) => a.id),
     ).toEqual([ant2024PureN78.id]);
+  });
+});
+
+function makeEliminacion(
+  overrides: Partial<EliminacionRecord> &
+    Pick<
+      EliminacionRecord,
+      'id' | 'tipo' | 'op' | 'opRaw' | 'codigo' | 'antennaId' | 'codigoBanda'
+    >,
+): EliminacionRecord {
+  return {
+    frecuencia: '935.10 - 949.90 MHz',
+    ubicacion: 'Madrid',
+    scannedAt: '2026-12-01T10:00:00Z',
+    fecha: '01/12/2026 11:00:00',
+    ...overrides,
+  };
+}
+
+describe('yearMapFilter — frecuencias eliminadas como referencia de primera declaración', () => {
+  it('mantiene el año de una frecuencia retirada como primera declaración para clasificar antenas nuevas', () => {
+    const ant = makeAntenna({
+      id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 0600150',
+      gid: '0600150',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      prov: 'Badajoz',
+      concesiones: [
+        { ref: 'BABA-1100100', freq: '1805.10 - 1824.90 MHz' },
+        { ref: 'BABA-1600200', freq: '3500.00 - 3590.00 MHz' },
+      ],
+    });
+    const derived = buildDerivedAntenasStructures(makeDataset([ant]));
+    const eliminaciones: EliminacionRecord[] = [
+      makeEliminacion({
+        id: 'del-2004',
+        tipo: 'frecuencia',
+        op: 'movistar',
+        opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+        codigo: '0600150',
+        antennaId: ant.id,
+        codigoBanda: 'BABA-0430189',
+      }),
+    ];
+
+    // Sin eliminaciones, en 2011 parecería nueva
+    const withoutElim = buildYearMapMatchIndex(derived, {
+      start: 2011,
+      end: 2011,
+    });
+    expect(withoutElim.matchedAntennaIds.has(ant.id)).toBe(true);
+    expect(withoutElim.newAntennaIds.has(ant.id)).toBe(true);
+
+    // Con eliminaciones, en 2011 sigue coincidiendo por la banda activa pero NO es nueva
+    const idx2011 = buildYearMapMatchIndex(
+      derived,
+      { start: 2011, end: 2011 },
+      eliminaciones,
+    );
+    expect(idx2011.matchedAntennaIds.has(ant.id)).toBe(true);
+    expect(idx2011.newAntennaIds.has(ant.id)).toBe(false);
+    expect(idx2011.yearBandMaskByAntennaId.get(ant.id)).toBe(BIT_B3);
+    expect(idx2011.futureBandMaskByAntennaId.get(ant.id)).toBe(BIT_N78);
+
+    // En 2004 se reconoce como nueva sin atribuir bandas inactivas y marcando las activas futuras en gris
+    const idx2004 = buildYearMapMatchIndex(
+      derived,
+      { start: 2004, end: 2004 },
+      eliminaciones,
+    );
+    expect(idx2004.matchedAntennaIds.has(ant.id)).toBe(true);
+    expect(idx2004.newAntennaIds.has(ant.id)).toBe(true);
+    expect(idx2004.yearBandMaskByAntennaId.has(ant.id)).toBe(false);
+    expect(idx2004.futureBandMaskByAntennaId.get(ant.id)).toBe(
+      BIT_B3 | BIT_N78,
+    );
+
+    // En el rango 2004–2011 es nueva y conserva la banda activa de 2011 en verde y 2016 en gris
+    const idx2004To2011 = buildYearMapMatchIndex(
+      derived,
+      { start: 2004, end: 2011 },
+      eliminaciones,
+    );
+    expect(idx2004To2011.matchedAntennaIds.has(ant.id)).toBe(true);
+    expect(idx2004To2011.newAntennaIds.has(ant.id)).toBe(true);
+    expect(idx2004To2011.yearBandMaskByAntennaId.get(ant.id)).toBe(BIT_B3);
+    expect(idx2004To2011.futureBandMaskByAntennaId.get(ant.id)).toBe(BIT_N78);
+  });
+
+  it('no incluye una frecuencia retirada si no fue la primera declaración ni si hay año activo desconocido', () => {
+    const antActiveEarlier = makeAntenna({
+      id: 'ANT-ACT-2004',
+      gid: '2800010',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      prov: 'Madrid',
+      lat: 40.41,
+      lon: -3.7,
+      concesiones: [
+        { ref: 'M M -0400001', freq: '1805.10 - 1824.90 MHz' },
+        { ref: 'M M -2200002', freq: '3500.00 - 3590.00 MHz' },
+      ],
+    });
+    const antRemovedEarlier = makeAntenna({
+      id: 'ANT-REM-2004',
+      gid: '2800020',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      prov: 'Madrid',
+      lat: 40.42,
+      lon: -3.71,
+      concesiones: [
+        { ref: 'M M -1100001', freq: '1805.10 - 1824.90 MHz' },
+        { ref: 'M M -2200002', freq: '3500.00 - 3590.00 MHz' },
+      ],
+    });
+    const antUnknownActive = makeAntenna({
+      id: 'ANT-UNK-YEAR',
+      gid: '2800030',
+      op: 'orange',
+      opRaw: 'ORANGE ESPAGNE, S.A.U.',
+      prov: 'Madrid',
+      lat: 40.43,
+      lon: -3.72,
+      concesiones: [
+        { ref: '', freq: '1805.10 - 1824.90 MHz' },
+        { ref: 'M M -1100001', freq: '3500.00 - 3590.00 MHz' },
+      ],
+    });
+    const derived = buildDerivedAntenasStructures(
+      makeDataset([antActiveEarlier, antRemovedEarlier, antUnknownActive]),
+    );
+    const eliminaciones: EliminacionRecord[] = [
+      makeEliminacion({
+        id: 'del-mid-active',
+        tipo: 'frecuencia',
+        op: 'orange',
+        opRaw: 'ORANGE ESPAGNE, S.A.U.',
+        codigo: '2800010',
+        antennaId: antActiveEarlier.id,
+        codigoBanda: 'M M -1500001',
+      }),
+      makeEliminacion({
+        id: 'del-first-2004',
+        tipo: 'frecuencia',
+        op: 'orange',
+        opRaw: 'ORANGE ESPAGNE, S.A.U.',
+        codigo: '2800020',
+        antennaId: antRemovedEarlier.id,
+        codigoBanda: 'M M -0400001',
+      }),
+      makeEliminacion({
+        id: 'del-mid-2015',
+        tipo: 'frecuencia',
+        op: 'orange',
+        opRaw: 'ORANGE ESPAGNE, S.A.U.',
+        codigo: '2800020',
+        antennaId: antRemovedEarlier.id,
+        codigoBanda: 'M M -1500002',
+      }),
+      makeEliminacion({
+        id: 'del-unk-2004',
+        tipo: 'frecuencia',
+        op: 'orange',
+        opRaw: 'ORANGE ESPAGNE, S.A.U.',
+        codigo: '2800030',
+        antennaId: antUnknownActive.id,
+        codigoBanda: 'M M -0400003',
+      }),
+    ];
+
+    const idx2015 = buildYearMapMatchIndex(
+      derived,
+      { start: 2015, end: 2015 },
+      eliminaciones,
+    );
+    expect(idx2015.matchedAntennaIds.has(antActiveEarlier.id)).toBe(false);
+    expect(idx2015.newAntennaIds.has(antActiveEarlier.id)).toBe(false);
+    expect(idx2015.matchedAntennaIds.has(antRemovedEarlier.id)).toBe(false);
+    expect(idx2015.newAntennaIds.has(antRemovedEarlier.id)).toBe(false);
+
+    const idx2004 = buildYearMapMatchIndex(
+      derived,
+      { start: 2004, end: 2004 },
+      eliminaciones,
+    );
+    expect(idx2004.matchedAntennaIds.has(antUnknownActive.id)).toBe(false);
+    expect(idx2004.newAntennaIds.has(antUnknownActive.id)).toBe(false);
+  });
+
+  it('resuelve mergedGids sin colisión entre operadores, ignora registros inválidos/tipo antena y omite antenas sin concesiones', () => {
+    const movistarMerged = makeAntenna({
+      id: 'MOV-2800100',
+      gid: '2800100',
+      mergedGids: ['2800100', '2800100-B'],
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      prov: 'Madrid',
+      lat: 40.44,
+      lon: -3.73,
+      concesiones: [{ ref: 'M M -1300100', freq: '1805.10 - 1824.90 MHz' }],
+    });
+    const vodafoneSameGid = makeAntenna({
+      id: 'VF-2800100',
+      gid: '2800100',
+      op: 'vodafone',
+      opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+      prov: 'Madrid',
+      lat: 40.44,
+      lon: -3.73,
+      concesiones: [{ ref: 'M M -1300101', freq: '1805.10 - 1824.90 MHz' }],
+    });
+    const antIgnoredRecords = makeAntenna({
+      id: 'MOV-IGNORED',
+      gid: '2800200',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      prov: 'Madrid',
+      lat: 40.45,
+      lon: -3.74,
+      concesiones: [{ ref: 'M M -1300200', freq: '1805.10 - 1824.90 MHz' }],
+    });
+    const antUnscanned = makeAntenna({
+      id: 'MOV-UNSCANNED',
+      gid: '2800300',
+      op: 'movistar',
+      opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+      prov: 'Madrid',
+      lat: 40.46,
+      lon: -3.75,
+      concesiones: [],
+    });
+
+    const derived = buildDerivedAntenasStructures(
+      makeDataset([
+        movistarMerged,
+        vodafoneSameGid,
+        antIgnoredRecords,
+        antUnscanned,
+      ]),
+    );
+    const eliminaciones: EliminacionRecord[] = [
+      makeEliminacion({
+        id: 'del-merged',
+        tipo: 'frecuencia',
+        op: 'movistar',
+        opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+        codigo: '2800100-B',
+        antennaId: 'OLD-MOV-2800100-B',
+        codigoBanda: 'M M -0400100',
+      }),
+      makeEliminacion({
+        id: 'del-empty-code',
+        tipo: 'frecuencia',
+        op: 'movistar',
+        opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+        codigo: '2800200',
+        antennaId: antIgnoredRecords.id,
+        codigoBanda: '',
+      }),
+      makeEliminacion({
+        id: 'del-invalid-code',
+        tipo: 'frecuencia',
+        op: 'movistar',
+        opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+        codigo: '2800200',
+        antennaId: antIgnoredRecords.id,
+        codigoBanda: 'SIN-AÑO',
+      }),
+      makeEliminacion({
+        id: 'del-antena-type',
+        tipo: 'antena',
+        op: 'movistar',
+        opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+        codigo: '2800200',
+        antennaId: antIgnoredRecords.id,
+        codigoBanda: 'M M -0400200',
+      }),
+      makeEliminacion({
+        id: 'del-unscanned',
+        tipo: 'frecuencia',
+        op: 'movistar',
+        opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+        codigo: '2800300',
+        antennaId: antUnscanned.id,
+        codigoBanda: 'M M -0400300',
+      }),
+    ];
+
+    const idx2013 = buildYearMapMatchIndex(
+      derived,
+      { start: 2013, end: 2013 },
+      eliminaciones,
+    );
+    expect(idx2013.matchedAntennaIds.has(movistarMerged.id)).toBe(true);
+    expect(idx2013.newAntennaIds.has(movistarMerged.id)).toBe(false);
+    expect(idx2013.matchedAntennaIds.has(vodafoneSameGid.id)).toBe(true);
+    expect(idx2013.newAntennaIds.has(vodafoneSameGid.id)).toBe(true);
+    expect(idx2013.matchedAntennaIds.has(antIgnoredRecords.id)).toBe(true);
+    expect(idx2013.newAntennaIds.has(antIgnoredRecords.id)).toBe(true);
+    expect(idx2013.matchedAntennaIds.has(antUnscanned.id)).toBe(false);
+    expect(idx2013.newAntennaIds.has(antUnscanned.id)).toBe(false);
+
+    const idx2004 = buildYearMapMatchIndex(
+      derived,
+      { start: 2004, end: 2004 },
+      eliminaciones,
+    );
+    expect(idx2004.matchedAntennaIds.has(movistarMerged.id)).toBe(true);
+    expect(idx2004.newAntennaIds.has(movistarMerged.id)).toBe(true);
+    expect(idx2004.matchedAntennaIds.has(vodafoneSameGid.id)).toBe(false);
+    expect(idx2004.matchedAntennaIds.has(antIgnoredRecords.id)).toBe(false);
+    expect(idx2004.matchedAntennaIds.has(antUnscanned.id)).toBe(false);
   });
 });
