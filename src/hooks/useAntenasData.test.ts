@@ -10705,7 +10705,13 @@ describe('Mapa — Capa oficial de transporte público en Google Maps (Metro, Me
 
     // 5. Reglas CSS en src/styles/map.css (contraste WCAG AA y área táctil >= 24px / 26px en táctil)
     expect(mapCssSource).toMatch(
-      /\.map-style-popover\s*\{[^}]*width:\s*424px;/s,
+      /\.map-style-popover\s*\{[^}]*left:\s*0;[^}]*right:\s*0;[^}]*width:\s*100%;[^}]*max-width:\s*100%;[^}]*pointer-events:\s*auto;/s,
+    );
+    expect(mapCssSource).toMatch(
+      /\.map-dual-layer-row\s+\.map-clustering-segmented\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);/s,
+    );
+    expect(mapCssSource).toMatch(
+      /\.map-dual-layer-row\s+\.map-micros-segmented,\s*\.map-dual-layer-row\s+\.map-carteles-5g-segmented\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/s,
     );
     expect(mapCssSource).toMatch(
       /\.map-style-option-card\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;/s,

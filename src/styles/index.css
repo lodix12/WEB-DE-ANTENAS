@@ -8471,6 +8471,24 @@ body::-webkit-scrollbar {
       padding: 0 8.5px;
     }
   }
+
+  html:not([data-view-mode='mobile']) .filter-sidebar:not(.is-collapsed) ~ .map-stage .map-style-popover {
+    left: var(--sidebar-width);
+    width: auto;
+  }
+
+  @container map-canvas (max-width: 928px) {
+    html:not([data-view-mode='mobile']) .filter-sidebar:not(.is-collapsed) ~ .map-stage .map-dual-layer-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    html:not([data-view-mode='mobile']) .filter-sidebar:not(.is-collapsed) ~ .map-stage .map-dual-layer-row .map-clustering-segment,
+    html:not([data-view-mode='mobile']) .filter-sidebar:not(.is-collapsed) ~ .map-stage .map-dual-layer-row .map-micros-segment,
+    html:not([data-view-mode='mobile']) .filter-sidebar:not(.is-collapsed) ~ .map-stage .map-dual-layer-row .map-carteles-5g-segment {
+      font-size: 11px;
+      padding: 0 6px;
+    }
+  }
 }
 
 @media (max-width: 1360px) {
