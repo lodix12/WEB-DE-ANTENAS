@@ -4485,7 +4485,7 @@ body::-webkit-scrollbar {
   accent-color: #cd8a52;
 }
 
-/* Filtro compacto BACKHAUL junto a OTROS (mismo tamaño que NOVEDADES, amarillo puro) */
+/* Filtro compacto BACKHAUL junto a OTROS (mismo tamaño que 5G MUY RURAL, amarillo puro, borde blanco) */
 
 .bands-exclusive-row.backhaul-filter-row,
 .band-action-checkbox.is-backhaul-declared {
@@ -4493,16 +4493,16 @@ body::-webkit-scrollbar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 134px;
-  width: 134px;
-  min-width: 134px;
-  max-width: 134px;
+  flex: 0 0 calc((100% - 128px) * 1.06 / 2.06);
+  width: calc((100% - 128px) * 1.06 / 2.06);
+  min-width: 0;
+  max-width: calc((100% - 128px) * 1.06 / 2.06);
   min-height: 41px;
   margin-top: 0;
-  padding: 1px 6px;
-  gap: 0;
+  padding: 1px 0 0.5px;
+  gap: 1.5px;
   border-radius: var(--radius-sm);
-  border: 1.5px solid #ffe600;
+  border: 1.5px solid #ffffff;
   background: var(--bg-surface-subtle);
   cursor: pointer;
   user-select: none;
@@ -4516,7 +4516,7 @@ body::-webkit-scrollbar {
 .bands-exclusive-row.backhaul-filter-row:hover,
 .band-action-checkbox.is-backhaul-declared:hover {
   background: rgba(255, 238, 0, 0.24);
-  border-color: #ffe600;
+  border-color: #ffffff;
 }
 
 .bands-exclusive-row.backhaul-filter-row.is-disabled,
@@ -4527,13 +4527,13 @@ body::-webkit-scrollbar {
 
 [data-theme='dark'] .bands-exclusive-row.backhaul-filter-row,
 [data-theme='dark'] .band-action-checkbox.is-backhaul-declared {
-  border-color: #ffee00;
+  border-color: #ffffff;
 }
 
 [data-theme='dark'] .bands-exclusive-row.backhaul-filter-row:hover,
 [data-theme='dark'] .band-action-checkbox.is-backhaul-declared:hover {
   background: rgba(255, 238, 0, 0.18);
-  border-color: #ffff00;
+  border-color: #ffffff;
 }
 
 .backhaul-filter-compact-copy {
@@ -4541,7 +4541,7 @@ body::-webkit-scrollbar {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1.5px;
+  gap: 3px;
   width: 100%;
   min-width: 0;
   line-height: 1;
@@ -4551,7 +4551,7 @@ body::-webkit-scrollbar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -4561,10 +4561,10 @@ body::-webkit-scrollbar {
 
 .bands-exclusive-row.backhaul-filter-row .backhaul-filter-compact-title,
 .band-action-checkbox.is-backhaul-declared .backhaul-filter-compact-title {
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1.05;
-  letter-spacing: 0.015em;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
   white-space: nowrap;
   text-align: center;
   min-width: 0;
@@ -4573,8 +4573,8 @@ body::-webkit-scrollbar {
 
 .backhaul-filter-icon {
   display: block;
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   flex-shrink: 0;
   color: #0f172a;
 }
@@ -4588,15 +4588,15 @@ body::-webkit-scrollbar {
   flex-wrap: nowrap;
   align-items: baseline;
   justify-content: center;
-  gap: 2px;
+  gap: 1.5px;
   row-gap: 0;
   width: 100%;
   max-width: 100%;
   text-align: center;
-  font-size: 10.2px;
+  font-size: 10.7px;
   font-weight: 700;
   line-height: 1.05;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.06em;
   white-space: nowrap;
   color: #0f172a;
 }
@@ -4606,9 +4606,9 @@ body::-webkit-scrollbar {
 }
 
 .backhaul-filter-count-number {
-  font-size: 10.5px;
+  font-size: 10.7px;
   font-weight: 800;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.06em;
   color: #16c60c;
 }
 
@@ -4617,14 +4617,14 @@ body::-webkit-scrollbar {
 }
 
 .backhaul-filter-count-label {
-  font-size: 10px;
+  font-size: 10.7px;
   font-weight: 700;
 }
 
 .bands-exclusive-row.backhaul-filter-row.is-active,
 .band-action-checkbox.is-backhaul-declared.is-active {
   background: #ffe600;
-  border-color: #ffe600;
+  border-color: #ffffff;
   color: #0f172a;
 }
 
@@ -4644,13 +4644,13 @@ body::-webkit-scrollbar {
 .bands-exclusive-row.backhaul-filter-row.is-active:hover,
 .band-action-checkbox.is-backhaul-declared.is-active:hover {
   background: #fff200;
-  border-color: #ffee00;
+  border-color: #ffffff;
 }
 
 [data-theme='dark'] .bands-exclusive-row.backhaul-filter-row.is-active,
 [data-theme='dark'] .band-action-checkbox.is-backhaul-declared.is-active {
   background: rgba(255, 238, 0, 0.24);
-  border-color: #ffee00;
+  border-color: #ffffff;
   color: #ffff00;
 }
 
@@ -4676,18 +4676,18 @@ body::-webkit-scrollbar {
 [data-theme='dark'] .bands-exclusive-row.backhaul-filter-row.is-active:hover,
 [data-theme='dark'] .band-action-checkbox.is-backhaul-declared.is-active:hover {
   background: rgba(255, 238, 0, 0.34);
-  border-color: #ffff00;
+  border-color: #ffffff;
 }
 
 .bands-exclusive-row.backhaul-filter-row:focus-within,
 .band-action-checkbox.is-backhaul-declared:focus-within {
-  border-color: #ffe600;
+  border-color: #ffffff;
   box-shadow: 0 0 0 3px rgba(255, 230, 0, 0.45);
 }
 
 [data-theme='dark'] .bands-exclusive-row.backhaul-filter-row:focus-within,
 [data-theme='dark'] .band-action-checkbox.is-backhaul-declared:focus-within {
-  border-color: #ffff00;
+  border-color: #ffffff;
   box-shadow: 0 0 0 3px rgba(255, 238, 0, 0.35);
 }
 
@@ -8685,6 +8685,13 @@ body::-webkit-scrollbar {
     .bands-actions-buttons .filter-close-btn {
       width: 64px;
     }
+
+    .bands-exclusive-row.backhaul-filter-row,
+    .band-action-checkbox.is-backhaul-declared {
+      flex: 0 0 calc((100% - 140px) * 1.06 / 2.06);
+      width: calc((100% - 140px) * 1.06 / 2.06);
+      max-width: calc((100% - 140px) * 1.06 / 2.06);
+    }
   }
 
   @media (max-width: 600px) {
@@ -8841,6 +8848,22 @@ body::-webkit-scrollbar {
 
     .unico-filter-count-number.rmr-filter-count-number,
     .rmr-filter-count-number {
+      font-size: 10.5px;
+    }
+
+    .bands-exclusive-row.backhaul-filter-row .backhaul-filter-compact-title,
+    .band-action-checkbox.is-backhaul-declared .backhaul-filter-compact-title {
+      font-size: 9.8px;
+    }
+
+    .backhaul-filter-icon {
+      width: 10.5px;
+      height: 10.5px;
+    }
+
+    .backhaul-filter-count-badge,
+    .backhaul-filter-count-number,
+    .backhaul-filter-count-label {
       font-size: 10.5px;
     }
 
@@ -9025,32 +9048,26 @@ body::-webkit-scrollbar {
 
     .bands-exclusive-row.backhaul-filter-row,
     .band-action-checkbox.is-backhaul-declared {
-      flex: 0 0 116px;
-      width: 116px;
-      min-width: 116px;
-      max-width: 116px;
+      flex: 0 0 calc((100% - 117px) * 1.04 / 2.04);
+      width: calc((100% - 117px) * 1.04 / 2.04);
+      min-width: 0;
+      max-width: calc((100% - 117px) * 1.04 / 2.04);
       min-height: 38px;
-      padding: 1px 4px;
+      padding: 1px 0 0.5px;
     }
 
     .bands-exclusive-row.backhaul-filter-row .backhaul-filter-compact-title,
     .band-action-checkbox.is-backhaul-declared .backhaul-filter-compact-title {
-      font-size: 11px;
+      font-size: 8.8px;
     }
 
     .backhaul-filter-icon {
-      width: 11px;
-      height: 11px;
+      width: 9px;
+      height: 9px;
     }
 
-    .backhaul-filter-count-badge {
-      font-size: 9.8px;
-    }
-
-    .backhaul-filter-count-number {
-      font-size: 10px;
-    }
-
+    .backhaul-filter-count-badge,
+    .backhaul-filter-count-number,
     .backhaul-filter-count-label {
       font-size: 9.5px;
     }
@@ -9692,12 +9709,22 @@ html[data-view-mode='mobile'] .sections-drawer .sidebar-scroll {
     flex: 0.92 1 0%;
   }
 
+  html[data-view-mode='mobile'] .bands-exclusive-row.backhaul-filter-row,
+  html[data-view-mode='mobile'] .band-action-checkbox.is-backhaul-declared {
+    flex: 0 0 calc((100% - 140px) * 0.92 / 1.92);
+    width: calc((100% - 140px) * 0.92 / 1.92);
+    max-width: calc((100% - 140px) * 0.92 / 1.92);
+  }
+
   html[data-view-mode='mobile'] .unico-filter-count-badge,
   html[data-view-mode='mobile'] .unico-filter-count-number,
   html[data-view-mode='mobile'] .unico-filter-count-label,
   html[data-view-mode='mobile'] .unico-filter-count-badge.rmr-filter-count-badge,
   html[data-view-mode='mobile'] .unico-filter-count-number.rmr-filter-count-number,
-  html[data-view-mode='mobile'] .rmr-filter-count-number {
+  html[data-view-mode='mobile'] .rmr-filter-count-number,
+  html[data-view-mode='mobile'] .backhaul-filter-count-badge,
+  html[data-view-mode='mobile'] .backhaul-filter-count-number,
+  html[data-view-mode='mobile'] .backhaul-filter-count-label {
     font-size: 12px;
     letter-spacing: -0.04em;
   }
@@ -10362,34 +10389,49 @@ html[data-view-mode='desktop'] .novedades-calendar-trigger-btn {
 
 html[data-view-mode='desktop'] .bands-exclusive-row.backhaul-filter-row,
 html[data-view-mode='desktop'] .band-action-checkbox.is-backhaul-declared {
-  flex: 0 0 134px;
-  width: 134px;
-  min-width: 134px;
-  max-width: 134px;
+  flex: 0 0 calc((100% - 128px) * 1.06 / 2.06);
+  width: calc((100% - 128px) * 1.06 / 2.06);
+  min-width: 0;
+  max-width: calc((100% - 128px) * 1.06 / 2.06);
   min-height: 41px;
-  padding: 1px 6px;
+  padding: 1px 0 0.5px;
+  gap: 1.5px;
+}
+
+html[data-view-mode='desktop'] .backhaul-filter-compact-copy {
+  gap: 3px;
+}
+
+html[data-view-mode='desktop'] .backhaul-filter-compact-head {
+  gap: 2px;
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.backhaul-filter-row .backhaul-filter-compact-title,
 html[data-view-mode='desktop'] .band-action-checkbox.is-backhaul-declared .backhaul-filter-compact-title {
-  font-size: 12px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
 }
 
 html[data-view-mode='desktop'] .backhaul-filter-icon {
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
 }
 
 html[data-view-mode='desktop'] .backhaul-filter-count-badge {
-  font-size: 10.2px;
+  gap: 1.5px;
+  font-size: 10.7px;
+  letter-spacing: -0.06em;
 }
 
 html[data-view-mode='desktop'] .backhaul-filter-count-number {
-  font-size: 10.5px;
+  font-size: 10.7px;
+  letter-spacing: -0.06em;
 }
 
 html[data-view-mode='desktop'] .backhaul-filter-count-label {
-  font-size: 10px;
+  font-size: 10.7px;
 }
 
 html[data-view-mode='desktop'] .bands-exclusive-row.bands-exclusive-compact .bands-exclusive-checkbox {

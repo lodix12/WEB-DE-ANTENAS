@@ -2809,18 +2809,36 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     ).toBeLessThan(mapOverlaysSource.indexOf('id="map-rmr-5g-section"'));
     expect(
       mapOverlaysSource.indexOf('id="map-rmr-5g-section"'),
-    ).toBeLessThan(mapOverlaysSource.indexOf('id="map-carteles-5g-control"'));
+    ).toBeLessThan(
+      mapOverlaysSource.indexOf(
+        'className={`map-dual-layer-row map-clustering-backhaul-row',
+      ),
+    );
     expect(
-      mapOverlaysSource.indexOf('id="map-carteles-5g-control"'),
-    ).toBeLessThan(mapOverlaysSource.indexOf('className={`map-dual-layer-row'));
+      mapOverlaysSource.indexOf(
+        'className={`map-dual-layer-row map-clustering-backhaul-row',
+      ),
+    ).toBeLessThan(mapOverlaysSource.indexOf('id="map-clustering-level-control"'));
     expect(
-      mapOverlaysSource.indexOf('className={`map-dual-layer-row'),
-    ).toBeLessThan(mapOverlaysSource.indexOf('id="map-micros-control"'));
-    expect(
-      mapOverlaysSource.indexOf('id="map-micros-control"'),
+      mapOverlaysSource.indexOf('id="map-clustering-level-control"'),
     ).toBeLessThan(mapOverlaysSource.indexOf('id="map-backhaul-section"'));
     expect(
       mapOverlaysSource.indexOf('id="map-backhaul-section"'),
+    ).toBeLessThan(
+      mapOverlaysSource.indexOf(
+        'className="map-dual-layer-row map-small-cells-row"',
+      ),
+    );
+    expect(
+      mapOverlaysSource.indexOf(
+        'className="map-dual-layer-row map-small-cells-row"',
+      ),
+    ).toBeLessThan(mapOverlaysSource.indexOf('id="map-micros-control"'));
+    expect(
+      mapOverlaysSource.indexOf('id="map-micros-control"'),
+    ).toBeLessThan(mapOverlaysSource.indexOf('id="map-carteles-5g-control"'));
+    expect(
+      mapOverlaysSource.indexOf('id="map-carteles-5g-control"'),
     ).toBeLessThan(mapOverlaysSource.indexOf('id="map-lock-3d-option"'));
 
     const overlaysHtml = renderToStaticMarkup(
@@ -4131,6 +4149,103 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
     expect(res.declaredRealAntennasById.has('VF-4G25-5G22')).toBe(false);
     expect(res.declaredRealAntennasById.has('MV-OLD-NEAR')).toBe(false);
     expect(res.declaredRealAntennasById.has('MV-NEW-FAR')).toBe(true);
+  });
+
+  it('buildUnicoProjectsGeoJson filtra por allowedOperators (todos, subconjunto preservando declaredMasks[i]/idx y vacío -> 0 features)', () => {
+    const projects: UnicoAntennaRecord[] = [
+      {
+        id: 'u-mov-1',
+        fase: 1,
+        op: 'movistar',
+        empresa: 'Telefónica',
+        ccaa: 'Andalucía',
+        prov: 'ALMERÍA',
+        mun: 'Abla',
+        lat: 37.14,
+        lon: -2.78,
+      },
+      {
+        id: 'u-ora-2',
+        fase: 2,
+        op: 'orange',
+        empresa: 'Orange',
+        ccaa: 'Galicia',
+        prov: 'LUGO',
+        mun: 'Lugo',
+        lat: 43.01,
+        lon: -7.55,
+      },
+      {
+        id: 'u-vod-3',
+        fase: 1,
+        op: 'vodafone',
+        empresa: 'Vodafone',
+        ccaa: 'Madrid',
+        prov: 'MADRID',
+        mun: 'Madrid',
+        lat: 40.42,
+        lon: -3.7,
+      },
+    ];
+    const declaredMasks = new Uint16Array([
+      UNICO_BIT_N78,
+      UNICO_BIT_N28,
+      UNICO_BIT_N28_PLUS,
+    ]);
+
+    const allDefault = buildUnicoProjectsGeoJson(projects, declaredMasks);
+    expect(allDefault.features).toHaveLength(3);
+    const allExplicit = buildUnicoProjectsGeoJson(
+      projects,
+      declaredMasks,
+      undefined,
+      UNICO_OPERATOR_ORDER,
+    );
+    expect(allExplicit.features).toHaveLength(3);
+
+    const subsetArray = buildUnicoProjectsGeoJson(
+      projects,
+      declaredMasks,
+      undefined,
+      ['orange', 'vodafone'],
+    );
+    expect(subsetArray.features.map((f) => f.properties.id)).toEqual([
+      'u-ora-2',
+      'u-vod-3',
+    ]);
+    expect(subsetArray.features.map((f) => f.properties.idx)).toEqual([1, 2]);
+    expect(subsetArray.features.map((f) => f.properties.declaredBits)).toEqual([
+      UNICO_BIT_N28,
+      UNICO_BIT_N28_PLUS,
+    ]);
+    expect(subsetArray.features.every((f) => f.properties.isDeclared)).toBe(true);
+
+    const subsetSet = buildUnicoProjectsGeoJson(
+      projects,
+      declaredMasks,
+      undefined,
+      new Set(['vodafone']),
+    );
+    expect(subsetSet.features).toHaveLength(1);
+    expect(subsetSet.features[0].properties.id).toBe('u-vod-3');
+    expect(subsetSet.features[0].properties.idx).toBe(2);
+    expect(subsetSet.features[0].properties.declaredBits).toBe(UNICO_BIT_N28_PLUS);
+
+    const emptyArray = buildUnicoProjectsGeoJson(
+      projects,
+      declaredMasks,
+      undefined,
+      [],
+    );
+    expect(emptyArray.features).toHaveLength(0);
+
+    const emptySet = buildUnicoProjectsGeoJson(
+      projects,
+      declaredMasks,
+      undefined,
+      new Set(),
+    );
+    expect(emptySet.features).toHaveLength(0);
   });
 });
 

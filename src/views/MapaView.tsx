@@ -30,7 +30,9 @@ import {
   DEFAULT_CARTELES_5G_MODE,
   DEFAULT_MICROS_MODE,
 } from '../types/map';
-import { ALL_UNICO_FASES } from '../types/unico5g';
+import { RMR_OPERATOR_ORDER } from '../types/redesMuyRurales5g';
+import { ALL_UNICO_FASES, UNICO_OPERATOR_ORDER } from '../types/unico5g';
+import { UNICO_BACKHAUL_OPERATOR_ORDER } from '../types/unicoBackhaul';
 import { buildDerivedCemeteryAntenas } from '../utils/cemeteryAntenas';
 import {
   buildNovedadesMapMatchIndex,
@@ -150,6 +152,12 @@ export function MapaView() {
     toggleHighlightUnicoBackhaul,
     showUnicoBackhaulProjects = false,
     toggleShowUnicoBackhaulProjects,
+    unicoProjectOperators = UNICO_OPERATOR_ORDER,
+    setUnicoProjectOperators,
+    rmrProjectOperators = RMR_OPERATOR_ORDER,
+    setRmrProjectOperators,
+    backhaulProjectOperators = UNICO_BACKHAUL_OPERATOR_ORDER,
+    setBackhaulProjectOperators,
     cemeteryMode,
     setCemeteryMode,
     toggleCemeteryMode,
@@ -936,6 +944,7 @@ export function MapaView() {
       backhaulDeclaredProjectIds,
       backhaulMatchedAntennaIdByProjectId,
       backhaulDeclaredRealAntennasById,
+      backhaulProjectOperators,
     );
   }, [
     showUnicoBackhaulProjects,
@@ -943,6 +952,7 @@ export function MapaView() {
     backhaulDeclaredProjectIds,
     backhaulMatchedAntennaIdByProjectId,
     backhaulDeclaredRealAntennasById,
+    backhaulProjectOperators,
   ]);
 
   const canCountUnico = Boolean(unicoDataset) || !isUnicoAwaitingData;
@@ -1593,6 +1603,8 @@ export function MapaView() {
             onToggleShowUnicoProjects={toggleShowUnicoProjects}
             showUnicoMissingProjects={showUnicoMissingProjects}
             onToggleShowUnicoMissingProjects={toggleShowUnicoMissingProjects}
+            unicoProjectOperators={unicoProjectOperators}
+            onUnicoProjectOperatorsChange={setUnicoProjectOperators}
             onFocusUnicoMatchedAntenna={(antennaId) => {
               const found = derived?.byId.get(antennaId);
               if (!found) return;
@@ -1638,6 +1650,8 @@ export function MapaView() {
             onToggleShowRmrMissingProjects={
               toggleShowRedesMuyRuralesMissingProjects
             }
+            rmrProjectOperators={rmrProjectOperators}
+            onRmrProjectOperatorsChange={setRmrProjectOperators}
             onFocusRmrMatchedAntenna={(antennaId) => {
               const found = derived?.byId.get(antennaId);
               if (!found) return;
@@ -1681,6 +1695,8 @@ export function MapaView() {
             backhaulProjectsGeoJson={backhaulProjectsGeoJson}
             showUnicoBackhaulProjects={showUnicoBackhaulProjects}
             onToggleShowUnicoBackhaulProjects={toggleShowUnicoBackhaulProjects}
+            backhaulProjectOperators={backhaulProjectOperators}
+            onBackhaulProjectOperatorsChange={setBackhaulProjectOperators}
             onFocusBackhaulMatchedAntenna={handleFocusBackhaulMatchedAntenna}
           />
         )}

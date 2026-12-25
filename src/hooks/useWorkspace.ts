@@ -13,7 +13,9 @@ import type {
   MeasurePoint,
   MicrosMode,
 } from '../types/map';
-import type { UnicoFase } from '../types/unico5g';
+import type { RedesMuyRuralesOperatorKey } from '../types/redesMuyRurales5g';
+import type { UnicoFase, UnicoOperatorKey } from '../types/unico5g';
+import type { UnicoBackhaulOperatorKey } from '../types/unicoBackhaul';
 import type { NovedadesDateRange } from '../utils/novedadesMapFilter';
 import type { DeclarationYearRange } from '../utils/yearMapFilter';
 
@@ -216,6 +218,14 @@ export interface WorkspaceContextValue {
   /* Capa de ubicaciones oficiales de UNICO 5G Backhaul */
   showUnicoBackhaulProjects?: boolean;
   toggleShowUnicoBackhaulProjects?: () => void;
+
+  /* Empresas seleccionadas en las capas de chinchetas de proyectos */
+  unicoProjectOperators?: UnicoOperatorKey[];
+  setUnicoProjectOperators?: (ops: UnicoOperatorKey[]) => void;
+  rmrProjectOperators?: RedesMuyRuralesOperatorKey[];
+  setRmrProjectOperators?: (ops: RedesMuyRuralesOperatorKey[]) => void;
+  backhaulProjectOperators?: UnicoBackhaulOperatorKey[];
+  setBackhaulProjectOperators?: (ops: UnicoBackhaulOperatorKey[]) => void;
 
   /* Modo Cementerio: visualizar exclusivamente antenas eliminadas en el mapa */
   cemeteryMode: boolean;

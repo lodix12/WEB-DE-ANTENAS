@@ -7,14 +7,17 @@ import type {
 import type {
   RedesMuyRuralesAntennaRecord,
   RedesMuyRuralesDeclaredRealAntennaMatch,
+  RedesMuyRuralesOperatorKey,
 } from './redesMuyRurales5g';
 import type {
   UnicoAntennaRecord,
   UnicoDeclaredRealAntennaMatch,
   UnicoFase,
+  UnicoOperatorKey,
 } from './unico5g';
 import type {
   UnicoBackhaulDeclaredMatch,
+  UnicoBackhaulOperatorKey,
   UnicoBackhaulSite,
 } from './unicoBackhaul';
 import type { ColocatedSiteIndex } from '../utils/geo';
@@ -397,6 +400,10 @@ export interface AntenasMapProps {
   showUnicoMissingProjects?: boolean;
   /** Alternar la visualización o resaltado de proyectos UNICO 5G sin declarar ("FALTAN") */
   onToggleShowUnicoMissingProjects?: () => void;
+  /** Empresas seleccionadas para mostrar en la capa de chinchetas de proyectos UNICO 5G */
+  unicoProjectOperators?: readonly UnicoOperatorKey[];
+  /** Actualizar las empresas seleccionadas en la capa de chinchetas de proyectos UNICO 5G */
+  onUnicoProjectOperatorsChange?: (ops: UnicoOperatorKey[]) => void;
   /** Enfocar y abrir ficha de una antena real emparejada desde una coordenada UNICO 5G (incluso si está filtrada o a <= 1.200 m) */
   onFocusUnicoMatchedAntenna?: (antennaId: string) => void;
   /** Mapa O(1) de antenas reales seleccionadas como declaración del programa 5G Redes Muy Rurales */
@@ -417,6 +424,10 @@ export interface AntenasMapProps {
   showRmrMissingProjects?: boolean;
   /** Alternar la visualización o resaltado de proyectos 5G Redes Muy Rurales sin declarar ("FALTAN") */
   onToggleShowRmrMissingProjects?: () => void;
+  /** Empresas seleccionadas para mostrar en la capa de chinchetas de proyectos 5G Redes Muy Rurales */
+  rmrProjectOperators?: readonly RedesMuyRuralesOperatorKey[];
+  /** Actualizar las empresas seleccionadas en la capa de chinchetas de proyectos 5G Redes Muy Rurales */
+  onRmrProjectOperatorsChange?: (ops: RedesMuyRuralesOperatorKey[]) => void;
   /** Enfocar y abrir ficha de una antena real emparejada desde una coordenada 5G Redes Muy Rurales */
   onFocusRmrMatchedAntenna?: (antennaId: string) => void;
   /** Mapa O(1) de antenas reales enlazadas con el programa UNICO 5G Backhaul (≤ 500 m, Telefónica y Orange+Totem) */
@@ -440,6 +451,10 @@ export interface AntenasMapProps {
   showUnicoBackhaulProjects?: boolean;
   /** Alternar la visibilidad de los pines de ubicaciones oficiales de UNICO 5G Backhaul */
   onToggleShowUnicoBackhaulProjects?: () => void;
+  /** Empresas seleccionadas para mostrar en la capa de chinchetas de proyectos UNICO 5G Backhaul */
+  backhaulProjectOperators?: readonly UnicoBackhaulOperatorKey[];
+  /** Actualizar las empresas seleccionadas en la capa de chinchetas de proyectos UNICO 5G Backhaul */
+  onBackhaulProjectOperatorsChange?: (ops: UnicoBackhaulOperatorKey[]) => void;
   /** Enfocar y abrir ficha de una antena real enlazada desde un pin UNICO 5G Backhaul */
   onFocusBackhaulMatchedAntenna?: (antennaId: string) => void;
   /** Antena resaltada en el mapa (temporal de 10 s tras búsqueda por código o permanente por pulsación prolongada) */
@@ -469,4 +484,71 @@ export interface AntenasMapProps {
   isRmrDeclaredPending?: boolean;
   /** Si `unico-backhaul.json` sigue cargando sin emparejamientos resueltos (coalescencia del primer `setData`) */
   isBackhaulDeclaredPending?: boolean;
+}
+
+export type PinMenuProgram = 'unico' | 'rmr' | 'backhaul';
+
+export interface PinPopoverAnchorRect {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  width: number;
+  height: number;
+}
+
+export interface PinPopoverPosition {
+  top: number;
+  left: number;
+  placement: 'top' | 'bottom';
+  maxHeight: number;
+}
+
+export function computePinOperatorsPopoverPosition(
+  anchorRect: PinPopoverAnchorRect,
+  viewportWidth: number,
+  viewportHeight: number,
+  itemCount: number,
+): PinPopoverPosition {
+  const padding = 10;
+  const gap = 8;
+  const popoverWidth = Math.min(238, Math.max(180, viewportWidth - padding * 2));
+  const estimatedHeight = Math.min(
+    Math.max(132, 94 + itemCount * 34),
+    Math.max(132, viewportHeight - padding * 2),
+  );
+
+  const spaceAbove = anchorRect.top - padding - gap;
+  const spaceBelow = viewportHeight - anchorRect.bottom - padding - gap;
+
+  const placement: 'top' | 'bottom' =
+    spaceAbove >= estimatedHeight || spaceAbove >= spaceBelow ? 'top' : 'bottom';
+
+  const availableVertical = Math.max(
+    120,
+    placement === 'top' ? spaceAbove : spaceBelow,
+  );
+  const effectiveHeight = Math.min(estimatedHeight, availableVertical);
+
+  const anchorCenterX = anchorRect.left + anchorRect.width / 2;
+  const minLeft = padding;
+  const maxLeft = Math.max(padding, viewportWidth - popoverWidth - padding);
+  const left = Math.round(
+    Math.min(Math.max(anchorCenterX - popoverWidth / 2, minLeft), maxLeft),
+  );
+
+  const rawTop =
+    placement === 'top'
+      ? anchorRect.top - gap - effectiveHeight
+      : anchorRect.bottom + gap;
+  const minTop = padding;
+  const maxTop = Math.max(padding, viewportHeight - effectiveHeight - padding);
+  const top = Math.round(Math.min(Math.max(rawTop, minTop), maxTop));
+
+  return {
+    top,
+    left,
+    placement,
+    maxHeight: Math.round(Math.max(120, availableVertical)),
+  };
 }

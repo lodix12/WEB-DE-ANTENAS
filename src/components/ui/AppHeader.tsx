@@ -92,6 +92,7 @@ export function AppHeader() {
     setPrevSectionsMenuOpen(sectionsMenuOpen);
     if (!sectionsMenuOpen) {
       setSubsidiesSubmenuOpen(false);
+      setCnmcSubmenuOpen(false);
     }
   }
 
@@ -114,7 +115,6 @@ export function AppHeader() {
 
   useEffect(() => {
     if (!sectionsMenuOpen) {
-      setCnmcSubmenuOpen(false);
       return;
     }
 

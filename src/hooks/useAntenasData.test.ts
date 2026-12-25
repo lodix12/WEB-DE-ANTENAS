@@ -9781,7 +9781,7 @@ describe('Mapa — Selector de 4 niveles de clustering (Máximo por defecto) y c
 
     // Capas cartográficas: mantiene los nombres ({option.label}) y elimina sus descripciones ({option.description})
     const styleOptionsBlockMatch = mapOverlaysRawSource.match(
-      /className="map-style-options-list"[\s\S]*?id="map-clustering-level-control"/,
+      /className="map-style-options-list"[\s\S]*?id="map-unico-5g-section"/,
     );
     expect(styleOptionsBlockMatch).not.toBeNull();
     const styleOptionsBlock = styleOptionsBlockMatch?.[0] ?? '';
@@ -10646,7 +10646,7 @@ describe('Mapa — Capa oficial de transporte público en Google Maps (Metro, Me
     );
 
     const styleOptionsBlockMatch = mapOverlaysRawSource.match(
-      /className="map-style-options-list"[\s\S]*?id="map-clustering-level-control"/,
+      /className="map-style-options-list"[\s\S]*?id="map-unico-5g-section"/,
     );
     expect(styleOptionsBlockMatch).not.toBeNull();
     const styleOptionsBlock = styleOptionsBlockMatch?.[0] ?? '';
@@ -10663,11 +10663,11 @@ describe('Mapa — Capa oficial de transporte público en Google Maps (Metro, Me
       'map-google-transit-toggle-google-hybrid',
     ]);
 
-    expect(styleOptionsBlock).toContain(
-      'const supportsGoogleTransit = isGoogleMapsStyleId(option.id);',
+    expect(styleOptionsBlock).toMatch(
+      /const supportsGoogleTransit = isGoogleMapsStyleId\(\s*option\.id,?\s*\);/,
     );
-    expect(styleOptionsBlock).toContain(
-      "hasCardActions\n                            ? 'map-style-option-trigger'\n                            : `map-style-option${selected ? ' is-selected' : ''}`",
+    expect(styleOptionsBlock).toMatch(
+      /hasCardActions\s*\?\s*'map-style-option-trigger'\s*:\s*`map-style-option\$\{selected \? ' is-selected' : ''\}`/,
     );
     expect(styleOptionsBlock).toMatch(
       /if\s*\(!hasCardActions\)\s*\{\s*return styleButton;\s*\}/,
@@ -16084,39 +16084,49 @@ describe('Mapa — Capas cartográficas: tarjeta de clustering, bordes neón azu
       readFileSync(new URL('../styles/map.css', import.meta.url), 'utf-8'),
     ];
 
-    const idxClustering = mapOverlaysSource.indexOf(
-      'id="map-clustering-level-control"',
+    const idxStyles = mapOverlaysSource.indexOf(
+      'className="map-style-options-list"',
     );
     const idxUnico = mapOverlaysSource.indexOf('id="map-unico-5g-section"');
     const idxRmr = mapOverlaysSource.indexOf('id="map-rmr-5g-section"');
+    const idxDualRow1 = mapOverlaysSource.indexOf(
+      'className={`map-dual-layer-row map-clustering-backhaul-row',
+    );
+    const idxClustering = mapOverlaysSource.indexOf(
+      'id="map-clustering-level-control"',
+    );
+    const idxBackhaul = mapOverlaysSource.indexOf('id="map-backhaul-section"');
+    const idxDualRow2 = mapOverlaysSource.indexOf(
+      'className="map-dual-layer-row map-small-cells-row"',
+    );
+    const idxMicros = mapOverlaysSource.indexOf('id="map-micros-control"');
     const idxCarteles = mapOverlaysSource.indexOf(
       'id="map-carteles-5g-control"',
     );
-    const idxDualRow = mapOverlaysSource.indexOf('className={`map-dual-layer-row');
-    const idxMicros = mapOverlaysSource.indexOf('id="map-micros-control"');
-    const idxBackhaul = mapOverlaysSource.indexOf('id="map-backhaul-section"');
     const idxLock3d = mapOverlaysSource.indexOf('id="map-lock-3d-option"');
 
-    expect(idxClustering).toBeGreaterThan(-1);
-    expect(idxUnico).toBeGreaterThan(idxClustering);
+    expect(idxStyles).toBeGreaterThan(-1);
+    expect(idxUnico).toBeGreaterThan(idxStyles);
     expect(idxRmr).toBeGreaterThan(idxUnico);
-    expect(idxCarteles).toBeGreaterThan(idxRmr);
-    expect(idxDualRow).toBeGreaterThan(idxCarteles);
-    expect(idxMicros).toBeGreaterThan(idxDualRow);
-    expect(idxBackhaul).toBeGreaterThan(idxMicros);
-    expect(idxLock3d).toBeGreaterThan(idxBackhaul);
+    expect(idxDualRow1).toBeGreaterThan(idxRmr);
+    expect(idxClustering).toBeGreaterThan(idxDualRow1);
+    expect(idxBackhaul).toBeGreaterThan(idxClustering);
+    expect(idxDualRow2).toBeGreaterThan(idxBackhaul);
+    expect(idxMicros).toBeGreaterThan(idxDualRow2);
+    expect(idxCarteles).toBeGreaterThan(idxMicros);
+    expect(idxLock3d).toBeGreaterThan(idxCarteles);
 
-    // Clustering dentro de su propia tarjeta .map-layer-group-card como el resto de bloques
-    const clusteringBlock = mapOverlaysSource.slice(idxClustering, idxUnico);
+    // Clustering dentro de su propia tarjeta .map-layer-group-card dentro de la 1.ª fila doble
+    const clusteringBlock = mapOverlaysSource.slice(idxClustering, idxBackhaul);
     expect(clusteringBlock).toContain(
       'className="map-layer-group-card map-clustering-control map-clustering-card"',
     );
 
     // Sin divisores intermedios entre las tarjetas para reducir ~80% el hueco (de 14px a 3px)
-    const cardsBlock = mapOverlaysSource.slice(idxClustering, idxLock3d);
+    const cardsBlock = mapOverlaysSource.slice(idxUnico, idxLock3d);
     expect(cardsBlock).not.toContain('map-style-popover-divider');
 
-    // Sin divisores entre el tipo de mapa y el clustering ni entre la fila doble (MICROS/BACKHAUL) y "Bloquear vista 3D / vertical"
+    // Sin divisores entre las tarjetas dobles ni antes de "Bloquear vista 3D / vertical"
     const afterMicrosBlock = mapOverlaysSource.slice(idxMicros, idxLock3d);
     expect(afterMicrosBlock).not.toContain('map-style-popover-divider');
     expect(mapOverlaysSource).not.toContain('map-style-popover-divider');

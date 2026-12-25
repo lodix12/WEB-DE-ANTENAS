@@ -828,16 +828,26 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
     );
     const unicoSectionIdx = mapOverlaysSrc.indexOf('id="map-unico-5g-section"');
     const rmrSectionIdx = mapOverlaysSrc.indexOf('id="map-rmr-5g-section"');
-    const cartelesSectionIdx = mapOverlaysSrc.indexOf('id="map-carteles-5g-control"');
-    const dualRowIdx = mapOverlaysSrc.indexOf('className={`map-dual-layer-row');
-    const microsSectionIdx = mapOverlaysSrc.indexOf('id="map-micros-control"');
+    const dualRow1Idx = mapOverlaysSrc.indexOf(
+      'className={`map-dual-layer-row map-clustering-backhaul-row',
+    );
+    const clusteringSectionIdx = mapOverlaysSrc.indexOf(
+      'id="map-clustering-level-control"',
+    );
     const backhaulSectionIdx = mapOverlaysSrc.indexOf('id="map-backhaul-section"');
+    const dualRow2Idx = mapOverlaysSrc.indexOf(
+      'className="map-dual-layer-row map-small-cells-row"',
+    );
+    const microsSectionIdx = mapOverlaysSrc.indexOf('id="map-micros-control"');
+    const cartelesSectionIdx = mapOverlaysSrc.indexOf('id="map-carteles-5g-control"');
     expect(unicoSectionIdx).toBeGreaterThan(-1);
     expect(rmrSectionIdx).toBeGreaterThan(unicoSectionIdx);
-    expect(cartelesSectionIdx).toBeGreaterThan(rmrSectionIdx);
-    expect(dualRowIdx).toBeGreaterThan(cartelesSectionIdx);
-    expect(microsSectionIdx).toBeGreaterThan(dualRowIdx);
-    expect(backhaulSectionIdx).toBeGreaterThan(microsSectionIdx);
+    expect(dualRow1Idx).toBeGreaterThan(rmrSectionIdx);
+    expect(clusteringSectionIdx).toBeGreaterThan(dualRow1Idx);
+    expect(backhaulSectionIdx).toBeGreaterThan(clusteringSectionIdx);
+    expect(dualRow2Idx).toBeGreaterThan(backhaulSectionIdx);
+    expect(microsSectionIdx).toBeGreaterThan(dualRow2Idx);
+    expect(cartelesSectionIdx).toBeGreaterThan(microsSectionIdx);
     expect(mapOverlaysSrc).toContain('5G REDES MUY RURALES');
     expect(mapOverlaysSrc).toContain('map-rmr-prtr-icon');
 
@@ -1100,16 +1110,26 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
         readUtf8(new URL('../styles/map.css', import.meta.url)),
       ]);
     const rmrSectionStart = mapOverlaysSrc.indexOf('id="map-rmr-5g-section"');
-    const cartelesSectionStart = mapOverlaysSrc.indexOf('id="map-carteles-5g-control"');
-    const dualRowStart = mapOverlaysSrc.indexOf('className={`map-dual-layer-row');
-    const microsSectionStart = mapOverlaysSrc.indexOf('id="map-micros-control"');
+    const dualRow1Start = mapOverlaysSrc.indexOf(
+      'className={`map-dual-layer-row map-clustering-backhaul-row',
+    );
+    const clusteringSectionStart = mapOverlaysSrc.indexOf(
+      'id="map-clustering-level-control"',
+    );
     const backhaulSectionStart = mapOverlaysSrc.indexOf('id="map-backhaul-section"');
+    const dualRow2Start = mapOverlaysSrc.indexOf(
+      'className="map-dual-layer-row map-small-cells-row"',
+    );
+    const microsSectionStart = mapOverlaysSrc.indexOf('id="map-micros-control"');
+    const cartelesSectionStart = mapOverlaysSrc.indexOf('id="map-carteles-5g-control"');
     expect(rmrSectionStart).toBeGreaterThan(-1);
-    expect(cartelesSectionStart).toBeGreaterThan(rmrSectionStart);
-    expect(dualRowStart).toBeGreaterThan(cartelesSectionStart);
-    expect(microsSectionStart).toBeGreaterThan(dualRowStart);
-    expect(backhaulSectionStart).toBeGreaterThan(microsSectionStart);
-    const rmrBlock = mapOverlaysSrc.slice(rmrSectionStart, cartelesSectionStart);
+    expect(dualRow1Start).toBeGreaterThan(rmrSectionStart);
+    expect(clusteringSectionStart).toBeGreaterThan(dualRow1Start);
+    expect(backhaulSectionStart).toBeGreaterThan(clusteringSectionStart);
+    expect(dualRow2Start).toBeGreaterThan(backhaulSectionStart);
+    expect(microsSectionStart).toBeGreaterThan(dualRow2Start);
+    expect(cartelesSectionStart).toBeGreaterThan(microsSectionStart);
+    const rmrBlock = mapOverlaysSrc.slice(rmrSectionStart, dualRow1Start);
     const idxHighlight = rmrBlock.indexOf('id="map-highlight-rmr-option"');
     const idxPin = rmrBlock.indexOf('id="map-rmr-projects-option"');
     const idxMissing = rmrBlock.indexOf('id="map-rmr-missing-option"');
@@ -1143,5 +1163,95 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
       }),
     );
     expect(overlaysHtml).toContain('id="map-style-switcher-btn"');
+  });
+
+  it('buildRmrProjectsGeoJson filtra por allowedOperators (todos, subconjunto preservando declaredMasks[i]/idx y vacío -> 0 features)', () => {
+    const projects: RedesMuyRuralesAntennaRecord[] = [
+      {
+        id: 'rmr-mov-1',
+        op: 'movistar',
+        empresa: 'Telefónica',
+        ccaa: 'Castilla y León',
+        prov: 'SORIA',
+        mun: 'Soria',
+        lat: 41.76,
+        lon: -2.47,
+      },
+      {
+        id: 'rmr-ora-2',
+        op: 'orange',
+        empresa: 'Orange',
+        ccaa: 'Aragón',
+        prov: 'TERUEL',
+        mun: 'Teruel',
+        lat: 40.35,
+        lon: -1.11,
+      },
+      {
+        id: 'rmr-mov-3',
+        op: 'movistar',
+        empresa: 'Telefónica',
+        ccaa: 'Extremadura',
+        prov: 'CÁCERES',
+        mun: 'Cáceres',
+        lat: 39.47,
+        lon: -6.37,
+      },
+    ];
+    const declaredMasks = new Uint16Array([
+      UNICO_BIT_N78,
+      UNICO_BIT_N28,
+      UNICO_BIT_N28_PLUS,
+    ]);
+
+    const allDefault = buildRmrProjectsGeoJson(projects, declaredMasks);
+    expect(allDefault.features).toHaveLength(3);
+
+    const allExplicit = buildRmrProjectsGeoJson(
+      projects,
+      declaredMasks,
+      undefined,
+      ['movistar', 'orange'],
+    );
+    expect(allExplicit.features).toHaveLength(3);
+
+    const subsetArray = buildRmrProjectsGeoJson(
+      projects,
+      declaredMasks,
+      undefined,
+      ['orange'],
+    );
+    expect(subsetArray.features.map((f) => f.properties.id)).toEqual([
+      'rmr-ora-2',
+    ]);
+    expect(subsetArray.features.map((f) => f.properties.idx)).toEqual([1]);
+    expect(subsetArray.features.map((f) => f.properties.declaredBits)).toEqual([
+      UNICO_BIT_N28,
+    ]);
+    expect(subsetArray.features.every((f) => f.properties.isDeclared)).toBe(true);
+
+    const subsetSet = buildRmrProjectsGeoJson(
+      projects,
+      declaredMasks,
+      undefined,
+      new Set(['movistar']),
+    );
+    expect(subsetSet.features.map((f) => f.properties.id)).toEqual([
+      'rmr-mov-1',
+      'rmr-mov-3',
+    ]);
+    expect(subsetSet.features.map((f) => f.properties.idx)).toEqual([0, 2]);
+    expect(subsetSet.features.map((f) => f.properties.declaredBits)).toEqual([
+      UNICO_BIT_N78,
+      UNICO_BIT_N28_PLUS,
+    ]);
+
+    expect(
+      buildRmrProjectsGeoJson(projects, declaredMasks, undefined, []).features,
+    ).toHaveLength(0);
+    expect(
+      buildRmrProjectsGeoJson(projects, declaredMasks, undefined, new Set())
+        .features,
+    ).toHaveLength(0);
   });
 });

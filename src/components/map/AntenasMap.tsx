@@ -2231,6 +2231,8 @@ export function AntenasMap(props: AntenasMapProps) {
     onToggleShowUnicoProjects,
     showUnicoMissingProjects,
     onToggleShowUnicoMissingProjects,
+    unicoProjectOperators,
+    onUnicoProjectOperatorsChange,
     onFocusUnicoMatchedAntenna,
     rmrDeclaredById,
     highlightRmrDeclared,
@@ -2241,6 +2243,8 @@ export function AntenasMap(props: AntenasMapProps) {
     onToggleShowRmrProjects,
     showRmrMissingProjects,
     onToggleShowRmrMissingProjects,
+    rmrProjectOperators,
+    onRmrProjectOperatorsChange,
     onFocusRmrMatchedAntenna,
     backhaulDeclaredById,
     highlightUnicoBackhaul,
@@ -2251,6 +2255,8 @@ export function AntenasMap(props: AntenasMapProps) {
     backhaulProjectsGeoJson,
     showUnicoBackhaulProjects,
     onToggleShowUnicoBackhaulProjects,
+    backhaulProjectOperators,
+    onBackhaulProjectOperatorsChange,
     onFocusBackhaulMatchedAntenna,
     highlightedAntenna,
     onTogglePermanentHighlight,
@@ -2595,6 +2601,90 @@ export function AntenasMap(props: AntenasMapProps) {
     }
   }, [onToggleShowUnicoBackhaulProjects]);
 
+  // Filtro híbrido controlado o autónomo de empresas visibles en las 3 capas de chinchetas
+  const [internalUnicoProjectOperators, setInternalUnicoProjectOperators] =
+    useState<UnicoOperatorKey[]>(() =>
+      unicoProjectOperators
+        ? [...unicoProjectOperators]
+        : [...UNICO_OPERATOR_ORDER],
+    );
+  const isUnicoProjectOperatorsControlled =
+    unicoProjectOperators !== undefined &&
+    onUnicoProjectOperatorsChange !== undefined;
+  const effectiveUnicoProjectOperators = isUnicoProjectOperatorsControlled
+    ? unicoProjectOperators
+    : internalUnicoProjectOperators;
+
+  const handleUnicoProjectOperatorsChange = useCallback(
+    (ops: UnicoOperatorKey[]) => {
+      const selected = new Set<UnicoOperatorKey>(ops);
+      const next = UNICO_OPERATOR_ORDER.filter((key) => selected.has(key));
+      if (isUnicoProjectOperatorsControlled) {
+        onUnicoProjectOperatorsChange(next);
+      } else {
+        setInternalUnicoProjectOperators(next);
+        onUnicoProjectOperatorsChange?.(next);
+      }
+    },
+    [isUnicoProjectOperatorsControlled, onUnicoProjectOperatorsChange],
+  );
+
+  const [internalRmrProjectOperators, setInternalRmrProjectOperators] =
+    useState<RedesMuyRuralesOperatorKey[]>(() =>
+      rmrProjectOperators ? [...rmrProjectOperators] : [...RMR_OPERATOR_ORDER],
+    );
+  const isRmrProjectOperatorsControlled =
+    rmrProjectOperators !== undefined &&
+    onRmrProjectOperatorsChange !== undefined;
+  const effectiveRmrProjectOperators = isRmrProjectOperatorsControlled
+    ? rmrProjectOperators
+    : internalRmrProjectOperators;
+
+  const handleRmrProjectOperatorsChange = useCallback(
+    (ops: RedesMuyRuralesOperatorKey[]) => {
+      const selected = new Set<RedesMuyRuralesOperatorKey>(ops);
+      const next = RMR_OPERATOR_ORDER.filter((key) => selected.has(key));
+      if (isRmrProjectOperatorsControlled) {
+        onRmrProjectOperatorsChange(next);
+      } else {
+        setInternalRmrProjectOperators(next);
+        onRmrProjectOperatorsChange?.(next);
+      }
+    },
+    [isRmrProjectOperatorsControlled, onRmrProjectOperatorsChange],
+  );
+
+  const [
+    internalBackhaulProjectOperators,
+    setInternalBackhaulProjectOperators,
+  ] = useState<UnicoBackhaulOperatorKey[]>(() =>
+    backhaulProjectOperators
+      ? [...backhaulProjectOperators]
+      : [...UNICO_BACKHAUL_OPERATOR_ORDER],
+  );
+  const isBackhaulProjectOperatorsControlled =
+    backhaulProjectOperators !== undefined &&
+    onBackhaulProjectOperatorsChange !== undefined;
+  const effectiveBackhaulProjectOperators = isBackhaulProjectOperatorsControlled
+    ? backhaulProjectOperators
+    : internalBackhaulProjectOperators;
+
+  const handleBackhaulProjectOperatorsChange = useCallback(
+    (ops: UnicoBackhaulOperatorKey[]) => {
+      const selected = new Set<UnicoBackhaulOperatorKey>(ops);
+      const next = UNICO_BACKHAUL_OPERATOR_ORDER.filter((key) =>
+        selected.has(key),
+      );
+      if (isBackhaulProjectOperatorsControlled) {
+        onBackhaulProjectOperatorsChange(next);
+      } else {
+        setInternalBackhaulProjectOperators(next);
+        onBackhaulProjectOperatorsChange?.(next);
+      }
+    },
+    [isBackhaulProjectOperatorsControlled, onBackhaulProjectOperatorsChange],
+  );
+
   // Soporte híbrido controlado o autónomo para la regla de distancia multi-punto (0..10 puntos, "Medir en mapa")
   const [internalMeasurePoints, setInternalMeasurePoints] = useState<
     MeasurePoint[]
@@ -2893,13 +2983,27 @@ export function AntenasMap(props: AntenasMapProps) {
       unicoProjects,
       unicoDeclaredMasks,
       unicoDeclaredById,
+      effectiveUnicoProjectOperators,
     );
   }, [
     effectiveShowUnicoLayer,
     unicoProjects,
     unicoDeclaredMasks,
     unicoDeclaredById,
+    effectiveUnicoProjectOperators,
   ]);
+
+  const unicoProjectCountsByOperator = useMemo<
+    Partial<Record<UnicoOperatorKey, number>>
+  >(() => {
+    const counts: Partial<Record<UnicoOperatorKey, number>> = {};
+    for (let i = 0; i < unicoProjects.length; i++) {
+      const rawOp = unicoProjects[i].op;
+      const op: UnicoOperatorKey = isUnicoOperatorKey(rawOp) ? rawOp : 'orange';
+      counts[op] = (counts[op] ?? 0) + 1;
+    }
+    return counts;
+  }, [unicoProjects]);
 
   const unicoMissingProjectsCount = useMemo(() => {
     if (unicoProjects.length === 0 || !unicoDeclaredMasks) {
@@ -2926,13 +3030,29 @@ export function AntenasMap(props: AntenasMapProps) {
       rmrProjects,
       rmrDeclaredMasks,
       rmrDeclaredById,
+      effectiveRmrProjectOperators,
     );
   }, [
     effectiveShowRmrLayer,
     rmrProjects,
     rmrDeclaredMasks,
     rmrDeclaredById,
+    effectiveRmrProjectOperators,
   ]);
+
+  const rmrProjectCountsByOperator = useMemo<
+    Partial<Record<RedesMuyRuralesOperatorKey, number>>
+  >(() => {
+    const counts: Partial<Record<RedesMuyRuralesOperatorKey, number>> = {};
+    for (let i = 0; i < rmrProjects.length; i++) {
+      const rawOp = rmrProjects[i].op;
+      const op: RedesMuyRuralesOperatorKey = isRedesMuyRuralesOperatorKey(rawOp)
+        ? rawOp
+        : 'orange';
+      counts[op] = (counts[op] ?? 0) + 1;
+    }
+    return counts;
+  }, [rmrProjects]);
 
   const rmrMissingProjectsCount = useMemo(() => {
     if (rmrProjects.length === 0 || !rmrDeclaredMasks) {
@@ -2956,7 +3076,24 @@ export function AntenasMap(props: AntenasMapProps) {
       return EMPTY_BACKHAUL_PROJECTS_GEOJSON;
     }
     if (backhaulProjectsGeoJson) {
-      return backhaulProjectsGeoJson;
+      const allowedSet = new Set<UnicoBackhaulOperatorKey>(
+        effectiveBackhaulProjectOperators,
+      );
+      if (allowedSet.size === 0) {
+        return EMPTY_BACKHAUL_PROJECTS_GEOJSON;
+      }
+      if (
+        allowedSet.size >= UNICO_BACKHAUL_OPERATOR_ORDER.length &&
+        UNICO_BACKHAUL_OPERATOR_ORDER.every((op) => allowedSet.has(op))
+      ) {
+        return backhaulProjectsGeoJson;
+      }
+      return {
+        type: 'FeatureCollection',
+        features: backhaulProjectsGeoJson.features.filter((feature) =>
+          allowedSet.has(feature.properties.op),
+        ),
+      };
     }
     if (backhaulProjects.length === 0) {
       return EMPTY_BACKHAUL_PROJECTS_GEOJSON;
@@ -2966,6 +3103,7 @@ export function AntenasMap(props: AntenasMapProps) {
       backhaulDeclaredProjectIds,
       backhaulMatchedAntennaIdByProjectId,
       backhaulDeclaredById,
+      effectiveBackhaulProjectOperators,
     );
   }, [
     effectiveShowBackhaulProjects,
@@ -2974,7 +3112,22 @@ export function AntenasMap(props: AntenasMapProps) {
     backhaulDeclaredProjectIds,
     backhaulMatchedAntennaIdByProjectId,
     backhaulDeclaredById,
+    effectiveBackhaulProjectOperators,
   ]);
+
+  const backhaulProjectCountsByOperator = useMemo<
+    Partial<Record<UnicoBackhaulOperatorKey, number>>
+  >(() => {
+    const counts: Partial<Record<UnicoBackhaulOperatorKey, number>> = {};
+    for (let i = 0; i < backhaulProjects.length; i++) {
+      const rawOp = backhaulProjects[i].op;
+      const op: UnicoBackhaulOperatorKey = isUnicoBackhaulOperatorKey(rawOp)
+        ? rawOp
+        : 'lyntia';
+      counts[op] = (counts[op] ?? 0) + 1;
+    }
+    return counts;
+  }, [backhaulProjects]);
 
   const backhaulProjectsCount =
     backhaulProjects.length > 0
@@ -6433,6 +6586,9 @@ export function AntenasMap(props: AntenasMapProps) {
         showUnicoMissingProjects={effectiveShowUnicoMissingProjects}
         onToggleShowUnicoMissingProjects={handleToggleShowUnicoMissingProjects}
         unicoMissingProjectsCount={unicoMissingProjectsCount}
+        unicoProjectOperators={effectiveUnicoProjectOperators}
+        onUnicoProjectOperatorsChange={handleUnicoProjectOperatorsChange}
+        unicoProjectCountsByOperator={unicoProjectCountsByOperator}
         highlightRmrDeclared={effectiveHighlightRmrDeclared}
         onToggleHighlightRmrDeclared={handleToggleHighlightRmrDeclared}
         showRmrProjects={effectiveShowRmrProjects}
@@ -6441,11 +6597,17 @@ export function AntenasMap(props: AntenasMapProps) {
         showRmrMissingProjects={effectiveShowRmrMissingProjects}
         onToggleShowRmrMissingProjects={handleToggleShowRmrMissingProjects}
         rmrMissingProjectsCount={rmrMissingProjectsCount}
+        rmrProjectOperators={effectiveRmrProjectOperators}
+        onRmrProjectOperatorsChange={handleRmrProjectOperatorsChange}
+        rmrProjectCountsByOperator={rmrProjectCountsByOperator}
         highlightUnicoBackhaul={effectiveHighlightBackhaul}
         onToggleHighlightUnicoBackhaul={handleToggleHighlightBackhaul}
         showUnicoBackhaulProjects={effectiveShowBackhaulProjects}
         onToggleShowUnicoBackhaulProjects={handleToggleShowBackhaulProjects}
         backhaulProjectsCount={backhaulProjectsCount}
+        backhaulProjectOperators={effectiveBackhaulProjectOperators}
+        onBackhaulProjectOperatorsChange={handleBackhaulProjectOperatorsChange}
+        backhaulProjectCountsByOperator={backhaulProjectCountsByOperator}
         onFlyToRegion={handleFlyToRegion}
       />
     </div>

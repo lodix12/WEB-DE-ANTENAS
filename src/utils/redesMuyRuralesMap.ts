@@ -291,8 +291,25 @@ export function buildRmrProjectsGeoJson(
   projects: readonly RedesMuyRuralesAntennaRecord[],
   declaredMasks?: Uint16Array | null,
   rmrDeclaredById?: ReadonlyMap<string, RedesMuyRuralesDeclaredRealAntennaMatch>,
+  allowedOperators?:
+    | ReadonlySet<RedesMuyRuralesOperatorKey>
+    | readonly RedesMuyRuralesOperatorKey[]
+    | null,
 ): FeatureCollection<Point, RmrProjectFeatureProperties> {
   if (projects.length === 0) {
+    return {
+      type: 'FeatureCollection',
+      features: [],
+    };
+  }
+
+  const allowedSet: ReadonlySet<RedesMuyRuralesOperatorKey> | null =
+    allowedOperators == null
+      ? null
+      : Array.isArray(allowedOperators)
+        ? new Set<RedesMuyRuralesOperatorKey>(allowedOperators)
+        : (allowedOperators as ReadonlySet<RedesMuyRuralesOperatorKey>);
+  if (allowedSet && allowedSet.size === 0) {
     return {
       type: 'FeatureCollection',
       features: [],
@@ -329,6 +346,9 @@ export function buildRmrProjectsGeoJson(
     )
       ? project.op
       : 'orange';
+    if (allowedSet && !allowedSet.has(op)) {
+      continue;
+    }
     const matched = matchByRmrId.get(project.id);
     const maskBits =
       declaredMasks && i < declaredMasks.length ? declaredMasks[i] : 0;

@@ -2575,14 +2575,14 @@ describe('Micros M3 — Capas MapLibre (F11-F12), sprite pie multioperador, icon
       readFileSync(new URL('../styles/index.css', import.meta.url), 'utf-8'),
     ];
 
-    const idxCarteles = mapOverlaysSource.indexOf('id="map-carteles-5g-control"');
     const idxMicros = mapOverlaysSource.indexOf('id="map-micros-control"');
+    const idxCarteles = mapOverlaysSource.indexOf('id="map-carteles-5g-control"');
     const idxLock3d = mapOverlaysSource.indexOf('id="map-lock-3d-option"');
-    expect(idxCarteles).toBeGreaterThan(-1);
-    expect(idxMicros).toBeGreaterThan(idxCarteles);
-    expect(idxLock3d).toBeGreaterThan(idxMicros);
+    expect(idxMicros).toBeGreaterThan(-1);
+    expect(idxCarteles).toBeGreaterThan(idxMicros);
+    expect(idxLock3d).toBeGreaterThan(idxCarteles);
 
-    const microsBlock = mapOverlaysSource.slice(idxMicros, idxLock3d);
+    const microsBlock = mapOverlaysSource.slice(idxMicros, idxCarteles);
     expect(microsBlock).toContain('className="map-layer-group-card map-micros-card"');
     expect(microsBlock).toContain('data-micros-mode={currentMicrosOption.id}');
     expect(microsBlock).toContain('id="map-micros-heading"');

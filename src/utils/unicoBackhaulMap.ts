@@ -278,8 +278,25 @@ export function buildUnicoBackhaulProjectsGeoJson(
     string,
     UnicoBackhaulDeclaredMatch
   > | null,
+  allowedOperators?:
+    | ReadonlySet<UnicoBackhaulOperatorKey>
+    | readonly UnicoBackhaulOperatorKey[]
+    | null,
 ): FeatureCollection<Point, UnicoBackhaulFeatureProperties> {
   if (sites.length === 0) {
+    return {
+      type: 'FeatureCollection',
+      features: [],
+    };
+  }
+
+  const allowedSet: ReadonlySet<UnicoBackhaulOperatorKey> | null =
+    allowedOperators == null
+      ? null
+      : Array.isArray(allowedOperators)
+        ? new Set<UnicoBackhaulOperatorKey>(allowedOperators)
+        : (allowedOperators as ReadonlySet<UnicoBackhaulOperatorKey>);
+  if (allowedSet && allowedSet.size === 0) {
     return {
       type: 'FeatureCollection',
       features: [],
@@ -295,6 +312,9 @@ export function buildUnicoBackhaulProjectsGeoJson(
     const op: UnicoBackhaulOperatorKey = isUnicoBackhaulOperatorKey(site.op)
       ? site.op
       : 'lyntia';
+    if (allowedSet && !allowedSet.has(op)) {
+      continue;
+    }
     const matchedAntennaId = matchedAntennaIdByProjectId?.get(site.id) ?? '';
     const isDeclared: 0 | 1 =
       declaredProjectIds?.has(site.id) || matchedAntennaId !== '' ? 1 : 0;

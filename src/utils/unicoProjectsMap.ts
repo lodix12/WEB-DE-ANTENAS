@@ -408,8 +408,25 @@ export function buildUnicoProjectsGeoJson(
   projects: readonly UnicoAntennaRecord[],
   declaredMasks?: Uint16Array | null,
   unicoDeclaredById?: ReadonlyMap<string, UnicoDeclaredRealAntennaMatch>,
+  allowedOperators?:
+    | ReadonlySet<UnicoOperatorKey>
+    | readonly UnicoOperatorKey[]
+    | null,
 ): FeatureCollection<Point, UnicoProjectFeatureProperties> {
   if (projects.length === 0) {
+    return {
+      type: 'FeatureCollection',
+      features: [],
+    };
+  }
+
+  const allowedSet: ReadonlySet<UnicoOperatorKey> | null =
+    allowedOperators == null
+      ? null
+      : Array.isArray(allowedOperators)
+        ? new Set<UnicoOperatorKey>(allowedOperators)
+        : (allowedOperators as ReadonlySet<UnicoOperatorKey>);
+  if (allowedSet && allowedSet.size === 0) {
     return {
       type: 'FeatureCollection',
       features: [],
@@ -444,6 +461,9 @@ export function buildUnicoProjectsGeoJson(
     const op: UnicoOperatorKey = isUnicoOperatorKey(project.op)
       ? project.op
       : 'orange';
+    if (allowedSet && !allowedSet.has(op)) {
+      continue;
+    }
     const matched = matchByUnicoId.get(project.id);
     const maskBits =
       declaredMasks && i < declaredMasks.length ? declaredMasks[i] : 0;

@@ -29,7 +29,20 @@ import {
   type MeasurePoint,
   type MicrosMode,
 } from '../types/map';
-import { ALL_UNICO_FASES, type UnicoFase } from '../types/unico5g';
+import {
+  RMR_OPERATOR_ORDER,
+  type RedesMuyRuralesOperatorKey,
+} from '../types/redesMuyRurales5g';
+import {
+  ALL_UNICO_FASES,
+  UNICO_OPERATOR_ORDER,
+  type UnicoFase,
+  type UnicoOperatorKey,
+} from '../types/unico5g';
+import {
+  UNICO_BACKHAUL_OPERATOR_ORDER,
+  type UnicoBackhaulOperatorKey,
+} from '../types/unicoBackhaul';
 import {
   buildPermanentHighlightHistoryState,
   buildRegionModalHistoryState,
@@ -128,6 +141,15 @@ function getInitialGoogleDark(): boolean {
     }
   }
   return DEFAULT_GOOGLE_DARK_ENABLED;
+}
+
+function normalizeCanonicalOperatorSelection<T extends string>(
+  ops: readonly T[],
+  order: readonly T[],
+): T[] {
+  if (ops.length === 0) return [];
+  const selected = new Set<T>(ops);
+  return order.filter((key) => selected.has(key));
 }
 
 function normalizeTerritorialSelection(values: readonly string[]): string[] {
@@ -234,6 +256,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     useState<boolean>(true);
   const [showUnicoBackhaulProjects, setShowUnicoBackhaulProjects] =
     useState<boolean>(false);
+  const [unicoProjectOperators, setUnicoProjectOperatorsState] = useState<
+    UnicoOperatorKey[]
+  >(() => [...UNICO_OPERATOR_ORDER]);
+  const [rmrProjectOperators, setRmrProjectOperatorsState] = useState<
+    RedesMuyRuralesOperatorKey[]
+  >(() => [...RMR_OPERATOR_ORDER]);
+  const [backhaulProjectOperators, setBackhaulProjectOperatorsState] = useState<
+    UnicoBackhaulOperatorKey[]
+  >(() => [...UNICO_BACKHAUL_OPERATOR_ORDER]);
   const [cemeteryMode, setCemeteryModeState] = useState<boolean>(false);
   const cemeteryModeRef = useRef<boolean>(false);
   const [sectionsMenuOpen, setSectionsMenuOpen] = useState<boolean>(false);
@@ -784,6 +815,30 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setShowUnicoBackhaulProjects((prev) => !prev);
   }, []);
 
+  const setUnicoProjectOperators = useCallback((ops: UnicoOperatorKey[]) => {
+    setUnicoProjectOperatorsState(
+      normalizeCanonicalOperatorSelection(ops, UNICO_OPERATOR_ORDER),
+    );
+  }, []);
+
+  const setRmrProjectOperators = useCallback(
+    (ops: RedesMuyRuralesOperatorKey[]) => {
+      setRmrProjectOperatorsState(
+        normalizeCanonicalOperatorSelection(ops, RMR_OPERATOR_ORDER),
+      );
+    },
+    [],
+  );
+
+  const setBackhaulProjectOperators = useCallback(
+    (ops: UnicoBackhaulOperatorKey[]) => {
+      setBackhaulProjectOperatorsState(
+        normalizeCanonicalOperatorSelection(ops, UNICO_BACKHAUL_OPERATOR_ORDER),
+      );
+    },
+    [],
+  );
+
   const setCemeteryMode = useCallback(
     (active: boolean) => {
       if (cemeteryModeRef.current === active) {
@@ -1006,6 +1061,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleHighlightUnicoBackhaul,
       showUnicoBackhaulProjects,
       toggleShowUnicoBackhaulProjects,
+      unicoProjectOperators,
+      setUnicoProjectOperators,
+      rmrProjectOperators,
+      setRmrProjectOperators,
+      backhaulProjectOperators,
+      setBackhaulProjectOperators,
       cemeteryMode,
       setCemeteryMode,
       toggleCemeteryMode,
@@ -1100,6 +1161,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleHighlightUnicoBackhaul,
       showUnicoBackhaulProjects,
       toggleShowUnicoBackhaulProjects,
+      unicoProjectOperators,
+      setUnicoProjectOperators,
+      rmrProjectOperators,
+      setRmrProjectOperators,
+      backhaulProjectOperators,
+      setBackhaulProjectOperators,
       cemeteryMode,
       setCemeteryMode,
       toggleCemeteryMode,

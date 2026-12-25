@@ -29,7 +29,6 @@ const PIE_RADIUS = 96;
 interface PieSlicePath {
   key: string;
   color: string;
-  needsDarkBorder: boolean;
   d: string;
 }
 
@@ -85,7 +84,6 @@ function buildPieSlicePaths(
     paths.push({
       key: op.key,
       color: op.meta.chartColor,
-      needsDarkBorder: Boolean(op.meta.needsDarkBorder),
       d,
     });
 
@@ -355,11 +353,7 @@ export function UnicoBackhaulView() {
                   cy={PIE_CY}
                   r={PIE_RADIUS}
                   fill={nonZeroOps[0].meta.chartColor}
-                  className={
-                    nonZeroOps[0].meta.needsDarkBorder
-                      ? 'unico-pie-slice is-dark-color'
-                      : 'unico-pie-slice'
-                  }
+                  className="unico-pie-slice"
                 />
               ) : (
                 piePaths.map((slice) => (
@@ -370,11 +364,7 @@ export function UnicoBackhaulView() {
                     stroke="var(--bg-surface)"
                     strokeWidth="2.2"
                     strokeLinejoin="round"
-                    className={
-                      slice.needsDarkBorder
-                        ? 'unico-pie-slice is-dark-color'
-                        : 'unico-pie-slice'
-                    }
+                    className="unico-pie-slice"
                   />
                 ))
               )}
@@ -402,9 +392,7 @@ export function UnicoBackhaulView() {
               {summary.byOperator.map((item) => (
                 <div key={item.key} className="unico-pie-legend-item">
                   <span
-                    className={`unico-legend-swatch${
-                      item.meta.needsDarkBorder ? ' is-dark-color' : ''
-                    }`}
+                    className="unico-legend-swatch"
                     style={{ backgroundColor: item.meta.chartColor }}
                     aria-hidden="true"
                   />

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
@@ -44,10 +44,11 @@ export function RegionFilterModal({
       : 'provincia';
   });
 
-  const prevIsOpenRef = useRef(isOpen);
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
 
-  useEffect(() => {
-    if (isOpen && !prevIsOpenRef.current) {
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
+    if (isOpen) {
       if (initialTab) {
         setActiveTab(initialTab);
       } else if (
@@ -62,8 +63,7 @@ export function RegionFilterModal({
         setActiveTab('provincia');
       }
     }
-    prevIsOpenRef.current = isOpen;
-  }, [isOpen, initialTab, selectedComunidades.length, selectedProvinces.length]);
+  }
 
   useEffect(() => {
     if (!isOpen || typeof document === 'undefined') {
