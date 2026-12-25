@@ -379,10 +379,7 @@ export function MapOverlays({
       if (pinPopoverRef.current?.contains(target)) {
         return;
       }
-      if (
-        stylePopoverRef.current?.contains(target) ||
-        stylePopoverDialogRef.current?.contains(target)
-      ) {
+      if (stylePopoverRef.current?.contains(target)) {
         if (openPinMenuProgram !== null) {
           closePinMenu();
         }
@@ -866,914 +863,914 @@ export function MapOverlays({
               <Layers size={15} aria-hidden="true" />
               <span className="map-tool-btn-label">{currentStyle.label}</span>
             </button>
+
+            {styleMenuOpen && (
+              <>
+                <div
+                  ref={stylePopoverDialogRef}
+                  className="map-style-popover"
+                  role="dialog"
+                  aria-label="Opciones de cartografía y vista del mapa"
+                >
+                  <div className="map-style-popover-header">
+                    Capas cartográficas
+                  </div>
+
+                  <div
+                    className="map-style-options-list"
+                    role="group"
+                    aria-label="Capas cartográficas del mapa"
+                  >
+                    {OPENFREEMAP_STYLES.map((option) => {
+                      const selected = option.id === styleId;
+                      const supportsGoogleTransit = isGoogleMapsStyleId(
+                        option.id,
+                      );
+                      const supportsGoogleDark = option.id === 'google-standard';
+                      const hasCardActions =
+                        supportsGoogleTransit || supportsGoogleDark;
+                      const isDarkPreview =
+                        supportsGoogleDark && googleDarkMode;
+
+                      const styleButton = (
+                        <button
+                          key={hasCardActions ? undefined : option.id}
+                          id={`map-style-option-${option.id}`}
+                          type="button"
+                          aria-pressed={selected}
+                          className={
+                            hasCardActions
+                              ? 'map-style-option-trigger'
+                              : `map-style-option${selected ? ' is-selected' : ''}`
+                          }
+                          title={option.label}
+                          onClick={() => {
+                            onStyleChange(option.id);
+                            closeStyleMenu();
+                          }}
+                        >
+                          <span
+                            className="map-style-swatch"
+                            data-style={option.id}
+                            data-dark={isDarkPreview ? 'true' : undefined}
+                            aria-hidden="true"
+                          >
+                            {selected && (
+                              <Check
+                                size={12}
+                                strokeWidth={3}
+                                className="map-style-check"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </span>
+                          <span className="map-style-option-title">
+                            {option.label}
+                          </span>
+                        </button>
+                      );
+
+                      if (!hasCardActions) {
+                        return styleButton;
+                      }
+
+                      return (
+                        <div
+                          key={option.id}
+                          className={`map-style-option-card${selected ? ' is-selected' : ''}`}
+                        >
+                          {styleButton}
+                          <div className="map-style-option-actions">
+                            {supportsGoogleTransit && (
+                              <button
+                                id={`map-google-transit-toggle-${option.id}`}
+                                type="button"
+                                role="switch"
+                                aria-checked={showGoogleTransit}
+                                aria-label={`Líneas de Metro y Renfe Cercanías en ${option.label}`}
+                                title={
+                                  showGoogleTransit
+                                    ? 'Ocultar líneas de Metro y Renfe Cercanías (Google Maps)'
+                                    : 'Mostrar líneas de Metro y Renfe Cercanías (Google Maps)'
+                                }
+                                className={`map-style-transit-btn${showGoogleTransit ? ' is-active' : ''}`}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  onToggleShowGoogleTransit?.();
+                                }}
+                              >
+                                <TrainFront
+                                  size={13}
+                                  strokeWidth={2.2}
+                                  aria-hidden="true"
+                                />
+                              </button>
+                            )}
+
+                            {supportsGoogleDark && (
+                              <button
+                                id="map-google-dark-toggle"
+                                type="button"
+                                role="switch"
+                                aria-checked={googleDarkMode}
+                                aria-label={`Modo oscuro en ${option.label}`}
+                                title={
+                                  googleDarkMode
+                                    ? 'Desactivar modo oscuro en Google Maps'
+                                    : 'Activar modo oscuro en Google Maps'
+                                }
+                                className={`map-style-transit-btn map-style-dark-btn${googleDarkMode ? ' is-active' : ''}`}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  onToggleGoogleDarkMode?.();
+                                }}
+                              >
+                                <Moon
+                                  size={13}
+                                  strokeWidth={2.2}
+                                  aria-hidden="true"
+                                />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {(onToggleHighlightUnicoDeclared ||
+                    onToggleShowUnicoProjects ||
+                    onToggleShowUnicoMissingProjects) && (
+                    <div
+                      id="map-unico-5g-section"
+                      className="map-layer-group-card map-unico-5g-card"
+                      role="group"
+                      aria-labelledby="map-unico-5g-heading"
+                    >
+                      <div
+                        id="map-unico-5g-heading"
+                        className="map-layer-group-header map-unico-header-with-fases"
+                      >
+                        <span
+                          className="map-unico-header-spacer"
+                          aria-hidden="true"
+                        />
+                        <span className="map-unico-header-title-wrap">
+                          <EuFlagIcon className="map-unico-eu-flag" />
+                          <span className="map-layer-group-title">
+                            UNICO 5G
+                          </span>
+                          <EuFlagIcon className="map-unico-eu-flag" />
+                        </span>
+                        {onToggleUnicoFase && (
+                          <div
+                            className="map-unico-fases-group"
+                            role="group"
+                            aria-label="Fases UNICO 5G"
+                          >
+                            {(() => {
+                              const allFasesActive =
+                                activeUnicoFases.includes(1) &&
+                                activeUnicoFases.includes(2);
+                              return ALL_UNICO_FASES.map((fase) => {
+                                const isActive =
+                                  activeUnicoFases.includes(fase);
+                                const isSelected = isActive && !allFasesActive;
+                                const title = allFasesActive
+                                  ? `Mostrar solo proyectos UNICO 5G Fase ${fase}`
+                                  : isSelected
+                                    ? 'Volver a mostrar Fase 1 y Fase 2 UNICO 5G'
+                                    : `Añadir también proyectos UNICO 5G Fase ${fase}`;
+                                return (
+                                  <button
+                                    key={fase}
+                                    id={`map-unico-fase-${fase}-btn`}
+                                    type="button"
+                                    className={`map-unico-fase-btn ${isSelected ? 'is-active is-selected' : isActive ? 'is-active' : 'is-inactive'}`}
+                                    aria-pressed={isActive}
+                                    aria-label={`Fase ${fase} UNICO 5G`}
+                                    title={title}
+                                    onClick={() => onToggleUnicoFase(fase)}
+                                  >
+                                    {fase}
+                                  </button>
+                                );
+                              });
+                            })()}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="map-unico-actions-grid">
+                        {onToggleHighlightUnicoDeclared && (
+                          <button
+                            id="map-highlight-unico-option"
+                            type="button"
+                            role="switch"
+                            aria-checked={highlightUnicoDeclared}
+                            className={`map-unico-action-btn is-highlight${highlightUnicoDeclared ? ' is-unico-active' : ''}`}
+                            title={
+                              highlightUnicoDeclared
+                                ? 'Desactivar resaltado con aro verde en antenas declaradas UNICO 5G'
+                                : 'Destacar con aro verde las antenas declaradas en UNICO 5G'
+                            }
+                            onClick={() => onToggleHighlightUnicoDeclared()}
+                          >
+                            <span
+                              className="map-unico-action-icon"
+                              aria-hidden="true"
+                            >
+                              <RadioTower size={15} aria-hidden="true" />
+                            </span>
+                            <span className="map-unico-action-label">
+                              RESALTAR
+                            </span>
+                          </button>
+                        )}
+
+                        {onToggleShowUnicoProjects && (
+                          <button
+                            ref={(node) => {
+                              pinButtonRefs.current.unico = node;
+                            }}
+                            id="map-unico-projects-option"
+                            type="button"
+                            role="switch"
+                            aria-checked={showUnicoProjects}
+                            aria-label="Mostrar todas las coordenadas oficiales UNICO 5G"
+                            className={`map-unico-action-btn is-coords is-icon-only${showUnicoProjects ? ' is-unico-coords-active' : ''}${isUnicoFiltered ? ' has-operator-filter' : ''}`}
+                            title={appendLongPressHint(
+                              unicoProjectsCount > 0
+                                ? `Mostrar todas las coordenadas oficiales exactas UNICO 5G (${formatUnicoInt(unicoProjectsCount)} ubicaciones)`
+                                : 'Mostrar todas las coordenadas oficiales exactas de proyectos UNICO 5G',
+                              isUnicoFiltered,
+                            )}
+                            onPointerDown={(event) =>
+                              handlePinPointerDown(event, 'unico')
+                            }
+                            onPointerMove={handlePinPointerMove}
+                            onPointerUp={handlePinPointerUp}
+                            onPointerCancel={handlePinPointerCancel}
+                            onPointerLeave={handlePinPointerLeave}
+                            onContextMenu={handlePinContextMenu}
+                            onClick={() =>
+                              handlePinClick(onToggleShowUnicoProjects)
+                            }
+                          >
+                            <span
+                              className="map-unico-action-icon"
+                              aria-hidden="true"
+                            >
+                              <MapPin size={15} aria-hidden="true" />
+                            </span>
+                            {isUnicoFiltered && (
+                              <span
+                                className="map-pin-filter-badge"
+                                aria-hidden="true"
+                              >
+                                {effectiveUnicoOperators.length}
+                              </span>
+                            )}
+                          </button>
+                        )}
+
+                        {onToggleShowUnicoMissingProjects && (
+                          <button
+                            id="map-unico-missing-option"
+                            type="button"
+                            role="switch"
+                            aria-checked={showUnicoMissingProjects}
+                            className={`map-unico-action-btn is-missing${showUnicoMissingProjects ? ' is-unico-missing-active' : ''}`}
+                            title={
+                              unicoMissingProjectsCount > 0
+                                ? showUnicoProjects
+                                  ? `Resaltar proyectos UNICO 5G sin declarar sobre todas las coordenadas (${formatUnicoInt(unicoMissingProjectsCount)} pendientes)`
+                                  : `Mostrar solo proyectos UNICO 5G sin declarar (${formatUnicoInt(unicoMissingProjectsCount)} pendientes); junto a la chincheta, resalta los que faltan`
+                                : showUnicoProjects
+                                  ? 'Resaltar proyectos UNICO 5G sin declarar sobre todas las coordenadas'
+                                  : 'Mostrar solo proyectos UNICO 5G sin declarar; junto a la chincheta, resalta los que faltan'
+                            }
+                            onClick={() => onToggleShowUnicoMissingProjects()}
+                          >
+                            <span
+                              className="map-unico-action-icon"
+                              aria-hidden="true"
+                            >
+                              <AlertCircle size={14} aria-hidden="true" />
+                            </span>
+                            <span className="map-unico-action-label">
+                              FALTAN
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {(onToggleHighlightRmrDeclared ||
+                    onToggleShowRmrProjects ||
+                    onToggleShowRmrMissingProjects) && (
+                    <div
+                      id="map-rmr-5g-section"
+                      className="map-layer-group-card map-unico-5g-card map-rmr-5g-card"
+                      role="group"
+                      aria-labelledby="map-rmr-5g-heading"
+                    >
+                      <div
+                        id="map-rmr-5g-heading"
+                        className="map-layer-group-header"
+                      >
+                        <PrtrIcon className="map-rmr-prtr-icon" />
+                        <span className="map-layer-group-title">
+                          5G REDES MUY RURALES
+                        </span>
+                        <PrtrIcon className="map-rmr-prtr-icon" />
+                      </div>
+
+                      <div className="map-unico-actions-grid">
+                        {onToggleHighlightRmrDeclared && (
+                          <button
+                            id="map-highlight-rmr-option"
+                            type="button"
+                            role="switch"
+                            aria-checked={highlightRmrDeclared}
+                            className={`map-unico-action-btn is-highlight is-rmr${highlightRmrDeclared ? ' is-rmr-active' : ''}`}
+                            title={
+                              highlightRmrDeclared
+                                ? 'Desactivar resaltado con aro marrón y verde en antenas declaradas 5G Redes Muy Rurales'
+                                : 'Destacar con aro marrón y verde las antenas declaradas en 5G Redes Muy Rurales'
+                            }
+                            onClick={() => onToggleHighlightRmrDeclared()}
+                          >
+                            <span
+                              className="map-unico-action-icon"
+                              aria-hidden="true"
+                            >
+                              <RadioTower size={15} aria-hidden="true" />
+                            </span>
+                            <span className="map-unico-action-label">
+                              RESALTAR
+                            </span>
+                          </button>
+                        )}
+
+                        {onToggleShowRmrProjects && (
+                          <button
+                            ref={(node) => {
+                              pinButtonRefs.current.rmr = node;
+                            }}
+                            id="map-rmr-projects-option"
+                            type="button"
+                            role="switch"
+                            aria-checked={showRmrProjects}
+                            aria-label="Mostrar todas las coordenadas oficiales 5G Redes Muy Rurales"
+                            className={`map-unico-action-btn is-coords is-icon-only is-rmr${showRmrProjects ? ' is-rmr-coords-active' : ''}${isRmrFiltered ? ' has-operator-filter' : ''}`}
+                            title={appendLongPressHint(
+                              rmrProjectsCount > 0
+                                ? `Mostrar todas las coordenadas oficiales exactas 5G Redes Muy Rurales (${formatUnicoInt(rmrProjectsCount)} ubicaciones)`
+                                : 'Mostrar todas las coordenadas oficiales exactas de proyectos 5G Redes Muy Rurales',
+                              isRmrFiltered,
+                            )}
+                            onPointerDown={(event) =>
+                              handlePinPointerDown(event, 'rmr')
+                            }
+                            onPointerMove={handlePinPointerMove}
+                            onPointerUp={handlePinPointerUp}
+                            onPointerCancel={handlePinPointerCancel}
+                            onPointerLeave={handlePinPointerLeave}
+                            onContextMenu={handlePinContextMenu}
+                            onClick={() =>
+                              handlePinClick(onToggleShowRmrProjects)
+                            }
+                          >
+                            <span
+                              className="map-unico-action-icon"
+                              aria-hidden="true"
+                            >
+                              <MapPin size={15} aria-hidden="true" />
+                            </span>
+                            {isRmrFiltered && (
+                              <span
+                                className="map-pin-filter-badge"
+                                aria-hidden="true"
+                              >
+                                {effectiveRmrOperators.length}
+                              </span>
+                            )}
+                          </button>
+                        )}
+
+                        {onToggleShowRmrMissingProjects && (
+                          <button
+                            id="map-rmr-missing-option"
+                            type="button"
+                            role="switch"
+                            aria-checked={showRmrMissingProjects}
+                            className={`map-unico-action-btn is-missing is-rmr${showRmrMissingProjects ? ' is-rmr-missing-active' : ''}`}
+                            title={
+                              rmrMissingProjectsCount > 0
+                                ? showRmrProjects
+                                  ? `Resaltar proyectos 5G Redes Muy Rurales sin declarar sobre todas las coordenadas (${formatUnicoInt(rmrMissingProjectsCount)} pendientes)`
+                                  : `Mostrar solo proyectos 5G Redes Muy Rurales sin declarar (${formatUnicoInt(rmrMissingProjectsCount)} pendientes); junto a la chincheta, resalta los que faltan`
+                                : showRmrProjects
+                                  ? 'Resaltar proyectos 5G Redes Muy Rurales sin declarar sobre todas las coordenadas'
+                                  : 'Mostrar solo proyectos 5G Redes Muy Rurales sin declarar; junto a la chincheta, resalta los que faltan'
+                            }
+                            onClick={() => onToggleShowRmrMissingProjects()}
+                          >
+                            <span
+                              className="map-unico-action-icon"
+                              aria-hidden="true"
+                            >
+                              <AlertCircle size={14} aria-hidden="true" />
+                            </span>
+                            <span className="map-unico-action-label">
+                              FALTAN
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <div
+                    className={`map-dual-layer-row map-clustering-backhaul-row${hasBackhaulSection ? '' : ' is-single'}`}
+                  >
+                    <div
+                      id="map-clustering-level-control"
+                      className="map-layer-group-card map-clustering-control map-clustering-card"
+                      data-clustering-level={currentClusteringOption.id}
+                    >
+                      <div className="map-clustering-header">
+                        <span
+                          className="map-lock-3d-icon map-clustering-icon"
+                          aria-hidden="true"
+                        >
+                          {currentClusteringOption.id === 'none' ? (
+                            <Ungroup size={15} aria-hidden="true" />
+                          ) : (
+                            <Group size={15} aria-hidden="true" />
+                          )}
+                        </span>
+                        <span className="map-style-option-body">
+                          <span className="map-style-option-title map-style-option-name">
+                            Nivel de clustering
+                          </span>
+                          <span
+                            id="map-clustering-level-desc"
+                            className="map-style-option-desc"
+                          >
+                            {currentClusteringOption.description}
+                          </span>
+                        </span>
+                      </div>
+
+                      <div
+                        className="map-clustering-segmented"
+                        role="radiogroup"
+                        aria-label="Nivel de clustering"
+                        aria-describedby="map-clustering-level-desc"
+                      >
+                        {CLUSTERING_LEVEL_OPTIONS.map((option, index) => {
+                          const selected =
+                            option.id === currentClusteringOption.id;
+                          return (
+                            <button
+                              key={option.id}
+                              ref={(node) => {
+                                clusteringBtnRefs.current[option.id] = node;
+                              }}
+                              id={`map-clustering-level-${option.id}`}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              tabIndex={selected ? 0 : -1}
+                              className={`map-clustering-segment${selected ? ' is-selected' : ''}`}
+                              title={option.description}
+                              onClick={() =>
+                                onClusteringLevelChange?.(option.id)
+                              }
+                              onKeyDown={(event) =>
+                                handleClusteringKeyDown(event, index)
+                              }
+                            >
+                              {option.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {hasBackhaulSection && (
+                      <div
+                        id="map-backhaul-section"
+                        className="map-layer-group-card map-unico-5g-card map-backhaul-card"
+                        role="group"
+                        aria-labelledby="map-backhaul-heading"
+                      >
+                        <div
+                          id="map-backhaul-heading"
+                          className="map-layer-group-header"
+                        >
+                          <FiberBackhaulIcon
+                            className="map-backhaul-title-icon"
+                            size={16}
+                          />
+                          <span className="map-layer-group-title">
+                            UNICO BACKHAUL
+                          </span>
+                          <FiberBackhaulIcon
+                            className="map-backhaul-title-icon"
+                            size={16}
+                          />
+                        </div>
+
+                        <div className="map-backhaul-actions-grid">
+                          {onToggleHighlightUnicoBackhaul && (
+                            <button
+                              id="map-highlight-backhaul-option"
+                              type="button"
+                              role="switch"
+                              aria-checked={highlightUnicoBackhaul}
+                              className={`map-unico-action-btn is-highlight is-backhaul${highlightUnicoBackhaul ? ' is-backhaul-active' : ''}`}
+                              title={
+                                highlightUnicoBackhaul
+                                  ? 'Desactivar resaltado con aro amarillo en antenas enlazadas con UNICO Backhaul'
+                                  : 'Destacar con aro amarillo las antenas enlazadas con UNICO Backhaul'
+                              }
+                              onClick={() => onToggleHighlightUnicoBackhaul()}
+                            >
+                              <span
+                                className="map-unico-action-icon"
+                                aria-hidden="true"
+                              >
+                                <FiberBackhaulIcon size={15} />
+                              </span>
+                              <span className="map-unico-action-label">
+                                RESALTAR
+                              </span>
+                            </button>
+                          )}
+
+                          {onToggleShowUnicoBackhaulProjects && (
+                            <button
+                              ref={(node) => {
+                                pinButtonRefs.current.backhaul = node;
+                              }}
+                              id="map-backhaul-projects-option"
+                              type="button"
+                              role="switch"
+                              aria-checked={showUnicoBackhaulProjects}
+                              aria-label="Mostrar ubicaciones oficiales UNICO Backhaul"
+                              className={`map-unico-action-btn is-coords is-icon-only is-backhaul${showUnicoBackhaulProjects ? ' is-backhaul-coords-active' : ''}${isBackhaulFiltered ? ' has-operator-filter' : ''}`}
+                              title={appendLongPressHint(
+                                backhaulProjectsCount > 0
+                                  ? `Mostrar ubicaciones UNICO Backhaul (${formatUnicoInt(backhaulProjectsCount)})`
+                                  : 'Mostrar ubicaciones oficiales de UNICO Backhaul',
+                                isBackhaulFiltered,
+                              )}
+                              onPointerDown={(event) =>
+                                handlePinPointerDown(event, 'backhaul')
+                              }
+                              onPointerMove={handlePinPointerMove}
+                              onPointerUp={handlePinPointerUp}
+                              onPointerCancel={handlePinPointerCancel}
+                              onPointerLeave={handlePinPointerLeave}
+                              onContextMenu={handlePinContextMenu}
+                              onClick={() =>
+                                handlePinClick(
+                                  onToggleShowUnicoBackhaulProjects,
+                                )
+                              }
+                            >
+                              <span
+                                className="map-unico-action-icon"
+                                aria-hidden="true"
+                              >
+                                <MapPin size={15} aria-hidden="true" />
+                              </span>
+                              {isBackhaulFiltered && (
+                                <span
+                                  className="map-pin-filter-badge"
+                                  aria-hidden="true"
+                                >
+                                  {effectiveBackhaulOperators.length}
+                                </span>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="map-dual-layer-row map-small-cells-row">
+                    <div
+                      id="map-micros-control"
+                      className="map-layer-group-card map-micros-card"
+                      data-micros-mode={currentMicrosOption.id}
+                    >
+                      <div
+                        id="map-micros-heading"
+                        className="map-layer-group-header"
+                      >
+                        <MicroCellIcon
+                          side="left"
+                          className="map-micros-icon"
+                        />
+                        <span className="map-layer-group-title">MICROS</span>
+                        <MicroCellIcon
+                          side="right"
+                          className="map-micros-icon"
+                        />
+                      </div>
+
+                      <div
+                        className="map-micros-segmented"
+                        role="radiogroup"
+                        aria-labelledby="map-micros-heading"
+                      >
+                        {MICROS_MODE_OPTIONS.map((option, index) => {
+                          const selected = option.id === currentMicrosOption.id;
+                          return (
+                            <button
+                              key={option.id}
+                              ref={(node) => {
+                                microsBtnRefs.current[option.id] = node;
+                              }}
+                              id={`map-micros-${option.id}`}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              tabIndex={selected ? 0 : -1}
+                              data-mode={option.id}
+                              className={`map-micros-segment${selected ? ' is-selected' : ''}`}
+                              title={option.description}
+                              onClick={() => onMicrosModeChange?.(option.id)}
+                              onKeyDown={(event) =>
+                                handleMicrosKeyDown(event, index)
+                              }
+                            >
+                              {option.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div
+                      id="map-carteles-5g-control"
+                      className="map-layer-group-card map-carteles-5g-card"
+                      data-carteles-5g-mode={currentCarteles5gOption.id}
+                    >
+                      <div
+                        id="map-carteles-5g-heading"
+                        className="map-layer-group-header"
+                      >
+                        <Cartel5gIcon
+                          side="left"
+                          className="map-carteles-5g-icon"
+                        />
+                        <span className="map-layer-group-title">
+                          CARTELES 5G
+                        </span>
+                        <Cartel5gIcon
+                          side="right"
+                          className="map-carteles-5g-icon"
+                        />
+                      </div>
+
+                      <div
+                        className="map-carteles-5g-segmented"
+                        role="radiogroup"
+                        aria-labelledby="map-carteles-5g-heading"
+                      >
+                        {CARTELES_5G_MODE_OPTIONS.map((option, index) => {
+                          const selected =
+                            option.id === currentCarteles5gOption.id;
+                          return (
+                            <button
+                              key={option.id}
+                              ref={(node) => {
+                                cartelesBtnRefs.current[option.id] = node;
+                              }}
+                              id={`map-carteles-5g-${option.id}`}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              tabIndex={selected ? 0 : -1}
+                              data-mode={option.id}
+                              className={`map-carteles-5g-segment${selected ? ' is-selected' : ''}`}
+                              title={option.description}
+                              onClick={() =>
+                                onCarteles5gModeChange?.(option.id)
+                              }
+                              onKeyDown={(event) =>
+                                handleCarteles5gKeyDown(event, index)
+                              }
+                            >
+                              {option.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {(onToggleLock3dPitch || onToggleCemeteryMode) && (
+                    <div
+                      className={`map-bottom-actions-row${
+                        onToggleLock3dPitch && onToggleCemeteryMode
+                          ? ''
+                          : ' is-single'
+                      }`}
+                    >
+                      {onToggleLock3dPitch && (
+                        <button
+                          id="map-lock-3d-option"
+                          type="button"
+                          role="switch"
+                          aria-checked={lock3dPitch}
+                          aria-label="Bloquear vista 3D / inclinación vertical"
+                          title={
+                            lock3dPitch
+                              ? 'Bloqueo 3D activo (plano cenital 2D a 0°). Pulsa para desbloquear la vista 3D'
+                              : 'Vista 3D desbloqueada. Pulsa para bloquear en plano cenital 2D (0°)'
+                          }
+                          className={`map-bottom-toggle-btn map-lock-3d-option${lock3dPitch ? ' is-locked' : ''}`}
+                          onClick={() => onToggleLock3dPitch()}
+                        >
+                          <span
+                            className="map-bottom-toggle-icon"
+                            aria-hidden="true"
+                          >
+                            {lock3dPitch ? (
+                              <Lock
+                                size={13}
+                                strokeWidth={2.25}
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <LockOpen
+                                size={13}
+                                strokeWidth={2.25}
+                                aria-hidden="true"
+                              />
+                            )}
+                          </span>
+                          <span className="map-bottom-toggle-label">3D</span>
+                        </button>
+                      )}
+
+                      {onToggleCemeteryMode && (
+                        <button
+                          id="map-cemetery-option"
+                          type="button"
+                          role="switch"
+                          aria-checked={cemeteryMode}
+                          aria-label="Modo Cementerio: mostrar antenas eliminadas en el mapa"
+                          title={
+                            cemeteryMode
+                              ? 'Modo Cementerio activo: mostrando antenas eliminadas. Pulsa para volver al mapa de antenas activas'
+                              : 'Activar modo Cementerio para ver en el mapa las antenas eliminadas del censo'
+                          }
+                          className={`map-bottom-toggle-btn map-cemetery-option${cemeteryMode ? ' is-cemetery-active' : ''}`}
+                          onClick={() => onToggleCemeteryMode()}
+                        >
+                          <span
+                            className="map-bottom-toggle-icon"
+                            aria-hidden="true"
+                          >
+                            <CemeteryIcon className="map-cemetery-icon-svg" />
+                          </span>
+                          <span className="map-bottom-toggle-label">
+                            Cementerio
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {activePinMenuData && pinPopoverLayout && (
+                  <div
+                    ref={pinPopoverRef}
+                    id="map-pin-operators-popover"
+                    className="map-pin-operators-popover"
+                    role="dialog"
+                    data-program={activePinMenuData.program}
+                    data-placement={pinPopoverLayout.position.placement}
+                    aria-label={`Empresas a marcar en ${activePinMenuData.title}`}
+                    style={pinPopoverLayout.style}
+                  >
+                    <div className="map-pin-operators-header">
+                      <div className="map-pin-operators-heading">
+                        <span className="map-pin-operators-title">
+                          {activePinMenuData.title}
+                        </span>
+                        <span className="map-pin-operators-subtitle">
+                          Empresas a marcar
+                        </span>
+                      </div>
+                      <button
+                        id="map-pin-operators-close"
+                        type="button"
+                        className="map-pin-operators-close-btn"
+                        aria-label="Cerrar selector de empresas"
+                        title="Cerrar (Esc)"
+                        onClick={closePinMenu}
+                      >
+                        <X size={14} aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <div className="map-pin-operators-toolbar">
+                      <div className="map-pin-operators-quick-btns">
+                        <button
+                          id="map-pin-operators-select-all"
+                          type="button"
+                          className="map-pin-operators-quick-btn"
+                          onClick={() =>
+                            applyProgramOperators(
+                              activePinMenuData.program,
+                              activePinMenuData.allKeys,
+                            )
+                          }
+                        >
+                          Todas
+                        </button>
+                        <button
+                          id="map-pin-operators-clear-all"
+                          type="button"
+                          className="map-pin-operators-quick-btn"
+                          disabled={activePinMenuData.selectedKeys.length === 0}
+                          onClick={() =>
+                            applyProgramOperators(activePinMenuData.program, [])
+                          }
+                        >
+                          Ninguna
+                        </button>
+                      </div>
+                      <span
+                        className="map-pin-operators-count"
+                        aria-live="polite"
+                      >
+                        {activePinMenuData.selectedKeys.length}/
+                        {activePinMenuData.allKeys.length}
+                      </span>
+                    </div>
+
+                    <div className="map-pin-operators-list">
+                      {activePinMenuData.items.map((item) => {
+                        const checked = activePinMenuData.selectedKeys.includes(
+                          item.key,
+                        );
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            role="checkbox"
+                            aria-checked={checked}
+                            data-operator={item.key}
+                            className={`map-pin-operator-item${checked ? ' is-checked' : ''}`}
+                            onClick={() => handleTogglePinOperator(item.key)}
+                          >
+                            <span
+                              className="map-pin-operator-check"
+                              aria-hidden="true"
+                            >
+                              {checked && (
+                                <Check
+                                  size={10}
+                                  strokeWidth={3}
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </span>
+                            <span
+                              className={`map-pin-operator-dot${item.isDarkDot ? ' is-dark-color' : ''}`}
+                              style={{ backgroundColor: item.color }}
+                              aria-hidden="true"
+                            />
+                            <span className="map-pin-operator-label">
+                              {item.label}
+                            </span>
+                            {item.count > 0 && (
+                              <span className="map-pin-operator-item-count">
+                                {formatUnicoInt(item.count)}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
       </div>
-
-      {styleMenuOpen && (
-        <>
-          <div
-            ref={stylePopoverDialogRef}
-            className="map-style-popover"
-            role="dialog"
-            aria-label="Opciones de cartografía y vista del mapa"
-          >
-            <div className="map-style-popover-header">
-              Capas cartográficas
-            </div>
-
-            <div
-              className="map-style-options-list"
-              role="group"
-              aria-label="Capas cartográficas del mapa"
-            >
-              {OPENFREEMAP_STYLES.map((option) => {
-                const selected = option.id === styleId;
-                const supportsGoogleTransit = isGoogleMapsStyleId(
-                  option.id,
-                );
-                const supportsGoogleDark = option.id === 'google-standard';
-                const hasCardActions =
-                  supportsGoogleTransit || supportsGoogleDark;
-                const isDarkPreview =
-                  supportsGoogleDark && googleDarkMode;
-
-                const styleButton = (
-                  <button
-                    key={hasCardActions ? undefined : option.id}
-                    id={`map-style-option-${option.id}`}
-                    type="button"
-                    aria-pressed={selected}
-                    className={
-                      hasCardActions
-                        ? 'map-style-option-trigger'
-                        : `map-style-option${selected ? ' is-selected' : ''}`
-                    }
-                    title={option.label}
-                    onClick={() => {
-                      onStyleChange(option.id);
-                      closeStyleMenu();
-                    }}
-                  >
-                    <span
-                      className="map-style-swatch"
-                      data-style={option.id}
-                      data-dark={isDarkPreview ? 'true' : undefined}
-                      aria-hidden="true"
-                    >
-                      {selected && (
-                        <Check
-                          size={12}
-                          strokeWidth={3}
-                          className="map-style-check"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </span>
-                    <span className="map-style-option-title">
-                      {option.label}
-                    </span>
-                  </button>
-                );
-
-                if (!hasCardActions) {
-                  return styleButton;
-                }
-
-                return (
-                  <div
-                    key={option.id}
-                    className={`map-style-option-card${selected ? ' is-selected' : ''}`}
-                  >
-                    {styleButton}
-                    <div className="map-style-option-actions">
-                      {supportsGoogleTransit && (
-                        <button
-                          id={`map-google-transit-toggle-${option.id}`}
-                          type="button"
-                          role="switch"
-                          aria-checked={showGoogleTransit}
-                          aria-label={`Líneas de Metro y Renfe Cercanías en ${option.label}`}
-                          title={
-                            showGoogleTransit
-                              ? 'Ocultar líneas de Metro y Renfe Cercanías (Google Maps)'
-                              : 'Mostrar líneas de Metro y Renfe Cercanías (Google Maps)'
-                          }
-                          className={`map-style-transit-btn${showGoogleTransit ? ' is-active' : ''}`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onToggleShowGoogleTransit?.();
-                          }}
-                        >
-                          <TrainFront
-                            size={13}
-                            strokeWidth={2.2}
-                            aria-hidden="true"
-                          />
-                        </button>
-                      )}
-
-                      {supportsGoogleDark && (
-                        <button
-                          id="map-google-dark-toggle"
-                          type="button"
-                          role="switch"
-                          aria-checked={googleDarkMode}
-                          aria-label={`Modo oscuro en ${option.label}`}
-                          title={
-                            googleDarkMode
-                              ? 'Desactivar modo oscuro en Google Maps'
-                              : 'Activar modo oscuro en Google Maps'
-                          }
-                          className={`map-style-transit-btn map-style-dark-btn${googleDarkMode ? ' is-active' : ''}`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onToggleGoogleDarkMode?.();
-                          }}
-                        >
-                          <Moon
-                            size={13}
-                            strokeWidth={2.2}
-                            aria-hidden="true"
-                          />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {(onToggleHighlightUnicoDeclared ||
-              onToggleShowUnicoProjects ||
-              onToggleShowUnicoMissingProjects) && (
-              <div
-                id="map-unico-5g-section"
-                className="map-layer-group-card map-unico-5g-card"
-                role="group"
-                aria-labelledby="map-unico-5g-heading"
-              >
-                <div
-                  id="map-unico-5g-heading"
-                  className="map-layer-group-header map-unico-header-with-fases"
-                >
-                  <span
-                    className="map-unico-header-spacer"
-                    aria-hidden="true"
-                  />
-                  <span className="map-unico-header-title-wrap">
-                    <EuFlagIcon className="map-unico-eu-flag" />
-                    <span className="map-layer-group-title">
-                      UNICO 5G
-                    </span>
-                    <EuFlagIcon className="map-unico-eu-flag" />
-                  </span>
-                  {onToggleUnicoFase && (
-                    <div
-                      className="map-unico-fases-group"
-                      role="group"
-                      aria-label="Fases UNICO 5G"
-                    >
-                      {(() => {
-                        const allFasesActive =
-                          activeUnicoFases.includes(1) &&
-                          activeUnicoFases.includes(2);
-                        return ALL_UNICO_FASES.map((fase) => {
-                          const isActive =
-                            activeUnicoFases.includes(fase);
-                          const isSelected = isActive && !allFasesActive;
-                          const title = allFasesActive
-                            ? `Mostrar solo proyectos UNICO 5G Fase ${fase}`
-                            : isSelected
-                              ? 'Volver a mostrar Fase 1 y Fase 2 UNICO 5G'
-                              : `Añadir también proyectos UNICO 5G Fase ${fase}`;
-                          return (
-                            <button
-                              key={fase}
-                              id={`map-unico-fase-${fase}-btn`}
-                              type="button"
-                              className={`map-unico-fase-btn ${isSelected ? 'is-active is-selected' : isActive ? 'is-active' : 'is-inactive'}`}
-                              aria-pressed={isActive}
-                              aria-label={`Fase ${fase} UNICO 5G`}
-                              title={title}
-                              onClick={() => onToggleUnicoFase(fase)}
-                            >
-                              {fase}
-                            </button>
-                          );
-                        });
-                      })()}
-                    </div>
-                  )}
-                </div>
-
-                <div className="map-unico-actions-grid">
-                  {onToggleHighlightUnicoDeclared && (
-                    <button
-                      id="map-highlight-unico-option"
-                      type="button"
-                      role="switch"
-                      aria-checked={highlightUnicoDeclared}
-                      className={`map-unico-action-btn is-highlight${highlightUnicoDeclared ? ' is-unico-active' : ''}`}
-                      title={
-                        highlightUnicoDeclared
-                          ? 'Desactivar resaltado con aro verde en antenas declaradas UNICO 5G'
-                          : 'Destacar con aro verde las antenas declaradas en UNICO 5G'
-                      }
-                      onClick={() => onToggleHighlightUnicoDeclared()}
-                    >
-                      <span
-                        className="map-unico-action-icon"
-                        aria-hidden="true"
-                      >
-                        <RadioTower size={15} aria-hidden="true" />
-                      </span>
-                      <span className="map-unico-action-label">
-                        RESALTAR
-                      </span>
-                    </button>
-                  )}
-
-                  {onToggleShowUnicoProjects && (
-                    <button
-                      ref={(node) => {
-                        pinButtonRefs.current.unico = node;
-                      }}
-                      id="map-unico-projects-option"
-                      type="button"
-                      role="switch"
-                      aria-checked={showUnicoProjects}
-                      aria-label="Mostrar todas las coordenadas oficiales UNICO 5G"
-                      className={`map-unico-action-btn is-coords is-icon-only${showUnicoProjects ? ' is-unico-coords-active' : ''}${isUnicoFiltered ? ' has-operator-filter' : ''}`}
-                      title={appendLongPressHint(
-                        unicoProjectsCount > 0
-                          ? `Mostrar todas las coordenadas oficiales exactas UNICO 5G (${formatUnicoInt(unicoProjectsCount)} ubicaciones)`
-                          : 'Mostrar todas las coordenadas oficiales exactas de proyectos UNICO 5G',
-                        isUnicoFiltered,
-                      )}
-                      onPointerDown={(event) =>
-                        handlePinPointerDown(event, 'unico')
-                      }
-                      onPointerMove={handlePinPointerMove}
-                      onPointerUp={handlePinPointerUp}
-                      onPointerCancel={handlePinPointerCancel}
-                      onPointerLeave={handlePinPointerLeave}
-                      onContextMenu={handlePinContextMenu}
-                      onClick={() =>
-                        handlePinClick(onToggleShowUnicoProjects)
-                      }
-                    >
-                      <span
-                        className="map-unico-action-icon"
-                        aria-hidden="true"
-                      >
-                        <MapPin size={15} aria-hidden="true" />
-                      </span>
-                      {isUnicoFiltered && (
-                        <span
-                          className="map-pin-filter-badge"
-                          aria-hidden="true"
-                        >
-                          {effectiveUnicoOperators.length}
-                        </span>
-                      )}
-                    </button>
-                  )}
-
-                  {onToggleShowUnicoMissingProjects && (
-                    <button
-                      id="map-unico-missing-option"
-                      type="button"
-                      role="switch"
-                      aria-checked={showUnicoMissingProjects}
-                      className={`map-unico-action-btn is-missing${showUnicoMissingProjects ? ' is-unico-missing-active' : ''}`}
-                      title={
-                        unicoMissingProjectsCount > 0
-                          ? showUnicoProjects
-                            ? `Resaltar proyectos UNICO 5G sin declarar sobre todas las coordenadas (${formatUnicoInt(unicoMissingProjectsCount)} pendientes)`
-                            : `Mostrar solo proyectos UNICO 5G sin declarar (${formatUnicoInt(unicoMissingProjectsCount)} pendientes); junto a la chincheta, resalta los que faltan`
-                          : showUnicoProjects
-                            ? 'Resaltar proyectos UNICO 5G sin declarar sobre todas las coordenadas'
-                            : 'Mostrar solo proyectos UNICO 5G sin declarar; junto a la chincheta, resalta los que faltan'
-                      }
-                      onClick={() => onToggleShowUnicoMissingProjects()}
-                    >
-                      <span
-                        className="map-unico-action-icon"
-                        aria-hidden="true"
-                      >
-                        <AlertCircle size={14} aria-hidden="true" />
-                      </span>
-                      <span className="map-unico-action-label">
-                        FALTAN
-                      </span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {(onToggleHighlightRmrDeclared ||
-              onToggleShowRmrProjects ||
-              onToggleShowRmrMissingProjects) && (
-              <div
-                id="map-rmr-5g-section"
-                className="map-layer-group-card map-unico-5g-card map-rmr-5g-card"
-                role="group"
-                aria-labelledby="map-rmr-5g-heading"
-              >
-                <div
-                  id="map-rmr-5g-heading"
-                  className="map-layer-group-header"
-                >
-                  <PrtrIcon className="map-rmr-prtr-icon" />
-                  <span className="map-layer-group-title">
-                    5G REDES MUY RURALES
-                  </span>
-                  <PrtrIcon className="map-rmr-prtr-icon" />
-                </div>
-
-                <div className="map-unico-actions-grid">
-                  {onToggleHighlightRmrDeclared && (
-                    <button
-                      id="map-highlight-rmr-option"
-                      type="button"
-                      role="switch"
-                      aria-checked={highlightRmrDeclared}
-                      className={`map-unico-action-btn is-highlight is-rmr${highlightRmrDeclared ? ' is-rmr-active' : ''}`}
-                      title={
-                        highlightRmrDeclared
-                          ? 'Desactivar resaltado con aro marrón y verde en antenas declaradas 5G Redes Muy Rurales'
-                          : 'Destacar con aro marrón y verde las antenas declaradas en 5G Redes Muy Rurales'
-                      }
-                      onClick={() => onToggleHighlightRmrDeclared()}
-                    >
-                      <span
-                        className="map-unico-action-icon"
-                        aria-hidden="true"
-                      >
-                        <RadioTower size={15} aria-hidden="true" />
-                      </span>
-                      <span className="map-unico-action-label">
-                        RESALTAR
-                      </span>
-                    </button>
-                  )}
-
-                  {onToggleShowRmrProjects && (
-                    <button
-                      ref={(node) => {
-                        pinButtonRefs.current.rmr = node;
-                      }}
-                      id="map-rmr-projects-option"
-                      type="button"
-                      role="switch"
-                      aria-checked={showRmrProjects}
-                      aria-label="Mostrar todas las coordenadas oficiales 5G Redes Muy Rurales"
-                      className={`map-unico-action-btn is-coords is-icon-only is-rmr${showRmrProjects ? ' is-rmr-coords-active' : ''}${isRmrFiltered ? ' has-operator-filter' : ''}`}
-                      title={appendLongPressHint(
-                        rmrProjectsCount > 0
-                          ? `Mostrar todas las coordenadas oficiales exactas 5G Redes Muy Rurales (${formatUnicoInt(rmrProjectsCount)} ubicaciones)`
-                          : 'Mostrar todas las coordenadas oficiales exactas de proyectos 5G Redes Muy Rurales',
-                        isRmrFiltered,
-                      )}
-                      onPointerDown={(event) =>
-                        handlePinPointerDown(event, 'rmr')
-                      }
-                      onPointerMove={handlePinPointerMove}
-                      onPointerUp={handlePinPointerUp}
-                      onPointerCancel={handlePinPointerCancel}
-                      onPointerLeave={handlePinPointerLeave}
-                      onContextMenu={handlePinContextMenu}
-                      onClick={() =>
-                        handlePinClick(onToggleShowRmrProjects)
-                      }
-                    >
-                      <span
-                        className="map-unico-action-icon"
-                        aria-hidden="true"
-                      >
-                        <MapPin size={15} aria-hidden="true" />
-                      </span>
-                      {isRmrFiltered && (
-                        <span
-                          className="map-pin-filter-badge"
-                          aria-hidden="true"
-                        >
-                          {effectiveRmrOperators.length}
-                        </span>
-                      )}
-                    </button>
-                  )}
-
-                  {onToggleShowRmrMissingProjects && (
-                    <button
-                      id="map-rmr-missing-option"
-                      type="button"
-                      role="switch"
-                      aria-checked={showRmrMissingProjects}
-                      className={`map-unico-action-btn is-missing is-rmr${showRmrMissingProjects ? ' is-rmr-missing-active' : ''}`}
-                      title={
-                        rmrMissingProjectsCount > 0
-                          ? showRmrProjects
-                            ? `Resaltar proyectos 5G Redes Muy Rurales sin declarar sobre todas las coordenadas (${formatUnicoInt(rmrMissingProjectsCount)} pendientes)`
-                            : `Mostrar solo proyectos 5G Redes Muy Rurales sin declarar (${formatUnicoInt(rmrMissingProjectsCount)} pendientes); junto a la chincheta, resalta los que faltan`
-                          : showRmrProjects
-                            ? 'Resaltar proyectos 5G Redes Muy Rurales sin declarar sobre todas las coordenadas'
-                            : 'Mostrar solo proyectos 5G Redes Muy Rurales sin declarar; junto a la chincheta, resalta los que faltan'
-                      }
-                      onClick={() => onToggleShowRmrMissingProjects()}
-                    >
-                      <span
-                        className="map-unico-action-icon"
-                        aria-hidden="true"
-                      >
-                        <AlertCircle size={14} aria-hidden="true" />
-                      </span>
-                      <span className="map-unico-action-label">
-                        FALTAN
-                      </span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div
-              className={`map-dual-layer-row map-clustering-backhaul-row${hasBackhaulSection ? '' : ' is-single'}`}
-            >
-              <div
-                id="map-clustering-level-control"
-                className="map-layer-group-card map-clustering-control map-clustering-card"
-                data-clustering-level={currentClusteringOption.id}
-              >
-                <div className="map-clustering-header">
-                  <span
-                    className="map-lock-3d-icon map-clustering-icon"
-                    aria-hidden="true"
-                  >
-                    {currentClusteringOption.id === 'none' ? (
-                      <Ungroup size={15} aria-hidden="true" />
-                    ) : (
-                      <Group size={15} aria-hidden="true" />
-                    )}
-                  </span>
-                  <span className="map-style-option-body">
-                    <span className="map-style-option-title map-style-option-name">
-                      Nivel de clustering
-                    </span>
-                    <span
-                      id="map-clustering-level-desc"
-                      className="map-style-option-desc"
-                    >
-                      {currentClusteringOption.description}
-                    </span>
-                  </span>
-                </div>
-
-                <div
-                  className="map-clustering-segmented"
-                  role="radiogroup"
-                  aria-label="Nivel de clustering"
-                  aria-describedby="map-clustering-level-desc"
-                >
-                  {CLUSTERING_LEVEL_OPTIONS.map((option, index) => {
-                    const selected =
-                      option.id === currentClusteringOption.id;
-                    return (
-                      <button
-                        key={option.id}
-                        ref={(node) => {
-                          clusteringBtnRefs.current[option.id] = node;
-                        }}
-                        id={`map-clustering-level-${option.id}`}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        tabIndex={selected ? 0 : -1}
-                        className={`map-clustering-segment${selected ? ' is-selected' : ''}`}
-                        title={option.description}
-                        onClick={() =>
-                          onClusteringLevelChange?.(option.id)
-                        }
-                        onKeyDown={(event) =>
-                          handleClusteringKeyDown(event, index)
-                        }
-                      >
-                        {option.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {hasBackhaulSection && (
-                <div
-                  id="map-backhaul-section"
-                  className="map-layer-group-card map-unico-5g-card map-backhaul-card"
-                  role="group"
-                  aria-labelledby="map-backhaul-heading"
-                >
-                  <div
-                    id="map-backhaul-heading"
-                    className="map-layer-group-header"
-                  >
-                    <FiberBackhaulIcon
-                      className="map-backhaul-title-icon"
-                      size={16}
-                    />
-                    <span className="map-layer-group-title">
-                      UNICO BACKHAUL
-                    </span>
-                    <FiberBackhaulIcon
-                      className="map-backhaul-title-icon"
-                      size={16}
-                    />
-                  </div>
-
-                  <div className="map-backhaul-actions-grid">
-                    {onToggleHighlightUnicoBackhaul && (
-                      <button
-                        id="map-highlight-backhaul-option"
-                        type="button"
-                        role="switch"
-                        aria-checked={highlightUnicoBackhaul}
-                        className={`map-unico-action-btn is-highlight is-backhaul${highlightUnicoBackhaul ? ' is-backhaul-active' : ''}`}
-                        title={
-                          highlightUnicoBackhaul
-                            ? 'Desactivar resaltado con aro amarillo en antenas enlazadas con UNICO Backhaul'
-                            : 'Destacar con aro amarillo las antenas enlazadas con UNICO Backhaul'
-                        }
-                        onClick={() => onToggleHighlightUnicoBackhaul()}
-                      >
-                        <span
-                          className="map-unico-action-icon"
-                          aria-hidden="true"
-                        >
-                          <FiberBackhaulIcon size={15} />
-                        </span>
-                        <span className="map-unico-action-label">
-                          RESALTAR
-                        </span>
-                      </button>
-                    )}
-
-                    {onToggleShowUnicoBackhaulProjects && (
-                      <button
-                        ref={(node) => {
-                          pinButtonRefs.current.backhaul = node;
-                        }}
-                        id="map-backhaul-projects-option"
-                        type="button"
-                        role="switch"
-                        aria-checked={showUnicoBackhaulProjects}
-                        aria-label="Mostrar ubicaciones oficiales UNICO Backhaul"
-                        className={`map-unico-action-btn is-coords is-icon-only is-backhaul${showUnicoBackhaulProjects ? ' is-backhaul-coords-active' : ''}${isBackhaulFiltered ? ' has-operator-filter' : ''}`}
-                        title={appendLongPressHint(
-                          backhaulProjectsCount > 0
-                            ? `Mostrar ubicaciones UNICO Backhaul (${formatUnicoInt(backhaulProjectsCount)})`
-                            : 'Mostrar ubicaciones oficiales de UNICO Backhaul',
-                          isBackhaulFiltered,
-                        )}
-                        onPointerDown={(event) =>
-                          handlePinPointerDown(event, 'backhaul')
-                        }
-                        onPointerMove={handlePinPointerMove}
-                        onPointerUp={handlePinPointerUp}
-                        onPointerCancel={handlePinPointerCancel}
-                        onPointerLeave={handlePinPointerLeave}
-                        onContextMenu={handlePinContextMenu}
-                        onClick={() =>
-                          handlePinClick(
-                            onToggleShowUnicoBackhaulProjects,
-                          )
-                        }
-                      >
-                        <span
-                          className="map-unico-action-icon"
-                          aria-hidden="true"
-                        >
-                          <MapPin size={15} aria-hidden="true" />
-                        </span>
-                        {isBackhaulFiltered && (
-                          <span
-                            className="map-pin-filter-badge"
-                            aria-hidden="true"
-                          >
-                            {effectiveBackhaulOperators.length}
-                          </span>
-                        )}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="map-dual-layer-row map-small-cells-row">
-              <div
-                id="map-micros-control"
-                className="map-layer-group-card map-micros-card"
-                data-micros-mode={currentMicrosOption.id}
-              >
-                <div
-                  id="map-micros-heading"
-                  className="map-layer-group-header"
-                >
-                  <MicroCellIcon
-                    side="left"
-                    className="map-micros-icon"
-                  />
-                  <span className="map-layer-group-title">MICROS</span>
-                  <MicroCellIcon
-                    side="right"
-                    className="map-micros-icon"
-                  />
-                </div>
-
-                <div
-                  className="map-micros-segmented"
-                  role="radiogroup"
-                  aria-labelledby="map-micros-heading"
-                >
-                  {MICROS_MODE_OPTIONS.map((option, index) => {
-                    const selected = option.id === currentMicrosOption.id;
-                    return (
-                      <button
-                        key={option.id}
-                        ref={(node) => {
-                          microsBtnRefs.current[option.id] = node;
-                        }}
-                        id={`map-micros-${option.id}`}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        tabIndex={selected ? 0 : -1}
-                        data-mode={option.id}
-                        className={`map-micros-segment${selected ? ' is-selected' : ''}`}
-                        title={option.description}
-                        onClick={() => onMicrosModeChange?.(option.id)}
-                        onKeyDown={(event) =>
-                          handleMicrosKeyDown(event, index)
-                        }
-                      >
-                        {option.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div
-                id="map-carteles-5g-control"
-                className="map-layer-group-card map-carteles-5g-card"
-                data-carteles-5g-mode={currentCarteles5gOption.id}
-              >
-                <div
-                  id="map-carteles-5g-heading"
-                  className="map-layer-group-header"
-                >
-                  <Cartel5gIcon
-                    side="left"
-                    className="map-carteles-5g-icon"
-                  />
-                  <span className="map-layer-group-title">
-                    CARTELES 5G
-                  </span>
-                  <Cartel5gIcon
-                    side="right"
-                    className="map-carteles-5g-icon"
-                  />
-                </div>
-
-                <div
-                  className="map-carteles-5g-segmented"
-                  role="radiogroup"
-                  aria-labelledby="map-carteles-5g-heading"
-                >
-                  {CARTELES_5G_MODE_OPTIONS.map((option, index) => {
-                    const selected =
-                      option.id === currentCarteles5gOption.id;
-                    return (
-                      <button
-                        key={option.id}
-                        ref={(node) => {
-                          cartelesBtnRefs.current[option.id] = node;
-                        }}
-                        id={`map-carteles-5g-${option.id}`}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        tabIndex={selected ? 0 : -1}
-                        data-mode={option.id}
-                        className={`map-carteles-5g-segment${selected ? ' is-selected' : ''}`}
-                        title={option.description}
-                        onClick={() =>
-                          onCarteles5gModeChange?.(option.id)
-                        }
-                        onKeyDown={(event) =>
-                          handleCarteles5gKeyDown(event, index)
-                        }
-                      >
-                        {option.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {(onToggleLock3dPitch || onToggleCemeteryMode) && (
-              <div
-                className={`map-bottom-actions-row${
-                  onToggleLock3dPitch && onToggleCemeteryMode
-                    ? ''
-                    : ' is-single'
-                }`}
-              >
-                {onToggleLock3dPitch && (
-                  <button
-                    id="map-lock-3d-option"
-                    type="button"
-                    role="switch"
-                    aria-checked={lock3dPitch}
-                    aria-label="Bloquear vista 3D / inclinación vertical"
-                    title={
-                      lock3dPitch
-                        ? 'Bloqueo 3D activo (plano cenital 2D a 0°). Pulsa para desbloquear la vista 3D'
-                        : 'Vista 3D desbloqueada. Pulsa para bloquear en plano cenital 2D (0°)'
-                    }
-                    className={`map-bottom-toggle-btn map-lock-3d-option${lock3dPitch ? ' is-locked' : ''}`}
-                    onClick={() => onToggleLock3dPitch()}
-                  >
-                    <span
-                      className="map-bottom-toggle-icon"
-                      aria-hidden="true"
-                    >
-                      {lock3dPitch ? (
-                        <Lock
-                          size={13}
-                          strokeWidth={2.25}
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <LockOpen
-                          size={13}
-                          strokeWidth={2.25}
-                          aria-hidden="true"
-                        />
-                      )}
-                    </span>
-                    <span className="map-bottom-toggle-label">3D</span>
-                  </button>
-                )}
-
-                {onToggleCemeteryMode && (
-                  <button
-                    id="map-cemetery-option"
-                    type="button"
-                    role="switch"
-                    aria-checked={cemeteryMode}
-                    aria-label="Modo Cementerio: mostrar antenas eliminadas en el mapa"
-                    title={
-                      cemeteryMode
-                        ? 'Modo Cementerio activo: mostrando antenas eliminadas. Pulsa para volver al mapa de antenas activas'
-                        : 'Activar modo Cementerio para ver en el mapa las antenas eliminadas del censo'
-                    }
-                    className={`map-bottom-toggle-btn map-cemetery-option${cemeteryMode ? ' is-cemetery-active' : ''}`}
-                    onClick={() => onToggleCemeteryMode()}
-                  >
-                    <span
-                      className="map-bottom-toggle-icon"
-                      aria-hidden="true"
-                    >
-                      <CemeteryIcon className="map-cemetery-icon-svg" />
-                    </span>
-                    <span className="map-bottom-toggle-label">
-                      Cementerio
-                    </span>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {activePinMenuData && pinPopoverLayout && (
-            <div
-              ref={pinPopoverRef}
-              id="map-pin-operators-popover"
-              className="map-pin-operators-popover"
-              role="dialog"
-              data-program={activePinMenuData.program}
-              data-placement={pinPopoverLayout.position.placement}
-              aria-label={`Empresas a marcar en ${activePinMenuData.title}`}
-              style={pinPopoverLayout.style}
-            >
-              <div className="map-pin-operators-header">
-                <div className="map-pin-operators-heading">
-                  <span className="map-pin-operators-title">
-                    {activePinMenuData.title}
-                  </span>
-                  <span className="map-pin-operators-subtitle">
-                    Empresas a marcar
-                  </span>
-                </div>
-                <button
-                  id="map-pin-operators-close"
-                  type="button"
-                  className="map-pin-operators-close-btn"
-                  aria-label="Cerrar selector de empresas"
-                  title="Cerrar (Esc)"
-                  onClick={closePinMenu}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              </div>
-
-              <div className="map-pin-operators-toolbar">
-                <div className="map-pin-operators-quick-btns">
-                  <button
-                    id="map-pin-operators-select-all"
-                    type="button"
-                    className="map-pin-operators-quick-btn"
-                    onClick={() =>
-                      applyProgramOperators(
-                        activePinMenuData.program,
-                        activePinMenuData.allKeys,
-                      )
-                    }
-                  >
-                    Todas
-                  </button>
-                  <button
-                    id="map-pin-operators-clear-all"
-                    type="button"
-                    className="map-pin-operators-quick-btn"
-                    disabled={activePinMenuData.selectedKeys.length === 0}
-                    onClick={() =>
-                      applyProgramOperators(activePinMenuData.program, [])
-                    }
-                  >
-                    Ninguna
-                  </button>
-                </div>
-                <span
-                  className="map-pin-operators-count"
-                  aria-live="polite"
-                >
-                  {activePinMenuData.selectedKeys.length}/
-                  {activePinMenuData.allKeys.length}
-                </span>
-              </div>
-
-              <div className="map-pin-operators-list">
-                {activePinMenuData.items.map((item) => {
-                  const checked = activePinMenuData.selectedKeys.includes(
-                    item.key,
-                  );
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      role="checkbox"
-                      aria-checked={checked}
-                      data-operator={item.key}
-                      className={`map-pin-operator-item${checked ? ' is-checked' : ''}`}
-                      onClick={() => handleTogglePinOperator(item.key)}
-                    >
-                      <span
-                        className="map-pin-operator-check"
-                        aria-hidden="true"
-                      >
-                        {checked && (
-                          <Check
-                            size={10}
-                            strokeWidth={3}
-                            aria-hidden="true"
-                          />
-                        )}
-                      </span>
-                      <span
-                        className={`map-pin-operator-dot${item.isDarkDot ? ' is-dark-color' : ''}`}
-                        style={{ backgroundColor: item.color }}
-                        aria-hidden="true"
-                      />
-                      <span className="map-pin-operator-label">
-                        {item.label}
-                      </span>
-                      {item.count > 0 && (
-                        <span className="map-pin-operator-item-count">
-                          {formatUnicoInt(item.count)}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </>
-      )}
 
       {geoError && (
         <div className="map-geo-alert" role="alert">
