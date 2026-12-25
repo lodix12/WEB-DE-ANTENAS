@@ -1,3 +1,4 @@
+import type { FeatureCollection, Point } from 'geojson';
 import type * as maplibregl from 'maplibre-gl';
 import type {
   AntennaRecord,
@@ -12,7 +13,12 @@ import type {
   UnicoDeclaredRealAntennaMatch,
   UnicoFase,
 } from './unico5g';
+import type {
+  UnicoBackhaulDeclaredMatch,
+  UnicoBackhaulSite,
+} from './unicoBackhaul';
 import type { ColocatedSiteIndex } from '../utils/geo';
+import type { UnicoBackhaulFeatureProperties } from '../utils/unicoBackhaulMap';
 
 export type ProjectCoordLayerMode =
   | 'hidden'
@@ -413,6 +419,29 @@ export interface AntenasMapProps {
   onToggleShowRmrMissingProjects?: () => void;
   /** Enfocar y abrir ficha de una antena real emparejada desde una coordenada 5G Redes Muy Rurales */
   onFocusRmrMatchedAntenna?: (antennaId: string) => void;
+  /** Mapa O(1) de antenas reales enlazadas con el programa UNICO 5G Backhaul (≤ 500 m, Telefónica y Orange+Totem) */
+  backhaulDeclaredById?: ReadonlyMap<string, UnicoBackhaulDeclaredMatch>;
+  /** Si el resaltado visual concéntrico amarillo de antenas enlazadas con UNICO 5G Backhaul está activo (por defecto true) */
+  highlightUnicoBackhaul?: boolean;
+  /** Alternar el resaltado visual de antenas enlazadas con UNICO 5G Backhaul */
+  onToggleHighlightUnicoBackhaul?: () => void;
+  /** Catálogo completo de ubicaciones oficiales de UNICO 5G Backhaul (8.156 emplazamientos) */
+  backhaulProjects?: readonly UnicoBackhaulSite[];
+  /** Conjunto de IDs de proyectos UNICO 5G Backhaul enlazados con una antena real */
+  backhaulDeclaredProjectIds?: ReadonlySet<string>;
+  /** Mapa `projectId -> antennaId` de enlaces UNICO 5G Backhaul resueltos */
+  backhaulMatchedAntennaIdByProjectId?: ReadonlyMap<string, string>;
+  /** GeoJSON precomputado de pines UNICO 5G Backhaul (opcional; si se omite se construye en AntenasMap) */
+  backhaulProjectsGeoJson?: FeatureCollection<
+    Point,
+    UnicoBackhaulFeatureProperties
+  >;
+  /** Si está activa la capa de pines con ubicaciones oficiales de UNICO 5G Backhaul (por defecto false) */
+  showUnicoBackhaulProjects?: boolean;
+  /** Alternar la visibilidad de los pines de ubicaciones oficiales de UNICO 5G Backhaul */
+  onToggleShowUnicoBackhaulProjects?: () => void;
+  /** Enfocar y abrir ficha de una antena real enlazada desde un pin UNICO 5G Backhaul */
+  onFocusBackhaulMatchedAntenna?: (antennaId: string) => void;
   /** Antena resaltada en el mapa (temporal de 10 s tras búsqueda por código o permanente por pulsación prolongada) */
   highlightedAntenna?: HighlightedAntennaTarget | null;
   /** Activar o alternar el resaltado permanente de una antena al mantenerla pulsada */
@@ -438,4 +467,6 @@ export interface AntenasMapProps {
   isUnicoDeclaredPending?: boolean;
   /** Si `redes-muy-rurales-5g.json` sigue cargando sin emparejamientos resueltos (coalescencia del primer `setData`) */
   isRmrDeclaredPending?: boolean;
+  /** Si `unico-backhaul.json` sigue cargando sin emparejamientos resueltos (coalescencia del primer `setData`) */
+  isBackhaulDeclaredPending?: boolean;
 }

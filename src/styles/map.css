@@ -1160,6 +1160,105 @@
   color: #f4c494;
 }
 
+/* Bloque UNICO BACKHAUL: icono de fibra óptica, 2 botones [RESALTAR] [📍] y tonos amarillo/ámbar */
+
+#map-backhaul-heading {
+  gap: 6px;
+}
+
+.map-backhaul-title-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: #ca8a04;
+}
+
+[data-theme='dark'] .antenas-map-root .map-backhaul-title-icon {
+  color: #facc15;
+}
+
+.map-backhaul-actions-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 5px;
+}
+
+.map-unico-action-btn.is-backhaul-active {
+  background: rgba(234, 179, 8, 0.16);
+  border-color: rgba(202, 138, 4, 0.68);
+  color: #a16207;
+  box-shadow: 0 1px 2px rgba(202, 138, 4, 0.14);
+}
+
+.map-unico-action-btn.is-backhaul-active:hover {
+  background: rgba(234, 179, 8, 0.24);
+}
+
+.map-unico-action-btn.is-backhaul-active .map-unico-action-icon {
+  background: rgba(234, 179, 8, 0.18);
+  border-color: rgba(202, 138, 4, 0.6);
+  color: #ca8a04;
+}
+
+[data-theme='dark'] .antenas-map-root .map-unico-action-btn.is-backhaul-active {
+  background: rgba(250, 204, 21, 0.2);
+  border-color: rgba(253, 224, 71, 0.68);
+  color: #fde047;
+  box-shadow: 0 1px 3px rgba(2, 6, 23, 0.34);
+}
+
+[data-theme='dark'] .antenas-map-root
+  .map-unico-action-btn.is-backhaul-active:hover {
+  background: rgba(250, 204, 21, 0.28);
+}
+
+[data-theme='dark'] .antenas-map-root
+  .map-unico-action-btn.is-backhaul-active
+  .map-unico-action-icon {
+  background: rgba(250, 204, 21, 0.24);
+  border-color: rgba(253, 224, 71, 0.64);
+  color: #fde047;
+}
+
+.map-unico-action-btn.is-backhaul-coords-active {
+  background: rgba(234, 179, 8, 0.17);
+  border-color: rgba(202, 138, 4, 0.68);
+  color: #a16207;
+  box-shadow: 0 1px 2px rgba(202, 138, 4, 0.14);
+}
+
+.map-unico-action-btn.is-backhaul-coords-active:hover {
+  background: rgba(234, 179, 8, 0.25);
+}
+
+.map-unico-action-btn.is-backhaul-coords-active .map-unico-action-icon {
+  background: rgba(234, 179, 8, 0.19);
+  border-color: rgba(202, 138, 4, 0.6);
+  color: #ca8a04;
+}
+
+[data-theme='dark'] .antenas-map-root
+  .map-unico-action-btn.is-backhaul-coords-active {
+  background: rgba(250, 204, 21, 0.2);
+  border-color: rgba(253, 224, 71, 0.68);
+  color: #fde047;
+  box-shadow: 0 1px 3px rgba(2, 6, 23, 0.34);
+}
+
+[data-theme='dark'] .antenas-map-root
+  .map-unico-action-btn.is-backhaul-coords-active:hover {
+  background: rgba(250, 204, 21, 0.28);
+}
+
+[data-theme='dark'] .antenas-map-root
+  .map-unico-action-btn.is-backhaul-coords-active
+  .map-unico-action-icon {
+  background: rgba(250, 204, 21, 0.24);
+  border-color: rgba(253, 224, 71, 0.64);
+  color: #fde047;
+}
+
 /* Bloque CARTELES 5G: iconos simétricos hacia fuera y conmutador de 3 opciones */
 
 .map-carteles-5g-icon {
@@ -1786,6 +1885,12 @@
   color: #f2c69c;
 }
 
+.map-popup-unico-coord-badge.is-backhaul {
+  background: rgba(234, 179, 8, 0.22);
+  border-color: rgba(250, 204, 21, 0.58);
+  color: #fde047;
+}
+
 .map-popup-unico-coord-pin {
   width: 9px;
   height: 12px;
@@ -1796,6 +1901,12 @@
 
 .map-popup-unico-coord-pin.is-rmr {
   color: #e2a46c;
+}
+
+.map-popup-unico-coord-pin.is-backhaul {
+  width: 12px;
+  height: 12px;
+  color: #facc15;
 }
 
 .map-popup-unico-fase-pill {
@@ -1968,6 +2079,19 @@
 .map-popup-unico-btn.is-primary[data-rmr-action]:hover {
   background: rgba(161, 98, 43, 0.4);
   border-color: rgba(224, 158, 102, 0.78);
+}
+
+.map-popup-unico-btn.is-primary.is-backhaul,
+.map-popup-unico-btn.is-primary[data-backhaul-action] {
+  background: rgba(234, 179, 8, 0.24);
+  border-color: rgba(250, 204, 21, 0.58);
+  color: #fef08a;
+}
+
+.map-popup-unico-btn.is-primary.is-backhaul:hover,
+.map-popup-unico-btn.is-primary[data-backhaul-action]:hover {
+  background: rgba(234, 179, 8, 0.36);
+  border-color: rgba(253, 224, 71, 0.8);
 }
 
 .map-popup-unico-btn.is-copied {
@@ -2239,6 +2363,11 @@
 
   .map-unico-actions-grid {
     grid-template-columns: minmax(0, 1.08fr) 38px minmax(0, 0.92fr);
+    gap: 4px;
+  }
+
+  .map-backhaul-actions-grid {
+    grid-template-columns: minmax(0, 1fr) 40px;
     gap: 4px;
   }
 

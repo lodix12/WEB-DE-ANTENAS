@@ -191,6 +191,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   ]);
   const [onlyRedesMuyRuralesDeclared, setOnlyRedesMuyRuralesDeclared] =
     useState<boolean>(false);
+  const [onlyUnicoBackhaulDeclared, setOnlyUnicoBackhaulDeclared] =
+    useState<boolean>(false);
   const [activeOperators, setActiveOperators] = useState<OperatorKey[]>(() => [
     ...OPERATOR_ORDER,
   ]);
@@ -228,6 +230,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     showRedesMuyRuralesMissingProjects,
     setShowRedesMuyRuralesMissingProjects,
   ] = useState<boolean>(false);
+  const [highlightUnicoBackhaul, setHighlightUnicoBackhaul] =
+    useState<boolean>(true);
+  const [showUnicoBackhaulProjects, setShowUnicoBackhaulProjects] =
+    useState<boolean>(false);
   const [cemeteryMode, setCemeteryModeState] = useState<boolean>(false);
   const cemeteryModeRef = useRef<boolean>(false);
   const [sectionsMenuOpen, setSectionsMenuOpen] = useState<boolean>(false);
@@ -507,6 +513,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setOnlyUnicoDeclared(false);
     setActiveUnicoFases([...ALL_UNICO_FASES]);
     setOnlyRedesMuyRuralesDeclared(false);
+    setOnlyUnicoBackhaulDeclared(false);
     setActiveOperators([...OPERATOR_ORDER]);
   }, []);
 
@@ -529,6 +536,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     onlyUnicoDeclared ||
     activeUnicoFases.length !== ALL_UNICO_FASES.length ||
     onlyRedesMuyRuralesDeclared ||
+    onlyUnicoBackhaulDeclared ||
     activeOperators.length !== OPERATOR_ORDER.length;
 
   const clearHighlightTimer = useCallback(() => {
@@ -768,6 +776,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setShowRedesMuyRuralesMissingProjects((prev) => !prev);
   }, []);
 
+  const toggleHighlightUnicoBackhaul = useCallback(() => {
+    setHighlightUnicoBackhaul((prev) => !prev);
+  }, []);
+
+  const toggleShowUnicoBackhaulProjects = useCallback(() => {
+    setShowUnicoBackhaulProjects((prev) => !prev);
+  }, []);
+
   const setCemeteryMode = useCallback(
     (active: boolean) => {
       if (cemeteryModeRef.current === active) {
@@ -950,6 +966,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleUnicoFase,
       onlyRedesMuyRuralesDeclared,
       setOnlyRedesMuyRuralesDeclared,
+      onlyUnicoBackhaulDeclared,
+      setOnlyUnicoBackhaulDeclared,
       activeOperators,
       toggleOperator,
       selectAllOperators,
@@ -984,6 +1002,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleShowRedesMuyRuralesProjects,
       showRedesMuyRuralesMissingProjects,
       toggleShowRedesMuyRuralesMissingProjects,
+      highlightUnicoBackhaul,
+      toggleHighlightUnicoBackhaul,
+      showUnicoBackhaulProjects,
+      toggleShowUnicoBackhaulProjects,
       cemeteryMode,
       setCemeteryMode,
       toggleCemeteryMode,
@@ -1040,6 +1062,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       activeUnicoFases,
       toggleUnicoFase,
       onlyRedesMuyRuralesDeclared,
+      onlyUnicoBackhaulDeclared,
       activeOperators,
       toggleOperator,
       selectAllOperators,
@@ -1073,6 +1096,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleShowRedesMuyRuralesProjects,
       showRedesMuyRuralesMissingProjects,
       toggleShowRedesMuyRuralesMissingProjects,
+      highlightUnicoBackhaul,
+      toggleHighlightUnicoBackhaul,
+      showUnicoBackhaulProjects,
+      toggleShowUnicoBackhaulProjects,
       cemeteryMode,
       setCemeteryMode,
       toggleCemeteryMode,

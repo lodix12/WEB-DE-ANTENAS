@@ -1686,7 +1686,13 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
       readDiskTextFile('../components/map/MapOverlays.tsx'),
     ]);
 
-    // 1. Capas WebGL dedicadas en AntenasMap colocadas debajo de LAYER_UNCLUSTERED y activas por defecto
+    // 1. Capas WebGL dedicadas en AntenasMap colocadas debajo de LAYER_UNCLUSTERED (con Backhaul concéntrico por debajo de UNICO) y activas por defecto
+    expect(antenasMapSource).toContain(
+      "const LAYER_BACKHAUL_DECLARED_HALO = 'antenas-backhaul-declared-halo';",
+    );
+    expect(antenasMapSource).toContain(
+      "const LAYER_BACKHAUL_DECLARED_RING = 'antenas-backhaul-declared-ring';",
+    );
     expect(antenasMapSource).toContain(
       "const LAYER_UNICO_DECLARED_HALO = 'antenas-unico-declared-halo';",
     );
@@ -1697,6 +1703,15 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     expect(antenasMapSource).toContain(
       'const [internalHighlightUnicoDeclared, setInternalHighlightUnicoDeclared] =\n    useState<boolean>(true);',
     );
+    expect(
+      antenasMapSource.indexOf('id: LAYER_BACKHAUL_DECLARED_HALO'),
+    ).toBeGreaterThan(-1);
+    expect(
+      antenasMapSource.indexOf('id: LAYER_BACKHAUL_DECLARED_HALO'),
+    ).toBeLessThan(antenasMapSource.indexOf('id: LAYER_BACKHAUL_DECLARED_RING'));
+    expect(
+      antenasMapSource.indexOf('id: LAYER_BACKHAUL_DECLARED_RING'),
+    ).toBeLessThan(antenasMapSource.indexOf('id: LAYER_UNICO_DECLARED_HALO'));
     expect(
       antenasMapSource.indexOf('map.addLayer({\n        id: LAYER_UNICO_DECLARED_HALO'),
     ).toBeGreaterThan(-1);
@@ -2791,6 +2806,12 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     ).toBeLessThan(mapOverlaysSource.indexOf('id="map-unico-missing-option"'));
     expect(
       mapOverlaysSource.indexOf('id="map-unico-missing-option"'),
+    ).toBeLessThan(mapOverlaysSource.indexOf('id="map-rmr-5g-section"'));
+    expect(
+      mapOverlaysSource.indexOf('id="map-rmr-5g-section"'),
+    ).toBeLessThan(mapOverlaysSource.indexOf('id="map-backhaul-section"'));
+    expect(
+      mapOverlaysSource.indexOf('id="map-backhaul-section"'),
     ).toBeLessThan(mapOverlaysSource.indexOf('id="map-carteles-5g-control"'));
     expect(
       mapOverlaysSource.indexOf('id="map-carteles-5g-control"'),
@@ -2860,6 +2881,12 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     ).toBeLessThan(antenasMapSource.indexOf('id: LAYER_UNICO_PROJECTS,'));
     expect(
       antenasMapSource.indexOf('id: LAYER_UNICO_PROJECTS,'),
+    ).toBeLessThan(antenasMapSource.indexOf('id: LAYER_RMR_PROJECTS,'));
+    expect(
+      antenasMapSource.indexOf('id: LAYER_RMR_PROJECTS,'),
+    ).toBeLessThan(antenasMapSource.indexOf('id: UNICO_BACKHAUL_LAYER_ID,'));
+    expect(
+      antenasMapSource.indexOf('id: UNICO_BACKHAUL_LAYER_ID,'),
     ).toBeLessThan(antenasMapSource.indexOf('id: LAYER_SELECTED_HALO,'));
     expect(antenasMapSource).toContain('registerAllUnicoProjectSprites(map)');
     expect(antenasMapSource).toContain(
@@ -3466,6 +3493,8 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       toggleUnicoFase: () => {},
       onlyRedesMuyRuralesDeclared: false,
       setOnlyRedesMuyRuralesDeclared: () => {},
+      onlyUnicoBackhaulDeclared: false,
+      setOnlyUnicoBackhaulDeclared: () => {},
       activeOperators: [...OPERATOR_ORDER],
       toggleOperator: () => {},
       selectAllOperators: () => {},
@@ -3500,6 +3529,10 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       toggleShowRedesMuyRuralesProjects: () => {},
       showRedesMuyRuralesMissingProjects: false,
       toggleShowRedesMuyRuralesMissingProjects: () => {},
+      highlightUnicoBackhaul: false,
+      toggleHighlightUnicoBackhaul: () => {},
+      showUnicoBackhaulProjects: false,
+      toggleShowUnicoBackhaulProjects: () => {},
       cemeteryMode: false,
       setCemeteryMode: () => {},
       toggleCemeteryMode: () => {},

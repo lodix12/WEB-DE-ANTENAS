@@ -9,6 +9,7 @@ import {
 } from '../types/antena';
 import type { RedesMuyRuralesDeclaredRealAntennaMatch } from '../types/redesMuyRurales5g';
 import type { UnicoDeclaredRealAntennaMatch } from '../types/unico5g';
+import type { UnicoBackhaulDeclaredMatch } from '../types/unicoBackhaul';
 import {
   buildColocatedSiteIndex,
   groupColocatedAntennasForMap,
@@ -96,6 +97,7 @@ export interface OperatorSectionViewModel {
   frequencyRows: FrequencyGroupRow[];
   unicoMatch: UnicoDeclaredRealAntennaMatch | null;
   rmrMatch: RedesMuyRuralesDeclaredRealAntennaMatch | null;
+  backhaulMatch?: UnicoBackhaulDeclaredMatch | null;
 }
 
 export interface AntennaCardViewModel {
@@ -126,6 +128,7 @@ export interface BuildAntennaCardViewModelParams {
     string,
     RedesMuyRuralesDeclaredRealAntennaMatch
   > | null;
+  backhaulDeclaredById?: ReadonlyMap<string, UnicoBackhaulDeclaredMatch> | null;
   baseHref?: string;
 }
 
@@ -1163,6 +1166,10 @@ function buildOperatorSectionViewModel(
     | ReadonlyMap<string, RedesMuyRuralesDeclaredRealAntennaMatch>
     | null
     | undefined,
+  backhaulDeclaredById:
+    | ReadonlyMap<string, UnicoBackhaulDeclaredMatch>
+    | null
+    | undefined,
   siteIsMicro?: boolean,
 ): OperatorSectionViewModel {
   const isEliminated = Boolean(member.eliminated);
@@ -1550,6 +1557,9 @@ function buildOperatorSectionViewModel(
       ? null
       : (unicoDeclaredById?.get(member.id) ?? null),
     rmrMatch: isEliminated ? null : (rmrDeclaredById?.get(member.id) ?? null),
+    backhaulMatch: isEliminated
+      ? null
+      : (backhaulDeclaredById?.get(member.id) ?? null),
   };
 }
 
@@ -1570,6 +1580,7 @@ export function buildAntennaCardViewModel(
     eliminaciones,
     unicoDeclaredById,
     rmrDeclaredById,
+    backhaulDeclaredById,
     baseHref,
   } = params;
 
@@ -1645,6 +1656,7 @@ export function buildAntennaCardViewModel(
       antenasUpdatedAt,
       unicoDeclaredById,
       rmrDeclaredById,
+      backhaulDeclaredById,
       site.isMicro,
     );
   }

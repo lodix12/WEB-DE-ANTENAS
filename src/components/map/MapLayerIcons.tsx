@@ -283,3 +283,69 @@ export function CemeteryIcon({ className }: { className?: string }) {
   );
 }
 
+/**
+ * Icono vectorial de cable de fibra óptica para UNICO 5G Backhaul:
+ * funda cilíndrica inferior con borde superior elíptico abierto y 5 hebras de fibra
+ * emergiendo simétricamente (1 central recta + 2 interiores + 2 exteriores en ángulo)
+ * rematadas en puntos circulares. Usa `currentColor` para adaptarse a modo claro y oscuro.
+ */
+export function FiberBackhaulIcon({
+  className,
+  size,
+}: {
+  className?: string;
+  size?: number;
+}) {
+  const dimension = size ?? 18;
+
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      width={dimension}
+      height={dimension}
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {/* Funda cilíndrica inferior con boca elíptica frontal y base redondeada */}
+      <path
+        d="M5.6 11.4 A6.4 2.1 0 0 0 18.4 11.4 V20.2 A6.4 2.2 0 0 1 5.6 20.2 Z"
+        fill="currentColor"
+      />
+      {/* Labios laterales del borde superior elíptico abierto del cilindro */}
+      <path
+        d="M6.18 11.4 A5.82 1.75 0 0 1 7.45 10.31 M17.82 11.4 A5.82 1.75 0 0 0 16.55 10.31"
+        stroke="currentColor"
+        strokeWidth="1.15"
+        strokeLinecap="round"
+      />
+      {/* 5 hebras de fibra óptica emergiendo simétricamente desde el interior del cable */}
+      <g
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {/* Hebra central vertical (más alta) */}
+        <path d="M12 12.1 V3.0" />
+        {/* Hebras interiores en ángulo */}
+        <path d="M10.25 11.95 V6.8 L8.1 4.65" />
+        <path d="M13.75 11.95 V6.8 L15.9 4.65" />
+        {/* Hebras exteriores más cortas */}
+        <path d="M8.5 11.6 V8.85 L6.2 6.55" />
+        <path d="M15.5 11.6 V8.85 L17.8 6.55" />
+      </g>
+      {/* Nodos circulares sólidos en la punta de cada hebra */}
+      <g fill="currentColor">
+        <circle cx="12" cy="2.55" r="1.15" />
+        <circle cx="7.9" cy="4.45" r="1.1" />
+        <circle cx="16.1" cy="4.45" r="1.1" />
+        <circle cx="6.0" cy="6.35" r="1.1" />
+        <circle cx="18.0" cy="6.35" r="1.1" />
+      </g>
+    </svg>
+  );
+}
+
+

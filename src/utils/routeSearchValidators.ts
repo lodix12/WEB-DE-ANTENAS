@@ -5,6 +5,9 @@ import {
 } from '../types/antena';
 import type { RedesMuyRuralesRouteSearch } from '../types/redesMuyRurales5g';
 import type { UnicoRouteSearch, UnicoTerritoryTab } from '../types/unico5g';
+import type { UnicoBackhaulSearch } from '../types/unicoBackhaul';
+
+export type { UnicoBackhaulSearch };
 import {
   ALL_RF_BAND_CODES,
   normalizeCommercialBandLabel,
@@ -376,6 +379,27 @@ export function validateRedesMuyRurales5gSearch(
     search.band === 'N28+'
   ) {
     result.band = search.band;
+  }
+
+  if (typeof search.provs === 'string' && search.provs.trim().length > 0) {
+    result.provs = search.provs.trim();
+  }
+  if (typeof search.ccaas === 'string' && search.ccaas.trim().length > 0) {
+    result.ccaas = search.ccaas.trim();
+  }
+
+  return result;
+}
+
+export function validateUnicoBackhaulSearch(
+  search: Record<string, unknown>,
+): UnicoBackhaulSearch {
+  const result: UnicoBackhaulSearch = {};
+
+  if (search.tab === 'comunidad' || search.tab === 'provincia') {
+    if (search.tab === 'comunidad') {
+      result.tab = 'comunidad' as UnicoTerritoryTab;
+    }
   }
 
   if (typeof search.provs === 'string' && search.provs.trim().length > 0) {

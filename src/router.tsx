@@ -21,7 +21,9 @@ import {
   validateNovedadesSearch,
   validateRedesMuyRurales5gSearch,
   validateUnico5gSearch,
+  validateUnicoBackhaulSearch,
   type NovedadesRouteSearch,
+  type UnicoBackhaulSearch,
 } from './utils/routeSearchValidators';
 
 export type {
@@ -30,6 +32,7 @@ export type {
   CnmcRouteSearch,
   NovedadesRouteSearch,
   RedesMuyRuralesRouteSearch,
+  UnicoBackhaulSearch,
   UnicoRouteSearch,
 };
 
@@ -149,6 +152,16 @@ const redesMuyRurales5gRoute = createRoute({
   ),
 });
 
+const unicoBackhaulRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/unico-backhaul',
+  validateSearch: validateUnicoBackhaulSearch,
+  component: lazyRouteComponent(
+    () => import('./views/UnicoBackhaulView'),
+    'UnicoBackhaulView',
+  ),
+});
+
 const cnmcRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/cnmc',
@@ -182,6 +195,7 @@ const routeTree = rootRoute.addChildren([
   eliminacionesRoute,
   unico5gRoute,
   redesMuyRurales5gRoute,
+  unicoBackhaulRoute,
   cnmcRoute,
   cnmcInfra5gRoute,
   cnmcProvinciasRoute,

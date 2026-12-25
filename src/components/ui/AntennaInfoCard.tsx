@@ -34,6 +34,7 @@ import type {
   UnicoDeclaredRealAntennaMatch,
   UnicoFase,
 } from '../../types/unico5g';
+import type { UnicoBackhaulDeclaredMatch } from '../../types/unicoBackhaul';
 import {
   buildAntennaCardViewModel,
   type AntennaCardViewModel,
@@ -57,6 +58,7 @@ export interface AntennaInfoCardProps {
     string,
     RedesMuyRuralesDeclaredRealAntennaMatch
   > | null;
+  backhaulDeclaredById?: ReadonlyMap<string, UnicoBackhaulDeclaredMatch> | null;
   highlightedAntenna?: HighlightedAntennaTarget | null;
   isMobileView?: boolean;
   onClose: () => void;
@@ -463,7 +465,7 @@ function AntennaInfoCardContent({
         {sectionEntries.map(({ section, sectionDomId }, sectionIdx) => {
           const isCoordsCopied = Boolean(copiedCoordsById[section.antenna.id]);
           const hasSubsidyBadge = Boolean(
-            section.unicoMatch || section.rmrMatch,
+            section.unicoMatch || section.rmrMatch || section.backhaulMatch,
           );
 
           return (
@@ -548,6 +550,21 @@ function AntennaInfoCardContent({
                         <span className="antenna-card-subsidy-dist">
                           Distancia{' '}
                           {formatUnicoDistance(section.rmrMatch.minDistanceKm)}
+                        </span>
+                      </div>
+                    )}
+
+                    {section.backhaulMatch && (
+                      <div
+                        className="antenna-card-subsidy-badge is-backhaul"
+                        data-testid="backhaul-badge"
+                      >
+                        <span className="antenna-card-subsidy-title">
+                          UNICO BACKHAUL
+                        </span>
+                        <span className="antenna-card-subsidy-dist">
+                          Distancia{' '}
+                          {formatUnicoDistance(section.backhaulMatch.distKm)}
                         </span>
                       </div>
                     )}
@@ -949,6 +966,7 @@ export function AntennaInfoCard({
   eliminaciones,
   unicoDeclaredById,
   rmrDeclaredById,
+  backhaulDeclaredById,
   highlightedAntenna,
   isMobileView = false,
   onClose,
@@ -969,6 +987,7 @@ export function AntennaInfoCard({
             eliminaciones,
             unicoDeclaredById,
             rmrDeclaredById,
+            backhaulDeclaredById,
             baseHref,
           })
         : null,
@@ -981,6 +1000,7 @@ export function AntennaInfoCard({
       eliminaciones,
       unicoDeclaredById,
       rmrDeclaredById,
+      backhaulDeclaredById,
       baseHref,
     ],
   );

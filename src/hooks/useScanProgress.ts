@@ -2462,6 +2462,9 @@ function useInvalidateDatasetsOnScanCompletion(
           void queryClient.invalidateQueries({
             queryKey: ['unico-5g-dataset'],
           });
+          void queryClient.invalidateQueries({
+            queryKey: ['unico-backhaul'],
+          });
         }
       }
     }

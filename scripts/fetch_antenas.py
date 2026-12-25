@@ -7327,6 +7327,7 @@ def build_dataset_meta(
     generated_at: str | None = None,
     *,
     rmr_doc: dict[str, Any] | None = None,
+    backhaul_doc: dict[str, Any] | None = None,
     existing_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
@@ -7449,6 +7450,41 @@ def build_dataset_meta(
         and _meta_blocks_strict_equal(prev.get("redesMuyRurales5g"), rmr_block)
     )
 
+    has_prev_backhaul = "unicoBackhaul" in prev
+    backhaul_block: dict[str, Any] | None = None
+    if isinstance(backhaul_doc, dict):
+        raw_bh_total = backhaul_doc.get("total")
+        if isinstance(raw_bh_total, int) and not isinstance(raw_bh_total, bool):
+            bh_total = max(0, raw_bh_total)
+        else:
+            raw_bh_list = backhaul_doc.get("antenas")
+            bh_total = len(raw_bh_list) if isinstance(raw_bh_list, list) else 0
+        raw_bh_decl = backhaul_doc.get("declaredUpdatedAt")
+        bh_declared_updated_at = (
+            raw_bh_decl.strip()
+            if isinstance(raw_bh_decl, str) and raw_bh_decl.strip()
+            else None
+        )
+        backhaul_block = {
+            "total": bh_total,
+            "declaredUpdatedAt": bh_declared_updated_at,
+        }
+    elif isinstance(prev.get("unicoBackhaul"), dict):
+        raw_prev_bh_decl = prev["unicoBackhaul"].get("declaredUpdatedAt")
+        backhaul_block = {
+            "total": _safe_meta_nonneg_int(prev["unicoBackhaul"].get("total"), 0),
+            "declaredUpdatedAt": (
+                raw_prev_bh_decl.strip()
+                if isinstance(raw_prev_bh_decl, str) and raw_prev_bh_decl.strip()
+                else None
+            ),
+        }
+
+    backhaul_equal = (backhaul_block is None and not has_prev_backhaul) or (
+        backhaul_block is not None
+        and _meta_blocks_strict_equal(prev.get("unicoBackhaul"), backhaul_block)
+    )
+
     if isinstance(generated_at, str) and generated_at.strip():
         ts = _normalize_iso_utc(generated_at)
     elif (
@@ -7461,6 +7497,7 @@ def build_dataset_meta(
         and _meta_blocks_strict_equal(prev.get("eliminaciones"), eliminaciones_block)
         and _meta_blocks_strict_equal(prev.get("unico5g"), unico_block)
         and rmr_equal
+        and backhaul_equal
     ):
         ts = prev["generatedAt"].strip()
     else:
@@ -7476,6 +7513,8 @@ def build_dataset_meta(
     }
     if rmr_block is not None:
         payload["redesMuyRurales5g"] = rmr_block
+    if backhaul_block is not None:
+        payload["unicoBackhaul"] = backhaul_block
     return payload
 
 
@@ -7499,12 +7538,14 @@ def build_and_write_dataset_meta(
     eliminaciones_path: Path | str | None = None,
     unico_path: Path | str | None = None,
     rmr_path: Path | str | None = None,
+    backhaul_path: Path | str | None = None,
     *,
     antenas_doc: dict[str, Any] | None = None,
     novedades_doc: dict[str, Any] | None = None,
     eliminaciones_doc: dict[str, Any] | None = None,
     unico_doc: dict[str, Any] | None = None,
     rmr_doc: dict[str, Any] | None = None,
+    backhaul_doc: dict[str, Any] | None = None,
     generated_at: str | None = None,
 ) -> dict[str, Any]:
     """
@@ -7531,6 +7572,11 @@ def build_and_write_dataset_meta(
     resolved_rmr = (
         rmr_doc if rmr_doc is not None else _load_json_dict_optional(rmr_path)
     )
+    resolved_backhaul = (
+        backhaul_doc
+        if backhaul_doc is not None
+        else _load_json_dict_optional(backhaul_path)
+    )
     meta_payload = build_dataset_meta(
         resolved_antenas,
         resolved_novedades,
@@ -7538,6 +7584,7 @@ def build_and_write_dataset_meta(
         resolved_unico,
         generated_at=generated_at,
         rmr_doc=resolved_rmr,
+        backhaul_doc=resolved_backhaul,
         existing_meta=existing_meta,
     )
     write_dataset_meta(meta_payload, meta_path)
@@ -10796,6 +10843,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Omite la sincronización automática de declaraciones 5G Redes Muy Rurales tras actualizar antenas.json.",
     )
     parser.add_argument(
+        "--unico-backhaul-output",
+        default=None,
+        help="Ruta opcional del archivo unico-backhaul.json cuyos enlaces Backhaul se sincronizan tras actualizar antenas.json (por defecto <dir_output>/unico-backhaul.json si existe).",
+    )
+    parser.add_argument(
+        "--skip-unico-backhaul-sync",
+        action="store_true",
+        help="Omite la sincronización automática de enlaces UNICO 5G Backhaul tras actualizar antenas.json.",
+    )
+    parser.add_argument(
         "--meta-output",
         default=None,
         help="Ruta opcional donde escribir el resumen ligero meta.json (ej. public/data/meta.json).",
@@ -10803,7 +10860,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--build-meta",
         action="store_true",
-        help="Modo rápido independiente: lee los datasets existentes (--output, --novedades-output, --eliminaciones-output, --unico-output, --redes-muy-rurales-output) y genera --meta-output sin ejecutar rastreo.",
+        help="Modo rápido independiente: lee los datasets existentes (--output, --novedades-output, --eliminaciones-output, --unico-output, --redes-muy-rurales-output, --unico-backhaul-output) y genera --meta-output sin ejecutar rastreo.",
     )
     parser.add_argument(
         "--refresh-eliminaciones-census",
@@ -11212,6 +11269,7 @@ def _write_meta_from_scan_context(
     eliminaciones_output: str | Path | None = None,
     unico_output: str | Path | None = None,
     redes_muy_rurales_output: str | Path | None = None,
+    unico_backhaul_output: str | Path | None = None,
 ) -> dict[str, Any] | None:
     if not meta_output:
         return None
@@ -11230,6 +11288,11 @@ def _write_meta_from_scan_context(
         if redes_muy_rurales_output
         else data_dir / "redes-muy-rurales-5g.json"
     )
+    backhaul_path = (
+        Path(unico_backhaul_output)
+        if unico_backhaul_output
+        else data_dir / "unico-backhaul.json"
+    )
     return build_and_write_dataset_meta(
         Path(meta_output),
         antenas_path=output_path if antenas_doc is None else None,
@@ -11237,6 +11300,7 @@ def _write_meta_from_scan_context(
         eliminaciones_path=elim_path,
         unico_path=unico_path,
         rmr_path=rmr_path,
+        backhaul_path=backhaul_path,
         antenas_doc=antenas_doc,
     )
 
@@ -11331,6 +11395,53 @@ def _sync_rmr_5g_declarations(
         int(by_band.get("N78") or 0),
         int(by_band.get("N28") or 0),
         int(by_band.get("N28+") or 0),
+    )
+    return True
+
+
+def _sync_unico_backhaul_declarations(
+    dataset: dict[str, Any],
+    output_path: Path,
+    unico_backhaul_output: str | None,
+    skip_unico_backhaul_sync: bool,
+) -> bool:
+    """
+    Sincroniza de forma atómica los enlaces Backhaul (<= 500 m, Telefonica/Orange)
+    en `unico-backhaul.json` a partir del `dataset` recién actualizado en memoria.
+    """
+    if skip_unico_backhaul_sync:
+        return False
+
+    target = (
+        Path(unico_backhaul_output)
+        if unico_backhaul_output
+        else output_path.parent / "unico-backhaul.json"
+    )
+    if not target.exists():
+        return False
+
+    try:
+        from scripts.build_unico_backhaul import sync_unico_backhaul_declarations_file
+    except ImportError:
+        script_dir = str(Path(__file__).resolve().parent)
+        if script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        from build_unico_backhaul import sync_unico_backhaul_declarations_file
+
+    updated = sync_unico_backhaul_declarations_file(target, dataset)
+    summary = updated.get("declaredSummary") or {}
+    by_op = summary.get("byOperator") or {}
+    mv_stat = by_op.get("movistar") or {}
+    or_stat = by_op.get("orange") or {}
+    logging.info(
+        "Sincronizado UNICO 5G Backhaul en %s: %d/%d enlazadas (Telefonica=%d/%d, Orange=%d/%d).",
+        target,
+        int(summary.get("declared") or 0),
+        int(summary.get("eligibleTotal") or 0),
+        int(mv_stat.get("declared") or 0),
+        int(mv_stat.get("total") or 0),
+        int(or_stat.get("declared") or 0),
+        int(or_stat.get("total") or 0),
     )
     return True
 
@@ -11530,6 +11641,37 @@ def _check_rmr_5g_declarations_changed(
     )
 
 
+def _check_unico_backhaul_declarations_changed(
+    dataset: dict[str, Any],
+    output_path: Path,
+    unico_backhaul_output: str | None,
+    skip_unico_backhaul_sync: bool,
+    prior_updated_at: str | None = None,
+) -> bool:
+    """Evalúa en memoria (sin escribir a disco) si `unico-backhaul.json` necesita actualizarse."""
+    if skip_unico_backhaul_sync:
+        return False
+    target = (
+        Path(unico_backhaul_output)
+        if unico_backhaul_output
+        else output_path.parent / "unico-backhaul.json"
+    )
+    if not target.exists():
+        return False
+    try:
+        from scripts.build_unico_backhaul import compute_backhaul_declarations_changed
+    except ImportError:
+        script_dir = str(Path(__file__).resolve().parent)
+        if script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        from build_unico_backhaul import compute_backhaul_declarations_changed
+    return compute_backhaul_declarations_changed(
+        target,
+        dataset,
+        prior_updated_at=prior_updated_at,
+    )
+
+
 def _write_scan_summary(
     summary_output: str | Path | None,
     payload: dict[str, Any],
@@ -11592,6 +11734,7 @@ def main(argv: list[str] | None = None) -> int:
                 eliminaciones_output=args.eliminaciones_output,
                 unico_output=args.unico_output,
                 redes_muy_rurales_output=args.redes_muy_rurales_output,
+                unico_backhaul_output=args.unico_backhaul_output,
             )
         return 0
     if args.build_meta or args.refresh_eliminaciones_census:
@@ -11616,6 +11759,11 @@ def main(argv: list[str] | None = None) -> int:
             Path(args.redes_muy_rurales_output)
             if args.redes_muy_rurales_output
             else data_dir / "redes-muy-rurales-5g.json"
+        )
+        backhaul_path = (
+            Path(args.unico_backhaul_output)
+            if args.unico_backhaul_output
+            else data_dir / "unico-backhaul.json"
         )
         antenas_doc = _load_json_dict_optional(output_path)
         if antenas_doc is not None:
@@ -11644,6 +11792,7 @@ def main(argv: list[str] | None = None) -> int:
                 novedades_path=nov_path,
                 unico_path=unico_path,
                 rmr_path=rmr_path,
+                backhaul_path=backhaul_path,
                 antenas_doc=antenas_doc,
                 eliminaciones_doc=eliminaciones_doc,
             )
@@ -11653,14 +11802,21 @@ def main(argv: list[str] | None = None) -> int:
                 if isinstance(rmr_meta, dict)
                 else ""
             )
+            bh_meta = meta_payload.get("unicoBackhaul")
+            bh_log = (
+                f", unicoBackhaul={bh_meta['total']}"
+                if isinstance(bh_meta, dict)
+                else ""
+            )
             logging.info(
-                "Generado %s (antenas=%d, novedades=%d, eliminaciones=%d, unico5g=%d%s).",
+                "Generado %s (antenas=%d, novedades=%d, eliminaciones=%d, unico5g=%d%s%s).",
                 meta_path,
                 meta_payload["antenas"]["total"],
                 meta_payload["novedades"]["latestScanCount"],
                 meta_payload["eliminaciones"]["latestScanCount"],
                 meta_payload["unico5g"]["total"],
                 rmr_log,
+                bh_log,
             )
         return 0
 
@@ -11920,6 +12076,13 @@ def main(argv: list[str] | None = None) -> int:
             unico_output=args.unico_output,
             prior_updated_at=prev_updated_at,
         )
+        backhaul_masks_changed = _check_unico_backhaul_declarations_changed(
+            dataset,
+            output_path,
+            args.unico_backhaul_output,
+            args.skip_unico_backhaul_sync,
+            prior_updated_at=prev_updated_at,
+        )
         dataset_unchanged = (
             type(prior_schema_version) is int
             and prior_schema_version == ANTENAS_SCHEMA_VERSION
@@ -11947,6 +12110,7 @@ def main(argv: list[str] | None = None) -> int:
             or eliminaciones_census_changed
             or unico_masks_changed
             or rmr_masks_changed
+            or backhaul_masks_changed
         )
 
         if has_data_changes:
@@ -11978,6 +12142,12 @@ def main(argv: list[str] | None = None) -> int:
                 args.skip_redes_muy_rurales_sync,
                 unico_output=args.unico_output,
             )
+            _sync_unico_backhaul_declarations(
+                dataset,
+                output_path,
+                args.unico_backhaul_output,
+                args.skip_unico_backhaul_sync,
+            )
             _write_meta_from_scan_context(
                 args.meta_output,
                 output_path,
@@ -11986,6 +12156,7 @@ def main(argv: list[str] | None = None) -> int:
                 eliminaciones_output=args.eliminaciones_output,
                 unico_output=args.unico_output,
                 redes_muy_rurales_output=args.redes_muy_rurales_output,
+                unico_backhaul_output=args.unico_backhaul_output,
             )
         else:
             if prev_updated_at:
@@ -11999,6 +12170,7 @@ def main(argv: list[str] | None = None) -> int:
                     eliminaciones_output=args.eliminaciones_output,
                     unico_output=args.unico_output,
                     redes_muy_rurales_output=args.redes_muy_rurales_output,
+                    unico_backhaul_output=args.unico_backhaul_output,
                 )
 
         has_more = enricher.has_more
@@ -12115,6 +12287,7 @@ def main(argv: list[str] | None = None) -> int:
                 "eliminacionesCensusChanged": eliminaciones_census_changed,
                 "unicoMasksChanged": unico_masks_changed,
                 "rmrMasksChanged": rmr_masks_changed,
+                "backhaulMasksChanged": backhaul_masks_changed,
                 "emptyHtmlStatusCounts": dict(enricher.empty_html_status_counts),
                 "datasetUpdatedAt": completed_updated_at or str(dataset.get("updatedAt") or ""),
             },
@@ -12534,6 +12707,13 @@ def main(argv: list[str] | None = None) -> int:
         unico_output=args.unico_output,
         prior_updated_at=previous_scan_at,
     )
+    backhaul_masks_changed = _check_unico_backhaul_declarations_changed(
+        dataset,
+        output_path,
+        args.unico_backhaul_output,
+        args.skip_unico_backhaul_sync,
+        prior_updated_at=previous_scan_at,
+    )
 
     new_freq_nov_count = len(enricher.discovered_novedades) if enricher is not None else 0
     discovered_elims = enricher.discovered_eliminaciones if enricher is not None else []
@@ -12564,6 +12744,7 @@ def main(argv: list[str] | None = None) -> int:
         or eliminaciones_census_changed
         or unico_masks_changed
         or rmr_masks_changed
+        or backhaul_masks_changed
     )
 
     if has_data_changes:
@@ -12595,6 +12776,12 @@ def main(argv: list[str] | None = None) -> int:
             args.skip_redes_muy_rurales_sync,
             unico_output=args.unico_output,
         )
+        _sync_unico_backhaul_declarations(
+            dataset,
+            output_path,
+            args.unico_backhaul_output,
+            args.skip_unico_backhaul_sync,
+        )
         _write_meta_from_scan_context(
             args.meta_output,
             output_path,
@@ -12603,6 +12790,7 @@ def main(argv: list[str] | None = None) -> int:
             eliminaciones_output=args.eliminaciones_output,
             unico_output=args.unico_output,
             redes_muy_rurales_output=args.redes_muy_rurales_output,
+            unico_backhaul_output=args.unico_backhaul_output,
         )
     else:
         if previous_scan_at:
@@ -12617,6 +12805,7 @@ def main(argv: list[str] | None = None) -> int:
                 eliminaciones_output=args.eliminaciones_output,
                 unico_output=args.unico_output,
                 redes_muy_rurales_output=args.redes_muy_rurales_output,
+                unico_backhaul_output=args.unico_backhaul_output,
             )
 
     has_more = enricher.has_more if enricher is not None else False
@@ -12777,6 +12966,7 @@ def main(argv: list[str] | None = None) -> int:
             "eliminacionesCensusChanged": eliminaciones_census_changed,
             "unicoMasksChanged": unico_masks_changed,
             "rmrMasksChanged": rmr_masks_changed,
+            "backhaulMasksChanged": backhaul_masks_changed,
             "emptyHtmlStatusCounts": (
                 dict(enricher.empty_html_status_counts) if enricher is not None else {}
             ),

@@ -902,6 +902,60 @@ def validate_dataset_dir(
                     f"!= total={r_total!r}"
                 )
 
+    backhaul_path = root / "unico-backhaul.json"
+    backhaul_doc: dict[str, Any] | None = None
+    if backhaul_path.exists():
+        metrics["filesChecked"].append("unico-backhaul.json")
+        backhaul_doc = _load_json_strict(backhaul_path, errors, "unico-backhaul.json")
+        if backhaul_doc is not None:
+            bh_antenas = backhaul_doc.get("antenas")
+            bh_total = backhaul_doc.get("total")
+            if not isinstance(bh_antenas, list):
+                errors.append(
+                    "Grupo 6: unico-backhaul.json['antenas'] debe ser una lista"
+                )
+            elif not _is_strict_int(bh_total) or bh_total != len(bh_antenas):
+                errors.append(
+                    f"Grupo 6: unico-backhaul.json['total']={bh_total!r} "
+                    f"!= len(antenas)={len(bh_antenas)}"
+                )
+            bh_decl_at = backhaul_doc.get("declaredUpdatedAt")
+            if bh_decl_at != antenas_updated_at:
+                errors.append(
+                    f"Grupo 6: unico-backhaul.json['declaredUpdatedAt']={bh_decl_at!r} "
+                    f"!= antenas.json['updatedAt']={antenas_updated_at!r}"
+                )
+            bh_masks = backhaul_doc.get("declaredMasks")
+            if (
+                not isinstance(bh_masks, list)
+                or (isinstance(bh_antenas, list) and len(bh_masks) != len(bh_antenas))
+                or (_is_strict_int(bh_total) and len(bh_masks) != bh_total)
+            ):
+                errors.append(
+                    f"Grupo 6: len(unico-backhaul.json['declaredMasks'])="
+                    f"{len(bh_masks) if isinstance(bh_masks, list) else None!r} "
+                    f"!= total={bh_total!r}"
+                )
+            elif any(not _is_strict_int(m) or m not in (0, 1) for m in bh_masks):
+                errors.append(
+                    "Grupo 6: unico-backhaul.json['declaredMasks'] contiene valores distintos de 0/1"
+                )
+            if isinstance(bh_antenas, list):
+                bh_forbidden_keys = (
+                    "codigo_seteleco",
+                    "emplazamiento",
+                    "codigoEmplazamiento",
+                    "idPropietario",
+                )
+                if any(
+                    isinstance(item, dict) and any(k in item for k in bh_forbidden_keys)
+                    for item in bh_antenas
+                ):
+                    errors.append(
+                        "Grupo 6: unico-backhaul.json['antenas'] contiene claves prohibidas "
+                        "(codigo_seteleco/emplazamiento/idPropietario)"
+                    )
+
     meta_path = root / "meta.json"
     if meta_path.exists():
         metrics["filesChecked"].append("meta.json")
@@ -984,6 +1038,20 @@ def validate_dataset_dir(
                     errors.append(
                         f"Grupo 6: meta.json['redesMuyRurales5g']={m_rmr!r} no coincide con "
                         f"redes-muy-rurales-5g.json (total={exp_r_total!r}, declaredUpdatedAt={exp_r_at!r})"
+                    )
+            if backhaul_doc is not None:
+                m_bh = meta_doc.get("unicoBackhaul")
+                exp_bh_total = backhaul_doc.get("total")
+                exp_bh_at = backhaul_doc.get("declaredUpdatedAt")
+                if (
+                    not isinstance(m_bh, dict)
+                    or not _is_strict_int(m_bh.get("total"))
+                    or m_bh.get("total") != exp_bh_total
+                    or m_bh.get("declaredUpdatedAt") != exp_bh_at
+                ):
+                    errors.append(
+                        f"Grupo 6: meta.json['unicoBackhaul']={m_bh!r} no coincide con "
+                        f"unico-backhaul.json (total={exp_bh_total!r}, declaredUpdatedAt={exp_bh_at!r})"
                     )
 
     if sample_errors and errors:

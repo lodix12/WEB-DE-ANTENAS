@@ -4319,7 +4319,9 @@ describe('Botón flotante "Secciones", cajón deslizable y paneles móviles a pa
     expect(mapHtml).toContain('id="nav-tab-mapa"');
     expect(mapHtml).toContain('id="nav-tab-novedades"');
     expect(mapHtml).toContain('id="nav-tab-eliminaciones"');
-    expect(mapHtml).toContain('id="nav-tab-unico-5g"');
+    expect(mapHtml).toContain('id="nav-tab-grandes-subvenciones"');
+    expect(mapHtml).not.toContain('id="nav-grandes-subvenciones-submenu"');
+    expect(mapHtml).not.toContain('id="nav-tab-unico-5g"');
     expect(mapHtml).not.toContain('id="nav-tab-estadisticas"');
     expect(mapHtml).not.toContain('Datos y Estadísticas');
     expect(mapHtml).toContain('id="theme-toggle-btn"');
@@ -10894,7 +10896,9 @@ describe('Eliminación de Datos y Estadísticas y botón X rojo abajo en menú d
     expect(drawerHtml).toContain('id="nav-tab-mapa"');
     expect(drawerHtml).toContain('id="nav-tab-novedades"');
     expect(drawerHtml).toContain('id="nav-tab-eliminaciones"');
-    expect(drawerHtml).toContain('id="nav-tab-unico-5g"');
+    expect(drawerHtml).toContain('id="nav-tab-grandes-subvenciones"');
+    expect(drawerHtml).not.toContain('id="nav-grandes-subvenciones-submenu"');
+    expect(drawerHtml).not.toContain('id="nav-tab-unico-5g"');
 
     // Estado del censo oficial sin abreviatura ("estaciones registradas" en lugar de "est. registradas")
     expect(drawerHtml).toContain('estaciones registradas');
@@ -12696,6 +12700,9 @@ describe('Paquetes C y D — Máscaras RF (788.5 MHz + bandCodeMasksById), coloc
     expect(bandLayerMatch?.[0]).toMatch(/'icon-ignore-placement':\s*true/);
     expect(antenasMapRawSource).toMatch(
       /map\.addSource\(UNICO_PROJECTS_SOURCE_ID,\s*\{[\s\S]*?cluster:\s*false,/,
+    );
+    expect(antenasMapRawSource).toMatch(
+      /map\.addSource\(UNICO_BACKHAUL_SOURCE_ID,\s*\{[\s\S]*?cluster:\s*false,/,
     );
     expect(antenasMapRawSource).toContain('memberIdsPipe');
   });
@@ -16082,6 +16089,7 @@ describe('Mapa — Capas cartográficas: tarjeta de clustering, bordes neón azu
     );
     const idxUnico = mapOverlaysSource.indexOf('id="map-unico-5g-section"');
     const idxRmr = mapOverlaysSource.indexOf('id="map-rmr-5g-section"');
+    const idxBackhaul = mapOverlaysSource.indexOf('id="map-backhaul-section"');
     const idxCarteles = mapOverlaysSource.indexOf(
       'id="map-carteles-5g-control"',
     );
@@ -16091,7 +16099,8 @@ describe('Mapa — Capas cartográficas: tarjeta de clustering, bordes neón azu
     expect(idxClustering).toBeGreaterThan(-1);
     expect(idxUnico).toBeGreaterThan(idxClustering);
     expect(idxRmr).toBeGreaterThan(idxUnico);
-    expect(idxCarteles).toBeGreaterThan(idxRmr);
+    expect(idxBackhaul).toBeGreaterThan(idxRmr);
+    expect(idxCarteles).toBeGreaterThan(idxBackhaul);
     expect(idxMicros).toBeGreaterThan(idxCarteles);
     expect(idxLock3d).toBeGreaterThan(idxMicros);
 

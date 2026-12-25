@@ -10,6 +10,7 @@ import type {
 import type { HighlightedAntennaTarget } from '../../types/map';
 import type { RedesMuyRuralesDeclaredRealAntennaMatch } from '../../types/redesMuyRurales5g';
 import type { UnicoDeclaredRealAntennaMatch } from '../../types/unico5g';
+import type { UnicoBackhaulDeclaredMatch } from '../../types/unicoBackhaul';
 import { UNICO_BIT_N28, UNICO_BIT_N78 } from '../../hooks/useUnico5gData';
 import mapaViewRawSource from '../../views/MapaView.tsx?raw';
 import { AntennaInfoCard } from './AntennaInfoCard';
@@ -471,7 +472,7 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
     expect((html.match(/data-testid="declaration-pill"/g) ?? []).length).toBe(63);
   });
 
-  it('renderiza badges estáticos no clicables de UNICO 5G (Fase 1, Fase 2, Fase 1 y 2) y 5G REDES MUY RURALES', () => {
+  it('renderiza badges estáticos no clicables de UNICO 5G (Fase 1, Fase 2, Fase 1 y 2), 5G REDES MUY RURALES y UNICO BACKHAUL (coexistiendo y en solitario)', () => {
     const antUnicoBoth = makeAntenna({
       id: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2801001',
       gid: '2801001',
@@ -515,6 +516,20 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
         },
       ],
     ]);
+    const backhaulMap = new Map<string, UnicoBackhaulDeclaredMatch>([
+      [
+        antUnicoBoth.id,
+        {
+          projectId: 'ubh-42',
+          op: 'movistar',
+          empresa: 'Telefónica de España, S.A.U.',
+          distKm: 0.235,
+          mun: 'Madrid',
+          prov: 'MADRID',
+          ccaa: 'Madrid',
+        },
+      ],
+    ]);
 
     const html = renderToStaticMarkup(
       createElement(AntennaInfoCard, {
@@ -522,11 +537,12 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
         allAntenas: [antUnicoBoth, antRmr],
         unicoDeclaredById: unicoMap,
         rmrDeclaredById: rmrMap,
+        backhaulDeclaredById: backhaulMap,
         onClose: () => {},
       }),
     );
 
-    // Ambos badges son <div> estáticos (nunca <button>, sin aria-expanded)
+    // Todos los badges son <div> estáticos (nunca <button>, sin aria-expanded)
     expect(html).toMatch(/<div[^>]*data-testid="unico-5g-badge"/);
     expect(html).not.toMatch(/<button[^>]*data-testid="unico-5g-badge"/);
     expect(html).toContain('UNICO 5G · FASE 1 Y 2');
@@ -536,6 +552,50 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
     expect(html).not.toMatch(/<button[^>]*data-testid="rmr-5g-badge"/);
     expect(html).toContain('5G REDES MUY RURALES');
     expect(html).toMatch(/Distancia\s+185\s*m/);
+
+    expect(html).toMatch(
+      /<div[^>]*class="antenna-card-subsidy-badge is-backhaul"[^>]*data-testid="backhaul-badge"/,
+    );
+    expect(html).not.toMatch(/<button[^>]*data-testid="backhaul-badge"/);
+    expect(html).toContain('UNICO BACKHAUL');
+    expect(html).toMatch(/Distancia\s+235\s*m/);
+
+    // Estación con únicamente UNICO BACKHAUL (sin UNICO 5G ni RMR)
+    const antBackhaulSolo = makeAntenna({
+      id: 'ORANGE ESPAGNE, S.A.U. - 2801099',
+      gid: '2801099',
+      op: 'orange',
+      concesiones: [{ ref: 'OR-1600001', freq: '1855.00 - 1875.00' }],
+    });
+    const backhaulSoloMap = new Map<string, UnicoBackhaulDeclaredMatch>([
+      [
+        antBackhaulSolo.id,
+        {
+          projectId: 'ubh-99',
+          op: 'orange',
+          empresa: 'Orange (Totem)',
+          distKm: 0.088,
+          mun: 'Madrid',
+          prov: 'MADRID',
+          ccaa: 'Madrid',
+        },
+      ],
+    ]);
+    const soloHtml = renderToStaticMarkup(
+      createElement(AntennaInfoCard, {
+        antenna: antBackhaulSolo,
+        allAntenas: [antBackhaulSolo],
+        backhaulDeclaredById: backhaulSoloMap,
+        onClose: () => {},
+      }),
+    );
+    expect(soloHtml).toMatch(
+      /<div[^>]*class="antenna-card-subsidy-badge is-backhaul"[^>]*data-testid="backhaul-badge"/,
+    );
+    expect(soloHtml).toContain('UNICO BACKHAUL');
+    expect(soloHtml).toMatch(/Distancia\s+88\s*m/);
+    expect(soloHtml).not.toContain('data-testid="unico-5g-badge"');
+    expect(soloHtml).not.toContain('data-testid="rmr-5g-badge"');
 
     // Sin tarjetas legacy UNICO/RMR
     expect(html).not.toContain('id="station-unico-card"');
@@ -1379,6 +1439,21 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
       ],
     ]);
 
+    const backhaulMap = new Map<string, UnicoBackhaulDeclaredMatch>([
+      [
+        eliminatedMovistar.id,
+        {
+          projectId: 'ubh-elim-1',
+          op: 'movistar',
+          empresa: 'Telefónica de España, S.A.U.',
+          distKm: 0.03,
+          mun: 'Santa Cruz de Tenerife',
+          prov: 'SANTA CRUZ DE TENERIFE',
+          ccaa: 'Canarias',
+        },
+      ],
+    ]);
+
     const html = renderToStaticMarkup(
       createElement(AntennaInfoCard, {
         antenna: eliminatedMovistar,
@@ -1387,6 +1462,7 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
         eliminaciones,
         unicoDeclaredById: unicoMap,
         rmrDeclaredById: rmrMap,
+        backhaulDeclaredById: backhaulMap,
         baseHref: 'https://lodix12.github.io/WEB-DE-ANTENAS/',
         initialExpandedFreqs: ['1805.10 - 1825.10'],
         onClose: () => {},
@@ -1400,11 +1476,15 @@ describe('AntennaInfoCard — Contrato UI, frecuencias, badges, multioperador y 
     expect(html).toContain('>Eliminada:<');
     expect(html).toContain('data-testid="station-eliminated-date">03/12/2026<');
 
-    // Prohibido mostrar Micro, Cartel 5G, UNICO 5G o 5G RMR en antenas eliminadas
+    // Prohibido mostrar Micro, Cartel 5G, UNICO 5G, 5G RMR o UNICO BACKHAUL en antenas eliminadas / modo cementerio
     expect(html).not.toContain('data-testid="micro-badge"');
     expect(html).not.toContain('data-testid="cartel-5g-badge"');
     expect(html).not.toContain('data-testid="unico-5g-badge"');
     expect(html).not.toContain('data-testid="rmr-5g-badge"');
+    expect(html).not.toContain('data-testid="backhaul-badge"');
+    expect(mapaViewRawSource).toContain(
+      'cemeteryMode ? undefined : backhaulDeclaredRealAntennasById',
+    );
 
     // Dirección sin calle, coordenadas, código clicable a MINETUR + copiar
     expect(html).toContain(

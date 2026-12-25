@@ -145,6 +145,8 @@ export interface WorkspaceContextValue {
   toggleUnicoFase: (fase: UnicoFase) => void;
   onlyRedesMuyRuralesDeclared: boolean;
   setOnlyRedesMuyRuralesDeclared: (only: boolean) => void;
+  onlyUnicoBackhaulDeclared?: boolean;
+  setOnlyUnicoBackhaulDeclared?: (only: boolean) => void;
   activeOperators: OperatorKey[];
   toggleOperator: (op: OperatorKey) => void;
   selectAllOperators: () => void;
@@ -206,6 +208,14 @@ export interface WorkspaceContextValue {
   /* Capa de proyectos 5G Redes Muy Rurales sin declarar ("FALTAN") */
   showRedesMuyRuralesMissingProjects: boolean;
   toggleShowRedesMuyRuralesMissingProjects: () => void;
+
+  /* Resaltado visual de antenas enlazadas con UNICO 5G Backhaul (aro exterior amarillo) */
+  highlightUnicoBackhaul?: boolean;
+  toggleHighlightUnicoBackhaul?: () => void;
+
+  /* Capa de ubicaciones oficiales de UNICO 5G Backhaul */
+  showUnicoBackhaulProjects?: boolean;
+  toggleShowUnicoBackhaulProjects?: () => void;
 
   /* Modo Cementerio: visualizar exclusivamente antenas eliminadas en el mapa */
   cemeteryMode: boolean;

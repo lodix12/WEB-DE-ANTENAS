@@ -647,20 +647,38 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
     expect(checkboxes.length).toBe(32);
   });
 
-  it('muestra la entrada en AppHeader entre UNICO 5G y CNMC con árbol, PRTR y 129', async () => {
+  it('agrupa 5G Redes Muy Rurales en el acordeón Grandes Subvenciones de AppHeader entre Eliminaciones y CNMC con árbol, PRTR y 129', async () => {
     const metaRaw = JSON.parse(
       await readUtf8(
         new URL('../../public/data/meta.json', import.meta.url),
       ),
     );
+    const parsedMeta = parseDatasetMetaJson(metaRaw);
+    expect(parsedMeta.redesMuyRurales5g?.total).toBe(129);
     const qc = new QueryClient();
-    qc.setQueryData(DATASET_META_QUERY_KEY, parseDatasetMetaJson(metaRaw));
+    qc.setQueryData(DATASET_META_QUERY_KEY, parsedMeta);
 
-    const rootRoute = createRootRoute({ component: AppHeader });
-    const router = createRouter({
-      routeTree: rootRoute,
-      history: createMemoryHistory({ initialEntries: ['/'] }),
-    });
+    const buildHeaderRouter = (initialPath: string) => {
+      const rootRoute = createRootRoute({
+        component: () => createElement('div', null, createElement(AppHeader), createElement(Outlet)),
+      });
+      const homeRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/',
+        component: () => createElement('div', null, 'Mapa'),
+      });
+      const rmrRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/5g-redes-muy-rurales',
+        component: () => createElement('div', null, 'RMR'),
+      });
+      return createRouter({
+        routeTree: rootRoute.addChildren([homeRoute, rmrRoute]),
+        history: createMemoryHistory({ initialEntries: [initialPath] }),
+      });
+    };
+
+    const router = buildHeaderRouter('/');
     await router.load();
 
     const html = renderToStaticMarkup(
@@ -675,15 +693,61 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
       ),
     );
 
-    const unicoIdx = html.indexOf('id="nav-tab-unico-5g"');
-    const rmrIdx = html.indexOf('id="nav-tab-redes-muy-rurales"');
+    const elimIdx = html.indexOf('id="nav-tab-eliminaciones"');
+    const subsidiesIdx = html.indexOf('id="nav-tab-grandes-subvenciones"');
     const cnmcIdx = html.indexOf('id="nav-tab-cnmc"');
+    expect(elimIdx).toBeGreaterThan(-1);
+    expect(subsidiesIdx).toBeGreaterThan(elimIdx);
+    expect(cnmcIdx).toBeGreaterThan(subsidiesIdx);
+    expect(html).toContain('Grandes Subvenciones');
+    expect(html).toContain('sections-nav-eu-flag');
+    expect(html).toContain('sections-nav-prtr-icon');
+    expect(html).toContain('aria-controls="nav-grandes-subvenciones-submenu"');
+    expect(html).not.toContain('id="nav-grandes-subvenciones-submenu"');
+    expect(html).not.toContain('id="nav-tab-unico-5g"');
+    expect(html).not.toContain('id="nav-tab-redes-muy-rurales"');
+    expect(html).not.toContain('id="nav-tab-unico-backhaul"');
+
+    // En la ruta /5g-redes-muy-rurales, el botón padre Grandes Subvenciones queda activo
+    const rmrRouter = buildHeaderRouter('/5g-redes-muy-rurales');
+    await rmrRouter.load();
+    const rmrRouteHtml = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: qc },
+        createElement(
+          WorkspaceProvider,
+          null,
+          createElement(RouterProvider, { router: rmrRouter }),
+        ),
+      ),
+    );
+    expect(rmrRouteHtml).toMatch(
+      /id="nav-tab-grandes-subvenciones"[^>]*class="[^"]*active/,
+    );
+
+    // Contrato estático del submenú: UNICO 5G → 5G Redes Muy Rurales (árbol, PRTR y contador) → Unico Backhaul
+    const appHeaderSrc = await readUtf8(
+      new URL('../components/ui/AppHeader.tsx', import.meta.url),
+    );
+    const submenuStart = appHeaderSrc.indexOf(
+      'id="nav-grandes-subvenciones-submenu"',
+    );
+    expect(submenuStart).toBeGreaterThan(-1);
+    const submenuSrc = appHeaderSrc.slice(
+      submenuStart,
+      appHeaderSrc.indexOf('className="sections-cnmc-group"', submenuStart),
+    );
+    const unicoIdx = submenuSrc.indexOf('id="nav-tab-unico-5g"');
+    const rmrIdx = submenuSrc.indexOf('id="nav-tab-redes-muy-rurales"');
+    const backhaulIdx = submenuSrc.indexOf('id="nav-tab-unico-backhaul"');
     expect(unicoIdx).toBeGreaterThan(-1);
     expect(rmrIdx).toBeGreaterThan(unicoIdx);
-    expect(cnmcIdx).toBeGreaterThan(rmrIdx);
-    expect(html).toContain('5G Redes Muy Rurales');
-    expect(html).toContain('sections-nav-prtr-icon');
-    expect(html).toContain('>129<');
+    expect(backhaulIdx).toBeGreaterThan(rmrIdx);
+    expect(submenuSrc).toContain('5G Redes Muy Rurales');
+    expect(submenuSrc).toContain('<TreeDeciduous');
+    expect(submenuSrc).toContain('sections-nav-prtr-icon');
+    expect(submenuSrc).toContain('formatEsInt(rmrCount)');
   });
 
   it('muestra el filtro en FilterPanel a la derecha de NOVEDADES y la tarjeta en MapOverlays entre UNICO 5G y CARTELES 5G', async () => {
@@ -764,10 +828,12 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
     );
     const unicoSectionIdx = mapOverlaysSrc.indexOf('id="map-unico-5g-section"');
     const rmrSectionIdx = mapOverlaysSrc.indexOf('id="map-rmr-5g-section"');
+    const backhaulSectionIdx = mapOverlaysSrc.indexOf('id="map-backhaul-section"');
     const cartelesSectionIdx = mapOverlaysSrc.indexOf('id="map-carteles-5g-control"');
     expect(unicoSectionIdx).toBeGreaterThan(-1);
     expect(rmrSectionIdx).toBeGreaterThan(unicoSectionIdx);
-    expect(cartelesSectionIdx).toBeGreaterThan(rmrSectionIdx);
+    expect(backhaulSectionIdx).toBeGreaterThan(rmrSectionIdx);
+    expect(cartelesSectionIdx).toBeGreaterThan(backhaulSectionIdx);
     expect(mapOverlaysSrc).toContain('5G REDES MUY RURALES');
     expect(mapOverlaysSrc).toContain('map-rmr-prtr-icon');
 
@@ -1030,8 +1096,12 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
         readUtf8(new URL('../styles/map.css', import.meta.url)),
       ]);
     const rmrSectionStart = mapOverlaysSrc.indexOf('id="map-rmr-5g-section"');
-    const rmrSectionEnd = mapOverlaysSrc.indexOf('id="map-carteles-5g-control"');
-    const rmrBlock = mapOverlaysSrc.slice(rmrSectionStart, rmrSectionEnd);
+    const backhaulSectionStart = mapOverlaysSrc.indexOf('id="map-backhaul-section"');
+    const cartelesSectionStart = mapOverlaysSrc.indexOf('id="map-carteles-5g-control"');
+    expect(rmrSectionStart).toBeGreaterThan(-1);
+    expect(backhaulSectionStart).toBeGreaterThan(rmrSectionStart);
+    expect(cartelesSectionStart).toBeGreaterThan(backhaulSectionStart);
+    const rmrBlock = mapOverlaysSrc.slice(rmrSectionStart, backhaulSectionStart);
     const idxHighlight = rmrBlock.indexOf('id="map-highlight-rmr-option"');
     const idxPin = rmrBlock.indexOf('id="map-rmr-projects-option"');
     const idxMissing = rmrBlock.indexOf('id="map-rmr-missing-option"');

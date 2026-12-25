@@ -22,8 +22,7 @@ import type {
   NovedadesDataset,
   ScanStatusPayload,
 } from '../types/antena';
-import type { UnicoDataset } from '../types/unico5g';
-import { formatDateTimeEs, formatEsInt } from '../utils/formatters';
+import { formatDateTimeEs } from '../utils/formatters';
 import {
   validateEliminacionesSearch,
   validateNovedadesSearch,
@@ -365,7 +364,7 @@ describe('Paquete F — AppHeader ligero desde dataset-meta + precedencia de cac
     vi.unstubAllGlobals();
   });
 
-  it('renderiza AppHeader completo usando únicamente ["dataset-meta"] sin crear queries ni descargar los 4 datasets pesados', async () => {
+  it('renderiza AppHeader completo usando únicamente ["dataset-meta"] sin crear queries ni descargar los datasets pesados', async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
 
@@ -381,11 +380,14 @@ describe('Paquete F — AppHeader ligero desde dataset-meta + precedencia de cac
     expect(html).toContain(meta.antenas.total.toLocaleString('es-ES'));
     expect(html).toContain('>128<');
     expect(html).toContain('>4<');
-    expect(html).toContain(`>${formatEsInt(meta.unico5g.total)}<`);
+    expect(html).toContain('id="nav-tab-grandes-subvenciones"');
+    expect(html).toContain('Grandes Subvenciones');
+    expect(html).not.toContain('id="nav-grandes-subvenciones-submenu"');
+    expect(html).not.toContain('id="nav-tab-unico-5g"');
     expect(html).toContain('>API<');
     expect(html).not.toContain('Sincronizando censo…');
 
-    // 0 queries fantasma de los 4 datasets pesados y 0 peticiones de red
+    // 0 queries fantasma de los datasets pesados y 0 peticiones de red
     expect(
       queryClient.getQueryCache().find({ queryKey: ['antenas-dataset'] }),
     ).toBeUndefined();
@@ -397,6 +399,14 @@ describe('Paquete F — AppHeader ligero desde dataset-meta + precedencia de cac
     ).toBeUndefined();
     expect(
       queryClient.getQueryCache().find({ queryKey: ['unico-5g-dataset'] }),
+    ).toBeUndefined();
+    expect(
+      queryClient
+        .getQueryCache()
+        .find({ queryKey: ['redes-muy-rurales-5g-dataset'] }),
+    ).toBeUndefined();
+    expect(
+      queryClient.getQueryCache().find({ queryKey: ['unico-backhaul'] }),
     ).toBeUndefined();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -437,25 +447,50 @@ describe('Paquete F — AppHeader ligero desde dataset-meta + precedencia de cac
       provinces: [],
       antenas: [],
     };
-    const cachedUnico: UnicoDataset = {
+    const cachedNovedades: NovedadesDataset = {
       updatedAt: '2026-11-30T10:00:00Z',
-      total: 777,
-      fase1Total: 500,
-      fase2Total: 277,
-      operators: {
-        movistar: { key: 'movistar', label: 'Telefonica', total: 777, fase1: 500, fase2: 277, proyectosFase2: 10, entities: [] },
-        orange: { key: 'orange', label: 'Orange', total: 0, fase1: 0, fase2: 0, proyectosFase2: 0, entities: [] },
-        vodafone: { key: 'vodafone', label: 'Vodafone', total: 0, fase1: 0, fase2: 0, proyectosFase2: 0, entities: [] },
-      },
-      antenas: [],
+      scanId: 'scan-cached-override',
+      previousScanAt: '2026-11-29T10:00:00Z',
+      total: 1,
+      antenasNuevas: 1,
+      frecuenciasNuevas: 0,
+      novedades: [
+        {
+          id: 'nov-override-1',
+          tipo: 'antena',
+          op: 'movistar',
+          opRaw: 'TELEFONICA MOVILES ESPAÑA, S.A.U.',
+          codigo: '2800001',
+          antennaId: 'TELEFONICA MOVILES ESPAÑA, S.A.U. - 2800001',
+          codigoBanda: '',
+          frecuencia: '',
+          ubicacion: 'MADRID',
+          scannedAt: '2026-11-30T10:00:00Z',
+          fecha: '30/11/2026 11:00:00',
+        },
+      ],
     };
     mixedClient.setQueryData(['antenas-dataset'], cachedAntenas);
-    mixedClient.setQueryData(['unico-5g-dataset'], cachedUnico);
+    mixedClient.setQueryData(['novedades-dataset'], cachedNovedades);
 
     const mixedHtml = await renderAppHeaderWithClient(mixedClient, '/');
     expect(mixedHtml).toContain('1 estación registrada');
-    expect(mixedHtml).toContain('>777<');
+    expect(mixedHtml).toContain('>1<');
+    expect(mixedHtml).not.toContain('>128<');
+    expect(mixedHtml).toContain('id="nav-tab-grandes-subvenciones"');
     expect(mixedHtml).not.toContain('9.291');
+
+    // Las 3 subvenciones mantienen precedencia de caché pasiva sobre meta.json en AppHeader.tsx
+    const appHeaderSrc = await readDiskTextFile('../components/ui/AppHeader.tsx');
+    expect(appHeaderSrc).toContain(
+      'const unicoCount = cachedUnico?.total ?? datasetMeta?.unico5g.total ?? 0;',
+    );
+    expect(appHeaderSrc).toContain(
+      'cachedRmr?.total ?? datasetMeta?.redesMuyRurales5g?.total ?? 0;',
+    );
+    expect(appHeaderSrc).toContain(
+      'cachedBackhaul?.total ?? datasetMeta?.unicoBackhaul?.total ?? 0;',
+    );
   });
 });
 

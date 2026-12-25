@@ -24,6 +24,7 @@ const DATASET_QUERY_KEYS_BY_CACHE_KEY: Readonly<
   eliminaciones: ['eliminaciones-dataset'],
   unico5g: ['unico-5g-dataset'],
   redesMuyRurales5g: ['redes-muy-rurales-5g-dataset'],
+  'unico-backhaul': ['unico-backhaul'],
 };
 
 const DATASET_CACHE_KEYS: readonly DatasetCacheKey[] = [
@@ -32,6 +33,7 @@ const DATASET_CACHE_KEYS: readonly DatasetCacheKey[] = [
   'eliminaciones',
   'unico5g',
   'redesMuyRurales5g',
+  'unico-backhaul',
 ];
 
 type OfflineStaleFallbackTarget = DatasetCacheKey | 'all';
@@ -101,6 +103,10 @@ export interface DatasetMetaPayload {
     declaredUpdatedAt: string | null;
   };
   redesMuyRurales5g?: {
+    total: number;
+    declaredUpdatedAt: string | null;
+  };
+  unicoBackhaul?: {
     total: number;
     declaredUpdatedAt: string | null;
   };
@@ -188,6 +194,27 @@ export function parseDatasetMetaJson(raw: unknown): DatasetMetaPayload {
     };
   }
 
+  let parsedUnicoBackhaul:
+    | { total: number; declaredUpdatedAt: string | null }
+    | undefined;
+  if (raw.unicoBackhaul !== undefined) {
+    const ubh = raw.unicoBackhaul;
+    if (
+      !isPlainRecord(ubh) ||
+      !isNonNegativeFiniteInteger(ubh.total) ||
+      (ubh.declaredUpdatedAt !== null &&
+        typeof ubh.declaredUpdatedAt !== 'string')
+    ) {
+      throw new Error(
+        'Esquema inválido en data/meta.json: bloque unicoBackhaul mal formado.',
+      );
+    }
+    parsedUnicoBackhaul = {
+      total: ubh.total,
+      declaredUpdatedAt: ubh.declaredUpdatedAt,
+    };
+  }
+
   return {
     schemaVersion: 1,
     generatedAt: raw.generatedAt,
@@ -209,6 +236,9 @@ export function parseDatasetMetaJson(raw: unknown): DatasetMetaPayload {
     },
     ...(parsedRedesMuyRurales5g !== undefined
       ? { redesMuyRurales5g: parsedRedesMuyRurales5g }
+      : {}),
+    ...(parsedUnicoBackhaul !== undefined
+      ? { unicoBackhaul: parsedUnicoBackhaul }
       : {}),
   };
 }

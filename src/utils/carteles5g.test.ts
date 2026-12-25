@@ -703,22 +703,26 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
       readFileSync(new URL('../views/MapaView.tsx', import.meta.url), 'utf-8'),
     ];
 
-    // 1. Orden vertical en el desplegable: estilos -> clustering -> UNICO 5G -> CARTELES 5G -> MICROS -> Bloqueo 3D
+    // 1. Orden vertical en el desplegable: estilos -> clustering -> UNICO 5G -> 5G RMR -> UNICO BACKHAUL -> CARTELES 5G -> MICROS -> Bloqueo 3D
     const idxStyles = mapOverlaysSource.indexOf('className="map-style-options-list"');
     const idxClustering = mapOverlaysSource.indexOf('id="map-clustering-level-control"');
     const idxUnico = mapOverlaysSource.indexOf('id="map-unico-5g-section"');
+    const idxRmr = mapOverlaysSource.indexOf('id="map-rmr-5g-section"');
+    const idxBackhaul = mapOverlaysSource.indexOf('id="map-backhaul-section"');
     const idxCarteles = mapOverlaysSource.indexOf('id="map-carteles-5g-control"');
     const idxMicros = mapOverlaysSource.indexOf('id="map-micros-control"');
     const idxLock3d = mapOverlaysSource.indexOf('id="map-lock-3d-option"');
     expect(idxStyles).toBeGreaterThan(-1);
     expect(idxClustering).toBeGreaterThan(idxStyles);
     expect(idxUnico).toBeGreaterThan(idxClustering);
-    expect(idxCarteles).toBeGreaterThan(idxUnico);
+    expect(idxRmr).toBeGreaterThan(idxUnico);
+    expect(idxBackhaul).toBeGreaterThan(idxRmr);
+    expect(idxCarteles).toBeGreaterThan(idxBackhaul);
     expect(idxMicros).toBeGreaterThan(idxCarteles);
     expect(idxLock3d).toBeGreaterThan(idxMicros);
 
     // 2. Bloque UNICO 5G unificado: bandera UE delante y detrás del título, 3 botones [RESALTAR] [📍 solo icono] [FALTAN] sin descripciones
-    const unicoBlock = mapOverlaysSource.slice(idxUnico, idxCarteles);
+    const unicoBlock = mapOverlaysSource.slice(idxUnico, idxRmr);
     expect(unicoBlock.match(/<EuFlagIcon\b/g)).toHaveLength(2);
     expect(unicoBlock).toContain('>UNICO 5G<');
     expect(unicoBlock).toContain('RESALTAR');

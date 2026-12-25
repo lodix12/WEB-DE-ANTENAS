@@ -7,7 +7,8 @@ export type DatasetCacheKey =
   | 'novedades'
   | 'eliminaciones'
   | 'unico5g'
-  | 'redesMuyRurales5g';
+  | 'redesMuyRurales5g'
+  | 'unico-backhaul';
 
 export interface DatasetJsonImportOptions {
   expectedVersion?: string | null;
@@ -98,6 +99,18 @@ export function resolveDatasetVersionFromMeta(
       const declaredUpdatedAt = meta.redesMuyRurales5g.declaredUpdatedAt.trim();
       return declaredUpdatedAt.length > 0
         ? `${declaredUpdatedAt}|${meta.redesMuyRurales5g.total}`
+        : null;
+    }
+    case 'unico-backhaul': {
+      if (
+        !meta.unicoBackhaul ||
+        meta.unicoBackhaul.declaredUpdatedAt === null
+      ) {
+        return null;
+      }
+      const declaredUpdatedAt = meta.unicoBackhaul.declaredUpdatedAt.trim();
+      return declaredUpdatedAt.length > 0
+        ? `${declaredUpdatedAt}|${meta.unicoBackhaul.total}`
         : null;
     }
   }

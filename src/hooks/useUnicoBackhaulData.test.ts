@@ -1,0 +1,1011 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  Outlet,
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from '@tanstack/react-router';
+import { describe, expect, it, vi } from 'vitest';
+
+let mockStyleMenuOpen = false;
+
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>();
+  let callIndex = 0;
+  return {
+    ...actual,
+    useState: (initial: unknown) => {
+      if (mockStyleMenuOpen && callIndex === 0) {
+        callIndex += 1;
+        return [true, () => {}];
+      }
+      callIndex += 1;
+      return actual.useState(initial);
+    },
+    __resetMockUseStateCallIndex: () => {
+      callIndex = 0;
+    },
+  };
+});
+
+import * as ReactModule from 'react';
+import { FiberBackhaulIcon } from '../components/map/MapLayerIcons';
+import { MapOverlays } from '../components/map/MapOverlays';
+import { AppHeader } from '../components/ui/AppHeader';
+import { FilterPanel } from '../components/ui/FilterPanel';
+import { OPERATOR_ORDER, type AntennaRecord } from '../types/antena';
+import {
+  UNICO_BACKHAUL_MATCHABLE_OPERATORS,
+  UNICO_BACKHAUL_MAX_MATCH_DISTANCE_KM,
+  UNICO_BACKHAUL_OPERATOR_META,
+  UNICO_BACKHAUL_OPERATOR_ORDER,
+  type UnicoBackhaulSite,
+} from '../types/unicoBackhaul';
+import { resolveDatasetVersionFromMeta } from '../utils/datasetCache';
+import {
+  UNICO_BACKHAUL_ICON_PREFIX,
+  UNICO_BACKHAUL_LAYER_ID,
+  UNICO_BACKHAUL_SOURCE_ID,
+  buildUnicoBackhaulProjectsGeoJson,
+  createUnicoBackhaulPinImageData,
+  formatUnicoBackhaulPinPopupHtml,
+  getOrCreateUnicoBackhaulPinSprite,
+  getUnicoBackhaulPinIconKey,
+  groupUnicoBackhaulSitesAtCoords,
+  parseUnicoBackhaulPinIconKey,
+} from '../utils/unicoBackhaulMap';
+import { UnicoBackhaulView } from '../views/UnicoBackhaulView';
+import {
+  buildDerivedAntenasStructures,
+  parseCustomAntenasJson,
+} from './useAntenasData';
+import { DATASET_META_QUERY_KEY, parseDatasetMetaJson } from './useDatasetMeta';
+import {
+  UNICO_BACKHAUL_QUERY_KEY,
+  computeUnicoBackhaulSimpleSummary,
+  getUnicoBackhaulDeclaredMaskFromPersisted,
+  matchUnicoBackhaulDeclaredAntennas,
+  parseUnicoBackhaulJson,
+  validateUnicoBackhaulSearch,
+} from './useUnicoBackhaulData';
+import { useWorkspace, type WorkspaceContextValue } from './useWorkspace';
+import { WorkspaceProvider } from './WorkspaceProvider';
+
+function resetStyleMenuStateMock(openStyleMenu: boolean) {
+  mockStyleMenuOpen = openStyleMenu;
+  (
+    ReactModule as unknown as { __resetMockUseStateCallIndex: () => void }
+  ).__resetMockUseStateCallIndex();
+}
+
+async function readUtf8(url: URL): Promise<string> {
+  const fsSpecifier = 'node:fs';
+  const { readFileSync } = (await import(/* @vite-ignore */ fsSpecifier)) as {
+    readFileSync: (path: URL, encoding: string) => string;
+  };
+  return readFileSync(url, 'utf-8');
+}
+
+function makeAntenna(
+  overrides: Partial<AntennaRecord> &
+    Pick<AntennaRecord, 'id' | 'op' | 'lat' | 'lon'>,
+): AntennaRecord {
+  const frecuencias = overrides.frecuencias ?? [
+    '791 - 801 MHz',
+    '1805 - 1825 MHz',
+  ];
+  const defaultConcesiones = frecuencias.map((freq, idx) => ({
+    ref: `MM-1500${String(idx + 1).padStart(3, '0')}`,
+    freq,
+  }));
+  return {
+    gid: overrides.gid ?? (overrides.id.replace(/\D+/g, '') || '1001'),
+    opRaw:
+      overrides.opRaw ??
+      (overrides.op === 'movistar'
+        ? 'TELEFONICA MOVILES ESPAÑA, S.A.U.'
+        : 'ORANGE ESPAGNE, S.A.U.'),
+    mun: overrides.mun ?? 'MADRID',
+    prov: overrides.prov ?? 'MADRID',
+    dir: overrides.dir ?? 'C/ EJEMPLO 1',
+    bandas: overrides.bandas ?? ['800 MHz', '1800 MHz'],
+    frecuencias,
+    concesiones: overrides.concesiones ?? defaultConcesiones,
+    ...overrides,
+  };
+}
+
+function makeSite(
+  overrides: Partial<UnicoBackhaulSite> &
+    Pick<UnicoBackhaulSite, 'id' | 'op' | 'lat' | 'lon'>,
+): UnicoBackhaulSite {
+  return {
+    empresa:
+      overrides.empresa ?? UNICO_BACKHAUL_OPERATOR_META[overrides.op].label,
+    ccaa: overrides.ccaa ?? 'Andalucía',
+    prov: overrides.prov ?? 'ALMERÍA',
+    mun: overrides.mun ?? 'Abla',
+    ...overrides,
+  };
+}
+
+describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => {
+  it('parseUnicoBackhaulJson valida payloads correctos y rechaza GeoJSON, campos prohibidos y operadoras inválidas', () => {
+    const validRaw = {
+      schemaVersion: 1,
+      program: 'UNICO 5G Backhaul',
+      updatedAt: '2026-12-25T15:00:00Z',
+      total: 3,
+      operators: {
+        lyntia: 1,
+        avatel: 0,
+        adamo: 0,
+        movistar: 1,
+        gurbtec: 0,
+        orange: 1,
+        tradia: 0,
+      },
+      declaredUpdatedAt: '2026-12-21T23:41:23Z',
+      declaredSummary: {
+        eligibleTotal: 2,
+        declared: 1,
+        byOperator: {
+          movistar: { total: 1, declared: 1 },
+          orange: { total: 1, declared: 0 },
+        },
+      },
+      declaredMasks: [1, 1, 0], // el primer 1 es lyntia -> debe normalizarse a 0
+      antenas: [
+        makeSite({ id: 'ubh-1', op: 'lyntia', lat: 37.15, lon: -2.75 }),
+        makeSite({ id: 'ubh-2', op: 'movistar', lat: 36.65, lon: -5.65 }),
+        makeSite({
+          id: 'ubh-3',
+          op: 'orange',
+          empresa: 'Orange (Totem)',
+          lat: 41.2,
+          lon: -4.1,
+        }),
+      ],
+    };
+
+    const parsed = parseUnicoBackhaulJson(validRaw);
+    expect(parsed.total).toBe(3);
+    expect(parsed.operators.lyntia).toBe(1);
+    expect(parsed.operators.movistar).toBe(1);
+    expect(parsed.operators.orange).toBe(1);
+    expect(parsed.antenas[2].empresa).toBe('Orange (Totem)');
+    expect(parsed.declaredMasks).toEqual([0, 1, 0]);
+    expect(getUnicoBackhaulDeclaredMaskFromPersisted(parsed, 0)).toBe(0);
+    expect(getUnicoBackhaulDeclaredMaskFromPersisted(parsed, 1)).toBe(1);
+    expect(getUnicoBackhaulDeclaredMaskFromPersisted(parsed, 2)).toBe(0);
+
+    // Rechaza GeoJSON
+    expect(() =>
+      parseUnicoBackhaulJson({ type: 'FeatureCollection', features: [] }),
+    ).toThrow(/GeoJSON/i);
+    expect(() =>
+      parseUnicoBackhaulJson({ type: 'Feature', geometry: null }),
+    ).toThrow(/GeoJSON/i);
+    expect(() =>
+      parseUnicoBackhaulJson({
+        antenas: [
+          {
+            ...makeSite({ id: 'ubh-1', op: 'movistar', lat: 40, lon: -3 }),
+            geometry: { type: 'Point', coordinates: [-3, 40] },
+          },
+        ],
+      }),
+    ).toThrow(/GeoJSON/i);
+
+    // Rechaza claves de emplazamiento / SETELECO prohibidas
+    for (const forbiddenKey of [
+      'codigo_seteleco',
+      'emplazamiento',
+      'codigoEmplazamiento',
+      'idPropietario',
+    ]) {
+      expect(() =>
+        parseUnicoBackhaulJson({
+          antenas: [
+            {
+              ...makeSite({ id: 'ubh-1', op: 'movistar', lat: 40, lon: -3 }),
+              [forbiddenKey]: '04_04001_000001',
+            },
+          ],
+        }),
+      ).toThrow(/prohibid/i);
+    }
+
+    // Rechaza operadoras inválidas
+    expect(() =>
+      parseUnicoBackhaulJson({
+        antenas: [
+          {
+            id: 'ubh-1',
+            op: 'vodafone',
+            empresa: 'Vodafone',
+            ccaa: 'Andalucía',
+            prov: 'SEVILLA',
+            mun: 'Sevilla',
+            lat: 37.38,
+            lon: -5.99,
+          },
+        ],
+      }),
+    ).toThrow(/Operadora inválida/i);
+  });
+
+  it('matchUnicoBackhaulDeclaredAntennas empareja Telefónica y Orange (+Totem) a <= 500 m sin filtrar banda ni año, excluye Cartel 5G/Micro y nunca empareja otras 5 empresas', () => {
+    expect(UNICO_BACKHAUL_MAX_MATCH_DISTANCE_KM).toBe(0.5);
+
+    const baseLat = 40.0;
+    const baseLon = -3.0;
+    // ~450 m al norte (0.00405° lat ≈ 450 m <= 500 m)
+    const lat450m = baseLat + 0.00405;
+    // ~510 m al norte (0.00459° lat ≈ 510 m > 500 m)
+    const lat510m = baseLat + 0.00459;
+
+    const sites: UnicoBackhaulSite[] = [
+      // 0: movistar con antena 2G/4G antigua (2012) a 450 m -> DEBE emparejar
+      makeSite({ id: 'ubh-mov-ok', op: 'movistar', lat: baseLat, lon: baseLon }),
+      // 1: movistar con única antena a 510 m -> NO debe emparejar
+      makeSite({ id: 'ubh-mov-far', op: 'movistar', lat: 41.0, lon: -3.0 }),
+      // 2: orange (Totem) con antena Xfera 3G/4G de 2016 a 0 m -> DEBE emparejar
+      makeSite({
+        id: 'ubh-org-totem',
+        op: 'orange',
+        empresa: 'Orange (Totem)',
+        lat: 42.0,
+        lon: -3.0,
+      }),
+      // 3: movistar frente a Cartel 5G (N78 + B3) y Micro (solo B7) a 0 m -> NO debe emparejar
+      makeSite({
+        id: 'ubh-mov-excl',
+        op: 'movistar',
+        lat: 43.0,
+        lon: -3.0,
+      }),
+      // 4..8: las 5 empresas no emparejables con antena real justo a 0 m -> NUNCA emparejan
+      makeSite({ id: 'ubh-lyntia', op: 'lyntia', lat: 40.0, lon: -4.0 }),
+      makeSite({ id: 'ubh-avatel', op: 'avatel', lat: 40.0, lon: -4.0 }),
+      makeSite({ id: 'ubh-adamo', op: 'adamo', lat: 40.0, lon: -4.0 }),
+      makeSite({ id: 'ubh-gurbtec', op: 'gurbtec', lat: 40.0, lon: -4.0 }),
+      makeSite({ id: 'ubh-tradia', op: 'tradia', lat: 40.0, lon: -4.0 }),
+    ];
+
+    const realAntenas: AntennaRecord[] = [
+      // Macro Movistar 2G/4G de 2012 (sin 5G!) a 450 m de ubh-mov-ok
+      makeAntenna({
+        id: 'ant-mov-2012',
+        op: 'movistar',
+        lat: lat450m,
+        lon: baseLon,
+        bandas: ['900 MHz', '800 MHz'],
+        frecuencias: ['925 - 935 MHz', '791 - 801 MHz'],
+        concesiones: [
+          { ref: 'MM-1200001', freq: '925 - 935 MHz' },
+          { ref: 'MM-1200002', freq: '791 - 801 MHz' },
+        ],
+      }),
+      // Macro Movistar a 510 m de ubh-mov-far (> 500 m)
+      makeAntenna({
+        id: 'ant-mov-far',
+        op: 'movistar',
+        lat: 41.0 + (lat510m - baseLat),
+        lon: -3.0,
+        bandas: ['3500 MHz', '700 MHz', '800 MHz'],
+        frecuencias: ['3500 - 3600 MHz', '758 - 768 MHz', '791 - 801 MHz'],
+      }),
+      // Macro Xfera/MasOrange 4G/3G de 2016 (sin 5G, con banda baja 800 MHz) en el punto de ubh-org-totem
+      makeAntenna({
+        id: 'ant-xfera-2016',
+        op: 'orange',
+        opRaw: 'XFERA MÓVILES, S.A.U.',
+        lat: 42.0,
+        lon: -3.0,
+        bandas: ['800 MHz', '1800 MHz', '2100 MHz'],
+        frecuencias: ['791 - 801 MHz', '1805 - 1825 MHz', '2110 - 2130 MHz'],
+        concesiones: [
+          { ref: 'MM-1600001', freq: '791 - 801 MHz' },
+          { ref: 'MM-1600002', freq: '1805 - 1825 MHz' },
+          { ref: 'MM-1600003', freq: '2110 - 2130 MHz' },
+        ],
+      }),
+      // Cartel 5G de Telefónica (exclusivamente N78 + B3) en ubh-mov-excl -> excluido
+      makeAntenna({
+        id: 'ant-mov-cartel',
+        op: 'movistar',
+        lat: 43.0,
+        lon: -3.0,
+        bandas: ['3500 MHz', '1800 MHz'],
+        frecuencias: ['3500 - 3600 MHz', '1805 - 1825 MHz'],
+      }),
+      // Micro de Telefónica (solo B7 aislada) en ubh-mov-excl -> excluida
+      makeAntenna({
+        id: 'ant-mov-micro',
+        op: 'movistar',
+        lat: 43.0005,
+        lon: -3.0,
+        bandas: ['2600 MHz'],
+        frecuencias: ['2620 - 2640 MHz'],
+      }),
+      // Antenas reales en (40.0, -4.0) para comprobar que lyntia/avatel/adamo/gurbtec/tradia nunca emparejan
+      makeAntenna({
+        id: 'ant-mov-other',
+        op: 'movistar',
+        lat: 40.0,
+        lon: -4.0,
+      }),
+      makeAntenna({
+        id: 'ant-org-other',
+        op: 'orange',
+        lat: 40.0,
+        lon: -4.0,
+      }),
+    ];
+
+    const result = matchUnicoBackhaulDeclaredAntennas(sites, realAntenas);
+
+    expect(result.declaredMasks).toEqual([1, 0, 1, 0, 0, 0, 0, 0, 0]);
+    expect(Array.from(result.declaredProjectIds).sort()).toEqual([
+      'ubh-mov-ok',
+      'ubh-org-totem',
+    ]);
+    expect(result.matchedRealAntennaIdByProjectId.get('ubh-mov-ok')).toBe(
+      'ant-mov-2012',
+    );
+    expect(result.matchedRealAntennaIdByProjectId.get('ubh-org-totem')).toBe(
+      'ant-xfera-2016',
+    );
+    expect(result.declaredRealAntennasById.get('ant-xfera-2016')?.empresa).toBe(
+      'Orange (Totem)',
+    );
+    expect(result.declaredSummary).toEqual({
+      eligibleTotal: 4,
+      declared: 2,
+      byOperator: {
+        movistar: { total: 3, declared: 1 },
+        orange: { total: 1, declared: 1 },
+      },
+    });
+  });
+
+  it('matchUnicoBackhaulDeclaredAntennas resuelve emparejamiento 1-a-1 voraz por mínima distancia global por operadora', () => {
+    const sites: UnicoBackhaulSite[] = [
+      // Más lejano a ant-A (300 m) pero único cerca de ant-B (450 m)
+      makeSite({ id: 'ubh-far', op: 'movistar', lat: 40.0027, lon: -3.0 }),
+      // Más cercano a ant-A (50 m)
+      makeSite({ id: 'ubh-near', op: 'movistar', lat: 40.00045, lon: -3.0 }),
+      // Orange en el mismo punto que ubh-near: empareja independientemente con ant-org
+      makeSite({ id: 'ubh-org', op: 'orange', lat: 40.00045, lon: -3.0 }),
+    ];
+
+    const realAntenas: AntennaRecord[] = [
+      makeAntenna({ id: 'ant-A', op: 'movistar', lat: 40.0, lon: -3.0 }),
+      makeAntenna({ id: 'ant-B', op: 'movistar', lat: 40.0067, lon: -3.0 }),
+      makeAntenna({ id: 'ant-org', op: 'orange', lat: 40.0, lon: -3.0 }),
+    ];
+
+    const res = matchUnicoBackhaulDeclaredAntennas(sites, realAntenas);
+    expect(res.matchedRealAntennaIdByProjectId.get('ubh-near')).toBe('ant-A');
+    expect(res.matchedRealAntennaIdByProjectId.get('ubh-far')).toBe('ant-B');
+    expect(res.matchedRealAntennaIdByProjectId.get('ubh-org')).toBe('ant-org');
+    expect(res.declaredSummary.declared).toBe(3);
+  });
+
+  it('mantiene paridad bit a bit con public/data/unico-backhaul.json, antenas.json y meta.json (8.156 emplazamientos, 509/824 enlazados)', async () => {
+    const [backhaulText, antenasText, metaText] = await Promise.all([
+      readUtf8(
+        new URL('../../public/data/unico-backhaul.json', import.meta.url),
+      ),
+      readUtf8(new URL('../../public/data/antenas.json', import.meta.url)),
+      readUtf8(new URL('../../public/data/meta.json', import.meta.url)),
+    ]);
+
+    expect(backhaulText).not.toContain('codigo_seteleco');
+
+    const dataset = parseUnicoBackhaulJson(JSON.parse(backhaulText));
+    const meta = parseDatasetMetaJson(JSON.parse(metaText));
+
+    expect(dataset.total).toBe(8156);
+    expect(dataset.antenas.length).toBe(8156);
+    expect(dataset.operators).toEqual({
+      lyntia: 2889,
+      avatel: 2697,
+      adamo: 1677,
+      movistar: 768,
+      gurbtec: 65,
+      orange: 56,
+      tradia: 4,
+    });
+
+    // Verifica orden estrictamente descendente en UNICO_BACKHAUL_OPERATOR_ORDER
+    for (let i = 1; i < UNICO_BACKHAUL_OPERATOR_ORDER.length; i++) {
+      const prevOp = UNICO_BACKHAUL_OPERATOR_ORDER[i - 1];
+      const currOp = UNICO_BACKHAUL_OPERATOR_ORDER[i];
+      expect(dataset.operators[prevOp]).toBeGreaterThan(
+        dataset.operators[currOp],
+      );
+    }
+
+    expect(dataset.declaredSummary).toEqual({
+      eligibleTotal: 824,
+      declared: 509,
+      byOperator: {
+        movistar: { total: 768, declared: 467 },
+        orange: { total: 56, declared: 42 },
+      },
+    });
+
+    // Paridad exacta contra meta.json y datasetCache
+    expect(meta.unicoBackhaul).toEqual({
+      total: 8156,
+      declaredUpdatedAt: dataset.declaredUpdatedAt,
+    });
+    expect(resolveDatasetVersionFromMeta(meta, 'unico-backhaul')).toBe(
+      `${dataset.declaredUpdatedAt}|8156`,
+    );
+
+    // Paridad bit a bit Python vs TypeScript ejecutando el emparejamiento en vivo sobre antenas.json real
+    const antenasDataset = parseCustomAntenasJson(JSON.parse(antenasText));
+    const derived = buildDerivedAntenasStructures(antenasDataset);
+    const liveMatch = matchUnicoBackhaulDeclaredAntennas(
+      dataset.antenas,
+      derived.dataset.antenas,
+      derived.bandCodeMasks,
+      derived.cartel5gMask,
+      derived.microMask,
+    );
+
+    expect(liveMatch.declaredSummary).toEqual(dataset.declaredSummary);
+    expect(liveMatch.declaredMasks).toEqual(dataset.declaredMasks);
+  });
+
+  it('unicoBackhaulMap genera claves, colores ADAMO/resto, sprites 64x76, GeoJSON, agrupación y HTML de popup', () => {
+    expect(UNICO_BACKHAUL_SOURCE_ID).toBe('unico-backhaul-source');
+    expect(UNICO_BACKHAUL_LAYER_ID).toBe('unico-backhaul-points');
+    expect(UNICO_BACKHAUL_ICON_PREFIX).toBe('backhaul-coord:');
+
+    // Colores de icono dentro de la chincheta: ADAMO #FFFFFF, resto #000000
+    expect(UNICO_BACKHAUL_OPERATOR_META.adamo.pinColor).toBe('#000000');
+    expect(UNICO_BACKHAUL_OPERATOR_META.adamo.pinIconColor).toBe('#FFFFFF');
+    expect(UNICO_BACKHAUL_OPERATOR_META.adamo.needsDarkBorder).toBe(true);
+    for (const op of UNICO_BACKHAUL_OPERATOR_ORDER) {
+      const key = getUnicoBackhaulPinIconKey(op);
+      expect(key).toBe(`backhaul-coord:${op}`);
+      expect(parseUnicoBackhaulPinIconKey(key)).toBe(op);
+      if (op !== 'adamo') {
+        expect(UNICO_BACKHAUL_OPERATOR_META[op].pinIconColor).toBe('#000000');
+      }
+      const img = createUnicoBackhaulPinImageData(op);
+      expect(img.width).toBe(64);
+      expect(img.height).toBe(76);
+      expect(getOrCreateUnicoBackhaulPinSprite(key)?.width).toBe(64);
+    }
+    expect(parseUnicoBackhaulPinIconKey('unico-coord:movistar')).toBeNull();
+    expect(parseUnicoBackhaulPinIconKey('backhaul-coord:vodafone')).toBeNull();
+    expect(getOrCreateUnicoBackhaulPinSprite('unico-coord:orange')).toBeNull();
+
+    const sites: UnicoBackhaulSite[] = [
+      makeSite({
+        id: 'ubh-totem',
+        op: 'orange',
+        empresa: 'Orange (Totem)',
+        ccaa: 'Aragón',
+        prov: 'HUESCA',
+        mun: 'Aínsa-Sobrarbe',
+        lat: 42.416667,
+        lon: 0.138889,
+      }),
+      makeSite({
+        id: 'ubh-lyntia',
+        op: 'lyntia',
+        empresa: 'Lyntia',
+        ccaa: 'Andalucía',
+        prov: 'ALMERÍA',
+        mun: 'Abla',
+        lat: 37.153231,
+        lon: -2.756705,
+      }),
+      makeSite({
+        id: 'ubh-avatel-1',
+        op: 'avatel',
+        empresa: 'Avatel',
+        ccaa: 'Andalucía',
+        prov: 'SEVILLA',
+        mun: 'Castilblanco de los Arroyos',
+        lat: 37.674,
+        lon: -5.988,
+      }),
+      makeSite({
+        id: 'ubh-avatel-2',
+        op: 'avatel',
+        empresa: 'Avatel',
+        ccaa: 'Andalucía',
+        prov: 'SEVILLA',
+        mun: 'Castilblanco de los Arroyos',
+        lat: 37.674,
+        lon: -5.988,
+      }),
+    ];
+
+    const declaredProjectIds = new Set(['ubh-totem']);
+    const matchedAntennaIdByProjectId = new Map([['ubh-totem', 'ant-org-1']]);
+    const declaredRealAntennasById = new Map([
+      [
+        'ant-org-1',
+        {
+          projectId: 'ubh-totem',
+          op: 'orange' as const,
+          empresa: 'Orange (Totem)',
+          distKm: 0.145,
+          mun: 'Aínsa-Sobrarbe',
+          prov: 'HUESCA',
+          ccaa: 'Aragón',
+        },
+      ],
+    ]);
+
+    const fc = buildUnicoBackhaulProjectsGeoJson(
+      sites,
+      declaredProjectIds,
+      matchedAntennaIdByProjectId,
+      declaredRealAntennasById,
+    );
+    expect(fc.type).toBe('FeatureCollection');
+    expect(fc.features.length).toBe(4);
+
+    const totemProps = fc.features[0].properties;
+    expect(totemProps.iconKey).toBe('backhaul-coord:orange');
+    expect(totemProps.isDeclared).toBe(1);
+    expect(totemProps.matchedAntennaId).toBe('ant-org-1');
+    expect(totemProps.matchedDistanceKm).toBeCloseTo(0.145, 6);
+
+    const lyntiaProps = fc.features[1].properties;
+    expect(lyntiaProps.isDeclared).toBe(0);
+    expect(lyntiaProps.matchedAntennaId).toBe('');
+
+    const allProps = fc.features.map((f) => f.properties);
+    const groupedAvatel = groupUnicoBackhaulSitesAtCoords(
+      allProps,
+      37.674,
+      -5.988,
+    );
+    expect(groupedAvatel.map((s) => s.id)).toEqual([
+      'ubh-avatel-1',
+      'ubh-avatel-2',
+    ]);
+
+    // Popup interactivo de emplazamiento Orange (Totem) enlazado
+    const totemPopup = formatUnicoBackhaulPinPopupHtml([totemProps], {
+      interactive: true,
+      hasMatchedAntenna: true,
+    });
+    expect(totemPopup).toContain('UNICO BACKHAUL');
+    expect(totemPopup).toContain('Orange (Totem)');
+    expect(totemPopup).toContain('Antena enlazada');
+    expect(totemPopup).toContain('145\u00A0m');
+    expect(totemPopup).toContain('data-backhaul-action="copy"');
+    expect(totemPopup).toContain('data-backhaul-action="focus-matched"');
+    expect(totemPopup).toContain('Ver antena enlazada');
+
+    // Popup de emplazamiento Lyntia (no emparejable: no muestra "Sin declarar")
+    const lyntiaPopup = formatUnicoBackhaulPinPopupHtml([lyntiaProps], {
+      interactive: true,
+      hasMatchedAntenna: false,
+    });
+    expect(lyntiaPopup).toContain('UNICO BACKHAUL');
+    expect(lyntiaPopup).toContain('Lyntia');
+    expect(lyntiaPopup).not.toContain('Sin declarar');
+    expect(lyntiaPopup).not.toContain('Ver antena enlazada');
+
+    // Popup multiproyecto para coordenadas duplicadas de Avatel
+    const multiPopup = formatUnicoBackhaulPinPopupHtml(groupedAvatel, {
+      interactive: true,
+    });
+    expect(multiPopup).toContain('UNICO BACKHAUL');
+    expect(multiPopup).toContain('2 proy.');
+    expect(multiPopup).toContain('Castilblanco de los Arroyos');
+  });
+
+  it('FiberBackhaulIcon renderiza un SVG limpio con currentColor, 5 nodos circulares y sin marcas de agua', () => {
+    const svgHtml = renderToStaticMarkup(
+      createElement(FiberBackhaulIcon, { size: 20, className: 'test-fiber' }),
+    );
+    expect(svgHtml).toContain('<svg');
+    expect(svgHtml).toContain('viewBox="0 0 24 24"');
+    expect(svgHtml).toContain('width="20"');
+    expect(svgHtml).toContain('height="20"');
+    expect(svgHtml).toContain('currentColor');
+    expect(svgHtml).toContain('aria-hidden="true"');
+    expect(svgHtml.toLowerCase()).not.toContain('shutterstock');
+    const circles = svgHtml.match(/<circle\b/g) ?? [];
+    expect(circles.length).toBe(5);
+  });
+
+  it('validateUnicoBackhaulSearch y computeUnicoBackhaulSimpleSummary filtran territorio correctamente sin fases ni bandas', () => {
+    expect(
+      validateUnicoBackhaulSearch({
+        tab: 'comunidad',
+        provs: 'ALMERÍA,MADRID',
+        ccaas: 'Andalucía',
+        fase: '1',
+        band: 'N78',
+      }),
+    ).toEqual({
+      tab: 'comunidad',
+      provs: 'ALMERÍA,MADRID',
+      ccaas: 'Andalucía',
+    });
+    expect(validateUnicoBackhaulSearch({ tab: 'provincia' })).toEqual({});
+
+    const sites: UnicoBackhaulSite[] = [
+      makeSite({
+        id: 'ubh-1',
+        op: 'lyntia',
+        ccaa: 'Andalucía',
+        prov: 'ALMERÍA',
+        lat: 37.1,
+        lon: -2.7,
+      }),
+      makeSite({
+        id: 'ubh-2',
+        op: 'movistar',
+        ccaa: 'Andalucía',
+        prov: 'CÁDIZ',
+        lat: 36.6,
+        lon: -5.6,
+      }),
+      makeSite({
+        id: 'ubh-3',
+        op: 'orange',
+        ccaa: 'Galicia',
+        prov: 'LUGO',
+        lat: 43.0,
+        lon: -7.5,
+      }),
+    ];
+    const summary = computeUnicoBackhaulSimpleSummary(sites, [0, 1, 1], {
+      selectedProvinces: new Set(['CÁDIZ']),
+      selectedComunidades: new Set(),
+    });
+    expect(summary.totalSites).toBe(1);
+    expect(summary.eligibleTotal).toBe(1);
+    expect(summary.totalDeclared).toBe(1);
+    expect(summary.byMatchableOperator.map((o) => o.key)).toEqual(
+      UNICO_BACKHAUL_MATCHABLE_OPERATORS,
+    );
+  });
+
+  it('renderiza UnicoBackhaulView en SSR con 3 tarjetas, 7 operadoras en orden descendente, sin pestañas de bandas 5G y solo Telefónica + Orange en Tarjeta 3', async () => {
+    const raw = JSON.parse(
+      await readUtf8(
+        new URL('../../public/data/unico-backhaul.json', import.meta.url),
+      ),
+    );
+    const dataset = parseUnicoBackhaulJson(raw);
+    const qc = new QueryClient();
+    qc.setQueryData(UNICO_BACKHAUL_QUERY_KEY, dataset);
+
+    const rootRoute = createRootRoute({ component: Outlet });
+    const backhaulRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/unico-backhaul',
+      validateSearch: validateUnicoBackhaulSearch,
+      component: UnicoBackhaulView,
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([backhaulRoute]),
+      history: createMemoryHistory({ initialEntries: ['/unico-backhaul'] }),
+    });
+    await router.load();
+
+    const html = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: qc },
+        createElement(RouterProvider, { router }),
+      ),
+    );
+
+    expect(html).toContain('id="backhaul-filter-card"');
+    expect(html).toContain('id="backhaul-pie-card"');
+    expect(html).toContain('id="backhaul-declared-card"');
+    expect(html).toContain('Emplazamientos en total');
+    expect(html).toContain('8.156');
+
+    // Sin fases ni pestañas de bandas 5G
+    expect(html).not.toContain('Fase 1');
+    expect(html).not.toContain('Fase 2');
+    expect(html).not.toContain('>N78<');
+    expect(html).not.toContain('>N28<');
+    expect(html).not.toContain('>N28+<');
+
+    // 1 checkbox maestro + 50 provincias = 51 checkboxes
+    const checkboxes = html.match(/type="checkbox"/g) ?? [];
+    expect(checkboxes.length).toBe(51);
+
+    // Orden exacto de las 7 operadoras en la Tarjeta 2
+    const pieCardStart = html.indexOf('id="backhaul-pie-card"');
+    const declaredCardStart = html.indexOf('id="backhaul-declared-card"');
+    expect(pieCardStart).toBeGreaterThan(-1);
+    expect(declaredCardStart).toBeGreaterThan(pieCardStart);
+
+    const pieCardHtml = html.slice(pieCardStart, declaredCardStart);
+    const expectedLabels = [
+      'Lyntia',
+      'Avatel',
+      'ADAMO',
+      'Telefonica',
+      'GURBTEC',
+      'Orange',
+      'Tradia ( Cellnex )',
+    ];
+    let lastPos = -1;
+    for (const label of expectedLabels) {
+      const pos = pieCardHtml.indexOf(`>${label}<`);
+      expect(pos, `Debe renderizarse ${label} en la Tarjeta 2`).toBeGreaterThan(
+        lastPos,
+      );
+      lastPos = pos;
+    }
+    expect(pieCardHtml).toContain('unico-legend-swatch is-dark-color');
+
+    // Tarjeta 3: solo Telefónica y Orange con 509/824 (467/768 y 42/56) y nota explicativa
+    const declaredCardHtml = html.slice(declaredCardStart);
+    expect(declaredCardHtml).toContain('DECLARADAS / ENLAZADAS (≤ 500 m)');
+    expect(declaredCardHtml).toContain('509/824');
+    expect(declaredCardHtml).toContain('>Telefonica<');
+    expect(declaredCardHtml).toContain('467/768');
+    expect(declaredCardHtml).toContain('>Orange<');
+    expect(declaredCardHtml).toContain('42/56');
+    expect(declaredCardHtml).not.toContain('>Lyntia<');
+    expect(declaredCardHtml).not.toContain('>Avatel<');
+    expect(declaredCardHtml).not.toContain('>ADAMO<');
+    expect(declaredCardHtml).not.toContain('>GURBTEC<');
+    expect(declaredCardHtml).not.toContain('>Tradia ( Cellnex )<');
+    expect(declaredCardHtml).toContain('unico-declared-note');
+  });
+
+  it('AppHeader renderiza el acordeón colapsado "Grandes Subvenciones" (sin subtítulo, con UE y PRTR) y define las 3 subsecciones', async () => {
+    const metaRaw = JSON.parse(
+      await readUtf8(new URL('../../public/data/meta.json', import.meta.url)),
+    );
+    const qc = new QueryClient();
+    qc.setQueryData(DATASET_META_QUERY_KEY, parseDatasetMetaJson(metaRaw));
+
+    const rootRoute = createRootRoute({ component: AppHeader });
+    const backhaulRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/unico-backhaul',
+      component: () => createElement('div'),
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([backhaulRoute]),
+      history: createMemoryHistory({ initialEntries: ['/unico-backhaul'] }),
+    });
+    await router.load();
+
+    const html = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: qc },
+        createElement(
+          WorkspaceProvider,
+          null,
+          createElement(RouterProvider, { router }),
+        ),
+      ),
+    );
+
+    const elimIdx = html.indexOf('id="nav-tab-eliminaciones"');
+    const subsidiesIdx = html.indexOf('id="nav-tab-grandes-subvenciones"');
+    const cnmcIdx = html.indexOf('id="nav-tab-cnmc"');
+    expect(elimIdx).toBeGreaterThan(-1);
+    expect(subsidiesIdx).toBeGreaterThan(elimIdx);
+    expect(cnmcIdx).toBeGreaterThan(subsidiesIdx);
+
+    const btnMatch = html.match(
+      /<button[^>]*id="nav-tab-grandes-subvenciones"[^>]*>[\s\S]*?<\/button>/,
+    );
+    expect(btnMatch).not.toBeNull();
+    const btnHtml = btnMatch![0];
+    expect(btnHtml).toContain('Grandes Subvenciones');
+    expect(btnHtml).toContain('sections-nav-eu-flag');
+    expect(btnHtml).toContain('sections-nav-prtr-icon');
+    expect(btnHtml).toContain('aria-expanded="false"');
+    expect(btnHtml).toContain('aria-controls="nav-grandes-subvenciones-submenu"');
+    expect(btnHtml).toContain('active');
+    expect(btnHtml).not.toContain('sections-nav-sub');
+    expect(btnHtml).not.toContain('nav-tab-badge');
+
+    // Colapsado por defecto en SSR
+    expect(html).not.toContain('id="nav-grandes-subvenciones-submenu"');
+    expect(html).not.toContain('id="nav-tab-unico-5g"');
+    expect(html).not.toContain('id="nav-tab-redes-muy-rurales"');
+    expect(html).not.toContain('id="nav-tab-unico-backhaul"');
+
+    // Verificación estática de las 3 subsecciones en AppHeader.tsx
+    const appHeaderSrc = await readUtf8(
+      new URL('../components/ui/AppHeader.tsx', import.meta.url),
+    );
+    expect(appHeaderSrc).toContain('id="nav-tab-unico-5g"');
+    expect(appHeaderSrc).toContain('UNICO 5G');
+    expect(appHeaderSrc).toContain('id="nav-tab-redes-muy-rurales"');
+    expect(appHeaderSrc).toContain('5G Redes Muy Rurales');
+    expect(appHeaderSrc).toContain('id="nav-tab-unico-backhaul"');
+    expect(appHeaderSrc).toContain('Unico Backhaul');
+    expect(appHeaderSrc).toContain('FiberBackhaulIcon');
+  });
+
+  it('MapOverlays renderiza #map-backhaul-section entre #map-rmr-5g-section y #map-carteles-5g-control con 2 iconos de fibra, RESALTAR=true, pin=false, sin FALTAN ni COORDENADAS', () => {
+    let html = '';
+    resetStyleMenuStateMock(true);
+    try {
+      html = renderToStaticMarkup(
+        createElement(MapOverlays, {
+          styleId: 'google-standard',
+          onStyleChange: () => {},
+          onFlyToRegion: () => {},
+          onToggleHighlightUnicoDeclared: () => {},
+          onToggleShowUnicoProjects: () => {},
+          onToggleShowUnicoMissingProjects: () => {},
+          onToggleHighlightRmrDeclared: () => {},
+          onToggleShowRmrProjects: () => {},
+          onToggleShowRmrMissingProjects: () => {},
+          onToggleHighlightUnicoBackhaul: () => {},
+          onToggleShowUnicoBackhaulProjects: () => {},
+          backhaulProjectsCount: 8156,
+          onCarteles5gModeChange: () => {},
+        }),
+      );
+    } finally {
+      resetStyleMenuStateMock(false);
+    }
+
+    const idxRmr = html.indexOf('id="map-rmr-5g-section"');
+    const idxBackhaul = html.indexOf('id="map-backhaul-section"');
+    const idxCarteles = html.indexOf('id="map-carteles-5g-control"');
+    expect(idxRmr).toBeGreaterThan(-1);
+    expect(idxBackhaul).toBeGreaterThan(idxRmr);
+    expect(idxCarteles).toBeGreaterThan(idxBackhaul);
+
+    const backhaulHtml = html.slice(idxBackhaul, idxCarteles);
+    expect(backhaulHtml).toContain('UNICO BACKHAUL');
+    const titleIcons = backhaulHtml.match(/class="map-backhaul-title-icon"/g) ?? [];
+    expect(titleIcons.length).toBe(2);
+
+    const highlightBtnMatch = backhaulHtml.match(
+      /<button[^>]*id="map-highlight-backhaul-option"[^>]*>[\s\S]*?<\/button>/,
+    );
+    expect(highlightBtnMatch).not.toBeNull();
+    expect(highlightBtnMatch![0]).toContain('aria-checked="true"');
+    expect(highlightBtnMatch![0]).toContain('RESALTAR');
+
+    const projectsBtnMatch = backhaulHtml.match(
+      /<button[^>]*id="map-backhaul-projects-option"[^>]*>[\s\S]*?<\/button>/,
+    );
+    expect(projectsBtnMatch).not.toBeNull();
+    expect(projectsBtnMatch![0]).toContain('aria-checked="false"');
+    expect(projectsBtnMatch![0]).toContain('8.156');
+
+    expect(backhaulHtml).not.toContain('FALTAN');
+    expect(html).not.toContain('COORDENADAS');
+  });
+
+  it('FilterPanel renderiza #filter-backhaul-declared-checkbox con contador y clase .is-backhaul-declared', () => {
+    const dummyAnt = makeAntenna({
+      id: 'mov-1',
+      op: 'movistar',
+      lat: 40.4,
+      lon: -3.7,
+    });
+    const derived = buildDerivedAntenasStructures({
+      updatedAt: '2026-12-21T23:41:23Z',
+      sourceUrl: 'https://geoportal.minetur.gob.es/VCTEL/vcne.do',
+      total: 1,
+      crawlStats: {
+        requestsCount: 1,
+        durationSeconds: 0.1,
+        gridBoxesVisited: 1,
+        subdividedBoxes: 0,
+        zoomParam: 12,
+        delaySeconds: 0,
+      },
+      operators: {
+        movistar: {
+          key: 'movistar',
+          name: 'Telefónica',
+          count: 1,
+          legalEntities: [],
+        },
+        orange: { key: 'orange', name: 'Orange', count: 0, legalEntities: [] },
+        vodafone: {
+          key: 'vodafone',
+          name: 'Vodafone',
+          count: 0,
+          legalEntities: [],
+        },
+        digi: { key: 'digi', name: 'DIGI', count: 0, legalEntities: [] },
+        otros: { key: 'otros', name: 'Otros', count: 0, legalEntities: [] },
+      },
+      provinces: [
+        { provincia: 'MADRID', count: 1, byOperator: { movistar: 1 } },
+      ],
+      antenas: [dummyAnt],
+    });
+
+    const filterHtml = renderToStaticMarkup(
+      createElement(FilterPanel, {
+        derived,
+        filteredAntenas: [dummyAnt],
+        collapsed: false,
+        mobileOpen: false,
+        onCollapseDesktop: () => {},
+        onCloseMobile: () => {},
+        searchQuery: '',
+        onSearchChange: () => {},
+        selectedComunidad: '',
+        onComunidadChange: () => {},
+        selectedProvince: '',
+        onProvinceChange: () => {},
+        selectedBands: [],
+        onToggleBand: () => {},
+        onClearBands: () => {},
+        exclusiveBands: false,
+        onExclusiveBandsChange: () => {},
+        onlyUnicoDeclared: false,
+        onOnlyUnicoDeclaredChange: () => {},
+        unicoDeclaredCount: 7169,
+        unicoStatus: 'ready',
+        onlyRedesMuyRuralesDeclared: false,
+        onOnlyRedesMuyRuralesDeclaredChange: () => {},
+        rmrDeclaredCount: 4,
+        rmrStatus: 'ready',
+        onlyUnicoBackhaulDeclared: false,
+        onOnlyUnicoBackhaulDeclaredChange: () => {},
+        backhaulDeclaredCount: 509,
+        backhaulStatus: 'ready',
+        activeOperators: [...OPERATOR_ORDER],
+        onToggleOperator: () => {},
+        onSelectAllOperators: () => {},
+        onClearAllOperators: () => {},
+        hasActiveFilters: false,
+        onResetFilters: () => {},
+        onFlyTo: () => {},
+      }),
+    );
+
+    expect(filterHtml).toContain('id="filter-backhaul-declared-checkbox"');
+    const backhaulLabelMatch = filterHtml.match(
+      /<label[^>]*for="filter-backhaul-declared-checkbox"[^>]*>[\s\S]*?<\/label>/,
+    );
+    expect(backhaulLabelMatch).not.toBeNull();
+    expect(backhaulLabelMatch![0]).toContain('is-backhaul-declared');
+    expect(backhaulLabelMatch![0]).toContain('509');
+  });
+
+  it('WorkspaceProvider inicializa highlightUnicoBackhaul=true, showUnicoBackhaulProjects=false y onlyUnicoBackhaulDeclared=false', () => {
+    let captured: WorkspaceContextValue | null = null;
+    function Probe() {
+      captured = useWorkspace();
+      return null;
+    }
+
+    renderToStaticMarkup(
+      createElement(WorkspaceProvider, null, createElement(Probe)),
+    );
+
+    expect(captured).not.toBeNull();
+    expect(captured!.highlightUnicoBackhaul).toBe(true);
+    expect(captured!.showUnicoBackhaulProjects).toBe(false);
+    expect(captured!.onlyUnicoBackhaulDeclared).toBe(false);
+    expect(typeof captured!.toggleHighlightUnicoBackhaul).toBe('function');
+    expect(typeof captured!.toggleShowUnicoBackhaulProjects).toBe('function');
+    expect(typeof captured!.setOnlyUnicoBackhaulDeclared).toBe('function');
+  });
+});

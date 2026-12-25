@@ -60,7 +60,7 @@ import { NovedadesDateRangePopover } from './NovedadesDateRangePopover';
 import { OperatorLogo } from './OperatorLogo';
 import { RegionFilterModal } from './RegionFilterModal';
 import { YearRangePopover } from './YearRangePopover';
-import { PrtrIcon } from '../map/MapLayerIcons';
+import { FiberBackhaulIcon, PrtrIcon } from '../map/MapLayerIcons';
 
 const EMPTY_NOVEDADES_DATES: ReadonlySet<string> = new Set<string>();
 const EMPTY_DECLARATION_YEARS: ReadonlySet<number> = new Set<number>();
@@ -164,6 +164,15 @@ export interface FilterPanelProps {
     | ReadonlySet<string>
     | ReadonlyMap<string, unknown>
     | null;
+  onlyUnicoBackhaulDeclared?: boolean;
+  onOnlyUnicoBackhaulDeclaredChange?: (only: boolean) => void;
+  backhaulDeclaredCount?: number;
+  backhaulStatus?: 'idle' | 'ready' | 'loading' | 'error';
+  highlightUnicoBackhaul?: boolean;
+  backhaulDeclaredIds?:
+    | ReadonlySet<string>
+    | ReadonlyMap<string, unknown>
+    | null;
   activeOperators: OperatorKey[];
   onToggleOperator: (op: OperatorKey) => void;
   onSelectAllOperators: () => void;
@@ -242,6 +251,11 @@ export function FilterPanel({
   rmrDeclaredCount = 0,
   rmrStatus = 'ready',
   redesMuyRuralesDeclaredIds,
+  onlyUnicoBackhaulDeclared = false,
+  onOnlyUnicoBackhaulDeclaredChange,
+  backhaulDeclaredCount = 0,
+  backhaulStatus = 'ready',
+  backhaulDeclaredIds,
   activeOperators,
   onToggleOperator,
   onSelectAllOperators,
@@ -613,6 +627,10 @@ export function FilterPanel({
               ? DEFAULT_CARTELES_5G_MODE
               : carteles5gMode,
             microsMode: cemeteryMode ? DEFAULT_MICROS_MODE : microsMode,
+            onlyUnicoDeclared: cemeteryMode
+              ? false
+              : onlyUnicoBackhaulDeclared && Boolean(backhaulDeclaredIds),
+            unicoDeclaredIds: cemeteryMode ? undefined : backhaulDeclaredIds,
             onlyRedesMuyRuralesDeclared: cemeteryMode
               ? false
               : onlyRedesMuyRuralesDeclared,
@@ -642,6 +660,8 @@ export function FilterPanel({
       microsMode,
       onlyRedesMuyRuralesDeclared,
       redesMuyRuralesDeclaredIds,
+      onlyUnicoBackhaulDeclared,
+      backhaulDeclaredIds,
       cemeteryMode,
     ],
   );
@@ -955,6 +975,76 @@ export function FilterPanel({
             ) : (
               <strong className="unico-filter-count-number rmr-filter-count-number mono">
                 {rmrCountDisplay}
+              </strong>
+            )}
+          </span>
+        )}
+      </span>
+    </label>
+  ) : null;
+
+  const isBackhaulDisabled =
+    cemeteryMode || backhaulStatus === 'loading' || backhaulStatus === 'error';
+
+  const backhaulCountDisplay =
+    backhaulStatus === 'loading'
+      ? '…'
+      : backhaulStatus === 'error'
+        ? '—'
+        : formatUnicoInt(backhaulDeclaredCount);
+
+  const backhaulFilterTitle = cemeteryMode
+    ? 'No aplicable en modo Cementerio'
+    : backhaulStatus === 'loading'
+      ? 'Sincronizando enlaces UNICO Backhaul…'
+      : backhaulStatus === 'error'
+        ? 'No se pudo cargar el catálogo UNICO Backhaul'
+        : backhaulStatus === 'idle'
+          ? 'Activar y cargar filtro de antenas enlazadas con UNICO Backhaul'
+          : onlyUnicoBackhaulDeclared
+            ? `Mostrando solo antenas enlazadas UNICO Backhaul (${formatUnicoInt(backhaulDeclaredCount)})`
+            : `Filtrar solo antenas enlazadas UNICO Backhaul (${formatUnicoInt(backhaulDeclaredCount)} actuales)`;
+
+  const backhaulDeclaredControl = onOnlyUnicoBackhaulDeclaredChange ? (
+    <label
+      htmlFor="filter-backhaul-declared-checkbox"
+      className={`bands-exclusive-row bands-exclusive-compact unico-filter-row unico-filter-compact backhaul-filter-row band-action-checkbox is-backhaul-declared${onlyUnicoBackhaulDeclared ? ' is-active' : ''}${isBackhaulDisabled ? ' is-disabled' : ''}`}
+      title={backhaulFilterTitle}
+    >
+      <input
+        id="filter-backhaul-declared-checkbox"
+        type="checkbox"
+        className="bands-exclusive-checkbox unico-filter-checkbox backhaul-filter-checkbox"
+        checked={onlyUnicoBackhaulDeclared}
+        disabled={isBackhaulDisabled}
+        aria-label={backhaulFilterTitle}
+        title={cemeteryMode ? 'No aplicable en modo Cementerio' : undefined}
+        onChange={(e) => {
+          if (!cemeteryMode) {
+            onOnlyUnicoBackhaulDeclaredChange(e.target.checked);
+          }
+        }}
+      />
+      <span className="unico-filter-compact-copy backhaul-filter-compact-copy">
+        <span className="unico-filter-compact-head backhaul-filter-compact-head">
+          <FiberBackhaulIcon className="backhaul-filter-icon" size={12} />
+          <span className="bands-exclusive-title unico-filter-compact-title backhaul-filter-compact-title">
+            BACKHAUL
+          </span>
+          <FiberBackhaulIcon className="backhaul-filter-icon" size={12} />
+        </span>
+        {backhaulStatus !== 'idle' && (
+          <span className="unico-filter-count-badge backhaul-filter-count-badge">
+            {backhaulStatus === 'ready' ? (
+              <>
+                <strong className="unico-filter-count-number backhaul-filter-count-number mono">
+                  {backhaulCountDisplay}
+                </strong>{' '}
+                <span className="unico-filter-count-label">Enlazadas</span>
+              </>
+            ) : (
+              <strong className="unico-filter-count-number backhaul-filter-count-number mono">
+                {backhaulCountDisplay}
               </strong>
             )}
           </span>
@@ -1787,6 +1877,8 @@ export function FilterPanel({
 
               {unicoDeclaredControl}
 
+              {backhaulDeclaredControl}
+
               <div className="bands-actions-buttons">{panelActionButtons}</div>
             </div>
 
@@ -1896,6 +1988,7 @@ export function FilterPanel({
             <div className="bands-actions-row bands-actions-fallback">
               {rmrDeclaredControl}
               {unicoDeclaredControl}
+              {backhaulDeclaredControl}
               <div className="bands-actions-buttons">{panelActionButtons}</div>
             </div>
 

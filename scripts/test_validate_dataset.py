@@ -611,6 +611,123 @@ class TestValidateDataset(unittest.TestCase):
                 )
                 self.assertFalse(res["ok"], msg=f"Caso {name} debió fallar")
 
+    def test_group6_unico_backhaul_validation(self) -> None:
+        base = _build_valid_dataset_bundle(schema_version=2)
+        updated_at = base["antenas.json"]["updatedAt"]
+        base["unico-backhaul.json"] = {
+            "schemaVersion": 1,
+            "program": "UNICO 5G Backhaul",
+            "updatedAt": "2026-12-25T15:30:00Z",
+            "total": 2,
+            "operators": {
+                "lyntia": 1,
+                "avatel": 0,
+                "adamo": 0,
+                "movistar": 1,
+                "gurbtec": 0,
+                "orange": 0,
+                "tradia": 0,
+            },
+            "declaredUpdatedAt": updated_at,
+            "declaredSummary": {
+                "eligibleTotal": 1,
+                "declared": 1,
+                "byOperator": {
+                    "movistar": {"total": 1, "declared": 1},
+                    "orange": {"total": 0, "declared": 0},
+                },
+            },
+            "declaredMasks": [0, 1],
+            "antenas": [
+                {
+                    "id": "ubh-1",
+                    "op": "lyntia",
+                    "empresa": "Lyntia",
+                    "ccaa": "Andalucía",
+                    "prov": "ALMERÍA",
+                    "mun": "Abla",
+                    "lat": 37.153231,
+                    "lon": -2.756705,
+                },
+                {
+                    "id": "ubh-2",
+                    "op": "movistar",
+                    "empresa": "Telefonica",
+                    "ccaa": "Andalucía",
+                    "prov": "CÁDIZ",
+                    "mun": "Algar",
+                    "lat": 36.656369,
+                    "lon": -5.650391,
+                },
+            ],
+        }
+        base["meta.json"]["unicoBackhaul"] = {
+            "total": 2,
+            "declaredUpdatedAt": updated_at,
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            _write_bundle(Path(tmpdir), base)
+            res_ok = vd.validate_dataset_dir(
+                tmpdir, expect_schema_version="2", min_antenas=50
+            )
+            self.assertTrue(res_ok["ok"], msg=res_ok["errors"])
+            self.assertIn("unico-backhaul.json", res_ok["metrics"]["filesChecked"])
+
+        cases: list[tuple[str, object]] = [
+            (
+                "bh_antenas_not_list",
+                lambda b: b["unico-backhaul.json"].__setitem__("antenas", {}),
+            ),
+            (
+                "bh_total_mismatch",
+                lambda b: b["unico-backhaul.json"].__setitem__("total", 99),
+            ),
+            (
+                "bh_declaredUpdatedAt_mismatch",
+                lambda b: b["unico-backhaul.json"].__setitem__(
+                    "declaredUpdatedAt", "2020-01-01T00:00:00Z"
+                ),
+            ),
+            (
+                "bh_declaredMasks_len_mismatch",
+                lambda b: b["unico-backhaul.json"].__setitem__("declaredMasks", [1]),
+            ),
+            (
+                "bh_declaredMasks_non_binary",
+                lambda b: b["unico-backhaul.json"].__setitem__("declaredMasks", [0, 513]),
+            ),
+            (
+                "bh_forbidden_codigo_seteleco",
+                lambda b: b["unico-backhaul.json"]["antenas"][0].__setitem__(
+                    "codigo_seteleco", "04_04001_000001"
+                ),
+            ),
+            (
+                "meta_bh_missing",
+                lambda b: b["meta.json"].pop("unicoBackhaul", None),
+            ),
+            (
+                "meta_bh_total_mismatch",
+                lambda b: b["meta.json"]["unicoBackhaul"].__setitem__("total", 99),
+            ),
+            (
+                "meta_bh_declaredUpdatedAt_mismatch",
+                lambda b: b["meta.json"]["unicoBackhaul"].__setitem__(
+                    "declaredUpdatedAt", "2020-01-01T00:00:00Z"
+                ),
+            ),
+        ]
+        for name, mutator in cases:
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as tmpdir:
+                b = copy.deepcopy(base)
+                mutator(b)
+                _write_bundle(Path(tmpdir), b)
+                res = vd.validate_dataset_dir(
+                    tmpdir, expect_schema_version="2", min_antenas=50
+                )
+                self.assertFalse(res["ok"], msg=f"Caso {name} debió fallar")
+
     def test_real_public_data_directory_passes_auto_mode(self) -> None:
         repo_root = Path(__file__).resolve().parent.parent
         data_dir = repo_root / "public" / "data"
@@ -622,6 +739,8 @@ class TestValidateDataset(unittest.TestCase):
         self.assertGreaterEqual(res["metrics"]["totalAntenas"], 50000)
         if (data_dir / "redes-muy-rurales-5g.json").exists():
             self.assertIn("redes-muy-rurales-5g.json", res["metrics"]["filesChecked"])
+        if (data_dir / "unico-backhaul.json").exists():
+            self.assertIn("unico-backhaul.json", res["metrics"]["filesChecked"])
 
     def test_classify_frequency_band_1900_1920_and_straddling_parity(self) -> None:
         from scripts import build_unico_5g as bu

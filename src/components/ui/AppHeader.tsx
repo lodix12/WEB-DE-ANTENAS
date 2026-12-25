@@ -19,7 +19,7 @@ import {
   TreeDeciduous,
   X,
 } from 'lucide-react';
-import { EuFlagIcon, PrtrIcon } from '../map/MapLayerIcons';
+import { EuFlagIcon, FiberBackhaulIcon, PrtrIcon } from '../map/MapLayerIcons';
 import {
   resolveActiveScanLatestCount,
   useDatasetMeta,
@@ -35,6 +35,7 @@ import type {
 } from '../../types/antena';
 import type { RedesMuyRuralesDataset } from '../../types/redesMuyRurales5g';
 import type { UnicoDataset } from '../../types/unico5g';
+import type { UnicoBackhaulDataset } from '../../types/unicoBackhaul';
 import {
   formatDateTimeEs,
   formatEsInt,
@@ -46,6 +47,7 @@ const NOVEDADES_DATASET_QUERY_KEY = ['novedades-dataset'] as const;
 const ELIMINACIONES_DATASET_QUERY_KEY = ['eliminaciones-dataset'] as const;
 const UNICO_5G_DATASET_QUERY_KEY = ['unico-5g-dataset'] as const;
 const RMR_5G_DATASET_QUERY_KEY = ['redes-muy-rurales-5g-dataset'] as const;
+const UNICO_BACKHAUL_DATASET_QUERY_KEY = ['unico-backhaul'] as const;
 const SCAN_STATUS_QUERY_KEY = ['scan-status'] as const;
 
 export function AppHeader() {
@@ -65,6 +67,9 @@ export function AppHeader() {
   const cachedRmr = usePassiveQueryData<RedesMuyRuralesDataset>(
     RMR_5G_DATASET_QUERY_KEY,
   );
+  const cachedBackhaul = usePassiveQueryData<UnicoBackhaulDataset>(
+    UNICO_BACKHAUL_DATASET_QUERY_KEY,
+  );
   const cachedScanStatus = usePassiveQueryData<ScanStatusPayload | null>(
     SCAN_STATUS_QUERY_KEY,
   );
@@ -79,10 +84,24 @@ export function AppHeader() {
   const { isStandalone, canPromptInstall, installPlatform, promptInstall } =
     usePwaInstall();
   const [showInstallHelp, setShowInstallHelp] = useState(false);
+  const [subsidiesSubmenuOpen, setSubsidiesSubmenuOpen] = useState(false);
   const [cnmcSubmenuOpen, setCnmcSubmenuOpen] = useState(false);
+  const [prevSectionsMenuOpen, setPrevSectionsMenuOpen] =
+    useState(sectionsMenuOpen);
+
+  if (sectionsMenuOpen !== prevSectionsMenuOpen) {
+    setPrevSectionsMenuOpen(sectionsMenuOpen);
+    if (!sectionsMenuOpen) {
+      setSubsidiesSubmenuOpen(false);
+    }
+  }
 
   const pathname = useLocation({ select: (loc) => loc.pathname });
   const isMapRoute = pathname === '/' || pathname === '';
+  const isSubsidiesRoute =
+    pathname === '/unico-5g' ||
+    pathname === '/5g-redes-muy-rurales' ||
+    pathname === '/unico-backhaul';
   const isCnmcRoute = pathname === '/cnmc' || pathname.startsWith('/cnmc/');
 
   const handleInstallClick = async () => {
@@ -133,6 +152,8 @@ export function AppHeader() {
   const unicoCount = cachedUnico?.total ?? datasetMeta?.unico5g.total ?? 0;
   const rmrCount =
     cachedRmr?.total ?? datasetMeta?.redesMuyRurales5g?.total ?? 0;
+  const backhaulCount =
+    cachedBackhaul?.total ?? datasetMeta?.unicoBackhaul?.total ?? 0;
   const relativeDate = antenasUpdatedAt
     ? formatRelativeDateEs(antenasUpdatedAt)
     : '';
@@ -266,67 +287,145 @@ export function AppHeader() {
                 </span>
               </Link>
 
-              <Link
-                to="/unico-5g"
-                id="nav-tab-unico-5g"
-                className="sections-nav-item"
-                onClick={() => setSectionsMenuOpen(false)}
-              >
-                <span className="sections-nav-icon" aria-hidden="true">
-                  <RadioTower size={22} />
-                </span>
-                <span className="sections-nav-copy">
-                  <span className="sections-nav-title-row">
-                    <span className="sections-nav-title-with-icon">
-                      <span className="sections-nav-title">UNICO 5G</span>
-                      <EuFlagIcon className="sections-nav-eu-flag" />
-                    </span>
-                    {unicoCount > 0 && (
-                      <span
-                        className="nav-tab-badge mono"
-                        title={`${formatEsInt(unicoCount)} antenas subvencionadas en Fase 1 y Fase 2`}
-                      >
-                        {formatEsInt(unicoCount)}
+              <div className="sections-subsidies-group">
+                <button
+                  type="button"
+                  id="nav-tab-grandes-subvenciones"
+                  className={`sections-nav-item sections-nav-accordion-trigger${isSubsidiesRoute ? ' active' : ''}${subsidiesSubmenuOpen ? ' is-expanded' : ''}`}
+                  aria-expanded={subsidiesSubmenuOpen}
+                  aria-controls="nav-grandes-subvenciones-submenu"
+                  onClick={() => setSubsidiesSubmenuOpen((prev) => !prev)}
+                >
+                  <span className="sections-nav-icon" aria-hidden="true">
+                    <RadioTower size={22} />
+                  </span>
+                  <span className="sections-nav-copy">
+                    <span className="sections-nav-title-row">
+                      <span className="sections-nav-title-with-icon">
+                        <span className="sections-nav-title">
+                          Grandes Subvenciones
+                        </span>
+                        <EuFlagIcon className="sections-nav-eu-flag" />
+                        <PrtrIcon className="sections-nav-prtr-icon" />
                       </span>
-                    )}
+                      <ChevronDown
+                        size={16}
+                        className="sections-subsidies-chevron"
+                        aria-hidden="true"
+                      />
+                    </span>
                   </span>
-                  <span className="sections-nav-sub">
-                    Antenas subvencionadas · Fase 1 y Fase 2
-                  </span>
-                </span>
-              </Link>
+                </button>
 
-              <Link
-                to="/5g-redes-muy-rurales"
-                id="nav-tab-redes-muy-rurales"
-                className="sections-nav-item"
-                onClick={() => setSectionsMenuOpen(false)}
-              >
-                <span className="sections-nav-icon" aria-hidden="true">
-                  <TreeDeciduous size={22} />
-                </span>
-                <span className="sections-nav-copy">
-                  <span className="sections-nav-title-row">
-                    <span className="sections-nav-title-with-icon">
-                      <span className="sections-nav-title">
-                        5G Redes Muy Rurales
+                {subsidiesSubmenuOpen && (
+                  <div
+                    id="nav-grandes-subvenciones-submenu"
+                    className="sections-subsidies-submenu"
+                    role="group"
+                    aria-label="Grandes Subvenciones"
+                  >
+                    <Link
+                      to="/unico-5g"
+                      id="nav-tab-unico-5g"
+                      className="sections-nav-item sections-subsidies-subitem"
+                      onClick={() => {
+                        setSubsidiesSubmenuOpen(false);
+                        setSectionsMenuOpen(false);
+                      }}
+                    >
+                      <span className="sections-nav-icon" aria-hidden="true">
+                        <RadioTower size={17} />
                       </span>
-                      <PrtrIcon className="sections-nav-prtr-icon" />
-                    </span>
-                    {rmrCount > 0 && (
-                      <span
-                        className="nav-tab-badge mono"
-                        title={`${formatEsInt(rmrCount)} antenas subvencionadas en 5G Redes Muy Rurales`}
-                      >
-                        {formatEsInt(rmrCount)}
+                      <span className="sections-nav-copy">
+                        <span className="sections-nav-title-row">
+                          <span className="sections-nav-title-with-icon">
+                            <span className="sections-nav-title">UNICO 5G</span>
+                            <EuFlagIcon className="sections-nav-eu-flag" />
+                          </span>
+                          {unicoCount > 0 && (
+                            <span
+                              className="nav-tab-badge mono"
+                              title={`${formatEsInt(unicoCount)} antenas subvencionadas en Fase 1 y Fase 2`}
+                            >
+                              {formatEsInt(unicoCount)}
+                            </span>
+                          )}
+                        </span>
+                        <span className="sections-nav-sub">
+                          Antenas subvencionadas · Fase 1 y Fase 2
+                        </span>
                       </span>
-                    )}
-                  </span>
-                  <span className="sections-nav-sub">
-                    Antenas subvencionadas · Convocatoria definitiva
-                  </span>
-                </span>
-              </Link>
+                    </Link>
+
+                    <Link
+                      to="/5g-redes-muy-rurales"
+                      id="nav-tab-redes-muy-rurales"
+                      className="sections-nav-item sections-subsidies-subitem"
+                      onClick={() => {
+                        setSubsidiesSubmenuOpen(false);
+                        setSectionsMenuOpen(false);
+                      }}
+                    >
+                      <span className="sections-nav-icon" aria-hidden="true">
+                        <TreeDeciduous size={17} />
+                      </span>
+                      <span className="sections-nav-copy">
+                        <span className="sections-nav-title-row">
+                          <span className="sections-nav-title-with-icon">
+                            <span className="sections-nav-title">
+                              5G Redes Muy Rurales
+                            </span>
+                            <PrtrIcon className="sections-nav-prtr-icon" />
+                          </span>
+                          {rmrCount > 0 && (
+                            <span
+                              className="nav-tab-badge mono"
+                              title={`${formatEsInt(rmrCount)} antenas subvencionadas en 5G Redes Muy Rurales`}
+                            >
+                              {formatEsInt(rmrCount)}
+                            </span>
+                          )}
+                        </span>
+                        <span className="sections-nav-sub">
+                          Antenas subvencionadas · Convocatoria definitiva
+                        </span>
+                      </span>
+                    </Link>
+
+                    <Link
+                      to="/unico-backhaul"
+                      id="nav-tab-unico-backhaul"
+                      className="sections-nav-item sections-subsidies-subitem"
+                      onClick={() => {
+                        setSubsidiesSubmenuOpen(false);
+                        setSectionsMenuOpen(false);
+                      }}
+                    >
+                      <span className="sections-nav-icon" aria-hidden="true">
+                        <FiberBackhaulIcon size={17} />
+                      </span>
+                      <span className="sections-nav-copy">
+                        <span className="sections-nav-title-row">
+                          <span className="sections-nav-title">
+                            Unico Backhaul
+                          </span>
+                          {backhaulCount > 0 && (
+                            <span
+                              className="nav-tab-badge mono"
+                              title={`${formatEsInt(backhaulCount)} emplazamientos de fibra subvencionados en la Convocatoria 2022`}
+                            >
+                              {formatEsInt(backhaulCount)}
+                            </span>
+                          )}
+                        </span>
+                        <span className="sections-nav-sub">
+                          Emplazamientos de fibra · Convocatoria 2022
+                        </span>
+                      </span>
+                    </Link>
+                  </div>
+                )}
+              </div>
 
               <div className="sections-cnmc-group">
                 <button

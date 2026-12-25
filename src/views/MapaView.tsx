@@ -22,6 +22,7 @@ import { useEliminacionesData } from '../hooks/useEliminacionesData';
 import { useNovedadesData } from '../hooks/useNovedadesData';
 import { useRedesMuyRurales5gData } from '../hooks/useRedesMuyRurales5gData';
 import { useUnico5gData } from '../hooks/useUnico5gData';
+import { useUnicoBackhaulData } from '../hooks/useUnicoBackhaulData';
 import { useWorkspace } from '../hooks/useWorkspace';
 import type { AntennaRecord } from '../types/antena';
 import {
@@ -47,6 +48,7 @@ import {
   matchesScopedAntennaBandsFilter,
   relaxSmallCellModesForAntenna,
 } from '../utils/rfBands';
+import { buildUnicoBackhaulProjectsGeoJson } from '../utils/unicoBackhaulMap';
 import { filterUnicoDataByFases } from '../utils/unicoProjectsMap';
 import {
   buildYearMapMatchIndex,
@@ -108,6 +110,8 @@ export function MapaView() {
     toggleUnicoFase,
     onlyRedesMuyRuralesDeclared,
     setOnlyRedesMuyRuralesDeclared,
+    onlyUnicoBackhaulDeclared = false,
+    setOnlyUnicoBackhaulDeclared,
     activeOperators,
     toggleOperator,
     selectAllOperators,
@@ -142,6 +146,10 @@ export function MapaView() {
     toggleShowRedesMuyRuralesProjects,
     showRedesMuyRuralesMissingProjects,
     toggleShowRedesMuyRuralesMissingProjects,
+    highlightUnicoBackhaul = true,
+    toggleHighlightUnicoBackhaul,
+    showUnicoBackhaulProjects = false,
+    toggleShowUnicoBackhaulProjects,
     cemeteryMode,
     setCemeteryMode,
     toggleCemeteryMode,
@@ -168,6 +176,13 @@ export function MapaView() {
     rmrEnabled ||
     selectedAntenna !== null;
 
+  const backhaulEnabled =
+    !cemeteryMode &&
+    (onlyUnicoBackhaulDeclared ||
+      highlightUnicoBackhaul ||
+      showUnicoBackhaulProjects ||
+      selectedAntenna !== null);
+
   const {
     dataset: unicoDataset,
     declaredMasks: unicoDeclaredMasks,
@@ -185,6 +200,18 @@ export function MapaView() {
   } = useRedesMuyRurales5gData({
     enabled: rmrEnabled,
     excludedUnicoById: declaredRealAntennasById,
+  });
+
+  const {
+    dataset: backhaulDataset,
+    declaredProjectIds: backhaulDeclaredProjectIds,
+    declaredRealAntennasById: backhaulDeclaredRealAntennasById,
+    matchedRealAntennaIdByProjectId: backhaulMatchedAntennaIdByProjectId,
+    isLoading: isBackhaulLoading,
+    isError: isBackhaulError,
+  } = useUnicoBackhaulData({
+    enabled: backhaulEnabled,
+    includeRealMatch: true,
   });
 
   const searchParams = useSearch({ from: '/' });
@@ -621,7 +648,13 @@ export function MapaView() {
 
   const relaxSubsidyFiltersForAntenna = useCallback(
     (antennaId: string) => {
-      if (!onlyUnicoDeclared && !onlyRedesMuyRuralesDeclared) return;
+      if (
+        !onlyUnicoDeclared &&
+        !onlyRedesMuyRuralesDeclared &&
+        !onlyUnicoBackhaulDeclared
+      ) {
+        return;
+      }
       const matchesUnico =
         onlyUnicoDeclared &&
         (!unicoDataset ||
@@ -629,7 +662,10 @@ export function MapaView() {
       const matchesRmr =
         onlyRedesMuyRuralesDeclared &&
         (!rmrDataset || rmrDeclaredRealAntennasById.has(antennaId));
-      if (matchesUnico || matchesRmr) {
+      const matchesBackhaul =
+        onlyUnicoBackhaulDeclared &&
+        (!backhaulDataset || backhaulDeclaredRealAntennasById.has(antennaId));
+      if (matchesUnico || matchesRmr || matchesBackhaul) {
         return;
       }
       if (onlyUnicoDeclared) {
@@ -638,16 +674,23 @@ export function MapaView() {
       if (onlyRedesMuyRuralesDeclared) {
         setOnlyRedesMuyRuralesDeclared(false);
       }
+      if (onlyUnicoBackhaulDeclared) {
+        setOnlyUnicoBackhaulDeclared?.(false);
+      }
     },
     [
       onlyUnicoDeclared,
       onlyRedesMuyRuralesDeclared,
+      onlyUnicoBackhaulDeclared,
       unicoDataset,
       phaseFilteredUnico.declaredRealAntennasById,
       rmrDataset,
       rmrDeclaredRealAntennasById,
+      backhaulDataset,
+      backhaulDeclaredRealAntennasById,
       setOnlyUnicoDeclared,
       setOnlyRedesMuyRuralesDeclared,
+      setOnlyUnicoBackhaulDeclared,
     ],
   );
 
@@ -862,17 +905,62 @@ export function MapaView() {
     !isRmrError &&
     rmrDeclaredRealAntennasById.size === 0;
 
+  const isBackhaulPendingLoad =
+    backhaulEnabled && !backhaulDataset && !isBackhaulError;
+  const isBackhaulAwaitingData = isBackhaulLoading || isBackhaulPendingLoad;
+
+  const backhaulStatus: 'idle' | 'ready' | 'loading' | 'error' = isBackhaulError
+    ? 'error'
+    : !backhaulDataset && isBackhaulAwaitingData
+      ? 'loading'
+      : backhaulDataset
+        ? 'ready'
+        : 'idle';
+
+  const isBackhaulDeclaredPending =
+    !cemeteryMode &&
+    !backhaulDataset &&
+    isBackhaulAwaitingData &&
+    !isBackhaulError &&
+    backhaulDeclaredRealAntennasById.size === 0;
+
+  const backhaulProjectsGeoJson = useMemo(() => {
+    if (!showUnicoBackhaulProjects || !backhaulDataset?.antenas.length) {
+      return {
+        type: 'FeatureCollection' as const,
+        features: [],
+      };
+    }
+    return buildUnicoBackhaulProjectsGeoJson(
+      backhaulDataset.antenas,
+      backhaulDeclaredProjectIds,
+      backhaulMatchedAntennaIdByProjectId,
+      backhaulDeclaredRealAntennasById,
+    );
+  }, [
+    showUnicoBackhaulProjects,
+    backhaulDataset,
+    backhaulDeclaredProjectIds,
+    backhaulMatchedAntennaIdByProjectId,
+    backhaulDeclaredRealAntennasById,
+  ]);
+
   const canCountUnico = Boolean(unicoDataset) || !isUnicoAwaitingData;
   const canCountRmr = Boolean(rmrDataset) || !isRmrAwaitingData;
+  const canCountBackhaul = Boolean(backhaulDataset) || !isBackhaulAwaitingData;
   const applyUnicoFilter = !cemeteryMode && onlyUnicoDeclared && canCountUnico;
   const applyRmrFilter =
     !cemeteryMode && onlyRedesMuyRuralesDeclared && canCountRmr;
-  const applySubsidyFilter = applyUnicoFilter || applyRmrFilter;
+  const applyBackhaulFilter =
+    !cemeteryMode && onlyUnicoBackhaulDeclared && canCountBackhaul;
+  const applySubsidyFilter =
+    applyUnicoFilter || applyRmrFilter || applyBackhaulFilter;
 
   const {
     filteredAntenas,
     unicoDeclaredInBaseCount,
     rmrDeclaredInBaseCount,
+    backhaulDeclaredInBaseCount,
   } = useMemo(() => {
     const checkUnico =
       !cemeteryMode &&
@@ -880,12 +968,17 @@ export function MapaView() {
       phaseFilteredUnico.declaredRealAntennasById.size > 0;
     const checkRmr =
       !cemeteryMode && canCountRmr && rmrDeclaredRealAntennasById.size > 0;
+    const checkBackhaul =
+      !cemeteryMode &&
+      canCountBackhaul &&
+      backhaulDeclaredRealAntennasById.size > 0;
 
     let unicoCount = 0;
     let rmrCount = 0;
+    let backhaulCount = 0;
 
     if (!applySubsidyFilter) {
-      if (checkUnico || checkRmr) {
+      if (checkUnico || checkRmr || checkBackhaul) {
         for (let i = 0; i < baseFilteredAntenas.length; i++) {
           const antId = baseFilteredAntenas[i].id;
           if (
@@ -897,12 +990,16 @@ export function MapaView() {
           if (checkRmr && rmrDeclaredRealAntennasById.has(antId)) {
             rmrCount += 1;
           }
+          if (checkBackhaul && backhaulDeclaredRealAntennasById.has(antId)) {
+            backhaulCount += 1;
+          }
         }
       }
       return {
         filteredAntenas: baseFilteredAntenas,
         unicoDeclaredInBaseCount: unicoCount,
         rmrDeclaredInBaseCount: rmrCount,
+        backhaulDeclaredInBaseCount: backhaulCount,
       };
     }
 
@@ -912,9 +1009,16 @@ export function MapaView() {
       const isUnico =
         checkUnico && phaseFilteredUnico.declaredRealAntennasById.has(ant.id);
       const isRmr = checkRmr && rmrDeclaredRealAntennasById.has(ant.id);
+      const isBackhaul =
+        checkBackhaul && backhaulDeclaredRealAntennasById.has(ant.id);
       if (isUnico) unicoCount += 1;
       if (isRmr) rmrCount += 1;
-      if ((applyUnicoFilter && isUnico) || (applyRmrFilter && isRmr)) {
+      if (isBackhaul) backhaulCount += 1;
+      if (
+        (applyUnicoFilter && isUnico) ||
+        (applyRmrFilter && isRmr) ||
+        (applyBackhaulFilter && isBackhaul)
+      ) {
         matched.push(ant);
       }
     }
@@ -923,12 +1027,16 @@ export function MapaView() {
       filteredAntenas: matched,
       unicoDeclaredInBaseCount: unicoCount,
       rmrDeclaredInBaseCount: rmrCount,
+      backhaulDeclaredInBaseCount: backhaulCount,
     };
   }, [
+    applyBackhaulFilter,
     applyRmrFilter,
     applySubsidyFilter,
     applyUnicoFilter,
+    backhaulDeclaredRealAntennasById,
     baseFilteredAntenas,
+    canCountBackhaul,
     canCountRmr,
     canCountUnico,
     cemeteryMode,
@@ -943,6 +1051,27 @@ export function MapaView() {
   const activeRmrDeclaredIds = applyRmrFilter
     ? rmrDeclaredRealAntennasById
     : undefined;
+
+  const activeBackhaulDeclaredIds = applyBackhaulFilter
+    ? backhaulDeclaredRealAntennasById
+    : undefined;
+
+  const effectiveFacetUnicoOrBackhaulIds = useMemo<
+    ReadonlySet<string> | ReadonlyMap<string, unknown> | undefined
+  >(() => {
+    if (cemeteryMode) return undefined;
+    if (activeUnicoDeclaredIds && activeBackhaulDeclaredIds) {
+      const combined = new Set<string>();
+      for (const id of activeUnicoDeclaredIds.keys()) {
+        combined.add(id);
+      }
+      for (const id of activeBackhaulDeclaredIds.keys()) {
+        combined.add(id);
+      }
+      return combined;
+    }
+    return activeUnicoDeclaredIds ?? activeBackhaulDeclaredIds;
+  }, [cemeteryMode, activeUnicoDeclaredIds, activeBackhaulDeclaredIds]);
 
   const facetCounts = useMapFilterFacetCounts({
     derived: effectiveDerived,
@@ -963,8 +1092,10 @@ export function MapaView() {
     yearBandMaskById: cemeteryMode ? undefined : activeYearBandMaskById,
     carteles5gMode: cemeteryMode ? DEFAULT_CARTELES_5G_MODE : carteles5gMode,
     microsMode: cemeteryMode ? DEFAULT_MICROS_MODE : microsMode,
-    onlyUnicoDeclared: cemeteryMode ? false : onlyUnicoDeclared,
-    unicoDeclaredIds: cemeteryMode ? undefined : activeUnicoDeclaredIds,
+    onlyUnicoDeclared: cemeteryMode
+      ? false
+      : onlyUnicoDeclared || onlyUnicoBackhaulDeclared,
+    unicoDeclaredIds: effectiveFacetUnicoOrBackhaulIds,
     onlyRedesMuyRuralesDeclared: cemeteryMode
       ? false
       : onlyRedesMuyRuralesDeclared,
@@ -1084,6 +1215,57 @@ export function MapaView() {
       setSearchQuery,
       highlightAntennaTimed,
       triggerFlyTo,
+    ],
+  );
+
+  const handleFocusBackhaulMatchedAntenna = useCallback(
+    (antennaId: string) => {
+      const found = derived?.byId.get(antennaId);
+      if (!found) return;
+      if (cemeteryMode) {
+        setCemeteryMode(false);
+      }
+      relaxSubsidyFiltersForAntenna(found.id);
+      const keepNovedades =
+        onlyNovedades && antennaMatchesActiveNovedades(found);
+      if (onlyNovedades && !keepNovedades) {
+        setOnlyNovedades(false);
+      }
+      const keepYear =
+        declarationYearRange !== null &&
+        antennaMatchesActiveYearRange(found, keepNovedades);
+      const clearedYear = declarationYearRange !== null && !keepYear;
+      if (clearedYear) {
+        setDeclarationYearRange(null);
+      }
+      const hasLoadedScope =
+        (keepNovedades && novedadesMatchIndex !== null) ||
+        (keepYear && yearMatchIndex !== null);
+      focusAntennaOnMap(
+        found,
+        derived?.microIds.has(found.id),
+        n78PlusAntennaIds.has(found.id),
+        {
+          ignoreDeclarationYearRange: clearedYear,
+          skipBandsCheck: hasLoadedScope,
+        },
+      );
+    },
+    [
+      derived,
+      cemeteryMode,
+      setCemeteryMode,
+      relaxSubsidyFiltersForAntenna,
+      onlyNovedades,
+      antennaMatchesActiveNovedades,
+      setOnlyNovedades,
+      declarationYearRange,
+      antennaMatchesActiveYearRange,
+      setDeclarationYearRange,
+      novedadesMatchIndex,
+      yearMatchIndex,
+      focusAntennaOnMap,
+      n78PlusAntennaIds,
     ],
   );
 
@@ -1254,6 +1436,12 @@ export function MapaView() {
         rmrStatus={rmrStatus}
         highlightRmrDeclared={highlightRedesMuyRuralesDeclared}
         redesMuyRuralesDeclaredIds={activeRmrDeclaredIds}
+        onlyUnicoBackhaulDeclared={onlyUnicoBackhaulDeclared}
+        onOnlyUnicoBackhaulDeclaredChange={setOnlyUnicoBackhaulDeclared}
+        backhaulDeclaredCount={backhaulDeclaredInBaseCount}
+        backhaulStatus={backhaulStatus}
+        highlightUnicoBackhaul={highlightUnicoBackhaul}
+        backhaulDeclaredIds={activeBackhaulDeclaredIds}
         activeOperators={activeOperators}
         onToggleOperator={toggleOperator}
         onSelectAllOperators={selectAllOperators}
@@ -1379,6 +1567,7 @@ export function MapaView() {
             onToggleCemeteryMode={toggleCemeteryMode}
             isUnicoDeclaredPending={isUnicoDeclaredPending}
             isRmrDeclaredPending={isRmrDeclaredPending}
+            isBackhaulDeclaredPending={isBackhaulDeclaredPending}
             measurePoints={measurePoints}
             onMeasurePointsChange={(pts) => {
               setMeasurePoints(pts);
@@ -1481,6 +1670,18 @@ export function MapaView() {
                 },
               );
             }}
+            backhaulDeclaredById={backhaulDeclaredRealAntennasById}
+            highlightUnicoBackhaul={highlightUnicoBackhaul}
+            onToggleHighlightUnicoBackhaul={toggleHighlightUnicoBackhaul}
+            backhaulProjects={backhaulDataset?.antenas}
+            backhaulDeclaredProjectIds={backhaulDeclaredProjectIds}
+            backhaulMatchedAntennaIdByProjectId={
+              backhaulMatchedAntennaIdByProjectId
+            }
+            backhaulProjectsGeoJson={backhaulProjectsGeoJson}
+            showUnicoBackhaulProjects={showUnicoBackhaulProjects}
+            onToggleShowUnicoBackhaulProjects={toggleShowUnicoBackhaulProjects}
+            onFocusBackhaulMatchedAntenna={handleFocusBackhaulMatchedAntenna}
           />
         )}
       </div>
@@ -1497,6 +1698,9 @@ export function MapaView() {
         }
         rmrDeclaredById={
           cemeteryMode ? undefined : rmrDeclaredRealAntennasById
+        }
+        backhaulDeclaredById={
+          cemeteryMode ? undefined : backhaulDeclaredRealAntennasById
         }
         highlightedAntenna={highlightedAntenna}
         isMobileView={isMobileView}

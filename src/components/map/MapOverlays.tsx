@@ -48,6 +48,7 @@ import {
   Cartel5gIcon,
   CemeteryIcon,
   EuFlagIcon,
+  FiberBackhaulIcon,
   MicroCellIcon,
   PrtrIcon,
 } from './MapLayerIcons';
@@ -95,6 +96,11 @@ export interface MapOverlaysProps {
   showRmrMissingProjects?: boolean;
   onToggleShowRmrMissingProjects?: () => void;
   rmrMissingProjectsCount?: number;
+  highlightUnicoBackhaul?: boolean;
+  onToggleHighlightUnicoBackhaul?: () => void;
+  showUnicoBackhaulProjects?: boolean;
+  onToggleShowUnicoBackhaulProjects?: () => void;
+  backhaulProjectsCount?: number;
   onFlyToRegion: (lon: number, lat: number, zoom: number) => void;
 }
 
@@ -139,6 +145,11 @@ export function MapOverlays({
   showRmrMissingProjects = false,
   onToggleShowRmrMissingProjects,
   rmrMissingProjectsCount = 0,
+  highlightUnicoBackhaul = true,
+  onToggleHighlightUnicoBackhaul,
+  showUnicoBackhaulProjects = false,
+  onToggleShowUnicoBackhaulProjects,
+  backhaulProjectsCount = 0,
   onFlyToRegion,
 }: MapOverlaysProps) {
   const [styleMenuOpen, setStyleMenuOpen] = useState(false);
@@ -837,6 +848,85 @@ export function MapOverlays({
                           </span>
                           <span className="map-unico-action-label">
                             FALTAN
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {(onToggleHighlightUnicoBackhaul ||
+                  onToggleShowUnicoBackhaulProjects) && (
+                  <div
+                    id="map-backhaul-section"
+                    className="map-layer-group-card map-unico-5g-card map-backhaul-card"
+                    role="group"
+                    aria-labelledby="map-backhaul-heading"
+                  >
+                    <div
+                      id="map-backhaul-heading"
+                      className="map-layer-group-header"
+                    >
+                      <FiberBackhaulIcon
+                        className="map-backhaul-title-icon"
+                        size={16}
+                      />
+                      <span className="map-layer-group-title">
+                        UNICO BACKHAUL
+                      </span>
+                      <FiberBackhaulIcon
+                        className="map-backhaul-title-icon"
+                        size={16}
+                      />
+                    </div>
+
+                    <div className="map-backhaul-actions-grid">
+                      {onToggleHighlightUnicoBackhaul && (
+                        <button
+                          id="map-highlight-backhaul-option"
+                          type="button"
+                          role="switch"
+                          aria-checked={highlightUnicoBackhaul}
+                          className={`map-unico-action-btn is-highlight is-backhaul${highlightUnicoBackhaul ? ' is-backhaul-active' : ''}`}
+                          title={
+                            highlightUnicoBackhaul
+                              ? 'Desactivar resaltado con aro amarillo en antenas enlazadas con UNICO Backhaul'
+                              : 'Destacar con aro amarillo las antenas enlazadas con UNICO Backhaul'
+                          }
+                          onClick={() => onToggleHighlightUnicoBackhaul()}
+                        >
+                          <span
+                            className="map-unico-action-icon"
+                            aria-hidden="true"
+                          >
+                            <FiberBackhaulIcon size={15} />
+                          </span>
+                          <span className="map-unico-action-label">
+                            RESALTAR
+                          </span>
+                        </button>
+                      )}
+
+                      {onToggleShowUnicoBackhaulProjects && (
+                        <button
+                          id="map-backhaul-projects-option"
+                          type="button"
+                          role="switch"
+                          aria-checked={showUnicoBackhaulProjects}
+                          aria-label="Mostrar ubicaciones oficiales UNICO Backhaul"
+                          className={`map-unico-action-btn is-coords is-icon-only is-backhaul${showUnicoBackhaulProjects ? ' is-backhaul-coords-active' : ''}`}
+                          title={
+                            backhaulProjectsCount > 0
+                              ? `Mostrar ubicaciones UNICO Backhaul (${formatUnicoInt(backhaulProjectsCount)})`
+                              : 'Mostrar ubicaciones oficiales de UNICO Backhaul'
+                          }
+                          onClick={() => onToggleShowUnicoBackhaulProjects()}
+                        >
+                          <span
+                            className="map-unico-action-icon"
+                            aria-hidden="true"
+                          >
+                            <MapPin size={15} aria-hidden="true" />
                           </span>
                         </button>
                       )}
