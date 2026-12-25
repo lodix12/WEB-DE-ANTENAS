@@ -8100,13 +8100,16 @@ describe('Mapa — Controles flotantes inferiores, Filtros a la derecha de Secci
       /\.map-tool-btn\.map-style-switcher-btn\s*\{[\s\S]*?padding:\s*0\s+7px;/,
     );
 
-    // Icono "i" de atribución reducido a 16×16 px y elevado sobre la barra inferior
+    // Controles nativos inferiores derechos elevados sobre la barra inferior y sin control flotante de atribución
     expect(mapCssSource).toMatch(
       /\.antenas-map-root\s+\.maplibregl-ctrl-bottom-right,[\s\S]*?bottom:\s*calc\(46px\s*\+\s*env\(safe-area-inset-bottom,\s*0px\)\);/,
     );
-    expect(mapCssSource).toMatch(
-      /\.antenas-map-root\s+\.maplibregl-ctrl-attrib-button,[\s\S]*?width:\s*16px;[\s\S]*?height:\s*16px;[\s\S]*?background-size:\s*12px\s+12px;/,
+    const antenasMapSource = readFileSync(
+      new URL('../components/map/AntenasMap.tsx', import.meta.url),
+      'utf-8',
     );
+    expect(antenasMapSource).not.toContain('AttributionControl');
+    expect(mapCssSource).not.toContain('maplibregl-ctrl-attrib');
   });
 });
 
@@ -15898,10 +15901,11 @@ describe('Mapa — Modo oscuro sincronizado en opciones flotantes (GPS, medir, b
       'utf-8',
     );
 
-    // 1. Los tokens de superficie/texto/acento oscuro de las herramientas flotantes dependen de [data-theme='dark']
+    // 1. Los tokens de superficie/texto/acento oscuro de las herramientas flotantes dependen de [data-theme='dark'] y son totalmente opacos
     expect(mapCssSource).toMatch(
-      /\[data-theme='dark'\]\s+\.antenas-map-root\s*\{[\s\S]*?--map-surface:\s*rgba\(15,\s*23,\s*42,\s*0\.94\);[\s\S]*?--map-text:\s*#f8fafc;[\s\S]*?--map-accent-surface:\s*rgba\(15,\s*41,\s*66,\s*0\.94\);/,
+      /\[data-theme='dark'\]\s+\.antenas-map-root\s*\{[\s\S]*?--map-surface:\s*#0f172a;[\s\S]*?--map-text:\s*#f8fafc;[\s\S]*?--map-accent-surface:\s*#0f2942;/,
     );
+    expect(mapCssSource).not.toContain('backdrop-filter');
 
     // 2. El botón activo usa superficie opaca --map-accent-surface para mantenerse oscuro y legible sobre capas claras
     expect(mapCssSource).toMatch(
@@ -15932,9 +15936,7 @@ describe('Mapa — Modo oscuro sincronizado en opciones flotantes (GPS, medir, b
     expect(mapCssSource).toMatch(
       /\[data-theme='dark'\]\s+\.antenas-map-root\s+\.maplibregl-ctrl-group\s+button\s+\.maplibregl-ctrl-icon/,
     );
-    expect(mapCssSource).toContain(
-      "[data-theme='dark'] .antenas-map-root .maplibregl-ctrl-attrib-button",
-    );
+    expect(mapCssSource).not.toContain('maplibregl-ctrl-attrib');
   });
 });
 
@@ -16000,11 +16002,17 @@ describe('Menú de secciones — Sin cabecera superior ni separadores, espaciado
     expect(closeRowMarkup).toContain('width="24"');
     expect(closeRowMarkup).toContain('height="24"');
 
-    // 3. Pie centrado abajo con la versión exacta solicitada
+    // 3. Pie centrado abajo con la versión exacta solicitada y atribución cartográfica mínima debajo
     const versionMarkup = drawerHtml.slice(versionIdx);
     expect(versionMarkup).toContain('class="sections-version-badge"');
     expect(versionMarkup).not.toContain('sections-version-dot');
     expect(versionMarkup).toContain('class="sections-version-text">Versión 1.2.4</span>');
+    const attributionIdx = drawerHtml.indexOf('class="sections-map-attribution"');
+    expect(attributionIdx).toBeGreaterThan(versionIdx);
+    const attributionMarkup = drawerHtml.slice(attributionIdx);
+    expect(attributionMarkup).toContain('OpenFreeMap');
+    expect(attributionMarkup).toContain('© OpenStreetMap');
+    expect(attributionMarkup).toContain('© Google');
 
     // 4. Reglas CSS en src/styles/index.css: sin separadores, distancias verticales reducidas, X +50% (51px base/sobremesa y 48px en <=355px) y pie centrado
     const fsSpecifier = 'node:fs';

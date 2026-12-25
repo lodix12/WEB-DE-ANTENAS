@@ -718,6 +718,32 @@ export function AppHeader() {
                 </span>
               </div>
             </div>
+
+            <p className="sections-map-attribution">
+              <a
+                href="https://openfreemap.org/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                OpenFreeMap
+              </a>
+              {' · '}
+              <a
+                href="https://www.openstreetmap.org/copyright"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                © OpenStreetMap
+              </a>
+              {' · '}
+              <a
+                href="https://www.google.com/maps"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                © Google
+              </a>
+            </p>
           </section>
         </div>
       </aside>

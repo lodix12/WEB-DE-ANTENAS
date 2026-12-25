@@ -4619,10 +4619,6 @@ export function AntenasMap(props: AntenasMapProps) {
       new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }),
       'bottom-right',
     );
-    map.addControl(
-      new maplibregl.AttributionControl({ compact: true }),
-      'bottom-right',
-    );
 
     mapRef.current = map;
 
