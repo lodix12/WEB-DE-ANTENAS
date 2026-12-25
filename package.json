@@ -15,7 +15,10 @@
     "sync:unico5g": "python3 scripts/build_unico_5g.py --sync-antenas public/data/antenas.json --unico-file public/data/unico-5g.json",
     "update:redes-muy-rurales": "python3 scripts/build_redes_muy_rurales_5g.py",
     "sync:redes-muy-rurales": "python3 scripts/build_redes_muy_rurales_5g.py --sync-antenas public/data/antenas.json --rmr-file public/data/redes-muy-rurales-5g.json --unico-file public/data/unico-5g.json",
-    "update:cnmc": "python3 scripts/fetch_cnmc_anual.py"
+    "update:cnmc": "python3 scripts/fetch_cnmc_anual.py && python3 scripts/fetch_cnmc_infra5g.py && python3 scripts/fetch_cnmc_provincias.py",
+    "update:cnmc:finanzas": "python3 scripts/fetch_cnmc_anual.py",
+    "update:cnmc:infra5g": "python3 scripts/fetch_cnmc_infra5g.py",
+    "update:cnmc:provincias": "python3 scripts/fetch_cnmc_provincias.py"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.107.1",

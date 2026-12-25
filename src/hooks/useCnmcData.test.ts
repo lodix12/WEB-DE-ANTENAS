@@ -519,14 +519,21 @@ describe('CNMC — Renderizado SSR de AppHeader (#nav-tab-cnmc) y CnmcView', () 
 
     expect(html).toContain('id="nav-tab-cnmc"');
     expect(html).toContain('>CNMC<');
-    const cnmcTabMatch = html.match(/<a[^>]*id="nav-tab-cnmc"[^>]*>[\s\S]*?<\/a>/);
+    const cnmcTabMatch = html.match(
+      /<button[^>]*id="nav-tab-cnmc"[^>]*>[\s\S]*?<\/button>/,
+    );
     expect(cnmcTabMatch).not.toBeNull();
+    expect(cnmcTabMatch?.[0]).toContain('aria-expanded="false"');
+    expect(cnmcTabMatch?.[0]).toContain('aria-controls="nav-cnmc-submenu"');
     expect(cnmcTabMatch?.[0]).toContain('>API<');
     expect(cnmcTabMatch?.[0]).toContain(
-      'Datos anuales CNMC en directo desde la API CKAN',
+      'Datos oficiales CNMC en directo desde la API CKAN',
     );
-    expect(cnmcTabMatch?.[0]).not.toContain('>2025<');
-    expect(html).toContain('Datos del sector · CNMC');
+    expect(html).not.toContain('id="nav-cnmc-submenu"');
+    expect(html).not.toContain('id="nav-tab-cnmc-finanzas"');
+    expect(html).not.toContain('id="nav-tab-cnmc-infra5g"');
+    expect(html).not.toContain('id="nav-tab-cnmc-provincias"');
+    expect(html).toContain('CNMC · Finanzas');
     expect(html).toContain('id="cnmc-main-card"');
     expect(html).toContain('id="cnmc-year-from"');
     expect(html).toContain('id="cnmc-year-to"');
@@ -600,20 +607,38 @@ describe('CNMC — Renderizado SSR de AppHeader (#nav-tab-cnmc) y CnmcView', () 
     const routerSrc = readSource('../router.tsx');
     const cnmcSearchSrc = readSource('../utils/cnmcSearch.ts');
     const cnmcViewSrc = readSource('../views/CnmcView.tsx');
+    const cnmcInfra5gViewSrc = readSource('../views/CnmcInfra5gView.tsx');
+    const cnmcProvinciasViewSrc = readSource('../views/CnmcProvinciasView.tsx');
     const useCnmcDataSrc = readSource('./useCnmcData.ts');
+    const useCnmcInfra5gDataSrc = readSource('./useCnmcInfra5gData.ts');
+    const useCnmcProvinciasDataSrc = readSource('./useCnmcProvinciasData.ts');
     const typesCnmcSrc = readSource('../types/cnmc.ts');
+    const typesCnmcInfra5gSrc = readSource('../types/cnmcInfra5g.ts');
+    const typesCnmcProvinciasSrc = readSource('../types/cnmcProvincias.ts');
 
     // 1. AppHeader.tsx: 0 imports ni lecturas de módulos CNMC
-    expect(appHeaderSrc).not.toMatch(/useCnmcData|cnmcApi|types\/cnmc/);
+    expect(appHeaderSrc).not.toMatch(
+      /useCnmcData|useCnmcInfra5gData|useCnmcProvinciasData|cnmcApi|cnmcInfra5gApi|cnmcProvinciasApi|cnmcCkanCore|types\/cnmc/,
+    );
     expect(appHeaderSrc).not.toContain('readCnmcCachedPeriodSummary');
     expect(appHeaderSrc).not.toContain('CNMC_ANNUAL_QUERY_KEY');
 
-    // 2. router.tsx: 0 imports estáticos de useCnmcData o CnmcView; carga perezosa + validador puro
-    expect(routerSrc).not.toMatch(/from\s+['"]\.\/hooks\/useCnmcData['"]/);
+    // 2. router.tsx: 0 imports estáticos de hooks o vistas CNMC; carga perezosa + validadores puros
+    expect(routerSrc).not.toMatch(
+      /from\s+['"]\.\/hooks\/useCnmc(?:Data|Infra5gData|ProvinciasData)['"]/,
+    );
     expect(routerSrc).not.toMatch(/import\s+[^\n]*CnmcView[^\n]*from/);
+    expect(routerSrc).not.toMatch(/import\s+[^\n]*CnmcInfra5gView[^\n]*from/);
+    expect(routerSrc).not.toMatch(/import\s+[^\n]*CnmcProvinciasView[^\n]*from/);
     expect(routerSrc).toMatch(/from\s+['"]\.\/utils\/cnmcSearch['"]/);
     expect(routerSrc).toMatch(
       /lazyRouteComponent\(\s*\(\)\s*=>\s*import\(['"]\.\/views\/CnmcView['"]\)\s*,\s*['"]CnmcView['"]\s*\)/,
+    );
+    expect(routerSrc).toMatch(
+      /lazyRouteComponent\(\s*\(\)\s*=>\s*import\(['"]\.\/views\/CnmcInfra5gView['"]\)\s*,\s*['"]CnmcInfra5gView['"]\s*,?\s*\)/,
+    );
+    expect(routerSrc).toMatch(
+      /lazyRouteComponent\(\s*\(\)\s*=>\s*import\(['"]\.\/views\/CnmcProvinciasView['"]\)\s*,\s*['"]CnmcProvinciasView['"]\s*,?\s*\)/,
     );
 
     // 3. cnmcSearch.ts: 0 imports en tiempo de ejecución (solo import type)
@@ -625,11 +650,29 @@ describe('CNMC — Renderizado SSR de AppHeader (#nav-tab-cnmc) y CnmcView', () 
     // 4. Módulos internos de CNMC: 0 dependencias hacia mapa, censo de antenas, escaneos, UNICO o export.ts
     const forbiddenExternalImportRe =
       /useAntenasData|useScanProgress|useNovedadesData|useEliminacionesData|useUnico5gData|maplibre-gl|types\/antena|utils\/export/;
-    expect(cnmcViewSrc).not.toMatch(forbiddenExternalImportRe);
-    expect(useCnmcDataSrc).not.toMatch(forbiddenExternalImportRe);
-    expect(typesCnmcSrc).not.toMatch(forbiddenExternalImportRe);
+    for (const src of [
+      cnmcViewSrc,
+      cnmcInfra5gViewSrc,
+      cnmcProvinciasViewSrc,
+      useCnmcDataSrc,
+      useCnmcInfra5gDataSrc,
+      useCnmcProvinciasDataSrc,
+      typesCnmcSrc,
+      typesCnmcInfra5gSrc,
+      typesCnmcProvinciasSrc,
+    ]) {
+      expect(src).not.toMatch(forbiddenExternalImportRe);
+    }
     expect(typesCnmcSrc).not.toMatch(/^\s*import\b/m);
+    expect(typesCnmcInfra5gSrc).not.toMatch(/^\s*import\b/m);
+    expect(typesCnmcProvinciasSrc).not.toMatch(/^\s*import\b/m);
     expect(cnmcViewSrc).toContain("import '../styles/cnmc.css';");
+    expect(cnmcInfra5gViewSrc).toContain("import '../styles/cnmc.css';");
+    expect(cnmcProvinciasViewSrc).toContain("import '../styles/cnmc.css';");
+    expect(cnmcInfra5gViewSrc).toContain("classList.add('cnmc-no-scrollbar')");
+    expect(cnmcInfra5gViewSrc).toContain("classList.remove('cnmc-no-scrollbar')");
+    expect(cnmcProvinciasViewSrc).toContain("classList.add('cnmc-no-scrollbar')");
+    expect(cnmcProvinciasViewSrc).toContain("classList.remove('cnmc-no-scrollbar')");
   });
 
   it('ocupa todo el ancho sin bordes laterales en la tarjeta y oculta la barra indicativa de scroll vertical', async () => {

@@ -2,11 +2,15 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
 import {
   BarChart3,
+  ChevronDown,
   Download,
+  Landmark,
   LayoutGrid,
   Map as MapIcon,
+  MapPin,
   Monitor,
   Moon,
+  Radio,
   RadioTower,
   Smartphone,
   Sparkles,
@@ -75,9 +79,11 @@ export function AppHeader() {
   const { isStandalone, canPromptInstall, installPlatform, promptInstall } =
     usePwaInstall();
   const [showInstallHelp, setShowInstallHelp] = useState(false);
+  const [cnmcSubmenuOpen, setCnmcSubmenuOpen] = useState(false);
 
   const pathname = useLocation({ select: (loc) => loc.pathname });
   const isMapRoute = pathname === '/' || pathname === '';
+  const isCnmcRoute = pathname === '/cnmc' || pathname.startsWith('/cnmc/');
 
   const handleInstallClick = async () => {
     const outcome = await promptInstall();
@@ -90,6 +96,7 @@ export function AppHeader() {
 
   useEffect(() => {
     if (!sectionsMenuOpen) {
+      setCnmcSubmenuOpen(false);
       return;
     }
 
@@ -321,30 +328,115 @@ export function AppHeader() {
                 </span>
               </Link>
 
-              <Link
-                to="/cnmc"
-                id="nav-tab-cnmc"
-                className="sections-nav-item"
-                onClick={() => setSectionsMenuOpen(false)}
-              >
-                <span className="sections-nav-icon" aria-hidden="true">
-                  <BarChart3 size={22} />
-                </span>
-                <span className="sections-nav-copy">
-                  <span className="sections-nav-title-row">
-                    <span className="sections-nav-title">CNMC</span>
-                    <span
-                      className="nav-tab-badge mono"
-                      title="Datos anuales CNMC en directo desde la API CKAN"
-                    >
-                      API
+              <div className="sections-cnmc-group">
+                <button
+                  type="button"
+                  id="nav-tab-cnmc"
+                  className={`sections-nav-item sections-nav-accordion-trigger${isCnmcRoute ? ' active' : ''}${cnmcSubmenuOpen ? ' is-expanded' : ''}`}
+                  aria-expanded={cnmcSubmenuOpen}
+                  aria-controls="nav-cnmc-submenu"
+                  onClick={() => setCnmcSubmenuOpen((prev) => !prev)}
+                >
+                  <span className="sections-nav-icon" aria-hidden="true">
+                    <BarChart3 size={22} />
+                  </span>
+                  <span className="sections-nav-copy">
+                    <span className="sections-nav-title-row">
+                      <span className="sections-nav-title">CNMC</span>
+                      <span className="sections-cnmc-title-end">
+                        <span
+                          className="nav-tab-badge mono"
+                          title="Datos oficiales CNMC en directo desde la API CKAN"
+                        >
+                          API
+                        </span>
+                        <ChevronDown
+                          size={16}
+                          className="sections-cnmc-chevron"
+                          aria-hidden="true"
+                        />
+                      </span>
+                    </span>
+                    <span className="sections-nav-sub">
+                      Finanzas, 5G y datos provinciales · API
                     </span>
                   </span>
-                  <span className="sections-nav-sub">
-                    Telecomunicaciones anual · API oficial en directo
-                  </span>
-                </span>
-              </Link>
+                </button>
+
+                {cnmcSubmenuOpen && (
+                  <div
+                    id="nav-cnmc-submenu"
+                    className="sections-cnmc-submenu"
+                    role="group"
+                    aria-label="Secciones de la CNMC"
+                  >
+                    <Link
+                      to="/cnmc"
+                      activeOptions={{ exact: true }}
+                      id="nav-tab-cnmc-finanzas"
+                      className="sections-nav-item sections-cnmc-subitem"
+                      onClick={() => {
+                        setCnmcSubmenuOpen(false);
+                        setSectionsMenuOpen(false);
+                      }}
+                    >
+                      <span className="sections-nav-icon" aria-hidden="true">
+                        <Landmark size={17} />
+                      </span>
+                      <span className="sections-nav-copy">
+                        <span className="sections-nav-title">Finanzas</span>
+                        <span className="sections-nav-sub">
+                          Ingresos, inversiones, gastos y empleo
+                        </span>
+                      </span>
+                    </Link>
+
+                    <Link
+                      to="/cnmc/infraestructuras-5g"
+                      id="nav-tab-cnmc-infra5g"
+                      className="sections-nav-item sections-cnmc-subitem"
+                      onClick={() => {
+                        setCnmcSubmenuOpen(false);
+                        setSectionsMenuOpen(false);
+                      }}
+                    >
+                      <span className="sections-nav-icon" aria-hidden="true">
+                        <Radio size={17} />
+                      </span>
+                      <span className="sections-nav-copy">
+                        <span className="sections-nav-title">
+                          Infraestructuras 5G
+                        </span>
+                        <span className="sections-nav-sub">
+                          Estaciones base, nodos 5G, líneas y tráfico
+                        </span>
+                      </span>
+                    </Link>
+
+                    <Link
+                      to="/cnmc/datos-provinciales"
+                      id="nav-tab-cnmc-provincias"
+                      className="sections-nav-item sections-cnmc-subitem"
+                      onClick={() => {
+                        setCnmcSubmenuOpen(false);
+                        setSectionsMenuOpen(false);
+                      }}
+                    >
+                      <span className="sections-nav-icon" aria-hidden="true">
+                        <MapPin size={17} />
+                      </span>
+                      <span className="sections-nav-copy">
+                        <span className="sections-nav-title">
+                          Datos Provinciales
+                        </span>
+                        <span className="sections-nav-sub">
+                          Evolución y ranking por provincias y CCAA
+                        </span>
+                      </span>
+                    </Link>
+                  </div>
+                )}
+              </div>
             </nav>
           </section>
 

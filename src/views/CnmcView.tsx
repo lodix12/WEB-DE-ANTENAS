@@ -69,7 +69,7 @@ export function CnmcView() {
 
   useEffect(() => {
     document.title =
-      'CNMC · Telecomunicaciones Anual · Datos Oficiales API · Redes Moviles España';
+      'CNMC · Finanzas · Datos Oficiales API · Redes Moviles España';
     document.documentElement.classList.add('cnmc-no-scrollbar');
     return () => {
       document.documentElement.classList.remove('cnmc-no-scrollbar');
@@ -292,7 +292,7 @@ export function CnmcView() {
   return (
     <main className="page-container cnmc-page">
       <header className="cnmc-top">
-        <h1 className="cnmc-title">Datos del sector · CNMC</h1>
+        <h1 className="cnmc-title">CNMC · Finanzas</h1>
         <p className="cnmc-subtitle">
           Telecomunicaciones en España · datos anuales {periodLabel}
         </p>

@@ -7,9 +7,15 @@ import {
 } from '@tanstack/react-router';
 import { NotFoundView, RootLayout } from './components/ui/RootLayout';
 import type { CnmcRouteSearch } from './types/cnmc';
+import type { CnmcInfra5gRouteSearch } from './types/cnmcInfra5g';
+import type { CnmcProvinciasRouteSearch } from './types/cnmcProvincias';
 import type { RedesMuyRuralesRouteSearch } from './types/redesMuyRurales5g';
 import type { UnicoRouteSearch } from './types/unico5g';
-import { validateCnmcSearch } from './utils/cnmcSearch';
+import {
+  validateCnmcInfra5gSearch,
+  validateCnmcProvinciasSearch,
+  validateCnmcSearch,
+} from './utils/cnmcSearch';
 import {
   validateEliminacionesSearch,
   validateNovedadesSearch,
@@ -19,6 +25,8 @@ import {
 } from './utils/routeSearchValidators';
 
 export type {
+  CnmcInfra5gRouteSearch,
+  CnmcProvinciasRouteSearch,
   CnmcRouteSearch,
   NovedadesRouteSearch,
   RedesMuyRuralesRouteSearch,
@@ -148,6 +156,26 @@ const cnmcRoute = createRoute({
   component: lazyRouteComponent(() => import('./views/CnmcView'), 'CnmcView'),
 });
 
+const cnmcInfra5gRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/cnmc/infraestructuras-5g',
+  validateSearch: validateCnmcInfra5gSearch,
+  component: lazyRouteComponent(
+    () => import('./views/CnmcInfra5gView'),
+    'CnmcInfra5gView',
+  ),
+});
+
+const cnmcProvinciasRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/cnmc/datos-provinciales',
+  validateSearch: validateCnmcProvinciasSearch,
+  component: lazyRouteComponent(
+    () => import('./views/CnmcProvinciasView'),
+    'CnmcProvinciasView',
+  ),
+});
+
 const routeTree = rootRoute.addChildren([
   mapaRoute,
   novedadesRoute,
@@ -155,6 +183,8 @@ const routeTree = rootRoute.addChildren([
   unico5gRoute,
   redesMuyRurales5gRoute,
   cnmcRoute,
+  cnmcInfra5gRoute,
+  cnmcProvinciasRoute,
 ]);
 
 export const router = createRouter({
