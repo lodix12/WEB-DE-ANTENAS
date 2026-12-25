@@ -470,21 +470,99 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
     expect(UNICO_BACKHAUL_LAYER_ID).toBe('unico-backhaul-points');
     expect(UNICO_BACKHAUL_ICON_PREFIX).toBe('backhaul-coord:');
 
-    // Colores de icono dentro de la chincheta: ADAMO #FFFFFF, resto #000000
+    // Colores de icono dentro de la chincheta: ADAMO #FFFFFF, resto #000000, y cuerpo sólido sin borde blanco
     expect(UNICO_BACKHAUL_OPERATOR_META.adamo.pinColor).toBe('#000000');
     expect(UNICO_BACKHAUL_OPERATOR_META.adamo.pinIconColor).toBe('#FFFFFF');
     expect(UNICO_BACKHAUL_OPERATOR_META.adamo.needsDarkBorder).toBe(true);
-    for (const op of UNICO_BACKHAUL_OPERATOR_ORDER) {
-      const key = getUnicoBackhaulPinIconKey(op);
-      expect(key).toBe(`backhaul-coord:${op}`);
-      expect(parseUnicoBackhaulPinIconKey(key)).toBe(op);
-      if (op !== 'adamo') {
-        expect(UNICO_BACKHAUL_OPERATOR_META[op].pinIconColor).toBe('#000000');
+    const prevDocument = globalThis.document;
+    const prevImageData = globalThis.ImageData;
+    const strokesByOp = new Map<
+      string,
+      Array<{ strokeStyle: string; lineWidth: number }>
+    >();
+    try {
+      let currentOp = '';
+      const fakeCtx = {
+        save() {},
+        restore() {},
+        translate() {},
+        scale() {},
+        beginPath() {},
+        closePath() {},
+        moveTo() {},
+        lineTo() {},
+        bezierCurveTo() {},
+        arc() {},
+        ellipse() {},
+        fill() {},
+        stroke() {
+          const list = strokesByOp.get(currentOp) ?? [];
+          list.push({
+            strokeStyle: String(this.strokeStyle),
+            lineWidth: Number(this.lineWidth),
+          });
+          strokesByOp.set(currentOp, list);
+        },
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 1,
+        lineJoin: 'miter',
+        lineCap: 'butt',
+        getImageData(x: number, y: number, w: number, h: number) {
+          void x;
+          void y;
+          return {
+            width: w,
+            height: h,
+            data: new Uint8ClampedArray(w * h * 4),
+          };
+        },
+      };
+      (globalThis as unknown as Record<string, unknown>).document = {
+        createElement: () => ({
+          width: 0,
+          height: 0,
+          getContext: () => fakeCtx,
+        }),
+      };
+      (globalThis as unknown as Record<string, unknown>).ImageData = class {
+        width: number;
+        height: number;
+        data: Uint8ClampedArray;
+        constructor(w: number, h: number) {
+          this.width = w;
+          this.height = h;
+          this.data = new Uint8ClampedArray(w * h * 4);
+        }
+      };
+
+      for (const op of UNICO_BACKHAUL_OPERATOR_ORDER) {
+        currentOp = op;
+        const key = getUnicoBackhaulPinIconKey(op);
+        expect(key).toBe(`backhaul-coord:${op}`);
+        expect(parseUnicoBackhaulPinIconKey(key)).toBe(op);
+        if (op !== 'adamo') {
+          expect(UNICO_BACKHAUL_OPERATOR_META[op].pinIconColor).toBe('#000000');
+        }
+        const img = createUnicoBackhaulPinImageData(op);
+        expect(img.width).toBe(64);
+        expect(img.height).toBe(76);
+        const opStrokes = strokesByOp.get(op) ?? [];
+        expect(opStrokes.length).toBeGreaterThan(0);
+        // Sin borde blanco (antes lineWidth=1.9, strokeStyle='#FFFFFF')
+        expect(opStrokes[0].strokeStyle).toBe('rgba(15, 23, 42, 0.45)');
+        expect(opStrokes.some((s) => s.lineWidth === 1.9)).toBe(false);
+        if (op !== 'adamo') {
+          expect(
+            opStrokes.some((s) => s.strokeStyle.toUpperCase() === '#FFFFFF'),
+          ).toBe(false);
+        }
+        expect(getOrCreateUnicoBackhaulPinSprite(key)?.width).toBe(64);
       }
-      const img = createUnicoBackhaulPinImageData(op);
-      expect(img.width).toBe(64);
-      expect(img.height).toBe(76);
-      expect(getOrCreateUnicoBackhaulPinSprite(key)?.width).toBe(64);
+    } finally {
+      (globalThis as unknown as Record<string, unknown>).document = prevDocument;
+      (globalThis as unknown as Record<string, unknown>).ImageData =
+        prevImageData;
     }
     expect(parseUnicoBackhaulPinIconKey('unico-coord:movistar')).toBeNull();
     expect(parseUnicoBackhaulPinIconKey('backhaul-coord:vodafone')).toBeNull();
@@ -842,7 +920,7 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
     expect(appHeaderSrc).toContain('FiberBackhaulIcon');
   });
 
-  it('MapOverlays renderiza #map-backhaul-section entre #map-rmr-5g-section y #map-carteles-5g-control con 2 iconos de fibra, RESALTAR=true, pin=false, sin FALTAN ni COORDENADAS', () => {
+  it('MapOverlays renderiza #map-backhaul-section en .map-dual-layer-row junto a #map-micros-control (tras #map-carteles-5g-control) con 2 iconos de fibra, RESALTAR=true, pin=false, sin FALTAN ni COORDENADAS', () => {
     let html = '';
     resetStyleMenuStateMock(true);
     try {
@@ -868,13 +946,17 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
     }
 
     const idxRmr = html.indexOf('id="map-rmr-5g-section"');
-    const idxBackhaul = html.indexOf('id="map-backhaul-section"');
     const idxCarteles = html.indexOf('id="map-carteles-5g-control"');
+    const idxDualRow = html.indexOf('class="map-dual-layer-row"');
+    const idxMicros = html.indexOf('id="map-micros-control"');
+    const idxBackhaul = html.indexOf('id="map-backhaul-section"');
     expect(idxRmr).toBeGreaterThan(-1);
-    expect(idxBackhaul).toBeGreaterThan(idxRmr);
-    expect(idxCarteles).toBeGreaterThan(idxBackhaul);
+    expect(idxCarteles).toBeGreaterThan(idxRmr);
+    expect(idxDualRow).toBeGreaterThan(idxCarteles);
+    expect(idxMicros).toBeGreaterThan(idxDualRow);
+    expect(idxBackhaul).toBeGreaterThan(idxMicros);
 
-    const backhaulHtml = html.slice(idxBackhaul, idxCarteles);
+    const backhaulHtml = html.slice(idxBackhaul);
     expect(backhaulHtml).toContain('UNICO BACKHAUL');
     const titleIcons = backhaulHtml.match(/class="map-backhaul-title-icon"/g) ?? [];
     expect(titleIcons.length).toBe(2);
@@ -897,7 +979,39 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
     expect(html).not.toContain('COORDENADAS');
   });
 
-  it('FilterPanel renderiza #filter-backhaul-declared-checkbox con contador y clase .is-backhaul-declared', () => {
+  it('usa amarillo puro vívido (sin tonos marrones/ocre #CA8A04/#EAB308/#A16207) en AntenasMap, map.css e index.css para Backhaul', async () => {
+    const [antenasMapSrc, mapCssSrc, indexCssSrc] = await Promise.all([
+      readUtf8(new URL('../components/map/AntenasMap.tsx', import.meta.url)),
+      readUtf8(new URL('../styles/map.css', import.meta.url)),
+      readUtf8(new URL('../styles/index.css', import.meta.url)),
+    ]);
+
+    const backhaulPaintBlock = antenasMapSrc.slice(
+      antenasMapSrc.indexOf('LAYER_BACKHAUL_DECLARED_HALO'),
+      antenasMapSrc.indexOf('LAYER_UNICO_DECLARED_HALO'),
+    );
+    expect(backhaulPaintBlock).not.toMatch(/#(?:ca8a04|eab308|a16207|854d0e)/i);
+    expect(antenasMapSrc).toContain("isDark ? '#FFFF00' : '#FFEE00'");
+    expect(antenasMapSrc).toContain("isDark ? '#FFFF00' : '#FFE600'");
+    expect(antenasMapSrc).not.toMatch(
+      /LAYER_BACKHAUL_DECLARED_(?:HALO|RING)[\s\S]{0,400}#(?:ca8a04|eab308|a16207|854d0e)/i,
+    );
+
+    expect(mapCssSrc).toContain('.map-unico-action-btn.is-backhaul-active');
+    expect(mapCssSrc).toContain('#ffe600');
+    expect(mapCssSrc).toContain('#ffff00');
+    expect(mapCssSrc).not.toMatch(/#(?:ca8a04|eab308|a16207|854d0e)/i);
+
+    const indexBackhaulBlock = indexCssSrc.slice(
+      indexCssSrc.indexOf('.bands-exclusive-row.backhaul-filter-row'),
+      indexCssSrc.indexOf('.backhaul-filter-checkbox'),
+    );
+    expect(indexBackhaulBlock).toContain('#ffe600');
+    expect(indexBackhaulBlock).toContain('#ffff00');
+    expect(indexBackhaulBlock).not.toMatch(/#(?:ca8a04|eab308|a16207|854d0e)/i);
+  });
+
+  it('FilterPanel renderiza #filter-backhaul-declared-checkbox en .bands-otros-actions-row (fuera de .bands-actions-row) junto a Otros y sin clases unico-filter-*', () => {
     const dummyAnt = makeAntenna({
       id: 'mov-1',
       op: 'movistar',
@@ -981,11 +1095,30 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
     );
 
     expect(filterHtml).toContain('id="filter-backhaul-declared-checkbox"');
+    const bandsActionsRowStart = filterHtml.indexOf('class="bands-actions-row"');
+    const otrosActionsRowStart = filterHtml.indexOf(
+      'class="bands-otros-actions-row"',
+    );
+    const backhaulCheckboxIdx = filterHtml.indexOf(
+      'id="filter-backhaul-declared-checkbox"',
+    );
+    expect(bandsActionsRowStart).toBeGreaterThan(-1);
+    expect(otrosActionsRowStart).toBeGreaterThan(bandsActionsRowStart);
+    expect(backhaulCheckboxIdx).toBeGreaterThan(otrosActionsRowStart);
+    const bandsActionsHtml = filterHtml.slice(
+      bandsActionsRowStart,
+      otrosActionsRowStart,
+    );
+    expect(bandsActionsHtml).not.toContain(
+      'id="filter-backhaul-declared-checkbox"',
+    );
     const backhaulLabelMatch = filterHtml.match(
       /<label[^>]*for="filter-backhaul-declared-checkbox"[^>]*>[\s\S]*?<\/label>/,
     );
     expect(backhaulLabelMatch).not.toBeNull();
     expect(backhaulLabelMatch![0]).toContain('is-backhaul-declared');
+    expect(backhaulLabelMatch![0]).toContain('backhaul-filter-row');
+    expect(backhaulLabelMatch![0]).not.toContain('unico-filter-');
     expect(backhaulLabelMatch![0]).toContain('509');
   });
 

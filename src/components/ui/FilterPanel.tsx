@@ -1008,13 +1008,13 @@ export function FilterPanel({
   const backhaulDeclaredControl = onOnlyUnicoBackhaulDeclaredChange ? (
     <label
       htmlFor="filter-backhaul-declared-checkbox"
-      className={`bands-exclusive-row bands-exclusive-compact unico-filter-row unico-filter-compact backhaul-filter-row band-action-checkbox is-backhaul-declared${onlyUnicoBackhaulDeclared ? ' is-active' : ''}${isBackhaulDisabled ? ' is-disabled' : ''}`}
+      className={`bands-exclusive-row bands-exclusive-compact backhaul-filter-row band-action-checkbox is-backhaul-declared${onlyUnicoBackhaulDeclared ? ' is-active' : ''}${isBackhaulDisabled ? ' is-disabled' : ''}`}
       title={backhaulFilterTitle}
     >
       <input
         id="filter-backhaul-declared-checkbox"
         type="checkbox"
-        className="bands-exclusive-checkbox unico-filter-checkbox backhaul-filter-checkbox"
+        className="bands-exclusive-checkbox backhaul-filter-checkbox"
         checked={onlyUnicoBackhaulDeclared}
         disabled={isBackhaulDisabled}
         aria-label={backhaulFilterTitle}
@@ -1025,25 +1025,25 @@ export function FilterPanel({
           }
         }}
       />
-      <span className="unico-filter-compact-copy backhaul-filter-compact-copy">
-        <span className="unico-filter-compact-head backhaul-filter-compact-head">
+      <span className="backhaul-filter-compact-copy">
+        <span className="backhaul-filter-compact-head">
           <FiberBackhaulIcon className="backhaul-filter-icon" size={12} />
-          <span className="bands-exclusive-title unico-filter-compact-title backhaul-filter-compact-title">
+          <span className="bands-exclusive-title backhaul-filter-compact-title">
             BACKHAUL
           </span>
           <FiberBackhaulIcon className="backhaul-filter-icon" size={12} />
         </span>
         {backhaulStatus !== 'idle' && (
-          <span className="unico-filter-count-badge backhaul-filter-count-badge">
+          <span className="backhaul-filter-count-badge">
             {backhaulStatus === 'ready' ? (
               <>
-                <strong className="unico-filter-count-number backhaul-filter-count-number mono">
+                <strong className="backhaul-filter-count-number mono">
                   {backhaulCountDisplay}
                 </strong>{' '}
-                <span className="unico-filter-count-label">Enlazadas</span>
+                <span className="backhaul-filter-count-label">Enlazadas</span>
               </>
             ) : (
-              <strong className="unico-filter-count-number backhaul-filter-count-number mono">
+              <strong className="backhaul-filter-count-number mono">
                 {backhaulCountDisplay}
               </strong>
             )}
@@ -1877,8 +1877,6 @@ export function FilterPanel({
 
               {unicoDeclaredControl}
 
-              {backhaulDeclaredControl}
-
               <div className="bands-actions-buttons">{panelActionButtons}</div>
             </div>
 
@@ -1979,6 +1977,8 @@ export function FilterPanel({
 
             <div className="bands-otros-actions-row">
               {otrosFilterCard}
+
+              {backhaulDeclaredControl}
             </div>
           </section>
         )}
@@ -1988,12 +1988,12 @@ export function FilterPanel({
             <div className="bands-actions-row bands-actions-fallback">
               {rmrDeclaredControl}
               {unicoDeclaredControl}
-              {backhaulDeclaredControl}
               <div className="bands-actions-buttons">{panelActionButtons}</div>
             </div>
 
             <div className="bands-otros-actions-row">
               {otrosFilterCard}
+              {backhaulDeclaredControl}
               {yearFilterCard}
             </div>
           </section>

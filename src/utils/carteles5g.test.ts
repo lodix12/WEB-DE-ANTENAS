@@ -703,23 +703,25 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
       readFileSync(new URL('../views/MapaView.tsx', import.meta.url), 'utf-8'),
     ];
 
-    // 1. Orden vertical en el desplegable: estilos -> clustering -> UNICO 5G -> 5G RMR -> UNICO BACKHAUL -> CARTELES 5G -> MICROS -> Bloqueo 3D
+    // 1. Orden vertical en el desplegable: estilos -> clustering -> UNICO 5G -> 5G RMR -> CARTELES 5G -> fila doble (MICROS | UNICO BACKHAUL) -> Bloqueo 3D
     const idxStyles = mapOverlaysSource.indexOf('className="map-style-options-list"');
     const idxClustering = mapOverlaysSource.indexOf('id="map-clustering-level-control"');
     const idxUnico = mapOverlaysSource.indexOf('id="map-unico-5g-section"');
     const idxRmr = mapOverlaysSource.indexOf('id="map-rmr-5g-section"');
-    const idxBackhaul = mapOverlaysSource.indexOf('id="map-backhaul-section"');
     const idxCarteles = mapOverlaysSource.indexOf('id="map-carteles-5g-control"');
+    const idxDualRow = mapOverlaysSource.indexOf('className={`map-dual-layer-row');
     const idxMicros = mapOverlaysSource.indexOf('id="map-micros-control"');
+    const idxBackhaul = mapOverlaysSource.indexOf('id="map-backhaul-section"');
     const idxLock3d = mapOverlaysSource.indexOf('id="map-lock-3d-option"');
     expect(idxStyles).toBeGreaterThan(-1);
     expect(idxClustering).toBeGreaterThan(idxStyles);
     expect(idxUnico).toBeGreaterThan(idxClustering);
     expect(idxRmr).toBeGreaterThan(idxUnico);
-    expect(idxBackhaul).toBeGreaterThan(idxRmr);
-    expect(idxCarteles).toBeGreaterThan(idxBackhaul);
-    expect(idxMicros).toBeGreaterThan(idxCarteles);
-    expect(idxLock3d).toBeGreaterThan(idxMicros);
+    expect(idxCarteles).toBeGreaterThan(idxRmr);
+    expect(idxDualRow).toBeGreaterThan(idxCarteles);
+    expect(idxMicros).toBeGreaterThan(idxDualRow);
+    expect(idxBackhaul).toBeGreaterThan(idxMicros);
+    expect(idxLock3d).toBeGreaterThan(idxBackhaul);
 
     // 2. Bloque UNICO 5G unificado: bandera UE delante y detrás del título, 3 botones [RESALTAR] [📍 solo icono] [FALTAN] sin descripciones
     const unicoBlock = mapOverlaysSource.slice(idxUnico, idxRmr);
@@ -736,7 +738,7 @@ describe('Carteles 5G — clasificación, no fusión, filtrado y panel del mapa'
     expect(unicoBlock).not.toContain('map-switch-pill');
 
     // 3. Bloque CARTELES 5G: iconos simétricos hacia fuera delante y detrás + switch de 3 opciones
-    const cartelesBlock = mapOverlaysSource.slice(idxCarteles, idxMicros);
+    const cartelesBlock = mapOverlaysSource.slice(idxCarteles, idxDualRow);
     expect(cartelesBlock).toContain('side="left"');
     expect(cartelesBlock).toContain('side="right"');
     expect(cartelesBlock).toContain('>CARTELES 5G<');

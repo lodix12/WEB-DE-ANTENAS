@@ -193,8 +193,8 @@ export function drawFiberBackhaulIconOnCanvas(
 
 /**
  * Genera en Canvas 2D (`64×76` px, `pixelRatio: 2`) el marcador en lágrima de UNICO 5G Backhaul
- * con idéntica geometría y sombra al pin UNICO 5G, relleno del color de la operadora, borde blanco
- * nítido e icono de fibra óptica centrado en la cabeza del pin (`#000000` o `#FFFFFF` en ADAMO).
+ * con idéntica geometría y sombra al pin UNICO 5G, relleno por completo con el color sólido de la
+ * operadora (sin borde blanco) e icono de fibra óptica centrado en la cabeza (`#000000` o `#FFFFFF` en ADAMO).
  */
 export function createUnicoBackhaulPinImageData(
   op: UnicoBackhaulOperatorKey,
@@ -230,20 +230,17 @@ export function createUnicoBackhaulPinImageData(
   ctx.fillStyle = 'rgba(15, 23, 42, 0.38)';
   ctx.fill();
 
-  // 2. Halo exterior oscuro de contraste (nitidez en mapas claros, oscuros y satélite)
+  // 2. Halo exterior oscuro sutil de contraste (nitidez en mapas claros, oscuros y satélite, sin borde blanco)
   traceBackhaulPinPath(ctx);
   ctx.lineJoin = 'round';
-  ctx.lineWidth = 3.2;
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
   ctx.stroke();
 
-  // 3. Cuerpo del pin con el color de la operadora + borde blanco limpio
+  // 3. Cuerpo del pin relleno por completo con el color sólido de la operadora (sin borde blanco)
   traceBackhaulPinPath(ctx);
   ctx.fillStyle = meta.pinColor;
   ctx.fill();
-  ctx.lineWidth = 1.9;
-  ctx.strokeStyle = '#FFFFFF';
-  ctx.stroke();
 
   // 4. Icono de fibra óptica centrado en la cabeza del pin (0, -15.6)
   drawFiberBackhaulIconOnCanvas(ctx, 0, -15.6, 0.62, meta.pinIconColor);

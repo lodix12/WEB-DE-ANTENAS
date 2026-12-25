@@ -1639,8 +1639,8 @@ const UNCLUSTERED_UNICO_HALO_PADS: readonly number[] = [
   2.2, 3.0, 4.4, 5.6, 6.8, 8.0, 9.6,
 ];
 
-const BACKHAUL_OUTER_RING_RADIUS_OFFSET_PX = 3.5;
-const BACKHAUL_OUTER_HALO_RADIUS_OFFSET_PX = 5.5;
+const BACKHAUL_OUTER_RING_RADIUS_OFFSET_PX = 3.0;
+const BACKHAUL_OUTER_HALO_RADIUS_OFFSET_PX = 6.5;
 
 function buildUnicoRingRadiusExpr(
   disableClustering: boolean,
@@ -1704,9 +1704,9 @@ function buildBackhaulRingRadiusExpr(
   const stops = disableClustering
     ? UNCLUSTERED_MULTI_ICON_STOPS
     : CLUSTERED_MULTI_ICON_STOPS;
-  const gaps = disableClustering
-    ? UNCLUSTERED_UNICO_RING_GAPS
-    : CLUSTERED_UNICO_RING_GAPS;
+  const pads = disableClustering
+    ? UNCLUSTERED_UNICO_HALO_PADS
+    : CLUSTERED_UNICO_HALO_PADS;
   const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
   for (let i = 0; i < stops.length; i++) {
     const [zoom, iconScale] = stops[i];
@@ -1716,7 +1716,7 @@ function buildBackhaulRingRadiusExpr(
     expr.push(
       zoom,
       Number(
-        (baseRadius + gaps[i] + BACKHAUL_OUTER_RING_RADIUS_OFFSET_PX).toFixed(4),
+        (baseRadius + pads[i] + BACKHAUL_OUTER_RING_RADIUS_OFFSET_PX).toFixed(4),
       ),
     );
   }
@@ -2010,17 +2010,17 @@ function applyDarkModeLayerPaint(
     map.setPaintProperty(
       LAYER_BACKHAUL_DECLARED_HALO,
       'circle-color',
-      isDark ? '#FDE047' : '#FACC15',
+      isDark ? '#FFFF00' : '#FFEE00',
     );
     map.setPaintProperty(
       LAYER_BACKHAUL_DECLARED_HALO,
       'circle-opacity',
-      isDark ? 0.3 : 0.26,
+      isDark ? 0.38 : 0.36,
     );
     map.setPaintProperty(
       LAYER_BACKHAUL_DECLARED_HALO,
       'circle-stroke-color',
-      isDark ? '#FACC15' : '#CA8A04',
+      isDark ? '#FFFF00' : '#FFE600',
     );
   }
 
@@ -2028,12 +2028,12 @@ function applyDarkModeLayerPaint(
     map.setPaintProperty(
       LAYER_BACKHAUL_DECLARED_RING,
       'circle-color',
-      isDark ? 'rgba(11, 17, 32, 0.86)' : 'rgba(255, 255, 255, 0.88)',
+      isDark ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.9)',
     );
     map.setPaintProperty(
       LAYER_BACKHAUL_DECLARED_RING,
       'circle-stroke-color',
-      isDark ? '#FDE047' : '#EAB308',
+      isDark ? '#FFFF00' : '#FFEE00',
     );
   }
 
@@ -3540,14 +3540,14 @@ export function AntenasMap(props: AntenasMapProps) {
           visibility: highlightBackhaulActive ? 'visible' : 'none',
         },
         paint: {
-          'circle-color': isDark ? '#FDE047' : '#FACC15',
-          'circle-opacity': isDark ? 0.3 : 0.26,
+          'circle-color': isDark ? '#FFFF00' : '#FFEE00',
+          'circle-opacity': isDark ? 0.38 : 0.36,
           'circle-radius': buildBackhaulHaloRadiusExpr(disableClusteringActive),
           'circle-pitch-scale': 'viewport',
           'circle-stroke-width': buildUnicoHaloStrokeWidthExpr(
             disableClusteringActive,
           ),
-          'circle-stroke-color': isDark ? '#FACC15' : '#CA8A04',
+          'circle-stroke-color': isDark ? '#FFFF00' : '#FFE600',
         },
       });
     }
@@ -3563,14 +3563,14 @@ export function AntenasMap(props: AntenasMapProps) {
         },
         paint: {
           'circle-color': isDark
-            ? 'rgba(11, 17, 32, 0.86)'
-            : 'rgba(255, 255, 255, 0.88)',
+            ? 'rgba(15, 23, 42, 0.88)'
+            : 'rgba(255, 255, 255, 0.9)',
           'circle-radius': buildBackhaulRingRadiusExpr(disableClusteringActive),
           'circle-pitch-scale': 'viewport',
           'circle-stroke-width': buildBackhaulRingStrokeWidthExpr(
             disableClusteringActive,
           ),
-          'circle-stroke-color': isDark ? '#FDE047' : '#EAB308',
+          'circle-stroke-color': isDark ? '#FFFF00' : '#FFEE00',
         },
       });
     }

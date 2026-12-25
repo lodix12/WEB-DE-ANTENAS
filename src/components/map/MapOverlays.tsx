@@ -189,6 +189,10 @@ export function MapOverlays({
     [microsMode],
   );
 
+  const hasBackhaulSection = Boolean(
+    onToggleHighlightUnicoBackhaul || onToggleShowUnicoBackhaulProjects,
+  );
+
   useEffect(() => {
     if (!styleMenuOpen) {
       return;
@@ -855,85 +859,6 @@ export function MapOverlays({
                   </div>
                 )}
 
-                {(onToggleHighlightUnicoBackhaul ||
-                  onToggleShowUnicoBackhaulProjects) && (
-                  <div
-                    id="map-backhaul-section"
-                    className="map-layer-group-card map-unico-5g-card map-backhaul-card"
-                    role="group"
-                    aria-labelledby="map-backhaul-heading"
-                  >
-                    <div
-                      id="map-backhaul-heading"
-                      className="map-layer-group-header"
-                    >
-                      <FiberBackhaulIcon
-                        className="map-backhaul-title-icon"
-                        size={16}
-                      />
-                      <span className="map-layer-group-title">
-                        UNICO BACKHAUL
-                      </span>
-                      <FiberBackhaulIcon
-                        className="map-backhaul-title-icon"
-                        size={16}
-                      />
-                    </div>
-
-                    <div className="map-backhaul-actions-grid">
-                      {onToggleHighlightUnicoBackhaul && (
-                        <button
-                          id="map-highlight-backhaul-option"
-                          type="button"
-                          role="switch"
-                          aria-checked={highlightUnicoBackhaul}
-                          className={`map-unico-action-btn is-highlight is-backhaul${highlightUnicoBackhaul ? ' is-backhaul-active' : ''}`}
-                          title={
-                            highlightUnicoBackhaul
-                              ? 'Desactivar resaltado con aro amarillo en antenas enlazadas con UNICO Backhaul'
-                              : 'Destacar con aro amarillo las antenas enlazadas con UNICO Backhaul'
-                          }
-                          onClick={() => onToggleHighlightUnicoBackhaul()}
-                        >
-                          <span
-                            className="map-unico-action-icon"
-                            aria-hidden="true"
-                          >
-                            <FiberBackhaulIcon size={15} />
-                          </span>
-                          <span className="map-unico-action-label">
-                            RESALTAR
-                          </span>
-                        </button>
-                      )}
-
-                      {onToggleShowUnicoBackhaulProjects && (
-                        <button
-                          id="map-backhaul-projects-option"
-                          type="button"
-                          role="switch"
-                          aria-checked={showUnicoBackhaulProjects}
-                          aria-label="Mostrar ubicaciones oficiales UNICO Backhaul"
-                          className={`map-unico-action-btn is-coords is-icon-only is-backhaul${showUnicoBackhaulProjects ? ' is-backhaul-coords-active' : ''}`}
-                          title={
-                            backhaulProjectsCount > 0
-                              ? `Mostrar ubicaciones UNICO Backhaul (${formatUnicoInt(backhaulProjectsCount)})`
-                              : 'Mostrar ubicaciones oficiales de UNICO Backhaul'
-                          }
-                          onClick={() => onToggleShowUnicoBackhaulProjects()}
-                        >
-                          <span
-                            className="map-unico-action-icon"
-                            aria-hidden="true"
-                          >
-                            <MapPin size={15} aria-hidden="true" />
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
                 <div
                   id="map-carteles-5g-control"
                   className="map-layer-group-card map-carteles-5g-card"
@@ -988,56 +913,138 @@ export function MapOverlays({
                 </div>
 
                 <div
-                  id="map-micros-control"
-                  className="map-layer-group-card map-micros-card"
-                  data-micros-mode={currentMicrosOption.id}
+                  className={`map-dual-layer-row${hasBackhaulSection ? '' : ' is-single'}`}
                 >
                   <div
-                    id="map-micros-heading"
-                    className="map-layer-group-header"
+                    id="map-micros-control"
+                    className="map-layer-group-card map-micros-card"
+                    data-micros-mode={currentMicrosOption.id}
                   >
-                    <MicroCellIcon
-                      side="left"
-                      className="map-micros-icon"
-                    />
-                    <span className="map-layer-group-title">MICROS</span>
-                    <MicroCellIcon
-                      side="right"
-                      className="map-micros-icon"
-                    />
+                    <div
+                      id="map-micros-heading"
+                      className="map-layer-group-header"
+                    >
+                      <MicroCellIcon
+                        side="left"
+                        className="map-micros-icon"
+                      />
+                      <span className="map-layer-group-title">MICROS</span>
+                      <MicroCellIcon
+                        side="right"
+                        className="map-micros-icon"
+                      />
+                    </div>
+
+                    <div
+                      className="map-micros-segmented"
+                      role="radiogroup"
+                      aria-labelledby="map-micros-heading"
+                    >
+                      {MICROS_MODE_OPTIONS.map((option, index) => {
+                        const selected = option.id === currentMicrosOption.id;
+                        return (
+                          <button
+                            key={option.id}
+                            ref={(node) => {
+                              microsBtnRefs.current[option.id] = node;
+                            }}
+                            id={`map-micros-${option.id}`}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            tabIndex={selected ? 0 : -1}
+                            data-mode={option.id}
+                            className={`map-micros-segment${selected ? ' is-selected' : ''}`}
+                            title={option.description}
+                            onClick={() => onMicrosModeChange?.(option.id)}
+                            onKeyDown={(event) =>
+                              handleMicrosKeyDown(event, index)
+                            }
+                          >
+                            {option.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
-                  <div
-                    className="map-micros-segmented"
-                    role="radiogroup"
-                    aria-labelledby="map-micros-heading"
-                  >
-                    {MICROS_MODE_OPTIONS.map((option, index) => {
-                      const selected = option.id === currentMicrosOption.id;
-                      return (
-                        <button
-                          key={option.id}
-                          ref={(node) => {
-                            microsBtnRefs.current[option.id] = node;
-                          }}
-                          id={`map-micros-${option.id}`}
-                          type="button"
-                          role="radio"
-                          aria-checked={selected}
-                          tabIndex={selected ? 0 : -1}
-                          data-mode={option.id}
-                          className={`map-micros-segment${selected ? ' is-selected' : ''}`}
-                          title={option.description}
-                          onClick={() => onMicrosModeChange?.(option.id)}
-                          onKeyDown={(event) =>
-                            handleMicrosKeyDown(event, index)
-                          }
-                        >
-                          {option.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {hasBackhaulSection && (
+                    <div
+                      id="map-backhaul-section"
+                      className="map-layer-group-card map-unico-5g-card map-backhaul-card"
+                      role="group"
+                      aria-labelledby="map-backhaul-heading"
+                    >
+                      <div
+                        id="map-backhaul-heading"
+                        className="map-layer-group-header"
+                      >
+                        <FiberBackhaulIcon
+                          className="map-backhaul-title-icon"
+                          size={16}
+                        />
+                        <span className="map-layer-group-title">
+                          UNICO BACKHAUL
+                        </span>
+                        <FiberBackhaulIcon
+                          className="map-backhaul-title-icon"
+                          size={16}
+                        />
+                      </div>
+
+                      <div className="map-backhaul-actions-grid">
+                        {onToggleHighlightUnicoBackhaul && (
+                          <button
+                            id="map-highlight-backhaul-option"
+                            type="button"
+                            role="switch"
+                            aria-checked={highlightUnicoBackhaul}
+                            className={`map-unico-action-btn is-highlight is-backhaul${highlightUnicoBackhaul ? ' is-backhaul-active' : ''}`}
+                            title={
+                              highlightUnicoBackhaul
+                                ? 'Desactivar resaltado con aro amarillo en antenas enlazadas con UNICO Backhaul'
+                                : 'Destacar con aro amarillo las antenas enlazadas con UNICO Backhaul'
+                            }
+                            onClick={() => onToggleHighlightUnicoBackhaul()}
+                          >
+                            <span
+                              className="map-unico-action-icon"
+                              aria-hidden="true"
+                            >
+                              <FiberBackhaulIcon size={15} />
+                            </span>
+                            <span className="map-unico-action-label">
+                              RESALTAR
+                            </span>
+                          </button>
+                        )}
+
+                        {onToggleShowUnicoBackhaulProjects && (
+                          <button
+                            id="map-backhaul-projects-option"
+                            type="button"
+                            role="switch"
+                            aria-checked={showUnicoBackhaulProjects}
+                            aria-label="Mostrar ubicaciones oficiales UNICO Backhaul"
+                            className={`map-unico-action-btn is-coords is-icon-only is-backhaul${showUnicoBackhaulProjects ? ' is-backhaul-coords-active' : ''}`}
+                            title={
+                              backhaulProjectsCount > 0
+                                ? `Mostrar ubicaciones UNICO Backhaul (${formatUnicoInt(backhaulProjectsCount)})`
+                                : 'Mostrar ubicaciones oficiales de UNICO Backhaul'
+                            }
+                            onClick={() => onToggleShowUnicoBackhaulProjects()}
+                          >
+                            <span
+                              className="map-unico-action-icon"
+                              aria-hidden="true"
+                            >
+                              <MapPin size={15} aria-hidden="true" />
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {(onToggleLock3dPitch || onToggleCemeteryMode) && (

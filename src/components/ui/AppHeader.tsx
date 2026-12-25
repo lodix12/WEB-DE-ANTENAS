@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
 import {
   BarChart3,
-  ChevronDown,
   Download,
   Landmark,
   LayoutGrid,
@@ -308,11 +307,6 @@ export function AppHeader() {
                         <EuFlagIcon className="sections-nav-eu-flag" />
                         <PrtrIcon className="sections-nav-prtr-icon" />
                       </span>
-                      <ChevronDown
-                        size={16}
-                        className="sections-subsidies-chevron"
-                        aria-hidden="true"
-                      />
                     </span>
                   </span>
                 </button>
@@ -449,11 +443,6 @@ export function AppHeader() {
                         >
                           API
                         </span>
-                        <ChevronDown
-                          size={16}
-                          className="sections-cnmc-chevron"
-                          aria-hidden="true"
-                        />
                       </span>
                     </span>
                     <span className="sections-nav-sub">

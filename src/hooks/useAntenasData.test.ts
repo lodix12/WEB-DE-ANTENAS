@@ -10702,7 +10702,7 @@ describe('Mapa — Capa oficial de transporte público en Google Maps (Metro, Me
 
     // 5. Reglas CSS en src/styles/map.css (contraste WCAG AA y área táctil >= 24px / 26px en táctil)
     expect(mapCssSource).toMatch(
-      /\.map-style-popover\s*\{[^}]*width:\s*368px;/s,
+      /\.map-style-popover\s*\{[^}]*width:\s*424px;/s,
     );
     expect(mapCssSource).toMatch(
       /\.map-style-option-card\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;/s,
@@ -16089,20 +16089,22 @@ describe('Mapa — Capas cartográficas: tarjeta de clustering, bordes neón azu
     );
     const idxUnico = mapOverlaysSource.indexOf('id="map-unico-5g-section"');
     const idxRmr = mapOverlaysSource.indexOf('id="map-rmr-5g-section"');
-    const idxBackhaul = mapOverlaysSource.indexOf('id="map-backhaul-section"');
     const idxCarteles = mapOverlaysSource.indexOf(
       'id="map-carteles-5g-control"',
     );
+    const idxDualRow = mapOverlaysSource.indexOf('className={`map-dual-layer-row');
     const idxMicros = mapOverlaysSource.indexOf('id="map-micros-control"');
+    const idxBackhaul = mapOverlaysSource.indexOf('id="map-backhaul-section"');
     const idxLock3d = mapOverlaysSource.indexOf('id="map-lock-3d-option"');
 
     expect(idxClustering).toBeGreaterThan(-1);
     expect(idxUnico).toBeGreaterThan(idxClustering);
     expect(idxRmr).toBeGreaterThan(idxUnico);
-    expect(idxBackhaul).toBeGreaterThan(idxRmr);
-    expect(idxCarteles).toBeGreaterThan(idxBackhaul);
-    expect(idxMicros).toBeGreaterThan(idxCarteles);
-    expect(idxLock3d).toBeGreaterThan(idxMicros);
+    expect(idxCarteles).toBeGreaterThan(idxRmr);
+    expect(idxDualRow).toBeGreaterThan(idxCarteles);
+    expect(idxMicros).toBeGreaterThan(idxDualRow);
+    expect(idxBackhaul).toBeGreaterThan(idxMicros);
+    expect(idxLock3d).toBeGreaterThan(idxBackhaul);
 
     // Clustering dentro de su propia tarjeta .map-layer-group-card como el resto de bloques
     const clusteringBlock = mapOverlaysSource.slice(idxClustering, idxUnico);
@@ -16110,11 +16112,11 @@ describe('Mapa — Capas cartográficas: tarjeta de clustering, bordes neón azu
       'className="map-layer-group-card map-clustering-control map-clustering-card"',
     );
 
-    // Sin divisores intermedios entre las 5 tarjetas para reducir ~80% el hueco (de 14px a 3px)
-    const cardsBlock = mapOverlaysSource.slice(idxClustering, idxMicros);
+    // Sin divisores intermedios entre las tarjetas para reducir ~80% el hueco (de 14px a 3px)
+    const cardsBlock = mapOverlaysSource.slice(idxClustering, idxLock3d);
     expect(cardsBlock).not.toContain('map-style-popover-divider');
 
-    // Sin divisores entre el tipo de mapa y el clustering ni entre MICROS y "Bloquear vista 3D / vertical"
+    // Sin divisores entre el tipo de mapa y el clustering ni entre la fila doble (MICROS/BACKHAUL) y "Bloquear vista 3D / vertical"
     const afterMicrosBlock = mapOverlaysSource.slice(idxMicros, idxLock3d);
     expect(afterMicrosBlock).not.toContain('map-style-popover-divider');
     expect(mapOverlaysSource).not.toContain('map-style-popover-divider');

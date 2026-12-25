@@ -2809,12 +2809,18 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     ).toBeLessThan(mapOverlaysSource.indexOf('id="map-rmr-5g-section"'));
     expect(
       mapOverlaysSource.indexOf('id="map-rmr-5g-section"'),
-    ).toBeLessThan(mapOverlaysSource.indexOf('id="map-backhaul-section"'));
-    expect(
-      mapOverlaysSource.indexOf('id="map-backhaul-section"'),
     ).toBeLessThan(mapOverlaysSource.indexOf('id="map-carteles-5g-control"'));
     expect(
       mapOverlaysSource.indexOf('id="map-carteles-5g-control"'),
+    ).toBeLessThan(mapOverlaysSource.indexOf('className={`map-dual-layer-row'));
+    expect(
+      mapOverlaysSource.indexOf('className={`map-dual-layer-row'),
+    ).toBeLessThan(mapOverlaysSource.indexOf('id="map-micros-control"'));
+    expect(
+      mapOverlaysSource.indexOf('id="map-micros-control"'),
+    ).toBeLessThan(mapOverlaysSource.indexOf('id="map-backhaul-section"'));
+    expect(
+      mapOverlaysSource.indexOf('id="map-backhaul-section"'),
     ).toBeLessThan(mapOverlaysSource.indexOf('id="map-lock-3d-option"'));
 
     const overlaysHtml = renderToStaticMarkup(

@@ -828,12 +828,16 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
     );
     const unicoSectionIdx = mapOverlaysSrc.indexOf('id="map-unico-5g-section"');
     const rmrSectionIdx = mapOverlaysSrc.indexOf('id="map-rmr-5g-section"');
-    const backhaulSectionIdx = mapOverlaysSrc.indexOf('id="map-backhaul-section"');
     const cartelesSectionIdx = mapOverlaysSrc.indexOf('id="map-carteles-5g-control"');
+    const dualRowIdx = mapOverlaysSrc.indexOf('className={`map-dual-layer-row');
+    const microsSectionIdx = mapOverlaysSrc.indexOf('id="map-micros-control"');
+    const backhaulSectionIdx = mapOverlaysSrc.indexOf('id="map-backhaul-section"');
     expect(unicoSectionIdx).toBeGreaterThan(-1);
     expect(rmrSectionIdx).toBeGreaterThan(unicoSectionIdx);
-    expect(backhaulSectionIdx).toBeGreaterThan(rmrSectionIdx);
-    expect(cartelesSectionIdx).toBeGreaterThan(backhaulSectionIdx);
+    expect(cartelesSectionIdx).toBeGreaterThan(rmrSectionIdx);
+    expect(dualRowIdx).toBeGreaterThan(cartelesSectionIdx);
+    expect(microsSectionIdx).toBeGreaterThan(dualRowIdx);
+    expect(backhaulSectionIdx).toBeGreaterThan(microsSectionIdx);
     expect(mapOverlaysSrc).toContain('5G REDES MUY RURALES');
     expect(mapOverlaysSrc).toContain('map-rmr-prtr-icon');
 
@@ -1096,12 +1100,16 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
         readUtf8(new URL('../styles/map.css', import.meta.url)),
       ]);
     const rmrSectionStart = mapOverlaysSrc.indexOf('id="map-rmr-5g-section"');
-    const backhaulSectionStart = mapOverlaysSrc.indexOf('id="map-backhaul-section"');
     const cartelesSectionStart = mapOverlaysSrc.indexOf('id="map-carteles-5g-control"');
+    const dualRowStart = mapOverlaysSrc.indexOf('className={`map-dual-layer-row');
+    const microsSectionStart = mapOverlaysSrc.indexOf('id="map-micros-control"');
+    const backhaulSectionStart = mapOverlaysSrc.indexOf('id="map-backhaul-section"');
     expect(rmrSectionStart).toBeGreaterThan(-1);
-    expect(backhaulSectionStart).toBeGreaterThan(rmrSectionStart);
-    expect(cartelesSectionStart).toBeGreaterThan(backhaulSectionStart);
-    const rmrBlock = mapOverlaysSrc.slice(rmrSectionStart, backhaulSectionStart);
+    expect(cartelesSectionStart).toBeGreaterThan(rmrSectionStart);
+    expect(dualRowStart).toBeGreaterThan(cartelesSectionStart);
+    expect(microsSectionStart).toBeGreaterThan(dualRowStart);
+    expect(backhaulSectionStart).toBeGreaterThan(microsSectionStart);
+    const rmrBlock = mapOverlaysSrc.slice(rmrSectionStart, cartelesSectionStart);
     const idxHighlight = rmrBlock.indexOf('id="map-highlight-rmr-option"');
     const idxPin = rmrBlock.indexOf('id="map-rmr-projects-option"');
     const idxMissing = rmrBlock.indexOf('id="map-rmr-missing-option"');
