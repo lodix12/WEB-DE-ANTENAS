@@ -11,20 +11,17 @@ import type {
 import {
   DEFAULT_GOOGLE_DARK_ENABLED,
   DEFAULT_GOOGLE_TRANSIT_ENABLED,
-  DEFAULT_OSM_DARK_ENABLED,
   OPERATOR_META,
   computeHighQualityMapPixelRatio,
   getGoogleMapsSourceId,
   getGoogleMapsTileUrls,
   getMapStyleOption,
-  getOsmRetinaTileUrls,
   isEffectiveDarkMapStyle,
   isGoogleMapsStyleId,
   resolveMapStyleInput,
   type AntennaRecord,
   type OperatorKey,
 } from '../../types/antena';
-import { ensureOsmDarkTileProtocol } from '../../utils/osmDarkProtocol';
 import { isRedesMuyRuralesOperatorKey } from '../../hooks/useRedesMuyRurales5gData';
 import { isUnicoOperatorKey } from '../../hooks/useUnico5gData';
 import {
@@ -1913,8 +1910,6 @@ export function AntenasMap(props: AntenasMapProps) {
     onToggleShowGoogleTransit,
     googleDarkMode,
     onToggleGoogleDarkMode,
-    osmDarkMode,
-    onToggleOsmDarkMode,
     flyToTarget,
     measurePoints,
     onMeasurePointsChange,
@@ -2115,22 +2110,6 @@ export function AntenasMap(props: AntenasMapProps) {
     }
   }, [onToggleGoogleDarkMode]);
 
-  // Modo oscuro independiente para OSM Retina (desactivado por defecto)
-  const [internalOsmDarkMode, setInternalOsmDarkMode] = useState<boolean>(
-    DEFAULT_OSM_DARK_ENABLED,
-  );
-  const effectiveOsmDarkMode = osmDarkMode ?? internalOsmDarkMode;
-  const osmDarkModeRef = useRef<boolean>(effectiveOsmDarkMode);
-  const appliedOsmDarkModeRef = useRef<boolean>(effectiveOsmDarkMode);
-
-  const handleToggleOsmDarkMode = useCallback(() => {
-    if (onToggleOsmDarkMode) {
-      onToggleOsmDarkMode();
-    } else {
-      setInternalOsmDarkMode((prev) => !prev);
-    }
-  }, [onToggleOsmDarkMode]);
-
   // Soporte híbrido controlado o autónomo para etiquetas de bandas flotantes en el mapa ("Ver bandas")
   const [internalShowBandsOnMap, setInternalShowBandsOnMap] =
     useState<boolean>(false);
@@ -2317,7 +2296,6 @@ export function AntenasMap(props: AntenasMapProps) {
   );
   const effectiveIsDarkStyle = isEffectiveDarkMapStyle(currentStyleOption, {
     googleDark: effectiveGoogleDarkMode,
-    osmDark: effectiveOsmDarkMode,
   });
 
   // Agrupación espacial en memoria (fusión defensiva Vodafone < 35 m + misma coordenada exacta por operadora + multioperador < 18 m)
@@ -3896,17 +3874,14 @@ export function AntenasMap(props: AntenasMapProps) {
       lastFlyTokenRef.current = initialTarget.token;
     }
 
-    ensureOsmDarkTileProtocol();
     appliedGoogleTransitRef.current = showGoogleTransitRef.current;
     appliedGoogleDarkModeRef.current = googleDarkModeRef.current;
-    appliedOsmDarkModeRef.current = osmDarkModeRef.current;
 
     const map = new maplibregl.Map({
       container,
       style: resolveMapStyleInput(initialStyle, {
         googleTransit: showGoogleTransitRef.current,
         googleDark: googleDarkModeRef.current,
-        osmDark: osmDarkModeRef.current,
       }),
       center: initialCenter,
       zoom: initialZoom,
@@ -5195,14 +5170,11 @@ export function AntenasMap(props: AntenasMapProps) {
       return;
     }
 
-    ensureOsmDarkTileProtocol();
     appliedStyleIdRef.current = styleId;
     appliedGoogleTransitRef.current = effectiveShowGoogleTransit;
     showGoogleTransitRef.current = effectiveShowGoogleTransit;
     appliedGoogleDarkModeRef.current = effectiveGoogleDarkMode;
     googleDarkModeRef.current = effectiveGoogleDarkMode;
-    appliedOsmDarkModeRef.current = effectiveOsmDarkMode;
-    osmDarkModeRef.current = effectiveOsmDarkMode;
     styleLoadedRef.current = false;
     lastAppliedGeoJsonRef.current = null;
     lastAppliedUnicoGeoJsonRef.current = null;
@@ -5213,7 +5185,6 @@ export function AntenasMap(props: AntenasMapProps) {
       resolveMapStyleInput(currentStyleOption, {
         googleTransit: effectiveShowGoogleTransit,
         googleDark: effectiveGoogleDarkMode,
-        osmDark: effectiveOsmDarkMode,
       }),
       { diff: false },
     );
@@ -5223,7 +5194,6 @@ export function AntenasMap(props: AntenasMapProps) {
     effectiveIsDarkStyle,
     effectiveShowGoogleTransit,
     effectiveGoogleDarkMode,
-    effectiveOsmDarkMode,
     clearPinnedUnicoPopup,
   ]);
 
@@ -5271,14 +5241,12 @@ export function AntenasMap(props: AntenasMapProps) {
       resolveMapStyleInput(currentStyleOption, {
         googleTransit: effectiveShowGoogleTransit,
         googleDark: effectiveGoogleDarkMode,
-        osmDark: effectiveOsmDarkMode,
       }),
       { diff: false },
     );
   }, [
     effectiveShowGoogleTransit,
     effectiveGoogleDarkMode,
-    effectiveOsmDarkMode,
     currentStyleOption,
     clearPinnedUnicoPopup,
   ]);
@@ -5334,71 +5302,10 @@ export function AntenasMap(props: AntenasMapProps) {
       resolveMapStyleInput(currentStyleOption, {
         googleTransit: effectiveShowGoogleTransit,
         googleDark: effectiveGoogleDarkMode,
-        osmDark: effectiveOsmDarkMode,
       }),
       { diff: false },
     );
   }, [
-    effectiveGoogleDarkMode,
-    effectiveShowGoogleTransit,
-    effectiveOsmDarkMode,
-    effectiveIsDarkStyle,
-    currentStyleOption,
-    clearPinnedUnicoPopup,
-  ]);
-
-  // Sincronización instantánea sin parpadeos del modo oscuro independiente en OSM Retina
-  useEffect(() => {
-    osmDarkModeRef.current = effectiveOsmDarkMode;
-    const map = mapRef.current;
-    if (!map || appliedOsmDarkModeRef.current === effectiveOsmDarkMode) {
-      return;
-    }
-
-    appliedOsmDarkModeRef.current = effectiveOsmDarkMode;
-    if (currentStyleOption.id !== 'osm') {
-      return;
-    }
-
-    ensureOsmDarkTileProtocol();
-    isDarkStyleRef.current = effectiveIsDarkStyle;
-    const rasterSource = map.getSource('osm-retina-raster') as
-      | maplibregl.RasterTileSource
-      | undefined;
-
-    if (
-      styleLoadedRef.current &&
-      rasterSource &&
-      typeof rasterSource.setTiles === 'function'
-    ) {
-      rasterSource.setTiles([...getOsmRetinaTileUrls(effectiveOsmDarkMode)]);
-      if (map.getLayer('osm-retina-background')) {
-        map.setPaintProperty(
-          'osm-retina-background',
-          'background-color',
-          effectiveOsmDarkMode ? '#0b1120' : '#f2efe9',
-        );
-      }
-      applyDarkModeLayerPaint(map, effectiveIsDarkStyle, cemeteryModeRef.current);
-      return;
-    }
-
-    styleLoadedRef.current = false;
-    lastAppliedGeoJsonRef.current = null;
-    lastAppliedUnicoGeoJsonRef.current = null;
-    lastAppliedRmrGeoJsonRef.current = null;
-    clearPinnedUnicoPopup();
-
-    map.setStyle(
-      resolveMapStyleInput(currentStyleOption, {
-        googleTransit: effectiveShowGoogleTransit,
-        googleDark: effectiveGoogleDarkMode,
-        osmDark: effectiveOsmDarkMode,
-      }),
-      { diff: false },
-    );
-  }, [
-    effectiveOsmDarkMode,
     effectiveGoogleDarkMode,
     effectiveShowGoogleTransit,
     effectiveIsDarkStyle,
@@ -5822,8 +5729,6 @@ export function AntenasMap(props: AntenasMapProps) {
         onToggleShowGoogleTransit={handleToggleShowGoogleTransit}
         googleDarkMode={effectiveGoogleDarkMode}
         onToggleGoogleDarkMode={handleToggleGoogleDarkMode}
-        osmDarkMode={effectiveOsmDarkMode}
-        onToggleOsmDarkMode={handleToggleOsmDarkMode}
         measurePoints={effectiveMeasurePoints}
         onMeasurePointsChange={handleMeasurePointsChange}
         measureModeActive={effectiveMeasureModeActive}

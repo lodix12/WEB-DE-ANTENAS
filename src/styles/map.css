@@ -493,16 +493,6 @@
   );
 }
 
-.map-style-swatch[data-style='osm'][data-dark='true'] {
-  background: linear-gradient(
-    135deg,
-    #111827 0%,
-    #1e3a2f 40%,
-    #3b2a35 70%,
-    #172554 100%
-  );
-}
-
 .map-style-swatch[data-style='google-standard'] {
   background: linear-gradient(
     135deg,
@@ -543,14 +533,6 @@
 
 .map-style-swatch[data-style='liberty'] {
   background: linear-gradient(135deg, #f1f5f9 0%, #dcfce7 52%, #bae6fd 100%);
-}
-
-.map-style-swatch[data-style='positron'] {
-  background: linear-gradient(135deg, #ffffff 0%, #f1f5f9 60%, #cbd5e1 100%);
-}
-
-.map-style-swatch[data-style='bright'] {
-  background: linear-gradient(135deg, #fef9c3 0%, #e0f2fe 55%, #cbd5e1 100%);
 }
 
 .map-style-swatch[data-style='dark'] {

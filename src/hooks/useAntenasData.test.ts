@@ -3646,7 +3646,7 @@ describe('Búsqueda por códigos de banda RF (N258, N78, B7, B38, B1, B3, G9, B2
   it('mantiene #map-toggle-bands-btn en la barra superior de MapOverlays y reemplaza #map-show-bands-option y #map-disable-clustering-option por el selector de 4 niveles #map-clustering-level-control en el selector de estilos', () => {
     const inactiveHtml = renderToStaticMarkup(
       createElement(MapOverlays, {
-        styleId: 'positron',
+        styleId: 'liberty',
         onStyleChange: () => {},
         showBandsOnMap: false,
         onToggleShowBandsOnMap: () => {},
@@ -3664,7 +3664,7 @@ describe('Búsqueda por códigos de banda RF (N258, N78, B7, B38, B1, B3, G9, B2
 
     const activeHtml = renderToStaticMarkup(
       createElement(MapOverlays, {
-        styleId: 'positron',
+        styleId: 'liberty',
         onStyleChange: () => {},
         showBandsOnMap: true,
         onToggleShowBandsOnMap: () => {},
@@ -8028,7 +8028,7 @@ describe('Mapa — Controles flotantes inferiores, Filtros a la derecha de Secci
     expect(mapOverlaysRawSource).not.toContain('ChevronDown');
     const overlaysHtml = renderToStaticMarkup(
       createElement(MapOverlays, {
-        styleId: 'positron',
+        styleId: 'liberty',
         onStyleChange: () => {},
         onFlyToRegion: () => {},
         measurePoints: [],
@@ -8543,18 +8543,18 @@ describe('Bandas RF en Filtros y Estadísticas (N28, N28+, B20, G9, B3, B1, B38,
 });
 
 describe('Mapa — Capa cartográfica de teselas OpenStreetMap en modo Retina (4×)', () => {
-  it('incluye OSM Retina ("osm") junto con los otros 5 estilos vectoriales con identificadores únicos y constantes oficiales sincronizadas', () => {
+  it('incluye OSM Retina ("osm") junto con los otros 3 estilos vectoriales con identificadores únicos y constantes oficiales sincronizadas', () => {
     const ids = OPENFREEMAP_STYLES.map((style) => style.id);
     expect(new Set(ids).size).toBe(OPENFREEMAP_STYLES.length);
     expect(ids).toContain('osm');
     expect(ids).toContain('google-standard');
     expect(ids).toContain('google-hybrid');
     expect(ids).toContain('liberty');
-    expect(ids).toContain('positron');
-    expect(ids).toContain('bright');
+    expect(ids).not.toContain('positron');
+    expect(ids).not.toContain('bright');
     expect(ids).toContain('dark');
     expect(ids).toContain('fiord');
-    expect(OPENFREEMAP_STYLES).toHaveLength(8);
+    expect(OPENFREEMAP_STYLES).toHaveLength(6);
 
     const osmStyle = OPENFREEMAP_STYLES.find((style) => style.id === 'osm');
     expect(osmStyle).toBeDefined();
@@ -8732,7 +8732,7 @@ describe('Mapa — Capa cartográfica de teselas OpenStreetMap en modo Retina (4
     }
   });
 
-  it('resolveMapStyleInput devuelve un StyleSpecification Retina nuevo para "osm" y la URL directa de OpenFreeMap para los 5 estilos vectoriales', () => {
+  it('resolveMapStyleInput devuelve un StyleSpecification Retina nuevo para "osm" y la URL directa de OpenFreeMap para los 3 estilos vectoriales', () => {
     const osmOption = OPENFREEMAP_STYLES.find((opt) => opt.id === 'osm');
     if (!osmOption) {
       throw new Error('No se encontró la opción "osm" en OPENFREEMAP_STYLES');
@@ -8745,7 +8745,7 @@ describe('Mapa — Capa cartográfica de teselas OpenStreetMap en modo Retina (4
     expect(specA).toEqual(buildOsmRetinaStyleSpec());
     expect(specA).toEqual(buildOsmStandardStyleSpec());
 
-    const vectorIds = ['liberty', 'positron', 'bright', 'dark', 'fiord'] as const;
+    const vectorIds = ['liberty', 'dark', 'fiord'] as const;
     for (const vectorId of vectorIds) {
       const option = OPENFREEMAP_STYLES.find((opt) => opt.id === vectorId);
       expect(option).toBeDefined();
@@ -10067,6 +10067,8 @@ describe('Mapa — Capas cartográficas de Google Maps Estándar y Satélite/Hí
     expect(getMapStyleOption(null).id).toBe('google-standard');
     expect(getMapStyleOption('').id).toBe('google-standard');
     expect(getMapStyleOption('estilo-inexistente').id).toBe('google-standard');
+    expect(getMapStyleOption('positron').id).toBe('google-standard');
+    expect(getMapStyleOption('bright').id).toBe('google-standard');
     for (const option of OPENFREEMAP_STYLES) {
       expect(getMapStyleOption(option.id)).toEqual(option);
     }
@@ -10076,6 +10078,8 @@ describe('Mapa — Capas cartográficas de Google Maps Estándar y Satélite/Hí
     expect(resolveInitialMapStyleId(undefined)).toBe('google-standard');
     expect(resolveInitialMapStyleId('')).toBe('google-standard');
     expect(resolveInitialMapStyleId('desconocido')).toBe('google-standard');
+    expect(resolveInitialMapStyleId('positron')).toBe('google-standard');
+    expect(resolveInitialMapStyleId('bright')).toBe('google-standard');
     expect(resolveInitialMapStyleId('google-hybrid')).toBe('google-hybrid');
     expect(resolveInitialMapStyleId('osm')).toBe('osm');
     expect(resolveInitialMapStyleId('dark')).toBe('dark');
@@ -10245,8 +10249,6 @@ describe('Mapa — Capa oficial de transporte público en Google Maps (Metro, Me
     for (const nonGoogleId of [
       'osm',
       'liberty',
-      'positron',
-      'bright',
       'dark',
       'fiord',
       '',
@@ -10612,10 +10614,10 @@ describe('Mapa — Capa oficial de transporte público en Google Maps (Metro, Me
       'const effectiveShowGoogleTransit =\n    showGoogleTransit ?? internalShowGoogleTransit;',
     );
     expect(antenasMapRawSource).toMatch(
-      /new maplibregl\.Map\(\{[\s\S]*?style:\s*resolveMapStyleInput\(initialStyle,\s*\{\s*googleTransit:\s*showGoogleTransitRef\.current,\s*googleDark:\s*googleDarkModeRef\.current,\s*osmDark:\s*osmDarkModeRef\.current,\s*\}\)/,
+      /new maplibregl\.Map\(\{[\s\S]*?style:\s*resolveMapStyleInput\(initialStyle,\s*\{\s*googleTransit:\s*showGoogleTransitRef\.current,\s*googleDark:\s*googleDarkModeRef\.current,\s*\}\)/,
     );
     expect(antenasMapRawSource).toMatch(
-      /map\.setStyle\(\s*resolveMapStyleInput\(currentStyleOption,\s*\{\s*googleTransit:\s*effectiveShowGoogleTransit,\s*googleDark:\s*effectiveGoogleDarkMode,\s*osmDark:\s*effectiveOsmDarkMode,\s*\}\),\s*\{\s*diff:\s*false\s*\},?\s*\)/,
+      /map\.setStyle\(\s*resolveMapStyleInput\(currentStyleOption,\s*\{\s*googleTransit:\s*effectiveShowGoogleTransit,\s*googleDark:\s*effectiveGoogleDarkMode,\s*\}\),\s*\{\s*diff:\s*false\s*\},?\s*\)/,
     );
     expect(antenasMapRawSource).toContain('const activeStyleId = currentStyleOption.id;');
     expect(antenasMapRawSource).toContain('isGoogleMapsStyleId(activeStyleId)');

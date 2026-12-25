@@ -3423,8 +3423,6 @@ describe('Paquete B — useUnico5gData({ includeRealMatch }) y caché compartida
       toggleShowGoogleTransit: () => {},
       googleDarkMode: false,
       toggleGoogleDarkMode: () => {},
-      osmDarkMode: false,
-      toggleOsmDarkMode: () => {},
       searchQuery: '',
       setSearchQuery: () => {},
       selectedComunidad: '',

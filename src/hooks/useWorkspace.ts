@@ -1,7 +1,6 @@
 import { createContext, useContext } from 'react';
 import {
   DEFAULT_GOOGLE_DARK_ENABLED,
-  DEFAULT_OSM_DARK_ENABLED,
   type AntennaRecord,
   type OpenFreeMapStyleOption,
   type OperatorKey,
@@ -23,7 +22,6 @@ export type ViewMode = 'mobile' | 'desktop';
 
 export const VIEW_MODE_STORAGE_KEY = 'radiomapa-view-mode';
 export const GOOGLE_DARK_STORAGE_KEY = 'radiomapa-google-dark';
-export const OSM_DARK_STORAGE_KEY = 'radiomapa-osm-dark';
 export const MOBILE_VIEW_MEDIA_QUERY = '(max-width: 860px)';
 export const DEFAULT_VIEWPORT_CONTENT =
   'width=device-width, initial-scale=1.0, viewport-fit=cover';
@@ -40,16 +38,6 @@ export function resolveInitialGoogleDark(
     return false;
   }
   return DEFAULT_GOOGLE_DARK_ENABLED;
-}
-
-export function resolveInitialOsmDark(savedValue?: string | null): boolean {
-  if (savedValue === 'true' || savedValue === '1') {
-    return true;
-  }
-  if (savedValue === 'false' || savedValue === '0') {
-    return false;
-  }
-  return DEFAULT_OSM_DARK_ENABLED;
 }
 
 export function readStoredViewMode(
@@ -110,8 +98,6 @@ export interface WorkspaceContextValue {
   toggleShowGoogleTransit: () => void;
   googleDarkMode: boolean;
   toggleGoogleDarkMode: () => void;
-  osmDarkMode: boolean;
-  toggleOsmDarkMode: () => void;
 
   /* Filtros compartidos */
   searchQuery: string;

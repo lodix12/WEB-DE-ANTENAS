@@ -10,7 +10,6 @@ import {
   DEFAULT_GOOGLE_DARK_ENABLED,
   DEFAULT_GOOGLE_TRANSIT_ENABLED,
   DEFAULT_MAP_STYLE_ID,
-  DEFAULT_OSM_DARK_ENABLED,
   OPERATOR_ORDER,
   resolveInitialGoogleTransit,
   resolveInitialMapStyleId,
@@ -67,13 +66,11 @@ import { getComunidadAutonomaByProvince } from '../utils/spanishProvinces';
 import {
   GOOGLE_DARK_STORAGE_KEY,
   MOBILE_VIEW_MEDIA_QUERY,
-  OSM_DARK_STORAGE_KEY,
   VIEW_MODE_STORAGE_KEY,
   WorkspaceContext,
   readStoredViewMode,
   resolveEffectiveViewMode,
   resolveInitialGoogleDark,
-  resolveInitialOsmDark,
   resolveViewportMetaContent,
   type FocusAntennaOnMapOptions,
   type ThemeMode,
@@ -133,18 +130,6 @@ function getInitialGoogleDark(): boolean {
   return DEFAULT_GOOGLE_DARK_ENABLED;
 }
 
-function getInitialOsmDark(): boolean {
-  if (typeof window !== 'undefined') {
-    try {
-      const saved = window.localStorage.getItem(OSM_DARK_STORAGE_KEY);
-      return resolveInitialOsmDark(saved);
-    } catch {
-      return DEFAULT_OSM_DARK_ENABLED;
-    }
-  }
-  return DEFAULT_OSM_DARK_ENABLED;
-}
-
 function normalizeTerritorialSelection(values: readonly string[]): string[] {
   if (values.length === 0) return [];
   const seen = new Set<string>();
@@ -173,8 +158,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
   const [googleDarkMode, setGoogleDarkModeState] =
     useState<boolean>(getInitialGoogleDark);
-  const [osmDarkMode, setOsmDarkModeState] =
-    useState<boolean>(getInitialOsmDark);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedComunidades, setSelectedComunidadesState] = useState<string[]>(
@@ -361,18 +344,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const next = !prev;
       try {
         window.localStorage.setItem(GOOGLE_DARK_STORAGE_KEY, String(next));
-      } catch {
-        // Ignorar errores de almacenamiento local
-      }
-      return next;
-    });
-  }, []);
-
-  const toggleOsmDarkMode = useCallback(() => {
-    setOsmDarkModeState((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(OSM_DARK_STORAGE_KEY, String(next));
       } catch {
         // Ignorar errores de almacenamiento local
       }
@@ -934,8 +905,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleShowGoogleTransit,
       googleDarkMode,
       toggleGoogleDarkMode,
-      osmDarkMode,
-      toggleOsmDarkMode,
       searchQuery,
       setSearchQuery,
       selectedComunidad,
@@ -1035,8 +1004,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleShowGoogleTransit,
       googleDarkMode,
       toggleGoogleDarkMode,
-      osmDarkMode,
-      toggleOsmDarkMode,
       searchQuery,
       selectedComunidad,
       setSelectedComunidad,

@@ -610,9 +610,7 @@ export interface OpenFreeMapStyleOption {
     | 'osm'
     | 'google-standard'
     | 'google-hybrid'
-    | 'positron'
     | 'liberty'
-    | 'bright'
     | 'dark'
     | 'fiord';
   label: string;
@@ -623,11 +621,6 @@ export interface OpenFreeMapStyleOption {
 
 export const OSM_RETINA_TILE_URL =
   'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-
-export const OSM_DARK_PROTOCOL = 'osm-dark';
-
-export const OSM_RETINA_DARK_TILE_URL =
-  'osm-dark://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 export const OSM_STANDARD_TILE_URL = OSM_RETINA_TILE_URL;
 
@@ -649,8 +642,6 @@ export const DEFAULT_GOOGLE_TRANSIT_ENABLED = true;
 
 export const DEFAULT_GOOGLE_DARK_ENABLED = false;
 
-export const DEFAULT_OSM_DARK_ENABLED = false;
-
 export type GoogleMapsStyleId = 'google-standard' | 'google-hybrid';
 
 export interface ResolveMapStyleOptions {
@@ -658,8 +649,6 @@ export interface ResolveMapStyleOptions {
   googleTransit?: boolean;
   /** Activar el modo oscuro nocturno en Google Maps estándar (sin afectar a Google Satélite) */
   googleDark?: boolean;
-  /** Activar el modo oscuro en OpenStreetMap Retina (teselas oscurecidas vía protocolo `osm-dark://`) */
-  osmDark?: boolean;
 }
 
 /**
@@ -814,22 +803,11 @@ export function getGoogleMapsTileUrls(
     : GOOGLE_MAPS_STANDARD_TILE_URLS;
 }
 
-const OSM_RETINA_TILE_URLS: readonly string[] = [OSM_RETINA_TILE_URL];
-
-const OSM_RETINA_DARK_TILE_URLS: readonly string[] = [OSM_RETINA_DARK_TILE_URL];
-
-export function getOsmRetinaTileUrls(darkMode?: boolean): readonly string[] {
-  return darkMode === true ? OSM_RETINA_DARK_TILE_URLS : OSM_RETINA_TILE_URLS;
-}
-
 export function isEffectiveDarkMapStyle(
   option: Pick<OpenFreeMapStyleOption, 'id' | 'isDark'>,
-  options?: Pick<ResolveMapStyleOptions, 'googleDark' | 'osmDark'>,
+  options?: Pick<ResolveMapStyleOptions, 'googleDark'>,
 ): boolean {
   if (option.id === 'google-standard' && options?.googleDark === true) {
-    return true;
-  }
-  if (option.id === 'osm' && options?.osmDark === true) {
     return true;
   }
   return option.isDark;
@@ -859,20 +837,15 @@ export const OSM_STANDARD_ATTRIBUTION = OSM_RETINA_ATTRIBUTION;
  * - `glyphs: OPENFREEMAP_GLYPHS_URL` provee las fuentes `Noto Sans Regular` requeridas por las
  *   capas simbólicas WebGL de conteo de clústeres y medición de distancias.
  */
-export function buildOsmRetinaStyleSpec(
-  options?: ResolveMapStyleOptions,
-): StyleSpecification {
-  const isDark = options?.osmDark === true;
+export function buildOsmRetinaStyleSpec(): StyleSpecification {
   return {
     version: 8,
-    name: isDark
-      ? 'OpenStreetMap Retina Oscuro (Teselas 4×)'
-      : 'OpenStreetMap Retina (Teselas 4×)',
+    name: 'OpenStreetMap Retina (Teselas 4×)',
     glyphs: OPENFREEMAP_GLYPHS_URL,
     sources: {
       'osm-retina-raster': {
         type: 'raster',
-        tiles: [...getOsmRetinaTileUrls(isDark)],
+        tiles: [OSM_RETINA_TILE_URL],
         tileSize: OSM_RETINA_TILE_SIZE,
         minzoom: 0,
         maxzoom: OSM_RETINA_MAX_NATIVE_ZOOM,
@@ -884,7 +857,7 @@ export function buildOsmRetinaStyleSpec(
         id: 'osm-retina-background',
         type: 'background',
         paint: {
-          'background-color': isDark ? '#0b1120' : '#f2efe9',
+          'background-color': '#f2efe9',
         },
       },
       {
@@ -1041,7 +1014,7 @@ export function resolveMapStyleInput(
   options?: ResolveMapStyleOptions,
 ): StyleSpecification | string {
   if (option.id === 'osm') {
-    return buildOsmRetinaStyleSpec(options);
+    return buildOsmRetinaStyleSpec();
   }
   if (option.id === 'google-standard') {
     return buildGoogleStandardStyleSpec(options);
@@ -1096,20 +1069,6 @@ export const OPENFREEMAP_STYLES: OpenFreeMapStyleOption[] = [
     label: 'Liberty',
     description: 'Cartografía detallada con relieve urbano y vías',
     url: 'https://tiles.openfreemap.org/styles/liberty',
-    isDark: false,
-  },
-  {
-    id: 'positron',
-    label: 'Positron',
-    description: 'Mapa base limpio de alto contraste para análisis RF',
-    url: 'https://tiles.openfreemap.org/styles/positron',
-    isDark: false,
-  },
-  {
-    id: 'bright',
-    label: 'Bright',
-    description: 'Estilo clásico OpenStreetMap nítido',
-    url: 'https://tiles.openfreemap.org/styles/bright',
     isDark: false,
   },
   {

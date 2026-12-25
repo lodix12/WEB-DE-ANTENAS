@@ -20,7 +20,6 @@ import { formatUnicoInt } from '../../hooks/useUnico5gData';
 import {
   DEFAULT_GOOGLE_DARK_ENABLED,
   DEFAULT_GOOGLE_TRANSIT_ENABLED,
-  DEFAULT_OSM_DARK_ENABLED,
   OPENFREEMAP_STYLES,
   getMapStyleOption,
   isGoogleMapsStyleId,
@@ -62,8 +61,6 @@ export interface MapOverlaysProps {
   onToggleShowGoogleTransit?: () => void;
   googleDarkMode?: boolean;
   onToggleGoogleDarkMode?: () => void;
-  osmDarkMode?: boolean;
-  onToggleOsmDarkMode?: () => void;
   measurePoints?: MeasurePoint[];
   onMeasurePointsChange?: (points: MeasurePoint[]) => void;
   measureModeActive?: boolean;
@@ -108,8 +105,6 @@ export function MapOverlays({
   onToggleShowGoogleTransit,
   googleDarkMode = DEFAULT_GOOGLE_DARK_ENABLED,
   onToggleGoogleDarkMode,
-  osmDarkMode = DEFAULT_OSM_DARK_ENABLED,
-  onToggleOsmDarkMode,
   measurePoints = EMPTY_MEASURE_POINTS,
   onMeasurePointsChange,
   measureModeActive,
@@ -429,14 +424,9 @@ export function MapOverlays({
                     const selected = option.id === styleId;
                     const supportsGoogleTransit = isGoogleMapsStyleId(option.id);
                     const supportsGoogleDark = option.id === 'google-standard';
-                    const supportsOsmDark = option.id === 'osm';
                     const hasCardActions =
-                      supportsGoogleTransit ||
-                      supportsGoogleDark ||
-                      supportsOsmDark;
-                    const isDarkPreview =
-                      (supportsGoogleDark && googleDarkMode) ||
-                      (supportsOsmDark && osmDarkMode);
+                      supportsGoogleTransit || supportsGoogleDark;
+                    const isDarkPreview = supportsGoogleDark && googleDarkMode;
 
                     const styleButton = (
                       <button
@@ -529,32 +519,6 @@ export function MapOverlays({
                               onClick={(event) => {
                                 event.stopPropagation();
                                 onToggleGoogleDarkMode?.();
-                              }}
-                            >
-                              <Moon
-                                size={13}
-                                strokeWidth={2.2}
-                                aria-hidden="true"
-                              />
-                            </button>
-                          )}
-
-                          {supportsOsmDark && (
-                            <button
-                              id="map-osm-dark-toggle"
-                              type="button"
-                              role="switch"
-                              aria-checked={osmDarkMode}
-                              aria-label={`Modo oscuro en ${option.label}`}
-                              title={
-                                osmDarkMode
-                                  ? 'Desactivar modo oscuro en OSM Retina'
-                                  : 'Activar modo oscuro en OSM Retina'
-                              }
-                              className={`map-style-transit-btn map-style-dark-btn${osmDarkMode ? ' is-active' : ''}`}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                onToggleOsmDarkMode?.();
                               }}
                             >
                               <Moon
