@@ -24,8 +24,6 @@ import {
 import { validateCnmcInfra5gSearch } from '../utils/cnmcSearch';
 import '../styles/cnmc.css';
 
-const DEFAULT_TOP_SERIES = 5;
-
 function parseSeriesParam(raw: string | undefined): string[] | null {
   if (!raw) return null;
   const tokens = raw
@@ -80,7 +78,6 @@ export function CnmcInfra5gView() {
   const [selectedSeriesKeys, setSelectedSeriesKeys] = useState<string[] | null>(
     () => parseSeriesParam(initialSearch.series),
   );
-  const [showAllLegend, setShowAllLegend] = useState(false);
   const [showTable, setShowTable] = useState(false);
 
   const { dataset, isLoading, isFetching, isError, error, forceRefresh } =
@@ -163,17 +160,11 @@ export function CnmcInfra5gView() {
   ]);
 
   const effectiveSelectedKeys = useMemo<string[] | null>(() => {
-    if (!baseView) return null;
-    if (selectedSeriesKeys !== null) {
-      const valid = selectedSeriesKeys.filter((k) =>
-        baseView.allSeries.some((s) => s.key === k),
-      );
-      if (valid.length > 0) return valid;
-    }
-    if (baseView.allSeries.length > DEFAULT_TOP_SERIES) {
-      return baseView.allSeries.slice(0, DEFAULT_TOP_SERIES).map((s) => s.key);
-    }
-    return null;
+    if (!baseView || selectedSeriesKeys === null) return null;
+    const valid = selectedSeriesKeys.filter((k) =>
+      baseView.allSeries.some((s) => s.key === k),
+    );
+    return valid.length > 0 ? valid : null;
   }, [baseView, selectedSeriesKeys]);
 
   const view = useMemo(() => {
@@ -215,14 +206,12 @@ export function CnmcInfra5gView() {
     setContractFilter('all');
     setOperatorFilter('all');
     setSelectedSeriesKeys(null);
-    setShowAllLegend(false);
   }
 
   function handleChangeGroupBy(next: CnmcInfra5gGroupBy) {
     if (next === groupBy) return;
     setGroupBy(next);
     setSelectedSeriesKeys(null);
-    setShowAllLegend(false);
   }
 
   function handleToggleSeries(seriesKey: string) {
@@ -287,13 +276,7 @@ export function CnmcInfra5gView() {
     `${view.availableQuarters[0]}–${view.availableQuarters[view.availableQuarters.length - 1]}`;
 
   const totalSeries = view.allSeries.length;
-  const legendSeries = showAllLegend
-    ? view.allSeries
-    : view.allSeries.slice(0, DEFAULT_TOP_SERIES);
-  const hiddenExtraCount = Math.max(0, totalSeries - DEFAULT_TOP_SERIES);
-  const activeExtraCount = view.allSeries
-    .slice(DEFAULT_TOP_SERIES)
-    .filter((s) => activeKeySet.has(s.key)).length;
+  const legendSeries = view.allSeries;
   const isAllSeriesSelected = view.visibleSeries.length === totalSeries;
 
   const tableQuarterIndexes = [...view.quarters.keys()].reverse();
@@ -704,50 +687,16 @@ export function CnmcInfra5gView() {
               );
             })}
           </div>
-          {(hiddenExtraCount > 0 || !isAllSeriesSelected) && (
+          {!isAllSeriesSelected && (
             <div className="cnmc-legend-actions">
-              {hiddenExtraCount > 0 && (
-                <button
-                  type="button"
-                  id="cnmc-infra5g-legend-more"
-                  className="cnmc-link-btn"
-                  onClick={() => setShowAllLegend((prev) => !prev)}
-                >
-                  {showAllLegend
-                    ? 'Mostrar menos'
-                    : `+${hiddenExtraCount} más${activeExtraCount > 0 ? ` (${activeExtraCount} activas)` : ''}`}
-                </button>
-              )}
-              {!isAllSeriesSelected ? (
-                <button
-                  type="button"
-                  id="cnmc-infra5g-series-select-all"
-                  className="cnmc-link-btn"
-                  onClick={() => {
-                    setSelectedSeriesKeys(view.allSeries.map((s) => s.key));
-                    setShowAllLegend(true);
-                  }}
-                >
-                  Activar todas
-                </button>
-              ) : (
-                hiddenExtraCount > 0 && (
-                  <button
-                    type="button"
-                    id="cnmc-infra5g-series-select-top"
-                    className="cnmc-link-btn"
-                    onClick={() =>
-                      setSelectedSeriesKeys(
-                        view.allSeries
-                          .slice(0, DEFAULT_TOP_SERIES)
-                          .map((s) => s.key),
-                      )
-                    }
-                  >
-                    Solo top {DEFAULT_TOP_SERIES}
-                  </button>
-                )
-              )}
+              <button
+                type="button"
+                id="cnmc-infra5g-series-select-all"
+                className="cnmc-link-btn"
+                onClick={() => setSelectedSeriesKeys(null)}
+              >
+                Activar todas
+              </button>
             </div>
           )}
 

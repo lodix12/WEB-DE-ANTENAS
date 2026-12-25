@@ -29,8 +29,6 @@ import {
 import { validateCnmcProvinciasSearch } from '../utils/cnmcSearch';
 import '../styles/cnmc.css';
 
-const DEFAULT_TOP_SERIES = 5;
-
 function parseSeriesParam(raw: string | undefined): string[] | null {
   if (!raw) return null;
   const tokens = raw
@@ -116,7 +114,6 @@ export function CnmcProvinciasView() {
   const [selectedSeriesKeys, setSelectedSeriesKeys] = useState<string[] | null>(
     () => parseSeriesParam(initialSearch.series),
   );
-  const [showAllLegend, setShowAllLegend] = useState(false);
   const [showTable, setShowTable] = useState(false);
 
   const { dataset, isLoading, isFetching, isError, error, forceRefresh } =
@@ -200,19 +197,11 @@ export function CnmcProvinciasView() {
   ]);
 
   const effectiveSelectedKeys = useMemo<string[] | null>(() => {
-    if (!baseEvolutionView) return null;
-    if (selectedSeriesKeys !== null) {
-      const valid = selectedSeriesKeys.filter((k) =>
-        baseEvolutionView.allSeries.some((s) => s.key === k),
-      );
-      if (valid.length > 0) return valid;
-    }
-    if (baseEvolutionView.allSeries.length > DEFAULT_TOP_SERIES) {
-      return baseEvolutionView.allSeries
-        .slice(0, DEFAULT_TOP_SERIES)
-        .map((s) => s.key);
-    }
-    return null;
+    if (!baseEvolutionView || selectedSeriesKeys === null) return null;
+    const valid = selectedSeriesKeys.filter((k) =>
+      baseEvolutionView.allSeries.some((s) => s.key === k),
+    );
+    return valid.length > 0 ? valid : null;
   }, [baseEvolutionView, selectedSeriesKeys]);
 
   const evolutionView = useMemo(() => {
@@ -280,7 +269,6 @@ export function CnmcProvinciasView() {
     );
     setGroupBy('operador');
     setSelectedSeriesKeys(null);
-    setShowAllLegend(false);
     if (!CNMC_PROVINCIAS_SERVICE_META[nextService].supportsPenetration) {
       setMeasure('units');
     }
@@ -397,13 +385,7 @@ export function CnmcProvinciasView() {
     : `${serviceDef.label} · ${evolutionView.territoryLabel}${activeMeasure === 'penetration' ? ' · penetración' : ''}`;
 
   const totalSeries = evolutionView.allSeries.length;
-  const legendSeries = showAllLegend
-    ? evolutionView.allSeries
-    : evolutionView.allSeries.slice(0, DEFAULT_TOP_SERIES);
-  const hiddenExtraCount = Math.max(0, totalSeries - DEFAULT_TOP_SERIES);
-  const activeExtraCount = evolutionView.allSeries
-    .slice(DEFAULT_TOP_SERIES)
-    .filter((s) => activeKeySet.has(s.key)).length;
+  const legendSeries = evolutionView.allSeries;
   const isAllSeriesSelected =
     evolutionView.visibleSeries.length === totalSeries;
 
@@ -1054,52 +1036,16 @@ export function CnmcProvinciasView() {
                   );
                 })}
               </div>
-              {(hiddenExtraCount > 0 || !isAllSeriesSelected) && (
+              {!isAllSeriesSelected && (
                 <div className="cnmc-legend-actions">
-                  {hiddenExtraCount > 0 && (
-                    <button
-                      type="button"
-                      id="cnmc-prov-legend-more"
-                      className="cnmc-link-btn"
-                      onClick={() => setShowAllLegend((prev) => !prev)}
-                    >
-                      {showAllLegend
-                        ? 'Mostrar menos'
-                        : `+${hiddenExtraCount} más${activeExtraCount > 0 ? ` (${activeExtraCount} activas)` : ''}`}
-                    </button>
-                  )}
-                  {!isAllSeriesSelected ? (
-                    <button
-                      type="button"
-                      id="cnmc-prov-series-select-all"
-                      className="cnmc-link-btn"
-                      onClick={() => {
-                        setSelectedSeriesKeys(
-                          evolutionView.allSeries.map((s) => s.key),
-                        );
-                        setShowAllLegend(true);
-                      }}
-                    >
-                      Activar todas
-                    </button>
-                  ) : (
-                    hiddenExtraCount > 0 && (
-                      <button
-                        type="button"
-                        id="cnmc-prov-series-select-top"
-                        className="cnmc-link-btn"
-                        onClick={() =>
-                          setSelectedSeriesKeys(
-                            evolutionView.allSeries
-                              .slice(0, DEFAULT_TOP_SERIES)
-                              .map((s) => s.key),
-                          )
-                        }
-                      >
-                        Solo top {DEFAULT_TOP_SERIES}
-                      </button>
-                    )
-                  )}
+                  <button
+                    type="button"
+                    id="cnmc-prov-series-select-all"
+                    className="cnmc-link-btn"
+                    onClick={() => setSelectedSeriesKeys(null)}
+                  >
+                    Activar todas
+                  </button>
                 </div>
               )}
             </>

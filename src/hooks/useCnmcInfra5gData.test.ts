@@ -325,5 +325,15 @@ describe('CNMC Infraestructuras 5G — modelo analítico y reglas de negocio', (
     expect(html).toContain('id="cnmc-infra5g-export-csv"');
     expect(html).toContain('2026T3');
     expect(html).toContain('2025T3');
+    expect(html).not.toContain('id="cnmc-infra5g-legend-more"');
+    expect(html).not.toContain('id="cnmc-infra5g-series-select-top"');
+    for (const op of ['Orange', 'Grupo MASMOVIL', 'MASORANGE', 'Orange España']) {
+      const btnMatch = html.match(
+        new RegExp(`<button[^>]*title="${op}"[^>]*>`),
+      );
+      expect(btnMatch, `Debe mostrarse ${op} en la leyenda`).not.toBeNull();
+      expect(btnMatch?.[0]).toContain('aria-pressed="true"');
+      expect(btnMatch?.[0]).not.toContain('is-off');
+    }
   });
 });

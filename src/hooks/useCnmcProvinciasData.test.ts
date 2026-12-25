@@ -308,6 +308,29 @@ describe('CNMC Datos Provinciales — evolución, ranking y restricción de pene
     expect(evoHtml).toContain('id="cnmc-prov-chart-svg"');
     expect(evoHtml).toContain('id="cnmc-prov-territory"');
     expect(evoHtml).toContain('id="cnmc-prov-view-ranking"');
+    expect(evoHtml).not.toContain('id="cnmc-prov-legend-more"');
+    expect(evoHtml).not.toContain('id="cnmc-prov-series-select-top"');
+    for (const label of ['5G SA', '4G LTE', '2G GSM', '2G GPRS']) {
+      const btnMatch = evoHtml.match(
+        new RegExp(`<button[^>]*title="${label}"[^>]*>`),
+      );
+      expect(btnMatch, `Debe mostrarse ${label} en la leyenda`).not.toBeNull();
+      expect(btnMatch?.[0]).toContain('aria-pressed="true"');
+      expect(btnMatch?.[0]).not.toContain('is-off');
+    }
+
+    const bafHtml = await renderPath(
+      '/cnmc/datos-provinciales?service=banda_ancha_fija',
+    );
+    expect(bafHtml).not.toContain('id="cnmc-prov-legend-more"');
+    for (const op of ['Orange', 'Grupo MASMOVIL', 'MASORANGE']) {
+      const btnMatch = bafHtml.match(
+        new RegExp(`<button[^>]*title="${op}"[^>]*>`),
+      );
+      expect(btnMatch, `Debe mostrarse ${op} en la leyenda`).not.toBeNull();
+      expect(btnMatch?.[0]).toContain('aria-pressed="true"');
+      expect(btnMatch?.[0]).not.toContain('is-off');
+    }
 
     const rankHtml = await renderPath('/cnmc/datos-provinciales?view=ranking');
     expect(rankHtml).toContain('id="cnmc-ranking-search"');

@@ -545,6 +545,16 @@ describe('CNMC — Renderizado SSR de AppHeader (#nav-tab-cnmc) y CnmcView', () 
     expect(html).toContain('id="cnmc-export-csv"');
     expect(html).toContain('Ver tabla');
     expect(html).not.toContain('id="cnmc-fallback-note"');
+    expect(html).not.toContain('id="cnmc-legend-more"');
+    expect(html).not.toContain('id="cnmc-series-select-top"');
+    for (const op of ['Orange', 'Grupo MASMOVIL', 'MASORANGE', 'Movistar']) {
+      const btnMatch = html.match(
+        new RegExp(`<button[^>]*title="${op}"[^>]*>`),
+      );
+      expect(btnMatch, `Debe mostrarse ${op} en la leyenda`).not.toBeNull();
+      expect(btnMatch?.[0]).toContain('aria-pressed="true"');
+      expect(btnMatch?.[0]).not.toContain('is-off');
+    }
   });
 
   it('muestra el aviso no bloqueante de respaldo cuando CNMC no responde y se sirve el JSON estático', async () => {

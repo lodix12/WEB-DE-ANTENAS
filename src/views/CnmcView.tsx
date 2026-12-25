@@ -23,9 +23,6 @@ import {
 } from '../types/cnmc';
 import '../styles/cnmc.css';
 
-/** Series visibles por defecto (las de mayor valor en el último año del rango). */
-const DEFAULT_TOP_SERIES = 5;
-
 function parseSeriesSearchParam(raw: string | undefined): string[] | null {
   if (!raw) return null;
   const tokens = raw
@@ -61,7 +58,6 @@ export function CnmcView() {
   const [selectedSeriesKeys, setSelectedSeriesKeys] = useState<string[] | null>(
     () => parseSeriesSearchParam(initialSearch.series),
   );
-  const [showAllLegend, setShowAllLegend] = useState(false);
   const [showTable, setShowTable] = useState(false);
 
   const { dataset, isLoading, isFetching, isError, error, forceRefresh } =
@@ -114,21 +110,13 @@ export function CnmcView() {
     });
   }, [dataset, activeMetric, activeMarket, requestedFromYear, requestedToYear]);
 
-  // Selección efectiva: la del usuario si es válida; si no, el top 5
+  // Selección efectiva: la del usuario si es válida; si no, todas las series
   const effectiveSelectedKeys = useMemo<string[] | null>(() => {
-    if (!baseView) return null;
-    if (selectedSeriesKeys !== null) {
-      const valid = selectedSeriesKeys.filter((k) =>
-        baseView.allSeries.some((s) => s.key === k),
-      );
-      if (valid.length > 0) return valid;
-    }
-    if (baseView.allSeries.length > DEFAULT_TOP_SERIES) {
-      return baseView.allSeries
-        .slice(0, DEFAULT_TOP_SERIES)
-        .map((s) => s.key);
-    }
-    return null;
+    if (!baseView || selectedSeriesKeys === null) return null;
+    const valid = selectedSeriesKeys.filter((k) =>
+      baseView.allSeries.some((s) => s.key === k),
+    );
+    return valid.length > 0 ? valid : null;
   }, [baseView, selectedSeriesKeys]);
 
   const view = useMemo(() => {
@@ -158,7 +146,6 @@ export function CnmcView() {
     if (nextMetric === activeMetric) return;
     setActiveMetric(nextMetric);
     setSelectedSeriesKeys(null);
-    setShowAllLegend(false);
     if (!CNMC_METRIC_META[nextMetric].supportsMarket) {
       setActiveMarket('all');
     }
@@ -185,7 +172,6 @@ export function CnmcView() {
     if (nextMarket === activeMarket) return;
     setActiveMarket(nextMarket);
     setSelectedSeriesKeys(null);
-    setShowAllLegend(false);
   }
 
   function handleChangeFrom(nextFrom: number) {
@@ -213,16 +199,7 @@ export function CnmcView() {
   }
 
   function handleSelectAllSeries() {
-    if (!view) return;
-    setSelectedSeriesKeys(view.allSeries.map((s) => s.key));
-    setShowAllLegend(true);
-  }
-
-  function handleSelectTopSeries() {
-    if (!view) return;
-    setSelectedSeriesKeys(
-      view.allSeries.slice(0, DEFAULT_TOP_SERIES).map((s) => s.key),
-    );
+    setSelectedSeriesKeys(null);
   }
 
   if (isLoading && !dataset) {
@@ -275,13 +252,7 @@ export function CnmcView() {
       : null;
 
   const totalSeries = view.allSeries.length;
-  const legendSeries = showAllLegend
-    ? view.allSeries
-    : view.allSeries.slice(0, DEFAULT_TOP_SERIES);
-  const hiddenExtraCount = Math.max(0, totalSeries - DEFAULT_TOP_SERIES);
-  const activeExtraCount = view.allSeries
-    .slice(DEFAULT_TOP_SERIES)
-    .filter((s) => activeKeySet.has(s.key)).length;
+  const legendSeries = view.allSeries;
   const isAllSeriesSelected = view.visibleSeries.length === totalSeries;
   const tableYears = [...view.years.keys()].reverse();
   const showSumColumn = view.visibleSeries.length > 1;
@@ -554,41 +525,16 @@ export function CnmcView() {
               );
             })}
           </div>
-          {(hiddenExtraCount > 0 || !isAllSeriesSelected) && (
+          {!isAllSeriesSelected && (
             <div className="cnmc-legend-actions">
-              {hiddenExtraCount > 0 && (
-                <button
-                  type="button"
-                  id="cnmc-legend-more"
-                  className="cnmc-link-btn"
-                  onClick={() => setShowAllLegend((prev) => !prev)}
-                >
-                  {showAllLegend
-                    ? 'Mostrar menos'
-                    : `+${hiddenExtraCount} más${activeExtraCount > 0 ? ` (${activeExtraCount} activas)` : ''}`}
-                </button>
-              )}
-              {!isAllSeriesSelected ? (
-                <button
-                  type="button"
-                  id="cnmc-series-select-all"
-                  className="cnmc-link-btn"
-                  onClick={handleSelectAllSeries}
-                >
-                  Activar todas
-                </button>
-              ) : (
-                hiddenExtraCount > 0 && (
-                  <button
-                    type="button"
-                    id="cnmc-series-select-top"
-                    className="cnmc-link-btn"
-                    onClick={handleSelectTopSeries}
-                  >
-                    Solo top {DEFAULT_TOP_SERIES}
-                  </button>
-                )
-              )}
+              <button
+                type="button"
+                id="cnmc-series-select-all"
+                className="cnmc-link-btn"
+                onClick={handleSelectAllSeries}
+              >
+                Activar todas
+              </button>
             </div>
           )}
 
