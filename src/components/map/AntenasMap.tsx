@@ -2105,7 +2105,7 @@ function applyDarkModeLayerPaint(
     map.setPaintProperty(
       LAYER_UNICO_DECLARED_RING,
       'circle-color',
-      isDark ? '#0B1120' : '#FFFFFF',
+      isDark ? '#4ADE80' : '#16A34A',
     );
     map.setPaintProperty(
       LAYER_UNICO_DECLARED_RING,
@@ -2136,7 +2136,7 @@ function applyDarkModeLayerPaint(
     map.setPaintProperty(
       LAYER_RMR_DECLARED_RING,
       'circle-color',
-      isDark ? '#0B1120' : '#FFFFFF',
+      isDark ? '#4ADE80' : '#16A34A',
     );
     map.setPaintProperty(
       LAYER_RMR_DECLARED_RING,
@@ -3844,8 +3844,8 @@ export function AntenasMap(props: AntenasMapProps) {
       });
     }
 
-    // Resaltado concéntrico esmeralda (halo + collar de contraste y aro verde) bajo el marcador
-    // para antenas seleccionadas como declaración del programa UNICO 5G
+    // Resaltado concéntrico esmeralda (halo + aro verde relleno desde el borde de la antena)
+    // bajo el marcador para antenas seleccionadas como declaración del programa UNICO 5G
     if (!map.getLayer(LAYER_UNICO_DECLARED_HALO)) {
       map.addLayer({
         id: LAYER_UNICO_DECLARED_HALO,
@@ -3880,7 +3880,7 @@ export function AntenasMap(props: AntenasMapProps) {
           visibility: highlightUnicoActive ? 'visible' : 'none',
         },
         paint: {
-          'circle-color': isDark ? '#0B1120' : '#FFFFFF',
+          'circle-color': isDark ? '#4ADE80' : '#16A34A',
           'circle-radius': buildUnicoRingRadiusExpr(disableClusteringActive),
           'circle-pitch-scale': 'viewport',
           'circle-stroke-width': buildUnicoRingStrokeWidthExpr(
@@ -3891,8 +3891,8 @@ export function AntenasMap(props: AntenasMapProps) {
       });
     }
 
-    // Resaltado concéntrico marrón (halo y borde exterior marrón) + collar de contraste y aro verde
-    // interior para antenas seleccionadas como declaración de 5G Redes Muy Rurales (sobre UNICO 5G)
+    // Resaltado concéntrico marrón (halo y borde exterior marrón) + aro verde interior relleno
+    // desde el borde de la antena para declaraciones de 5G Redes Muy Rurales (sobre UNICO 5G)
     if (!map.getLayer(LAYER_RMR_DECLARED_HALO)) {
       map.addLayer({
         id: LAYER_RMR_DECLARED_HALO,
@@ -3927,7 +3927,7 @@ export function AntenasMap(props: AntenasMapProps) {
           visibility: highlightRmrActive ? 'visible' : 'none',
         },
         paint: {
-          'circle-color': isDark ? '#0B1120' : '#FFFFFF',
+          'circle-color': isDark ? '#4ADE80' : '#16A34A',
           'circle-radius': buildUnicoRingRadiusExpr(disableClusteringActive),
           'circle-pitch-scale': 'viewport',
           'circle-stroke-width': buildUnicoRingStrokeWidthExpr(

@@ -1721,6 +1721,19 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
     expect(
       antenasMapSource.indexOf('id: LAYER_UNICO_DECLARED_RING'),
     ).toBeLessThan(antenasMapSource.indexOf('id: LAYER_UNCLUSTERED,'));
+    // Relleno de los aros UNICO 5G y RMR sin collar blanco/oscuro para tocar el icono circular de la antena sin reducir el radio exterior
+    expect(antenasMapSource).toMatch(
+      /id:\s*LAYER_UNICO_DECLARED_RING,[\s\S]{0,300}paint:\s*\{[^}]*'circle-color':\s*isDark \? '#4ADE80' : '#16A34A',[^}]*'circle-stroke-color':\s*isDark \? '#4ADE80' : '#16A34A',/,
+    );
+    expect(antenasMapSource).toMatch(
+      /id:\s*LAYER_RMR_DECLARED_RING,[\s\S]{0,300}paint:\s*\{[^}]*'circle-color':\s*isDark \? '#4ADE80' : '#16A34A',[^}]*'circle-stroke-color':\s*isDark \? '#4ADE80' : '#16A34A',/,
+    );
+    expect(antenasMapSource).toMatch(
+      /map\.setPaintProperty\(\s*LAYER_UNICO_DECLARED_RING,\s*'circle-color',\s*isDark \? '#4ADE80' : '#16A34A',/,
+    );
+    expect(antenasMapSource).toMatch(
+      /map\.setPaintProperty\(\s*LAYER_RMR_DECLARED_RING,\s*'circle-color',\s*isDark \? '#4ADE80' : '#16A34A',/,
+    );
     // Tarjetas flotantes de hover en antenas eliminadas (la ficha técnica completa se abre al hacer clic)
     expect(antenasMapSource).not.toContain('function buildPopupHtml');
     expect(antenasMapSource).not.toContain('Clic para inspeccionar ficha técnica');
