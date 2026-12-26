@@ -716,7 +716,7 @@ export function AppHeader() {
 
               <div className="sections-version-footer">
                 <span className="sections-version-badge">
-                  <span className="sections-version-text">Versión 1.2.4</span>
+                  <span className="sections-version-text">Versión 1.3.2</span>
                 </span>
               </div>
             </div>

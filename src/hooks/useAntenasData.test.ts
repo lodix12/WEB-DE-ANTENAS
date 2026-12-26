@@ -16006,7 +16006,7 @@ describe('Menú de secciones — Sin cabecera superior ni separadores, espaciado
     const versionMarkup = drawerHtml.slice(versionIdx);
     expect(versionMarkup).toContain('class="sections-version-badge"');
     expect(versionMarkup).not.toContain('sections-version-dot');
-    expect(versionMarkup).toContain('class="sections-version-text">Versión 1.2.4</span>');
+    expect(versionMarkup).toContain('class="sections-version-text">Versión 1.3.2</span>');
     const attributionIdx = drawerHtml.indexOf('class="sections-map-attribution"');
     expect(attributionIdx).toBeGreaterThan(versionIdx);
     const attributionMarkup = drawerHtml.slice(attributionIdx);
