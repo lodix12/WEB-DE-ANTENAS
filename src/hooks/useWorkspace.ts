@@ -219,6 +219,10 @@ export interface WorkspaceContextValue {
   showUnicoBackhaulProjects?: boolean;
   toggleShowUnicoBackhaulProjects?: () => void;
 
+  /* Capa de emplazamientos UNICO 5G Backhaul de Telefónica y Orange (+ Totem) sin declarar ("FALTAN") */
+  showUnicoBackhaulMissingProjects?: boolean;
+  toggleShowUnicoBackhaulMissingProjects?: () => void;
+
   /* Empresas seleccionadas en las capas de chinchetas de proyectos */
   unicoProjectOperators?: UnicoOperatorKey[];
   setUnicoProjectOperators?: (ops: UnicoOperatorKey[]) => void;

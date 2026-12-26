@@ -136,6 +136,96 @@ export function resolveProjectCoordLayerStyle(
   };
 }
 
+const BACKHAUL_ONLY_MISSING_FILTER: maplibregl.FilterSpecification = [
+  '==',
+  ['get', 'isMissing'],
+  1,
+];
+
+const BACKHAUL_HIGHLIGHT_MISSING_ICON_IMAGE_EXPR: maplibregl.ExpressionSpecification =
+  [
+    'case',
+    ['==', ['get', 'isMissing'], 1],
+    ['get', 'pendingIconKey'],
+    ['get', 'iconKey'],
+  ];
+
+const BACKHAUL_HIGHLIGHT_MISSING_SORT_KEY_EXPR: maplibregl.ExpressionSpecification =
+  ['case', ['==', ['get', 'isMissing'], 1], 1, 0];
+
+const BACKHAUL_HIGHLIGHT_MISSING_OPACITY_EXPR: maplibregl.ExpressionSpecification =
+  ['case', ['==', ['get', 'isMissing'], 1], 1, 0.4];
+
+function buildBackhaulHighlightMissingIconSizeExpr(
+  normalStops: readonly [number, number][],
+  pendingStops: readonly [number, number][],
+): maplibregl.ExpressionSpecification {
+  const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
+  const len = Math.min(normalStops.length, pendingStops.length);
+  for (let i = 0; i < len; i++) {
+    expr.push(normalStops[i][0], [
+      'case',
+      ['==', ['get', 'isMissing'], 1],
+      pendingStops[i][1],
+      normalStops[i][1],
+    ]);
+  }
+  return expr as maplibregl.ExpressionSpecification;
+}
+
+export function resolveBackhaulProjectsLayerStyle(
+  showAll: boolean,
+  showMissing: boolean,
+  normalStops: readonly [number, number][],
+  pendingStops: readonly [number, number][],
+): ProjectCoordLayerStyle {
+  if (!showAll && !showMissing) {
+    return {
+      mode: 'hidden',
+      visible: false,
+      filter: null,
+      iconImage: PROJECT_COORD_NORMAL_ICON_IMAGE_EXPR,
+      iconSize: buildProjectsNormalIconSizeExpr(normalStops),
+      symbolSortKey: 0,
+      iconOpacity: 1,
+    };
+  }
+  if (showAll && !showMissing) {
+    return {
+      mode: 'all',
+      visible: true,
+      filter: null,
+      iconImage: PROJECT_COORD_NORMAL_ICON_IMAGE_EXPR,
+      iconSize: buildProjectsNormalIconSizeExpr(normalStops),
+      symbolSortKey: 0,
+      iconOpacity: 1,
+    };
+  }
+  if (!showAll && showMissing) {
+    return {
+      mode: 'only-missing',
+      visible: true,
+      filter: BACKHAUL_ONLY_MISSING_FILTER,
+      iconImage: PROJECT_COORD_NORMAL_ICON_IMAGE_EXPR,
+      iconSize: buildProjectsNormalIconSizeExpr(normalStops),
+      symbolSortKey: 0,
+      iconOpacity: 1,
+    };
+  }
+  return {
+    mode: 'all-highlight-missing',
+    visible: true,
+    filter: null,
+    iconImage: BACKHAUL_HIGHLIGHT_MISSING_ICON_IMAGE_EXPR,
+    iconSize: buildBackhaulHighlightMissingIconSizeExpr(
+      normalStops,
+      pendingStops,
+    ),
+    symbolSortKey: BACKHAUL_HIGHLIGHT_MISSING_SORT_KEY_EXPR,
+    iconOpacity: BACKHAUL_HIGHLIGHT_MISSING_OPACITY_EXPR,
+  };
+}
+
 export interface FlyToTarget {
   lat: number;
   lon: number;
@@ -451,6 +541,10 @@ export interface AntenasMapProps {
   showUnicoBackhaulProjects?: boolean;
   /** Alternar la visibilidad de los pines de ubicaciones oficiales de UNICO 5G Backhaul */
   onToggleShowUnicoBackhaulProjects?: () => void;
+  /** Si está activa la opción "FALTAN" para mostrar o resaltar emplazamientos Backhaul de Telefónica y Orange (+ Totem) sin declarar (por defecto false) */
+  showUnicoBackhaulMissingProjects?: boolean;
+  /** Alternar la visualización o resaltado de emplazamientos Backhaul sin declarar ("FALTAN") */
+  onToggleShowUnicoBackhaulMissingProjects?: () => void;
   /** Empresas seleccionadas para mostrar en la capa de chinchetas de proyectos UNICO 5G Backhaul */
   backhaulProjectOperators?: readonly UnicoBackhaulOperatorKey[];
   /** Actualizar las empresas seleccionadas en la capa de chinchetas de proyectos UNICO 5G Backhaul */

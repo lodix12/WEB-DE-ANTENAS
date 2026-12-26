@@ -162,6 +162,9 @@ export interface MapOverlaysProps {
   onToggleHighlightUnicoBackhaul?: () => void;
   showUnicoBackhaulProjects?: boolean;
   onToggleShowUnicoBackhaulProjects?: () => void;
+  showUnicoBackhaulMissingProjects?: boolean;
+  onToggleShowUnicoBackhaulMissingProjects?: () => void;
+  backhaulMissingProjectsCount?: number;
   backhaulProjectsCount?: number;
   backhaulProjectOperators?: readonly UnicoBackhaulOperatorKey[];
   onBackhaulProjectOperatorsChange?: (ops: UnicoBackhaulOperatorKey[]) => void;
@@ -222,6 +225,9 @@ export function MapOverlays({
   onToggleHighlightUnicoBackhaul,
   showUnicoBackhaulProjects = false,
   onToggleShowUnicoBackhaulProjects,
+  showUnicoBackhaulMissingProjects = false,
+  onToggleShowUnicoBackhaulMissingProjects,
+  backhaulMissingProjectsCount = 0,
   backhaulProjectsCount = 0,
   backhaulProjectOperators,
   onBackhaulProjectOperatorsChange,
@@ -289,8 +295,20 @@ export function MapOverlays({
     [microsMode],
   );
 
+  const hasUnicoSection = Boolean(
+    onToggleHighlightUnicoDeclared ||
+      onToggleShowUnicoProjects ||
+      onToggleShowUnicoMissingProjects,
+  );
+  const hasRmrSection = Boolean(
+    onToggleHighlightRmrDeclared ||
+      onToggleShowRmrProjects ||
+      onToggleShowRmrMissingProjects,
+  );
   const hasBackhaulSection = Boolean(
-    onToggleHighlightUnicoBackhaul || onToggleShowUnicoBackhaulProjects,
+    onToggleHighlightUnicoBackhaul ||
+      onToggleShowUnicoBackhaulProjects ||
+      onToggleShowUnicoBackhaulMissingProjects,
   );
 
   const effectiveUnicoOperators = useMemo(
@@ -998,298 +1016,300 @@ export function MapOverlays({
                     })}
                   </div>
 
-                  {(onToggleHighlightUnicoDeclared ||
-                    onToggleShowUnicoProjects ||
-                    onToggleShowUnicoMissingProjects) && (
+                  {(hasRmrSection || hasUnicoSection) && (
                     <div
-                      id="map-unico-5g-section"
-                      className="map-layer-group-card map-unico-5g-card"
-                      role="group"
-                      aria-labelledby="map-unico-5g-heading"
+                      className={`map-dual-layer-row map-subsidies-row${hasRmrSection && hasUnicoSection ? '' : ' is-single'}`}
                     >
+                      {hasRmrSection && (
                       <div
-                        id="map-unico-5g-heading"
-                        className="map-layer-group-header map-unico-header-with-fases"
+                        id="map-rmr-5g-section"
+                        className="map-layer-group-card map-unico-5g-card map-rmr-5g-card"
+                        role="group"
+                        aria-labelledby="map-rmr-5g-heading"
                       >
-                        <span
-                          className="map-unico-header-spacer"
-                          aria-hidden="true"
-                        />
-                        <span className="map-unico-header-title-wrap">
-                          <EuFlagIcon className="map-unico-eu-flag" />
+                        <div
+                          id="map-rmr-5g-heading"
+                          className="map-layer-group-header"
+                        >
+                          <PrtrIcon className="map-rmr-prtr-icon" />
                           <span className="map-layer-group-title">
-                            UNICO 5G
+                            5G MUY RURAL
                           </span>
-                          <EuFlagIcon className="map-unico-eu-flag" />
-                        </span>
-                        {onToggleUnicoFase && (
-                          <div
-                            className="map-unico-fases-group"
-                            role="group"
-                            aria-label="Fases UNICO 5G"
-                          >
-                            {(() => {
-                              const allFasesActive =
-                                activeUnicoFases.includes(1) &&
-                                activeUnicoFases.includes(2);
-                              return ALL_UNICO_FASES.map((fase) => {
-                                const isActive =
-                                  activeUnicoFases.includes(fase);
-                                const isSelected = isActive && !allFasesActive;
-                                const title = allFasesActive
-                                  ? `Mostrar solo proyectos UNICO 5G Fase ${fase}`
-                                  : isSelected
-                                    ? 'Volver a mostrar Fase 1 y Fase 2 UNICO 5G'
-                                    : `Añadir también proyectos UNICO 5G Fase ${fase}`;
-                                return (
-                                  <button
-                                    key={fase}
-                                    id={`map-unico-fase-${fase}-btn`}
-                                    type="button"
-                                    className={`map-unico-fase-btn ${isSelected ? 'is-active is-selected' : isActive ? 'is-active' : 'is-inactive'}`}
-                                    aria-pressed={isActive}
-                                    aria-label={`Fase ${fase} UNICO 5G`}
-                                    title={title}
-                                    onClick={() => onToggleUnicoFase(fase)}
-                                  >
-                                    {fase}
-                                  </button>
-                                );
-                              });
-                            })()}
-                          </div>
-                        )}
-                      </div>
+                          <PrtrIcon className="map-rmr-prtr-icon" />
+                        </div>
 
-                      <div className="map-unico-actions-grid">
-                        {onToggleHighlightUnicoDeclared && (
-                          <button
-                            id="map-highlight-unico-option"
-                            type="button"
-                            role="switch"
-                            aria-checked={highlightUnicoDeclared}
-                            className={`map-unico-action-btn is-highlight${highlightUnicoDeclared ? ' is-unico-active' : ''}`}
-                            title={
-                              highlightUnicoDeclared
-                                ? 'Desactivar resaltado con aro verde en antenas declaradas UNICO 5G'
-                                : 'Destacar con aro verde las antenas declaradas en UNICO 5G'
-                            }
-                            onClick={() => onToggleHighlightUnicoDeclared()}
-                          >
-                            <span
-                              className="map-unico-action-icon"
-                              aria-hidden="true"
+                        <div className="map-unico-actions-grid">
+                          {onToggleHighlightRmrDeclared && (
+                            <button
+                              id="map-highlight-rmr-option"
+                              type="button"
+                              role="switch"
+                              aria-checked={highlightRmrDeclared}
+                              className={`map-unico-action-btn is-highlight is-rmr${highlightRmrDeclared ? ' is-rmr-active' : ''}`}
+                              title={
+                                highlightRmrDeclared
+                                  ? 'Desactivar resaltado con aro marrón y verde en antenas declaradas 5G Redes Muy Rurales'
+                                  : 'Destacar con aro marrón y verde las antenas declaradas en 5G Redes Muy Rurales'
+                              }
+                              onClick={() => onToggleHighlightRmrDeclared()}
                             >
-                              <RadioTower size={15} aria-hidden="true" />
-                            </span>
-                            <span className="map-unico-action-label">
-                              RESALTAR
-                            </span>
-                          </button>
-                        )}
-
-                        {onToggleShowUnicoProjects && (
-                          <button
-                            ref={(node) => {
-                              pinButtonRefs.current.unico = node;
-                            }}
-                            id="map-unico-projects-option"
-                            type="button"
-                            role="switch"
-                            aria-checked={showUnicoProjects}
-                            aria-label="Mostrar todas las coordenadas oficiales UNICO 5G"
-                            className={`map-unico-action-btn is-coords is-icon-only${showUnicoProjects ? ' is-unico-coords-active' : ''}${isUnicoFiltered ? ' has-operator-filter' : ''}`}
-                            title={appendLongPressHint(
-                              unicoProjectsCount > 0
-                                ? `Mostrar todas las coordenadas oficiales exactas UNICO 5G (${formatUnicoInt(unicoProjectsCount)} ubicaciones)`
-                                : 'Mostrar todas las coordenadas oficiales exactas de proyectos UNICO 5G',
-                              isUnicoFiltered,
-                            )}
-                            onPointerDown={(event) =>
-                              handlePinPointerDown(event, 'unico')
-                            }
-                            onPointerMove={handlePinPointerMove}
-                            onPointerUp={handlePinPointerUp}
-                            onPointerCancel={handlePinPointerCancel}
-                            onPointerLeave={handlePinPointerLeave}
-                            onContextMenu={handlePinContextMenu}
-                            onClick={() =>
-                              handlePinClick(onToggleShowUnicoProjects)
-                            }
-                          >
-                            <span
-                              className="map-unico-action-icon"
-                              aria-hidden="true"
-                            >
-                              <MapPin size={15} aria-hidden="true" />
-                            </span>
-                            {isUnicoFiltered && (
                               <span
-                                className="map-pin-filter-badge"
+                                className="map-unico-action-icon"
                                 aria-hidden="true"
                               >
-                                {effectiveUnicoOperators.length}
+                                <RadioTower size={15} aria-hidden="true" />
                               </span>
-                            )}
-                          </button>
-                        )}
+                              <span className="map-unico-action-label">
+                                RESALTAR
+                              </span>
+                            </button>
+                          )}
 
-                        {onToggleShowUnicoMissingProjects && (
-                          <button
-                            id="map-unico-missing-option"
-                            type="button"
-                            role="switch"
-                            aria-checked={showUnicoMissingProjects}
-                            className={`map-unico-action-btn is-missing${showUnicoMissingProjects ? ' is-unico-missing-active' : ''}`}
-                            title={
-                              unicoMissingProjectsCount > 0
-                                ? showUnicoProjects
-                                  ? `Resaltar proyectos UNICO 5G sin declarar sobre todas las coordenadas (${formatUnicoInt(unicoMissingProjectsCount)} pendientes)`
-                                  : `Mostrar solo proyectos UNICO 5G sin declarar (${formatUnicoInt(unicoMissingProjectsCount)} pendientes); junto a la chincheta, resalta los que faltan`
-                                : showUnicoProjects
-                                  ? 'Resaltar proyectos UNICO 5G sin declarar sobre todas las coordenadas'
-                                  : 'Mostrar solo proyectos UNICO 5G sin declarar; junto a la chincheta, resalta los que faltan'
-                            }
-                            onClick={() => onToggleShowUnicoMissingProjects()}
-                          >
-                            <span
-                              className="map-unico-action-icon"
-                              aria-hidden="true"
+                          {onToggleShowRmrProjects && (
+                            <button
+                              ref={(node) => {
+                                pinButtonRefs.current.rmr = node;
+                              }}
+                              id="map-rmr-projects-option"
+                              type="button"
+                              role="switch"
+                              aria-checked={showRmrProjects}
+                              aria-label="Mostrar todas las coordenadas oficiales 5G Redes Muy Rurales"
+                              className={`map-unico-action-btn is-coords is-icon-only is-rmr${showRmrProjects ? ' is-rmr-coords-active' : ''}${isRmrFiltered ? ' has-operator-filter' : ''}`}
+                              title={appendLongPressHint(
+                                rmrProjectsCount > 0
+                                  ? `Mostrar todas las coordenadas oficiales exactas 5G Redes Muy Rurales (${formatUnicoInt(rmrProjectsCount)} ubicaciones)`
+                                  : 'Mostrar todas las coordenadas oficiales exactas de proyectos 5G Redes Muy Rurales',
+                                isRmrFiltered,
+                              )}
+                              onPointerDown={(event) =>
+                                handlePinPointerDown(event, 'rmr')
+                              }
+                              onPointerMove={handlePinPointerMove}
+                              onPointerUp={handlePinPointerUp}
+                              onPointerCancel={handlePinPointerCancel}
+                              onPointerLeave={handlePinPointerLeave}
+                              onContextMenu={handlePinContextMenu}
+                              onClick={() =>
+                                handlePinClick(onToggleShowRmrProjects)
+                              }
                             >
-                              <AlertCircle size={14} aria-hidden="true" />
-                            </span>
-                            <span className="map-unico-action-label">
-                              FALTAN
-                            </span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
+                              <span
+                                className="map-unico-action-icon"
+                                aria-hidden="true"
+                              >
+                                <MapPin size={15} aria-hidden="true" />
+                              </span>
+                              {isRmrFiltered && (
+                                <span
+                                  className="map-pin-filter-badge"
+                                  aria-hidden="true"
+                                >
+                                  {effectiveRmrOperators.length}
+                                </span>
+                              )}
+                            </button>
+                          )}
 
-                  {(onToggleHighlightRmrDeclared ||
-                    onToggleShowRmrProjects ||
-                    onToggleShowRmrMissingProjects) && (
-                    <div
-                      id="map-rmr-5g-section"
-                      className="map-layer-group-card map-unico-5g-card map-rmr-5g-card"
-                      role="group"
-                      aria-labelledby="map-rmr-5g-heading"
-                    >
+                          {onToggleShowRmrMissingProjects && (
+                            <button
+                              id="map-rmr-missing-option"
+                              type="button"
+                              role="switch"
+                              aria-checked={showRmrMissingProjects}
+                              className={`map-unico-action-btn is-missing is-rmr${showRmrMissingProjects ? ' is-rmr-missing-active' : ''}`}
+                              title={
+                                rmrMissingProjectsCount > 0
+                                  ? showRmrProjects
+                                    ? `Resaltar proyectos 5G Redes Muy Rurales sin declarar sobre todas las coordenadas (${formatUnicoInt(rmrMissingProjectsCount)} pendientes)`
+                                    : `Mostrar solo proyectos 5G Redes Muy Rurales sin declarar (${formatUnicoInt(rmrMissingProjectsCount)} pendientes); junto a la chincheta, resalta los que faltan`
+                                  : showRmrProjects
+                                    ? 'Resaltar proyectos 5G Redes Muy Rurales sin declarar sobre todas las coordenadas'
+                                    : 'Mostrar solo proyectos 5G Redes Muy Rurales sin declarar; junto a la chincheta, resalta los que faltan'
+                              }
+                              onClick={() => onToggleShowRmrMissingProjects()}
+                            >
+                              <span
+                                className="map-unico-action-icon"
+                                aria-hidden="true"
+                              >
+                                <AlertCircle size={14} aria-hidden="true" />
+                              </span>
+                              <span className="map-unico-action-label">
+                                FALTAN
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                      {hasUnicoSection && (
                       <div
-                        id="map-rmr-5g-heading"
-                        className="map-layer-group-header"
+                        id="map-unico-5g-section"
+                        className="map-layer-group-card map-unico-5g-card"
+                        role="group"
+                        aria-labelledby="map-unico-5g-heading"
                       >
-                        <PrtrIcon className="map-rmr-prtr-icon" />
-                        <span className="map-layer-group-title">
-                          5G REDES MUY RURALES
-                        </span>
-                        <PrtrIcon className="map-rmr-prtr-icon" />
-                      </div>
-
-                      <div className="map-unico-actions-grid">
-                        {onToggleHighlightRmrDeclared && (
-                          <button
-                            id="map-highlight-rmr-option"
-                            type="button"
-                            role="switch"
-                            aria-checked={highlightRmrDeclared}
-                            className={`map-unico-action-btn is-highlight is-rmr${highlightRmrDeclared ? ' is-rmr-active' : ''}`}
-                            title={
-                              highlightRmrDeclared
-                                ? 'Desactivar resaltado con aro marrón y verde en antenas declaradas 5G Redes Muy Rurales'
-                                : 'Destacar con aro marrón y verde las antenas declaradas en 5G Redes Muy Rurales'
-                            }
-                            onClick={() => onToggleHighlightRmrDeclared()}
-                          >
-                            <span
-                              className="map-unico-action-icon"
-                              aria-hidden="true"
+                        <div
+                          id="map-unico-5g-heading"
+                          className="map-layer-group-header map-unico-header-with-fases"
+                        >
+                          <span
+                            className="map-unico-header-spacer"
+                            aria-hidden="true"
+                          />
+                          <span className="map-unico-header-title-wrap">
+                            <EuFlagIcon className="map-unico-eu-flag" />
+                            <span className="map-layer-group-title">
+                              UNICO 5G
+                            </span>
+                            <EuFlagIcon className="map-unico-eu-flag" />
+                          </span>
+                          {onToggleUnicoFase && (
+                            <div
+                              className="map-unico-fases-group"
+                              role="group"
+                              aria-label="Fases UNICO 5G"
                             >
-                              <RadioTower size={15} aria-hidden="true" />
-                            </span>
-                            <span className="map-unico-action-label">
-                              RESALTAR
-                            </span>
-                          </button>
-                        )}
+                              {(() => {
+                                const allFasesActive =
+                                  activeUnicoFases.includes(1) &&
+                                  activeUnicoFases.includes(2);
+                                return ALL_UNICO_FASES.map((fase) => {
+                                  const isActive =
+                                    activeUnicoFases.includes(fase);
+                                  const isSelected = isActive && !allFasesActive;
+                                  const title = allFasesActive
+                                    ? `Mostrar solo proyectos UNICO 5G Fase ${fase}`
+                                    : isSelected
+                                      ? 'Volver a mostrar Fase 1 y Fase 2 UNICO 5G'
+                                      : `Añadir también proyectos UNICO 5G Fase ${fase}`;
+                                  return (
+                                    <button
+                                      key={fase}
+                                      id={`map-unico-fase-${fase}-btn`}
+                                      type="button"
+                                      className={`map-unico-fase-btn ${isSelected ? 'is-active is-selected' : isActive ? 'is-active' : 'is-inactive'}`}
+                                      aria-pressed={isActive}
+                                      aria-label={`Fase ${fase} UNICO 5G`}
+                                      title={title}
+                                      onClick={() => onToggleUnicoFase(fase)}
+                                    >
+                                      {fase}
+                                    </button>
+                                  );
+                                });
+                              })()}
+                            </div>
+                          )}
+                        </div>
 
-                        {onToggleShowRmrProjects && (
-                          <button
-                            ref={(node) => {
-                              pinButtonRefs.current.rmr = node;
-                            }}
-                            id="map-rmr-projects-option"
-                            type="button"
-                            role="switch"
-                            aria-checked={showRmrProjects}
-                            aria-label="Mostrar todas las coordenadas oficiales 5G Redes Muy Rurales"
-                            className={`map-unico-action-btn is-coords is-icon-only is-rmr${showRmrProjects ? ' is-rmr-coords-active' : ''}${isRmrFiltered ? ' has-operator-filter' : ''}`}
-                            title={appendLongPressHint(
-                              rmrProjectsCount > 0
-                                ? `Mostrar todas las coordenadas oficiales exactas 5G Redes Muy Rurales (${formatUnicoInt(rmrProjectsCount)} ubicaciones)`
-                                : 'Mostrar todas las coordenadas oficiales exactas de proyectos 5G Redes Muy Rurales',
-                              isRmrFiltered,
-                            )}
-                            onPointerDown={(event) =>
-                              handlePinPointerDown(event, 'rmr')
-                            }
-                            onPointerMove={handlePinPointerMove}
-                            onPointerUp={handlePinPointerUp}
-                            onPointerCancel={handlePinPointerCancel}
-                            onPointerLeave={handlePinPointerLeave}
-                            onContextMenu={handlePinContextMenu}
-                            onClick={() =>
-                              handlePinClick(onToggleShowRmrProjects)
-                            }
-                          >
-                            <span
-                              className="map-unico-action-icon"
-                              aria-hidden="true"
+                        <div className="map-unico-actions-grid">
+                          {onToggleHighlightUnicoDeclared && (
+                            <button
+                              id="map-highlight-unico-option"
+                              type="button"
+                              role="switch"
+                              aria-checked={highlightUnicoDeclared}
+                              className={`map-unico-action-btn is-highlight${highlightUnicoDeclared ? ' is-unico-active' : ''}`}
+                              title={
+                                highlightUnicoDeclared
+                                  ? 'Desactivar resaltado con aro verde en antenas declaradas UNICO 5G'
+                                  : 'Destacar con aro verde las antenas declaradas en UNICO 5G'
+                              }
+                              onClick={() => onToggleHighlightUnicoDeclared()}
                             >
-                              <MapPin size={15} aria-hidden="true" />
-                            </span>
-                            {isRmrFiltered && (
                               <span
-                                className="map-pin-filter-badge"
+                                className="map-unico-action-icon"
                                 aria-hidden="true"
                               >
-                                {effectiveRmrOperators.length}
+                                <RadioTower size={15} aria-hidden="true" />
                               </span>
-                            )}
-                          </button>
-                        )}
+                              <span className="map-unico-action-label">
+                                RESALTAR
+                              </span>
+                            </button>
+                          )}
 
-                        {onToggleShowRmrMissingProjects && (
-                          <button
-                            id="map-rmr-missing-option"
-                            type="button"
-                            role="switch"
-                            aria-checked={showRmrMissingProjects}
-                            className={`map-unico-action-btn is-missing is-rmr${showRmrMissingProjects ? ' is-rmr-missing-active' : ''}`}
-                            title={
-                              rmrMissingProjectsCount > 0
-                                ? showRmrProjects
-                                  ? `Resaltar proyectos 5G Redes Muy Rurales sin declarar sobre todas las coordenadas (${formatUnicoInt(rmrMissingProjectsCount)} pendientes)`
-                                  : `Mostrar solo proyectos 5G Redes Muy Rurales sin declarar (${formatUnicoInt(rmrMissingProjectsCount)} pendientes); junto a la chincheta, resalta los que faltan`
-                                : showRmrProjects
-                                  ? 'Resaltar proyectos 5G Redes Muy Rurales sin declarar sobre todas las coordenadas'
-                                  : 'Mostrar solo proyectos 5G Redes Muy Rurales sin declarar; junto a la chincheta, resalta los que faltan'
-                            }
-                            onClick={() => onToggleShowRmrMissingProjects()}
-                          >
-                            <span
-                              className="map-unico-action-icon"
-                              aria-hidden="true"
+                          {onToggleShowUnicoProjects && (
+                            <button
+                              ref={(node) => {
+                                pinButtonRefs.current.unico = node;
+                              }}
+                              id="map-unico-projects-option"
+                              type="button"
+                              role="switch"
+                              aria-checked={showUnicoProjects}
+                              aria-label="Mostrar todas las coordenadas oficiales UNICO 5G"
+                              className={`map-unico-action-btn is-coords is-icon-only${showUnicoProjects ? ' is-unico-coords-active' : ''}${isUnicoFiltered ? ' has-operator-filter' : ''}`}
+                              title={appendLongPressHint(
+                                unicoProjectsCount > 0
+                                  ? `Mostrar todas las coordenadas oficiales exactas UNICO 5G (${formatUnicoInt(unicoProjectsCount)} ubicaciones)`
+                                  : 'Mostrar todas las coordenadas oficiales exactas de proyectos UNICO 5G',
+                                isUnicoFiltered,
+                              )}
+                              onPointerDown={(event) =>
+                                handlePinPointerDown(event, 'unico')
+                              }
+                              onPointerMove={handlePinPointerMove}
+                              onPointerUp={handlePinPointerUp}
+                              onPointerCancel={handlePinPointerCancel}
+                              onPointerLeave={handlePinPointerLeave}
+                              onContextMenu={handlePinContextMenu}
+                              onClick={() =>
+                                handlePinClick(onToggleShowUnicoProjects)
+                              }
                             >
-                              <AlertCircle size={14} aria-hidden="true" />
-                            </span>
-                            <span className="map-unico-action-label">
-                              FALTAN
-                            </span>
-                          </button>
-                        )}
+                              <span
+                                className="map-unico-action-icon"
+                                aria-hidden="true"
+                              >
+                                <MapPin size={15} aria-hidden="true" />
+                              </span>
+                              {isUnicoFiltered && (
+                                <span
+                                  className="map-pin-filter-badge"
+                                  aria-hidden="true"
+                                >
+                                  {effectiveUnicoOperators.length}
+                                </span>
+                              )}
+                            </button>
+                          )}
+
+                          {onToggleShowUnicoMissingProjects && (
+                            <button
+                              id="map-unico-missing-option"
+                              type="button"
+                              role="switch"
+                              aria-checked={showUnicoMissingProjects}
+                              className={`map-unico-action-btn is-missing${showUnicoMissingProjects ? ' is-unico-missing-active' : ''}`}
+                              title={
+                                unicoMissingProjectsCount > 0
+                                  ? showUnicoProjects
+                                    ? `Resaltar proyectos UNICO 5G sin declarar sobre todas las coordenadas (${formatUnicoInt(unicoMissingProjectsCount)} pendientes)`
+                                    : `Mostrar solo proyectos UNICO 5G sin declarar (${formatUnicoInt(unicoMissingProjectsCount)} pendientes); junto a la chincheta, resalta los que faltan`
+                                  : showUnicoProjects
+                                    ? 'Resaltar proyectos UNICO 5G sin declarar sobre todas las coordenadas'
+                                    : 'Mostrar solo proyectos UNICO 5G sin declarar; junto a la chincheta, resalta los que faltan'
+                              }
+                              onClick={() => onToggleShowUnicoMissingProjects()}
+                            >
+                              <span
+                                className="map-unico-action-icon"
+                                aria-hidden="true"
+                              >
+                                <AlertCircle size={14} aria-hidden="true" />
+                              </span>
+                              <span className="map-unico-action-label">
+                                FALTAN
+                              </span>
+                            </button>
+                          )}
+                        </div>
                       </div>
+                    )}
                     </div>
                   )}
 
@@ -1457,6 +1477,38 @@ export function MapOverlays({
                                   {effectiveBackhaulOperators.length}
                                 </span>
                               )}
+                            </button>
+                          )}
+
+                          {onToggleShowUnicoBackhaulMissingProjects && (
+                            <button
+                              id="map-backhaul-missing-option"
+                              type="button"
+                              role="switch"
+                              aria-checked={showUnicoBackhaulMissingProjects}
+                              className={`map-unico-action-btn is-missing is-backhaul${showUnicoBackhaulMissingProjects ? ' is-backhaul-missing-active' : ''}`}
+                              title={
+                                backhaulMissingProjectsCount > 0
+                                  ? showUnicoBackhaulProjects
+                                    ? `Resaltar emplazamientos Backhaul de Telefónica y Orange (+ Totem) sin declarar sobre las ubicaciones visibles (${formatUnicoInt(backhaulMissingProjectsCount)} pendientes)`
+                                    : `Mostrar solo emplazamientos Backhaul de Telefónica y Orange (+ Totem) sin declarar (${formatUnicoInt(backhaulMissingProjectsCount)} pendientes); junto a la chincheta, resalta los que faltan`
+                                  : showUnicoBackhaulProjects
+                                    ? 'Resaltar emplazamientos Backhaul de Telefónica y Orange (+ Totem) sin declarar sobre las ubicaciones visibles'
+                                    : 'Mostrar solo emplazamientos Backhaul de Telefónica y Orange (+ Totem) sin declarar; junto a la chincheta, resalta los que faltan'
+                              }
+                              onClick={() =>
+                                onToggleShowUnicoBackhaulMissingProjects()
+                              }
+                            >
+                              <span
+                                className="map-unico-action-icon"
+                                aria-hidden="true"
+                              >
+                                <AlertCircle size={14} aria-hidden="true" />
+                              </span>
+                              <span className="map-unico-action-label">
+                                FALTAN
+                              </span>
                             </button>
                           )}
                         </div>

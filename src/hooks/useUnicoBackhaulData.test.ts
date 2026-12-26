@@ -38,7 +38,7 @@ import { MapOverlays } from '../components/map/MapOverlays';
 import { AppHeader } from '../components/ui/AppHeader';
 import { FilterPanel } from '../components/ui/FilterPanel';
 import { OPERATOR_ORDER, type AntennaRecord } from '../types/antena';
-import { computePinOperatorsPopoverPosition } from '../types/map';
+import { computePinOperatorsPopoverPosition, resolveBackhaulProjectsLayerStyle } from '../types/map';
 import { RMR_OPERATOR_ORDER } from '../types/redesMuyRurales5g';
 import { UNICO_OPERATOR_ORDER } from '../types/unico5g';
 import {
@@ -51,7 +51,9 @@ import {
 import { resolveDatasetVersionFromMeta } from '../utils/datasetCache';
 import {
   UNICO_BACKHAUL_ICON_PREFIX,
+  UNICO_BACKHAUL_ICON_STOPS,
   UNICO_BACKHAUL_LAYER_ID,
+  UNICO_BACKHAUL_PENDING_ICON_STOPS,
   UNICO_BACKHAUL_SOURCE_ID,
   buildUnicoBackhaulProjectsGeoJson,
   createUnicoBackhaulPinImageData,
@@ -937,7 +939,7 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
     expect(appHeaderSrc).toContain('FiberBackhaulIcon');
   });
 
-  it('MapOverlays renderiza #map-backhaul-section en la 1.ª .map-dual-layer-row junto a clustering (y #map-micros-control + #map-carteles-5g-control en la 2.ª) con 2 iconos de fibra, RESALTAR=true, pin=false, sin FALTAN ni COORDENADAS', () => {
+  it('MapOverlays renderiza #map-backhaul-section junto a clustering con 2 iconos de fibra, RESALTAR=true, pin=false, FALTAN=false (Telefónica y Orange + Totem) y sin COORDENADAS', () => {
     let html = '';
     resetStyleMenuStateMock(true);
     try {
@@ -954,6 +956,8 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
           onToggleShowRmrMissingProjects: () => {},
           onToggleHighlightUnicoBackhaul: () => {},
           onToggleShowUnicoBackhaulProjects: () => {},
+          onToggleShowUnicoBackhaulMissingProjects: () => {},
+          backhaulMissingProjectsCount: 315,
           backhaulProjectsCount: 8156,
           onCarteles5gModeChange: () => {},
         }),
@@ -963,8 +967,11 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
     }
 
     const idxStyles = html.indexOf('class="map-style-options-list"');
-    const idxUnico = html.indexOf('id="map-unico-5g-section"');
+    const idxSubsidiesRow = html.indexOf(
+      'class="map-dual-layer-row map-subsidies-row"',
+    );
     const idxRmr = html.indexOf('id="map-rmr-5g-section"');
+    const idxUnico = html.indexOf('id="map-unico-5g-section"');
     const idxDualRow1 = html.indexOf(
       'class="map-dual-layer-row map-clustering-backhaul-row"',
     );
@@ -976,9 +983,10 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
     const idxMicros = html.indexOf('id="map-micros-control"');
     const idxCarteles = html.indexOf('id="map-carteles-5g-control"');
     expect(idxStyles).toBeGreaterThan(-1);
-    expect(idxUnico).toBeGreaterThan(idxStyles);
-    expect(idxRmr).toBeGreaterThan(idxUnico);
-    expect(idxDualRow1).toBeGreaterThan(idxRmr);
+    expect(idxSubsidiesRow).toBeGreaterThan(idxStyles);
+    expect(idxRmr).toBeGreaterThan(idxSubsidiesRow);
+    expect(idxUnico).toBeGreaterThan(idxRmr);
+    expect(idxDualRow1).toBeGreaterThan(idxUnico);
     expect(idxClustering).toBeGreaterThan(idxDualRow1);
     expect(idxBackhaul).toBeGreaterThan(idxClustering);
     expect(idxDualRow2).toBeGreaterThan(idxBackhaul);
@@ -1005,7 +1013,14 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
     expect(projectsBtnMatch![0]).toContain('8.156');
     expect(projectsBtnMatch![0]).toContain('Mantén pulsado para elegir empresas');
 
-    expect(backhaulHtml).not.toContain('FALTAN');
+    const missingBtnMatch = backhaulHtml.match(
+      /<button[^>]*id="map-backhaul-missing-option"[^>]*>[\s\S]*?<\/button>/,
+    );
+    expect(missingBtnMatch).not.toBeNull();
+    expect(missingBtnMatch![0]).toContain('aria-checked="false"');
+    expect(missingBtnMatch![0]).toContain('FALTAN');
+    expect(missingBtnMatch![0]).toContain('Telefónica y Orange (+ Totem)');
+    expect(missingBtnMatch![0]).toContain('315');
     expect(html).not.toContain('COORDENADAS');
   });
 
@@ -1028,6 +1043,13 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
     );
 
     expect(mapCssSrc).toContain('.map-unico-action-btn.is-backhaul-active');
+    expect(mapCssSrc).toMatch(
+      /\.map-unico-action-btn\.is-backhaul-active\s*\{[^}]*background:\s*rgba\(255,\s*230,\s*0,\s*0\.14\);[^}]*border-color:\s*rgba\(255,\s*230,\s*0,\s*0\.62\);/s,
+    );
+    expect(mapCssSrc).toMatch(
+      /\[data-theme='dark'\]\s+\.antenas-map-root\s+\.map-unico-action-btn\.is-backhaul-active\s*\{[^}]*background:\s*rgba\(255,\s*255,\s*0,\s*0\.18\);[^}]*border-color:\s*rgba\(255,\s*255,\s*0,\s*0\.62\);/s,
+    );
+    expect(mapCssSrc).toContain('.map-unico-action-btn.is-backhaul-missing-active');
     expect(mapCssSrc).toContain('#ffe600');
     expect(mapCssSrc).toContain('#ffff00');
     expect(mapCssSrc).not.toMatch(/#(?:ca8a04|eab308|a16207|854d0e)/i);
@@ -1152,6 +1174,56 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
     expect(backhaulLabelMatch![0]).toContain('509');
   });
 
+  it('buildUnicoBackhaulProjectsGeoJson y resolveBackhaulProjectsLayerStyle marcan FALTAN solo en Telefónica y Orange (+ Totem) no declarados', () => {
+    const sites: UnicoBackhaulSite[] = [
+      { id: 'b-mov-ok', op: 'movistar', empresa: 'Telefónica', ccaa: 'MADRID', prov: 'MADRID', mun: 'Madrid', lat: 40.4, lon: -3.7 },
+      { id: 'b-mov-miss', op: 'movistar', empresa: 'Telefónica', ccaa: 'MADRID', prov: 'MADRID', mun: 'Madrid', lat: 40.41, lon: -3.71 },
+      { id: 'b-org-miss', op: 'orange', empresa: 'Orange', ccaa: 'MADRID', prov: 'MADRID', mun: 'Madrid', lat: 40.42, lon: -3.72 },
+      { id: 'b-totem-miss', op: 'orange', empresa: 'Orange (Totem)', ccaa: 'MADRID', prov: 'MADRID', mun: 'Madrid', lat: 40.43, lon: -3.73 },
+      { id: 'b-lyntia', op: 'lyntia', empresa: 'Lyntia', ccaa: 'MADRID', prov: 'MADRID', mun: 'Madrid', lat: 40.44, lon: -3.74 },
+      { id: 'b-adamo', op: 'adamo', empresa: 'ADAMO', ccaa: 'MADRID', prov: 'MADRID', mun: 'Madrid', lat: 40.45, lon: -3.75 },
+    ];
+    const fc = buildUnicoBackhaulProjectsGeoJson(sites, new Set(['b-mov-ok']));
+    const byId = new Map(fc.features.map((f) => [f.properties.id, f.properties]));
+
+    expect(byId.get('b-mov-ok')?.isMatchable).toBe(1);
+    expect(byId.get('b-mov-ok')?.isDeclared).toBe(1);
+    expect(byId.get('b-mov-ok')?.isMissing).toBe(0);
+
+    expect(byId.get('b-mov-miss')?.isMatchable).toBe(1);
+    expect(byId.get('b-mov-miss')?.isMissing).toBe(1);
+    expect(byId.get('b-mov-miss')?.pendingIconKey).toBe('backhaul-coord-pending:movistar');
+
+    expect(byId.get('b-org-miss')?.isMatchable).toBe(1);
+    expect(byId.get('b-org-miss')?.isMissing).toBe(1);
+    expect(byId.get('b-org-miss')?.pendingIconKey).toBe('backhaul-coord-pending:orange');
+
+    expect(byId.get('b-totem-miss')?.isMatchable).toBe(1);
+    expect(byId.get('b-totem-miss')?.isMissing).toBe(1);
+    expect(byId.get('b-totem-miss')?.pendingIconKey).toBe('backhaul-coord-pending:orange');
+
+    expect(byId.get('b-lyntia')?.isMatchable).toBe(0);
+    expect(byId.get('b-lyntia')?.isMissing).toBe(0);
+    expect(byId.get('b-adamo')?.isMatchable).toBe(0);
+    expect(byId.get('b-adamo')?.isMissing).toBe(0);
+
+    const hidden = resolveBackhaulProjectsLayerStyle(false, false, UNICO_BACKHAUL_ICON_STOPS, UNICO_BACKHAUL_PENDING_ICON_STOPS);
+    expect(hidden.mode).toBe('hidden');
+    expect(hidden.visible).toBe(false);
+
+    const all = resolveBackhaulProjectsLayerStyle(true, false, UNICO_BACKHAUL_ICON_STOPS, UNICO_BACKHAUL_PENDING_ICON_STOPS);
+    expect(all.mode).toBe('all');
+    expect(all.filter).toBeNull();
+
+    const onlyMissing = resolveBackhaulProjectsLayerStyle(false, true, UNICO_BACKHAUL_ICON_STOPS, UNICO_BACKHAUL_PENDING_ICON_STOPS);
+    expect(onlyMissing.mode).toBe('only-missing');
+    expect(onlyMissing.filter).toEqual(['==', ['get', 'isMissing'], 1]);
+
+    const highlight = resolveBackhaulProjectsLayerStyle(true, true, UNICO_BACKHAUL_ICON_STOPS, UNICO_BACKHAUL_PENDING_ICON_STOPS);
+    expect(highlight.mode).toBe('all-highlight-missing');
+    expect(highlight.filter).toBeNull();
+  });
+
   it('WorkspaceProvider inicializa highlightUnicoBackhaul=true, showUnicoBackhaulProjects=false, onlyUnicoBackhaulDeclared=false y los filtros de operadoras por defecto', () => {
     let captured: WorkspaceContextValue | null = null;
     function Probe() {
@@ -1166,9 +1238,11 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
     expect(captured).not.toBeNull();
     expect(captured!.highlightUnicoBackhaul).toBe(true);
     expect(captured!.showUnicoBackhaulProjects).toBe(false);
+    expect(captured!.showUnicoBackhaulMissingProjects).toBe(false);
     expect(captured!.onlyUnicoBackhaulDeclared).toBe(false);
     expect(typeof captured!.toggleHighlightUnicoBackhaul).toBe('function');
     expect(typeof captured!.toggleShowUnicoBackhaulProjects).toBe('function');
+    expect(typeof captured!.toggleShowUnicoBackhaulMissingProjects).toBe('function');
     expect(typeof captured!.setOnlyUnicoBackhaulDeclared).toBe('function');
     expect(captured!.unicoProjectOperators).toEqual([...UNICO_OPERATOR_ORDER]);
     expect(captured!.rmrProjectOperators).toEqual([...RMR_OPERATOR_ORDER]);
@@ -1204,7 +1278,7 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
       /\.map-backhaul-actions-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+57px;/s,
     );
     expect(mapCssSrc).toMatch(
-      /\.map-dual-layer-row\s+\.map-backhaul-actions-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+47px;/s,
+      /\.map-dual-layer-row\s+\.map-backhaul-actions-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.15fr\)\s+28px\s+minmax\(0,\s*0\.85fr\);/s,
     );
 
     const media405Idx = mapCssSrc.indexOf('@media (max-width: 405px)');
@@ -1217,7 +1291,7 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
       /\.map-backhaul-actions-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+47px;/s,
     );
     expect(media405Block).toMatch(
-      /\.map-dual-layer-row\s+\.map-backhaul-actions-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+42px;/s,
+      /\.map-dual-layer-row\s+\.map-backhaul-actions-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.16fr\)\s+24px\s+minmax\(0,\s*0\.84fr\);/s,
     );
   });
 

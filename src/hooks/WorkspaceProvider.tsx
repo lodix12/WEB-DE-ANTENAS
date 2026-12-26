@@ -256,6 +256,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     useState<boolean>(true);
   const [showUnicoBackhaulProjects, setShowUnicoBackhaulProjects] =
     useState<boolean>(false);
+  const [
+    showUnicoBackhaulMissingProjects,
+    setShowUnicoBackhaulMissingProjects,
+  ] = useState<boolean>(false);
   const [unicoProjectOperators, setUnicoProjectOperatorsState] = useState<
     UnicoOperatorKey[]
   >(() => [...UNICO_OPERATOR_ORDER]);
@@ -815,6 +819,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setShowUnicoBackhaulProjects((prev) => !prev);
   }, []);
 
+  const toggleShowUnicoBackhaulMissingProjects = useCallback(() => {
+    setShowUnicoBackhaulMissingProjects((prev) => !prev);
+  }, []);
+
   const setUnicoProjectOperators = useCallback((ops: UnicoOperatorKey[]) => {
     setUnicoProjectOperatorsState(
       normalizeCanonicalOperatorSelection(ops, UNICO_OPERATOR_ORDER),
@@ -1061,6 +1069,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleHighlightUnicoBackhaul,
       showUnicoBackhaulProjects,
       toggleShowUnicoBackhaulProjects,
+      showUnicoBackhaulMissingProjects,
+      toggleShowUnicoBackhaulMissingProjects,
       unicoProjectOperators,
       setUnicoProjectOperators,
       rmrProjectOperators,
@@ -1161,6 +1171,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleHighlightUnicoBackhaul,
       showUnicoBackhaulProjects,
       toggleShowUnicoBackhaulProjects,
+      showUnicoBackhaulMissingProjects,
+      toggleShowUnicoBackhaulMissingProjects,
       unicoProjectOperators,
       setUnicoProjectOperators,
       rmrProjectOperators,

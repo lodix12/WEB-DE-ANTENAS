@@ -2805,10 +2805,15 @@ describe('UNICO 5G — Agrupación unificada Orange+Avatel, cruce espacial a 1.2
       mapOverlaysSource.indexOf('id="map-unico-projects-option"'),
     ).toBeLessThan(mapOverlaysSource.indexOf('id="map-unico-missing-option"'));
     expect(
-      mapOverlaysSource.indexOf('id="map-unico-missing-option"'),
+      mapOverlaysSource.indexOf(
+        'className={`map-dual-layer-row map-subsidies-row',
+      ),
     ).toBeLessThan(mapOverlaysSource.indexOf('id="map-rmr-5g-section"'));
     expect(
       mapOverlaysSource.indexOf('id="map-rmr-5g-section"'),
+    ).toBeLessThan(mapOverlaysSource.indexOf('id="map-unico-5g-section"'));
+    expect(
+      mapOverlaysSource.indexOf('id="map-unico-missing-option"'),
     ).toBeLessThan(
       mapOverlaysSource.indexOf(
         'className={`map-dual-layer-row map-clustering-backhaul-row',

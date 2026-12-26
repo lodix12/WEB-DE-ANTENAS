@@ -152,6 +152,8 @@ export function MapaView() {
     toggleHighlightUnicoBackhaul,
     showUnicoBackhaulProjects = false,
     toggleShowUnicoBackhaulProjects,
+    showUnicoBackhaulMissingProjects = false,
+    toggleShowUnicoBackhaulMissingProjects,
     unicoProjectOperators = UNICO_OPERATOR_ORDER,
     setUnicoProjectOperators,
     rmrProjectOperators = RMR_OPERATOR_ORDER,
@@ -189,6 +191,7 @@ export function MapaView() {
     (onlyUnicoBackhaulDeclared ||
       highlightUnicoBackhaul ||
       showUnicoBackhaulProjects ||
+      showUnicoBackhaulMissingProjects ||
       selectedAntenna !== null);
 
   const {
@@ -933,7 +936,10 @@ export function MapaView() {
     backhaulDeclaredRealAntennasById.size === 0;
 
   const backhaulProjectsGeoJson = useMemo(() => {
-    if (!showUnicoBackhaulProjects || !backhaulDataset?.antenas.length) {
+    if (
+      (!showUnicoBackhaulProjects && !showUnicoBackhaulMissingProjects) ||
+      !backhaulDataset?.antenas.length
+    ) {
       return {
         type: 'FeatureCollection' as const,
         features: [],
@@ -948,6 +954,7 @@ export function MapaView() {
     );
   }, [
     showUnicoBackhaulProjects,
+    showUnicoBackhaulMissingProjects,
     backhaulDataset,
     backhaulDeclaredProjectIds,
     backhaulMatchedAntennaIdByProjectId,
@@ -1695,6 +1702,10 @@ export function MapaView() {
             backhaulProjectsGeoJson={backhaulProjectsGeoJson}
             showUnicoBackhaulProjects={showUnicoBackhaulProjects}
             onToggleShowUnicoBackhaulProjects={toggleShowUnicoBackhaulProjects}
+            showUnicoBackhaulMissingProjects={showUnicoBackhaulMissingProjects}
+            onToggleShowUnicoBackhaulMissingProjects={
+              toggleShowUnicoBackhaulMissingProjects
+            }
             backhaulProjectOperators={backhaulProjectOperators}
             onBackhaulProjectOperatorsChange={setBackhaulProjectOperators}
             onFocusBackhaulMatchedAntenna={handleFocusBackhaulMatchedAntenna}

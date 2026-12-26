@@ -14,6 +14,7 @@ import {
 export const UNICO_BACKHAUL_SOURCE_ID = 'unico-backhaul-source';
 export const UNICO_BACKHAUL_LAYER_ID = 'unico-backhaul-points';
 export const UNICO_BACKHAUL_ICON_PREFIX = 'backhaul-coord:';
+export const UNICO_BACKHAUL_PENDING_ICON_PREFIX = 'backhaul-coord-pending:';
 export const UNICO_BACKHAUL_SPRITE_PIXEL_RATIO = 2;
 export const UNICO_BACKHAUL_ICON_ANCHOR = 'bottom' as const;
 /**
@@ -33,6 +34,14 @@ export const UNICO_BACKHAUL_ICON_STOPS: readonly [number, number][] = [
   [17, 0.94],
 ];
 
+export const UNICO_BACKHAUL_PENDING_ICON_SCALE_MULT = 1.18;
+
+export const UNICO_BACKHAUL_PENDING_ICON_STOPS: readonly [number, number][] =
+  UNICO_BACKHAUL_ICON_STOPS.map(([zoom, size]) => [
+    zoom,
+    Math.round(size * UNICO_BACKHAUL_PENDING_ICON_SCALE_MULT * 1000) / 1000,
+  ]);
+
 export interface UnicoBackhaulFeatureProperties {
   idx: number;
   id: string;
@@ -44,7 +53,10 @@ export interface UnicoBackhaulFeatureProperties {
   lat: number;
   lon: number;
   iconKey: string;
+  pendingIconKey: string;
   isDeclared: 0 | 1;
+  isMatchable: 0 | 1;
+  isMissing: 0 | 1;
   matchedAntennaId: string;
   matchedDistanceKm: number;
 }
@@ -69,6 +81,12 @@ export function getUnicoBackhaulPinIconKey(
   return `${UNICO_BACKHAUL_ICON_PREFIX}${op}`;
 }
 
+export function getUnicoBackhaulPendingPinIconKey(
+  op: UnicoBackhaulOperatorKey,
+): string {
+  return `${UNICO_BACKHAUL_PENDING_ICON_PREFIX}${op}`;
+}
+
 export function parseUnicoBackhaulPinIconKey(
   imageId: string,
 ): UnicoBackhaulOperatorKey | null {
@@ -76,6 +94,16 @@ export function parseUnicoBackhaulPinIconKey(
     return null;
   }
   const rawOp = imageId.slice(UNICO_BACKHAUL_ICON_PREFIX.length);
+  return isUnicoBackhaulOperatorKey(rawOp) ? rawOp : null;
+}
+
+export function parseUnicoBackhaulPendingPinIconKey(
+  imageId: string,
+): UnicoBackhaulOperatorKey | null {
+  if (!imageId.startsWith(UNICO_BACKHAUL_PENDING_ICON_PREFIX)) {
+    return null;
+  }
+  const rawOp = imageId.slice(UNICO_BACKHAUL_PENDING_ICON_PREFIX.length);
   return isUnicoBackhaulOperatorKey(rawOp) ? rawOp : null;
 }
 
@@ -250,10 +278,82 @@ export function createUnicoBackhaulPinImageData(
   return ctx.getImageData(0, 0, width, height);
 }
 
+export function createUnicoBackhaulPendingPinImageData(
+  op: UnicoBackhaulOperatorKey,
+): ImageData {
+  const width = BACKHAUL_PIN_SPRITE_WIDTH;
+  const height = BACKHAUL_PIN_SPRITE_HEIGHT;
+  const cx = BACKHAUL_PIN_SPRITE_CX;
+  const tipY = BACKHAUL_PIN_SPRITE_TIP_Y;
+  const scale = BACKHAUL_PIN_SPRITE_SCALE;
+
+  if (typeof document === 'undefined') {
+    return createEmptySpriteImageData(width, height);
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return createEmptySpriteImageData(width, height);
+  }
+
+  const meta =
+    UNICO_BACKHAUL_OPERATOR_META[op] ?? UNICO_BACKHAUL_OPERATOR_META.lyntia;
+
+  ctx.save();
+  ctx.translate(cx, tipY);
+  ctx.scale(scale, scale);
+
+  // 1. Sombra elíptica suave apoyada bajo la punta exacta (0, 0)
+  ctx.beginPath();
+  ctx.ellipse(0, 0.6, 4.8, 1.9, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+  ctx.fill();
+
+  // 2. Contorno exterior oscuro de alto contraste (sin recorte en 64×76)
+  traceBackhaulPinPath(ctx);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 5.8;
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.stroke();
+
+  // 3. Halo exterior amarillo neón brillante (#FDE047)
+  traceBackhaulPinPath(ctx);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 4.4;
+  ctx.strokeStyle = '#FDE047';
+  ctx.stroke();
+
+  // 4. Anillo interior dorado vivo (#FACC15)
+  traceBackhaulPinPath(ctx);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 3.0;
+  ctx.strokeStyle = '#FACC15';
+  ctx.stroke();
+
+  // 5. Cuerpo del pin con el color sólido de la operadora
+  traceBackhaulPinPath(ctx);
+  ctx.fillStyle = meta.pinColor;
+  ctx.fill();
+
+  // 6. Icono de fibra óptica centrado en la cabeza del pin (0, -15.6)
+  drawFiberBackhaulIconOnCanvas(ctx, 0, -15.6, 0.62, meta.pinIconColor);
+
+  ctx.restore();
+
+  return ctx.getImageData(0, 0, width, height);
+}
+
 export function getOrCreateUnicoBackhaulPinSprite(
   iconKey: string,
 ): ImageData | null {
-  const op = parseUnicoBackhaulPinIconKey(iconKey);
+  const pendingOp = parseUnicoBackhaulPendingPinIconKey(iconKey);
+  const op = pendingOp ?? parseUnicoBackhaulPinIconKey(iconKey);
   if (!op) {
     return null;
   }
@@ -261,7 +361,9 @@ export function getOrCreateUnicoBackhaulPinSprite(
   if (existing) {
     return existing;
   }
-  const imageData = createUnicoBackhaulPinImageData(op);
+  const imageData = pendingOp
+    ? createUnicoBackhaulPendingPinImageData(op)
+    : createUnicoBackhaulPinImageData(op);
   UNICO_BACKHAUL_SPRITE_CACHE.set(iconKey, imageData);
   return imageData;
 }
@@ -318,6 +420,8 @@ export function buildUnicoBackhaulProjectsGeoJson(
     const matchedAntennaId = matchedAntennaIdByProjectId?.get(site.id) ?? '';
     const isDeclared: 0 | 1 =
       declaredProjectIds?.has(site.id) || matchedAntennaId !== '' ? 1 : 0;
+    const isMatchable: 0 | 1 = isUnicoBackhaulMatchableOperatorKey(op) ? 1 : 0;
+    const isMissing: 0 | 1 = isMatchable === 1 && isDeclared === 0 ? 1 : 0;
     const matchInfo =
       matchedAntennaId && declaredRealAntennasById
         ? declaredRealAntennasById.get(matchedAntennaId)
@@ -346,7 +450,10 @@ export function buildUnicoBackhaulProjectsGeoJson(
         lat: site.lat,
         lon: site.lon,
         iconKey: getUnicoBackhaulPinIconKey(op),
+        pendingIconKey: getUnicoBackhaulPendingPinIconKey(op),
         isDeclared,
+        isMatchable,
+        isMissing,
         matchedAntennaId,
         matchedDistanceKm,
       },

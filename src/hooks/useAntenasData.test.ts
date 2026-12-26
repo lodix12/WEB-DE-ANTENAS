@@ -16095,8 +16095,11 @@ describe('Mapa — Capas cartográficas: tarjeta de clustering, bordes neón azu
     const idxStyles = mapOverlaysSource.indexOf(
       'className="map-style-options-list"',
     );
-    const idxUnico = mapOverlaysSource.indexOf('id="map-unico-5g-section"');
+    const idxSubsidiesRow = mapOverlaysSource.indexOf(
+      'className={`map-dual-layer-row map-subsidies-row',
+    );
     const idxRmr = mapOverlaysSource.indexOf('id="map-rmr-5g-section"');
+    const idxUnico = mapOverlaysSource.indexOf('id="map-unico-5g-section"');
     const idxDualRow1 = mapOverlaysSource.indexOf(
       'className={`map-dual-layer-row map-clustering-backhaul-row',
     );
@@ -16114,9 +16117,10 @@ describe('Mapa — Capas cartográficas: tarjeta de clustering, bordes neón azu
     const idxLock3d = mapOverlaysSource.indexOf('id="map-lock-3d-option"');
 
     expect(idxStyles).toBeGreaterThan(-1);
-    expect(idxUnico).toBeGreaterThan(idxStyles);
-    expect(idxRmr).toBeGreaterThan(idxUnico);
-    expect(idxDualRow1).toBeGreaterThan(idxRmr);
+    expect(idxSubsidiesRow).toBeGreaterThan(idxStyles);
+    expect(idxRmr).toBeGreaterThan(idxSubsidiesRow);
+    expect(idxUnico).toBeGreaterThan(idxRmr);
+    expect(idxDualRow1).toBeGreaterThan(idxUnico);
     expect(idxClustering).toBeGreaterThan(idxDualRow1);
     expect(idxBackhaul).toBeGreaterThan(idxClustering);
     expect(idxDualRow2).toBeGreaterThan(idxBackhaul);
@@ -16131,7 +16135,7 @@ describe('Mapa — Capas cartográficas: tarjeta de clustering, bordes neón azu
     );
 
     // Sin divisores intermedios entre las tarjetas para reducir ~80% el hueco (de 14px a 3px)
-    const cardsBlock = mapOverlaysSource.slice(idxUnico, idxLock3d);
+    const cardsBlock = mapOverlaysSource.slice(idxSubsidiesRow, idxLock3d);
     expect(cardsBlock).not.toContain('map-style-popover-divider');
 
     // Sin divisores entre las tarjetas dobles ni antes de "Bloquear vista 3D / vertical"

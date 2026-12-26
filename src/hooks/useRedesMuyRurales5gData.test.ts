@@ -826,8 +826,11 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
     const mapOverlaysSrc = await readUtf8(
       new URL('../components/map/MapOverlays.tsx', import.meta.url),
     );
-    const unicoSectionIdx = mapOverlaysSrc.indexOf('id="map-unico-5g-section"');
+    const subsidiesRowIdx = mapOverlaysSrc.indexOf(
+      'className={`map-dual-layer-row map-subsidies-row',
+    );
     const rmrSectionIdx = mapOverlaysSrc.indexOf('id="map-rmr-5g-section"');
+    const unicoSectionIdx = mapOverlaysSrc.indexOf('id="map-unico-5g-section"');
     const dualRow1Idx = mapOverlaysSrc.indexOf(
       'className={`map-dual-layer-row map-clustering-backhaul-row',
     );
@@ -840,15 +843,16 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
     );
     const microsSectionIdx = mapOverlaysSrc.indexOf('id="map-micros-control"');
     const cartelesSectionIdx = mapOverlaysSrc.indexOf('id="map-carteles-5g-control"');
-    expect(unicoSectionIdx).toBeGreaterThan(-1);
-    expect(rmrSectionIdx).toBeGreaterThan(unicoSectionIdx);
-    expect(dualRow1Idx).toBeGreaterThan(rmrSectionIdx);
+    expect(subsidiesRowIdx).toBeGreaterThan(-1);
+    expect(rmrSectionIdx).toBeGreaterThan(subsidiesRowIdx);
+    expect(unicoSectionIdx).toBeGreaterThan(rmrSectionIdx);
+    expect(dualRow1Idx).toBeGreaterThan(unicoSectionIdx);
     expect(clusteringSectionIdx).toBeGreaterThan(dualRow1Idx);
     expect(backhaulSectionIdx).toBeGreaterThan(clusteringSectionIdx);
     expect(dualRow2Idx).toBeGreaterThan(backhaulSectionIdx);
     expect(microsSectionIdx).toBeGreaterThan(dualRow2Idx);
     expect(cartelesSectionIdx).toBeGreaterThan(microsSectionIdx);
-    expect(mapOverlaysSrc).toContain('5G REDES MUY RURALES');
+    expect(mapOverlaysSrc).toContain('5G MUY RURAL');
     expect(mapOverlaysSrc).toContain('map-rmr-prtr-icon');
 
     // Verificar renderizado de MapOverlays sin errores
@@ -1109,7 +1113,11 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
         readUtf8(new URL('./WorkspaceProvider.tsx', import.meta.url)),
         readUtf8(new URL('../styles/map.css', import.meta.url)),
       ]);
+    const subsidiesRowStart = mapOverlaysSrc.indexOf(
+      'className={`map-dual-layer-row map-subsidies-row',
+    );
     const rmrSectionStart = mapOverlaysSrc.indexOf('id="map-rmr-5g-section"');
+    const unicoSectionStart = mapOverlaysSrc.indexOf('id="map-unico-5g-section"');
     const dualRow1Start = mapOverlaysSrc.indexOf(
       'className={`map-dual-layer-row map-clustering-backhaul-row',
     );
@@ -1122,14 +1130,16 @@ describe('5G Redes Muy Rurales — Componentes UI, iconos, popups y vista dedica
     );
     const microsSectionStart = mapOverlaysSrc.indexOf('id="map-micros-control"');
     const cartelesSectionStart = mapOverlaysSrc.indexOf('id="map-carteles-5g-control"');
-    expect(rmrSectionStart).toBeGreaterThan(-1);
-    expect(dualRow1Start).toBeGreaterThan(rmrSectionStart);
+    expect(subsidiesRowStart).toBeGreaterThan(-1);
+    expect(rmrSectionStart).toBeGreaterThan(subsidiesRowStart);
+    expect(unicoSectionStart).toBeGreaterThan(rmrSectionStart);
+    expect(dualRow1Start).toBeGreaterThan(unicoSectionStart);
     expect(clusteringSectionStart).toBeGreaterThan(dualRow1Start);
     expect(backhaulSectionStart).toBeGreaterThan(clusteringSectionStart);
     expect(dualRow2Start).toBeGreaterThan(backhaulSectionStart);
     expect(microsSectionStart).toBeGreaterThan(dualRow2Start);
     expect(cartelesSectionStart).toBeGreaterThan(microsSectionStart);
-    const rmrBlock = mapOverlaysSrc.slice(rmrSectionStart, dualRow1Start);
+    const rmrBlock = mapOverlaysSrc.slice(rmrSectionStart, unicoSectionStart);
     const idxHighlight = rmrBlock.indexOf('id="map-highlight-rmr-option"');
     const idxPin = rmrBlock.indexOf('id="map-rmr-projects-option"');
     const idxMissing = rmrBlock.indexOf('id="map-rmr-missing-option"');
