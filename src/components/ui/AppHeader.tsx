@@ -301,6 +301,8 @@ export function AppHeader() {
                   <span className="sections-nav-copy">
                     <span className="sections-nav-title-row">
                       <span className="sections-nav-title-with-icon">
+                        <EuFlagIcon className="sections-nav-eu-flag" />
+                        <PrtrIcon className="sections-nav-prtr-icon" />
                         <span className="sections-nav-title">
                           Grandes Subvenciones
                         </span>

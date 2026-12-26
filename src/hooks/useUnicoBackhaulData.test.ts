@@ -899,6 +899,19 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
     expect(btnHtml).toContain('Grandes Subvenciones');
     expect(btnHtml).toContain('sections-nav-eu-flag');
     expect(btnHtml).toContain('sections-nav-prtr-icon');
+    const titleIdx = btnHtml.indexOf('Grandes Subvenciones');
+    const beforeTitleHtml = btnHtml.slice(0, titleIdx);
+    const afterTitleHtml = btnHtml.slice(titleIdx);
+    expect(beforeTitleHtml).toContain('sections-nav-eu-flag');
+    expect(beforeTitleHtml).toContain('sections-nav-prtr-icon');
+    expect(afterTitleHtml).toContain('sections-nav-eu-flag');
+    expect(afterTitleHtml).toContain('sections-nav-prtr-icon');
+    expect(beforeTitleHtml.indexOf('sections-nav-eu-flag')).toBeLessThan(
+      beforeTitleHtml.indexOf('sections-nav-prtr-icon'),
+    );
+    expect(afterTitleHtml.indexOf('sections-nav-eu-flag')).toBeLessThan(
+      afterTitleHtml.indexOf('sections-nav-prtr-icon'),
+    );
     expect(btnHtml).toContain('aria-expanded="false"');
     expect(btnHtml).toContain('aria-controls="nav-grandes-subvenciones-submenu"');
     expect(btnHtml).toContain('active');
