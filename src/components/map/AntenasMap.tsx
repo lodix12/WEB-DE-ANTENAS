@@ -163,6 +163,8 @@ const LAYER_CLUSTERS = 'antenas-clusters';
 const LAYER_CLUSTER_COUNT = 'antenas-cluster-count';
 const LAYER_BACKHAUL_DECLARED_HALO = 'antenas-backhaul-declared-halo';
 const LAYER_BACKHAUL_DECLARED_RING = 'antenas-backhaul-declared-ring';
+const LAYER_BACKHAUL_DECLARED_COINCIDENT_RING =
+  'antenas-backhaul-declared-coincident-ring';
 const LAYER_UNICO_DECLARED_HALO = 'antenas-unico-declared-halo';
 const LAYER_UNICO_DECLARED_RING = 'antenas-unico-declared-ring';
 const LAYER_RMR_DECLARED_HALO = 'antenas-rmr-declared-halo';
@@ -184,11 +186,61 @@ const LAYER_CODE_HIGHLIGHT_PULSE_SECONDARY =
   'antenas-code-highlight-pulse-secondary';
 const LAYER_CODE_HIGHLIGHT_LABEL = 'antenas-code-highlight-label';
 
-const BACKHAUL_DECLARED_FILTER: maplibregl.FilterSpecification = [
-  'all',
-  ['!', ['has', 'point_count']],
-  ['==', ['get', 'backhaulDeclared'], 1],
-];
+function buildBackhaulStandaloneFilter(
+  highlightUnico: boolean,
+  highlightRmr: boolean,
+): maplibregl.FilterSpecification {
+  const clauses: unknown[] = [
+    'all',
+    ['!', ['has', 'point_count']],
+    ['==', ['get', 'backhaulDeclared'], 1],
+  ];
+  if (highlightUnico) {
+    clauses.push(['!=', ['get', 'isUnicoDeclared'], true]);
+  }
+  if (highlightRmr) {
+    clauses.push(['!=', ['get', 'isRmrDeclared'], true]);
+  }
+  return clauses as maplibregl.FilterSpecification;
+}
+
+function buildBackhaulCoincidentFilter(
+  highlightUnico: boolean,
+  highlightRmr: boolean,
+): maplibregl.FilterSpecification {
+  const otherClauses: unknown[] = [];
+  if (highlightUnico) {
+    otherClauses.push(['==', ['get', 'isUnicoDeclared'], true]);
+  }
+  if (highlightRmr) {
+    otherClauses.push(['==', ['get', 'isRmrDeclared'], true]);
+  }
+  if (otherClauses.length === 0) {
+    return ['==', ['get', 'backhaulDeclared'], -1];
+  }
+  const coincidentClause =
+    otherClauses.length === 1 ? otherClauses[0] : ['any', ...otherClauses];
+  return [
+    'all',
+    ['!', ['has', 'point_count']],
+    ['==', ['get', 'backhaulDeclared'], 1],
+    coincidentClause,
+  ] as maplibregl.FilterSpecification;
+}
+
+function buildDeclaredHaloStrokeOpacityExpr(
+  highlightBackhaul: boolean,
+): number | maplibregl.ExpressionSpecification {
+  if (!highlightBackhaul) {
+    return 1;
+  }
+  return [
+    'case',
+    ['==', ['get', 'backhaulDeclared'], 1],
+    0,
+    1,
+  ] as maplibregl.ExpressionSpecification;
+}
 
 const UNICO_DECLARED_FILTER: maplibregl.FilterSpecification = [
   'all',
@@ -1685,8 +1737,24 @@ const UNCLUSTERED_UNICO_HALO_PADS: readonly number[] = [
   2.2, 3.0, 4.4, 5.6, 6.8, 8.0, 9.6,
 ];
 
-const BACKHAUL_OUTER_RING_RADIUS_OFFSET_PX = 3.0;
-const BACKHAUL_OUTER_HALO_RADIUS_OFFSET_PX = 6.5;
+function buildBackhaulCoincidentRingStrokeWidthExpr(
+  disableClustering: boolean,
+): maplibregl.ExpressionSpecification {
+  const stops = disableClustering
+    ? UNCLUSTERED_MULTI_ICON_STOPS
+    : CLUSTERED_MULTI_ICON_STOPS;
+  const gaps = disableClustering
+    ? UNCLUSTERED_UNICO_RING_GAPS
+    : CLUSTERED_UNICO_RING_GAPS;
+  const strokes = disableClustering
+    ? UNCLUSTERED_UNICO_RING_STROKES
+    : CLUSTERED_UNICO_RING_STROKES;
+  const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
+  for (let i = 0; i < stops.length; i++) {
+    expr.push(stops[i][0], Number((gaps[i] + strokes[i]).toFixed(4)));
+  }
+  return expr as maplibregl.ExpressionSpecification;
+}
 
 function buildUnicoRingRadiusExpr(
   disableClustering: boolean,
@@ -1740,72 +1808,6 @@ function buildUnicoHaloRadiusExpr(
       (MULTI_SPRITE_BASE_CSS_RADIUS + MULTI_SPRITE_BORDER_BASE_CSS_WIDTH) *
       iconScale;
     expr.push(zoom, Number((baseRadius + pads[i]).toFixed(4)));
-  }
-  return expr as maplibregl.ExpressionSpecification;
-}
-
-function buildBackhaulRingRadiusExpr(
-  disableClustering: boolean,
-): maplibregl.ExpressionSpecification {
-  const stops = disableClustering
-    ? UNCLUSTERED_MULTI_ICON_STOPS
-    : CLUSTERED_MULTI_ICON_STOPS;
-  const pads = disableClustering
-    ? UNCLUSTERED_UNICO_HALO_PADS
-    : CLUSTERED_UNICO_HALO_PADS;
-  const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
-  for (let i = 0; i < stops.length; i++) {
-    const [zoom, iconScale] = stops[i];
-    const baseRadius =
-      (MULTI_SPRITE_BASE_CSS_RADIUS + MULTI_SPRITE_BORDER_BASE_CSS_WIDTH) *
-      iconScale;
-    expr.push(
-      zoom,
-      Number(
-        (baseRadius + pads[i] + BACKHAUL_OUTER_RING_RADIUS_OFFSET_PX).toFixed(4),
-      ),
-    );
-  }
-  return expr as maplibregl.ExpressionSpecification;
-}
-
-function buildBackhaulRingStrokeWidthExpr(
-  disableClustering: boolean,
-): maplibregl.ExpressionSpecification {
-  const stops = disableClustering
-    ? UNCLUSTERED_MULTI_ICON_STOPS
-    : CLUSTERED_MULTI_ICON_STOPS;
-  const strokes = disableClustering
-    ? UNCLUSTERED_UNICO_RING_STROKES
-    : CLUSTERED_UNICO_RING_STROKES;
-  const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
-  for (let i = 0; i < stops.length; i++) {
-    expr.push(stops[i][0], Number((strokes[i] + 0.4).toFixed(2)));
-  }
-  return expr as maplibregl.ExpressionSpecification;
-}
-
-function buildBackhaulHaloRadiusExpr(
-  disableClustering: boolean,
-): maplibregl.ExpressionSpecification {
-  const stops = disableClustering
-    ? UNCLUSTERED_MULTI_ICON_STOPS
-    : CLUSTERED_MULTI_ICON_STOPS;
-  const pads = disableClustering
-    ? UNCLUSTERED_UNICO_HALO_PADS
-    : CLUSTERED_UNICO_HALO_PADS;
-  const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
-  for (let i = 0; i < stops.length; i++) {
-    const [zoom, iconScale] = stops[i];
-    const baseRadius =
-      (MULTI_SPRITE_BASE_CSS_RADIUS + MULTI_SPRITE_BORDER_BASE_CSS_WIDTH) *
-      iconScale;
-    expr.push(
-      zoom,
-      Number(
-        (baseRadius + pads[i] + BACKHAUL_OUTER_HALO_RADIUS_OFFSET_PX).toFixed(4),
-      ),
-    );
   }
   return expr as maplibregl.ExpressionSpecification;
 }
@@ -1889,7 +1891,7 @@ function syncClusteringVisualLayers(
     map.setPaintProperty(
       LAYER_BACKHAUL_DECLARED_HALO,
       'circle-radius',
-      buildBackhaulHaloRadiusExpr(disableClustering),
+      buildUnicoHaloRadiusExpr(disableClustering),
     );
     map.setPaintProperty(
       LAYER_BACKHAUL_DECLARED_HALO,
@@ -1901,12 +1903,24 @@ function syncClusteringVisualLayers(
     map.setPaintProperty(
       LAYER_BACKHAUL_DECLARED_RING,
       'circle-radius',
-      buildBackhaulRingRadiusExpr(disableClustering),
+      buildUnicoRingRadiusExpr(disableClustering),
     );
     map.setPaintProperty(
       LAYER_BACKHAUL_DECLARED_RING,
       'circle-stroke-width',
-      buildBackhaulRingStrokeWidthExpr(disableClustering),
+      buildUnicoRingStrokeWidthExpr(disableClustering),
+    );
+  }
+  if (map.getLayer(LAYER_BACKHAUL_DECLARED_COINCIDENT_RING)) {
+    map.setPaintProperty(
+      LAYER_BACKHAUL_DECLARED_COINCIDENT_RING,
+      'circle-radius',
+      buildUnicoHaloRadiusExpr(disableClustering),
+    );
+    map.setPaintProperty(
+      LAYER_BACKHAUL_DECLARED_COINCIDENT_RING,
+      'circle-stroke-width',
+      buildBackhaulCoincidentRingStrokeWidthExpr(disableClustering),
     );
   }
   if (map.getLayer(LAYER_UNICO_DECLARED_HALO)) {
@@ -2039,6 +2053,86 @@ const EMPTY_ANTENAS_GEOJSON: FeatureCollection<
 const UNICO_COALESCE_FALLBACK_MS = 300;
 const CODE_HIGHLIGHT_FADEOUT_WINDOW_MS = 1000;
 
+function syncDeclaredHighlightLayers(
+  map: maplibregl.Map,
+  highlightUnico: boolean,
+  highlightRmr: boolean,
+  highlightBackhaul: boolean,
+): void {
+  const unicoVisibility = highlightUnico ? 'visible' : 'none';
+  const rmrVisibility = highlightRmr ? 'visible' : 'none';
+  const backhaulVisibility = highlightBackhaul ? 'visible' : 'none';
+  const backhaulCoincidentVisibility =
+    highlightBackhaul && (highlightUnico || highlightRmr)
+      ? 'visible'
+      : 'none';
+  const standaloneFilter = buildBackhaulStandaloneFilter(
+    highlightUnico,
+    highlightRmr,
+  );
+  const coincidentFilter = buildBackhaulCoincidentFilter(
+    highlightUnico,
+    highlightRmr,
+  );
+  const haloStrokeOpacity =
+    buildDeclaredHaloStrokeOpacityExpr(highlightBackhaul);
+
+  if (map.getLayer(LAYER_UNICO_DECLARED_HALO)) {
+    map.setLayoutProperty(
+      LAYER_UNICO_DECLARED_HALO,
+      'visibility',
+      unicoVisibility,
+    );
+    map.setPaintProperty(
+      LAYER_UNICO_DECLARED_HALO,
+      'circle-stroke-opacity',
+      haloStrokeOpacity,
+    );
+  }
+  if (map.getLayer(LAYER_UNICO_DECLARED_RING)) {
+    map.setLayoutProperty(
+      LAYER_UNICO_DECLARED_RING,
+      'visibility',
+      unicoVisibility,
+    );
+  }
+  if (map.getLayer(LAYER_RMR_DECLARED_HALO)) {
+    map.setLayoutProperty(LAYER_RMR_DECLARED_HALO, 'visibility', rmrVisibility);
+    map.setPaintProperty(
+      LAYER_RMR_DECLARED_HALO,
+      'circle-stroke-opacity',
+      haloStrokeOpacity,
+    );
+  }
+  if (map.getLayer(LAYER_RMR_DECLARED_RING)) {
+    map.setLayoutProperty(LAYER_RMR_DECLARED_RING, 'visibility', rmrVisibility);
+  }
+  if (map.getLayer(LAYER_BACKHAUL_DECLARED_HALO)) {
+    map.setLayoutProperty(
+      LAYER_BACKHAUL_DECLARED_HALO,
+      'visibility',
+      backhaulVisibility,
+    );
+    map.setFilter(LAYER_BACKHAUL_DECLARED_HALO, standaloneFilter);
+  }
+  if (map.getLayer(LAYER_BACKHAUL_DECLARED_RING)) {
+    map.setLayoutProperty(
+      LAYER_BACKHAUL_DECLARED_RING,
+      'visibility',
+      backhaulVisibility,
+    );
+    map.setFilter(LAYER_BACKHAUL_DECLARED_RING, standaloneFilter);
+  }
+  if (map.getLayer(LAYER_BACKHAUL_DECLARED_COINCIDENT_RING)) {
+    map.setLayoutProperty(
+      LAYER_BACKHAUL_DECLARED_COINCIDENT_RING,
+      'visibility',
+      backhaulCoincidentVisibility,
+    );
+    map.setFilter(LAYER_BACKHAUL_DECLARED_COINCIDENT_RING, coincidentFilter);
+  }
+}
+
 function applyDarkModeLayerPaint(
   map: maplibregl.Map,
   isDark: boolean,
@@ -2074,10 +2168,23 @@ function applyDarkModeLayerPaint(
     map.setPaintProperty(
       LAYER_BACKHAUL_DECLARED_RING,
       'circle-color',
-      isDark ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.9)',
+      isDark ? '#FFFF00' : '#FFEE00',
     );
     map.setPaintProperty(
       LAYER_BACKHAUL_DECLARED_RING,
+      'circle-stroke-color',
+      isDark ? '#FFFF00' : '#FFEE00',
+    );
+  }
+
+  if (map.getLayer(LAYER_BACKHAUL_DECLARED_COINCIDENT_RING)) {
+    map.setPaintProperty(
+      LAYER_BACKHAUL_DECLARED_COINCIDENT_RING,
+      'circle-color',
+      isDark ? '#FFFF00' : '#FFEE00',
+    );
+    map.setPaintProperty(
+      LAYER_BACKHAUL_DECLARED_COINCIDENT_RING,
       'circle-stroke-color',
       isDark ? '#FFFF00' : '#FFEE00',
     );
@@ -3479,69 +3586,26 @@ export function AntenasMap(props: AntenasMapProps) {
     }
   }, [effectiveShowBandsOnMap]);
 
-  // Sincronización inmediata en GPU del resaltado visual de antenas seleccionadas como declaración UNICO 5G
+  // Sincronización inmediata en GPU de visibilidad, filtros (solo Backhaul vs coincidente) y bordes de halo de UNICO 5G, 5G Redes Muy Rurales y UNICO 5G Backhaul
   useEffect(() => {
     highlightUnicoDeclaredRef.current = effectiveHighlightUnicoDeclared;
-    const map = mapRef.current;
-    if (!map) {
-      return;
-    }
-    const visibility = effectiveHighlightUnicoDeclared ? 'visible' : 'none';
-    if (map.getLayer(LAYER_UNICO_DECLARED_HALO)) {
-      map.setLayoutProperty(
-        LAYER_UNICO_DECLARED_HALO,
-        'visibility',
-        visibility,
-      );
-    }
-    if (map.getLayer(LAYER_UNICO_DECLARED_RING)) {
-      map.setLayoutProperty(
-        LAYER_UNICO_DECLARED_RING,
-        'visibility',
-        visibility,
-      );
-    }
-  }, [effectiveHighlightUnicoDeclared]);
-
-  // Sincronización inmediata en GPU del resaltado visual de antenas seleccionadas como declaración 5G Redes Muy Rurales
-  useEffect(() => {
     highlightRmrDeclaredRef.current = effectiveHighlightRmrDeclared;
-    const map = mapRef.current;
-    if (!map) {
-      return;
-    }
-    const visibility = effectiveHighlightRmrDeclared ? 'visible' : 'none';
-    if (map.getLayer(LAYER_RMR_DECLARED_HALO)) {
-      map.setLayoutProperty(LAYER_RMR_DECLARED_HALO, 'visibility', visibility);
-    }
-    if (map.getLayer(LAYER_RMR_DECLARED_RING)) {
-      map.setLayoutProperty(LAYER_RMR_DECLARED_RING, 'visibility', visibility);
-    }
-  }, [effectiveHighlightRmrDeclared]);
-
-  // Sincronización inmediata en GPU del resaltado visual concéntrico amarillo de UNICO 5G Backhaul
-  useEffect(() => {
     highlightBackhaulRef.current = effectiveHighlightBackhaul;
     const map = mapRef.current;
     if (!map) {
       return;
     }
-    const visibility = effectiveHighlightBackhaul ? 'visible' : 'none';
-    if (map.getLayer(LAYER_BACKHAUL_DECLARED_HALO)) {
-      map.setLayoutProperty(
-        LAYER_BACKHAUL_DECLARED_HALO,
-        'visibility',
-        visibility,
-      );
-    }
-    if (map.getLayer(LAYER_BACKHAUL_DECLARED_RING)) {
-      map.setLayoutProperty(
-        LAYER_BACKHAUL_DECLARED_RING,
-        'visibility',
-        visibility,
-      );
-    }
-  }, [effectiveHighlightBackhaul]);
+    syncDeclaredHighlightLayers(
+      map,
+      effectiveHighlightUnicoDeclared,
+      effectiveHighlightRmrDeclared,
+      effectiveHighlightBackhaul,
+    );
+  }, [
+    effectiveHighlightUnicoDeclared,
+    effectiveHighlightRmrDeclared,
+    effectiveHighlightBackhaul,
+  ]);
 
   // Sincronización inmediata en GPU de la capa de puntos con coordenadas oficiales exactas UNICO 5G y modo FALTAN
   useEffect(() => {
@@ -3797,21 +3861,36 @@ export function AntenasMap(props: AntenasMapProps) {
       }
     }
 
-    // Resaltado concéntrico exterior amarillo (halo + aro exterior) bajo UNICO 5G y 5G Redes Muy Rurales
-    // para antenas enlazadas con UNICO 5G Backhaul (≤ 500 m, Telefónica y Orange+Totem)
+    // Resaltado amarillo para antenas enlazadas con UNICO 5G Backhaul (≤ 500 m, Telefónica y Orange+Totem):
+    // - Sin coincidencia con otro resaltado activo (UNICO 5G / RMR): mismo tamaño que UNICO 5G, en amarillo.
+    // - Con coincidencia: aro amarillo exterior grueso (mismo grosor que el aro interno verde) sustituyendo el borde fino del halo.
+    const backhaulStandaloneFilter = buildBackhaulStandaloneFilter(
+      highlightUnicoActive,
+      highlightRmrActive,
+    );
+    const backhaulCoincidentFilter = buildBackhaulCoincidentFilter(
+      highlightUnicoActive,
+      highlightRmrActive,
+    );
+    const backhaulCoincidentVisible =
+      highlightBackhaulActive && (highlightUnicoActive || highlightRmrActive);
+    const declaredHaloStrokeOpacity = buildDeclaredHaloStrokeOpacityExpr(
+      highlightBackhaulActive,
+    );
+
     if (!map.getLayer(LAYER_BACKHAUL_DECLARED_HALO)) {
       map.addLayer({
         id: LAYER_BACKHAUL_DECLARED_HALO,
         type: 'circle',
         source: ANTENAS_SOURCE_ID,
-        filter: BACKHAUL_DECLARED_FILTER,
+        filter: backhaulStandaloneFilter,
         layout: {
           visibility: highlightBackhaulActive ? 'visible' : 'none',
         },
         paint: {
           'circle-color': isDark ? '#FFFF00' : '#FFEE00',
           'circle-opacity': isDark ? 0.38 : 0.36,
-          'circle-radius': buildBackhaulHaloRadiusExpr(disableClusteringActive),
+          'circle-radius': buildUnicoHaloRadiusExpr(disableClusteringActive),
           'circle-pitch-scale': 'viewport',
           'circle-stroke-width': buildUnicoHaloStrokeWidthExpr(
             disableClusteringActive,
@@ -3826,20 +3905,41 @@ export function AntenasMap(props: AntenasMapProps) {
         id: LAYER_BACKHAUL_DECLARED_RING,
         type: 'circle',
         source: ANTENAS_SOURCE_ID,
-        filter: BACKHAUL_DECLARED_FILTER,
+        filter: backhaulStandaloneFilter,
         layout: {
           visibility: highlightBackhaulActive ? 'visible' : 'none',
         },
         paint: {
-          'circle-color': isDark
-            ? 'rgba(15, 23, 42, 0.88)'
-            : 'rgba(255, 255, 255, 0.9)',
-          'circle-radius': buildBackhaulRingRadiusExpr(disableClusteringActive),
+          'circle-color': isDark ? '#FFFF00' : '#FFEE00',
+          'circle-radius': buildUnicoRingRadiusExpr(disableClusteringActive),
           'circle-pitch-scale': 'viewport',
-          'circle-stroke-width': buildBackhaulRingStrokeWidthExpr(
+          'circle-stroke-width': buildUnicoRingStrokeWidthExpr(
             disableClusteringActive,
           ),
           'circle-stroke-color': isDark ? '#FFFF00' : '#FFEE00',
+        },
+      });
+    }
+
+    if (!map.getLayer(LAYER_BACKHAUL_DECLARED_COINCIDENT_RING)) {
+      map.addLayer({
+        id: LAYER_BACKHAUL_DECLARED_COINCIDENT_RING,
+        type: 'circle',
+        source: ANTENAS_SOURCE_ID,
+        filter: backhaulCoincidentFilter,
+        layout: {
+          visibility: backhaulCoincidentVisible ? 'visible' : 'none',
+        },
+        paint: {
+          'circle-color': isDark ? '#FFFF00' : '#FFEE00',
+          'circle-opacity': 0,
+          'circle-radius': buildUnicoHaloRadiusExpr(disableClusteringActive),
+          'circle-pitch-scale': 'viewport',
+          'circle-stroke-width': buildBackhaulCoincidentRingStrokeWidthExpr(
+            disableClusteringActive,
+          ),
+          'circle-stroke-color': isDark ? '#FFFF00' : '#FFEE00',
+          'circle-stroke-opacity': 1,
         },
       });
     }
@@ -3866,6 +3966,7 @@ export function AntenasMap(props: AntenasMapProps) {
           'circle-stroke-color': isDark
             ? 'rgba(74, 222, 128, 0.52)'
             : 'rgba(22, 163, 74, 0.48)',
+          'circle-stroke-opacity': declaredHaloStrokeOpacity,
         },
       });
     }
@@ -3913,6 +4014,7 @@ export function AntenasMap(props: AntenasMapProps) {
           'circle-stroke-color': isDark
             ? 'rgba(205, 138, 82, 0.88)'
             : 'rgba(107, 52, 16, 0.82)',
+          'circle-stroke-opacity': declaredHaloStrokeOpacity,
         },
       });
     }
@@ -4794,57 +4896,12 @@ export function AntenasMap(props: AntenasMapProps) {
           bandsVisibility,
         );
       }
-      const backhaulVisibility = highlightBackhaulRef.current
-        ? 'visible'
-        : 'none';
-      if (map.getLayer(LAYER_BACKHAUL_DECLARED_HALO)) {
-        map.setLayoutProperty(
-          LAYER_BACKHAUL_DECLARED_HALO,
-          'visibility',
-          backhaulVisibility,
-        );
-      }
-      if (map.getLayer(LAYER_BACKHAUL_DECLARED_RING)) {
-        map.setLayoutProperty(
-          LAYER_BACKHAUL_DECLARED_RING,
-          'visibility',
-          backhaulVisibility,
-        );
-      }
-      const unicoVisibility = highlightUnicoDeclaredRef.current
-        ? 'visible'
-        : 'none';
-      if (map.getLayer(LAYER_UNICO_DECLARED_HALO)) {
-        map.setLayoutProperty(
-          LAYER_UNICO_DECLARED_HALO,
-          'visibility',
-          unicoVisibility,
-        );
-      }
-      if (map.getLayer(LAYER_UNICO_DECLARED_RING)) {
-        map.setLayoutProperty(
-          LAYER_UNICO_DECLARED_RING,
-          'visibility',
-          unicoVisibility,
-        );
-      }
-      const rmrVisibility = highlightRmrDeclaredRef.current
-        ? 'visible'
-        : 'none';
-      if (map.getLayer(LAYER_RMR_DECLARED_HALO)) {
-        map.setLayoutProperty(
-          LAYER_RMR_DECLARED_HALO,
-          'visibility',
-          rmrVisibility,
-        );
-      }
-      if (map.getLayer(LAYER_RMR_DECLARED_RING)) {
-        map.setLayoutProperty(
-          LAYER_RMR_DECLARED_RING,
-          'visibility',
-          rmrVisibility,
-        );
-      }
+      syncDeclaredHighlightLayers(
+        map,
+        highlightUnicoDeclaredRef.current,
+        highlightRmrDeclaredRef.current,
+        highlightBackhaulRef.current,
+      );
       const unicoLayerStyle = resolveUnicoProjectsLayerStyle(
         showUnicoProjectsRef.current,
         showUnicoMissingProjectsRef.current,
@@ -5012,6 +5069,13 @@ export function AntenasMap(props: AntenasMapProps) {
         map.getLayer(LAYER_UNICO_DECLARED_RING)
       ) {
         layers.push(LAYER_UNICO_DECLARED_RING);
+      }
+      if (
+        highlightBackhaulRef.current &&
+        (highlightUnicoDeclaredRef.current || highlightRmrDeclaredRef.current) &&
+        map.getLayer(LAYER_BACKHAUL_DECLARED_COINCIDENT_RING)
+      ) {
+        layers.push(LAYER_BACKHAUL_DECLARED_COINCIDENT_RING);
       }
       if (
         highlightBackhaulRef.current &&
