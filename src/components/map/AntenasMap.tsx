@@ -228,18 +228,18 @@ function buildBackhaulCoincidentFilter(
   ] as maplibregl.FilterSpecification;
 }
 
-function buildDeclaredHaloStrokeOpacityExpr(
+function buildDeclaredHaloFilter(
+  baseFilter: maplibregl.FilterSpecification,
   highlightBackhaul: boolean,
-): number | maplibregl.ExpressionSpecification {
+): maplibregl.FilterSpecification {
   if (!highlightBackhaul) {
-    return 1;
+    return baseFilter;
   }
   return [
-    'case',
-    ['==', ['get', 'backhaulDeclared'], 1],
-    0,
-    1,
-  ] as maplibregl.ExpressionSpecification;
+    'all',
+    baseFilter,
+    ['!=', ['get', 'backhaulDeclared'], 1],
+  ] as maplibregl.FilterSpecification;
 }
 
 const UNICO_DECLARED_FILTER: maplibregl.FilterSpecification = [
@@ -1737,6 +1737,29 @@ const UNCLUSTERED_UNICO_HALO_PADS: readonly number[] = [
   2.2, 3.0, 4.4, 5.6, 6.8, 8.0, 9.6,
 ];
 
+function buildBackhaulCoincidentRingRadiusExpr(
+  disableClustering: boolean,
+): maplibregl.ExpressionSpecification {
+  const stops = disableClustering
+    ? UNCLUSTERED_MULTI_ICON_STOPS
+    : CLUSTERED_MULTI_ICON_STOPS;
+  const gaps = disableClustering
+    ? UNCLUSTERED_UNICO_RING_GAPS
+    : CLUSTERED_UNICO_RING_GAPS;
+  const strokes = disableClustering
+    ? UNCLUSTERED_UNICO_RING_STROKES
+    : CLUSTERED_UNICO_RING_STROKES;
+  const expr: unknown[] = ['interpolate', ['linear'], ['zoom']];
+  for (let i = 0; i < stops.length; i++) {
+    const [zoom, iconScale] = stops[i];
+    const baseRadius =
+      (MULTI_SPRITE_BASE_CSS_RADIUS + MULTI_SPRITE_BORDER_BASE_CSS_WIDTH) *
+      iconScale;
+    expr.push(zoom, Number((baseRadius + gaps[i] + strokes[i]).toFixed(4)));
+  }
+  return expr as maplibregl.ExpressionSpecification;
+}
+
 function buildBackhaulCoincidentRingStrokeWidthExpr(
   disableClustering: boolean,
 ): maplibregl.ExpressionSpecification {
@@ -1915,7 +1938,7 @@ function syncClusteringVisualLayers(
     map.setPaintProperty(
       LAYER_BACKHAUL_DECLARED_COINCIDENT_RING,
       'circle-radius',
-      buildUnicoHaloRadiusExpr(disableClustering),
+      buildBackhaulCoincidentRingRadiusExpr(disableClustering),
     );
     map.setPaintProperty(
       LAYER_BACKHAUL_DECLARED_COINCIDENT_RING,
@@ -2074,8 +2097,14 @@ function syncDeclaredHighlightLayers(
     highlightUnico,
     highlightRmr,
   );
-  const haloStrokeOpacity =
-    buildDeclaredHaloStrokeOpacityExpr(highlightBackhaul);
+  const unicoHaloFilter = buildDeclaredHaloFilter(
+    UNICO_DECLARED_FILTER,
+    highlightBackhaul,
+  );
+  const rmrHaloFilter = buildDeclaredHaloFilter(
+    RMR_DECLARED_FILTER,
+    highlightBackhaul,
+  );
 
   if (map.getLayer(LAYER_UNICO_DECLARED_HALO)) {
     map.setLayoutProperty(
@@ -2083,11 +2112,7 @@ function syncDeclaredHighlightLayers(
       'visibility',
       unicoVisibility,
     );
-    map.setPaintProperty(
-      LAYER_UNICO_DECLARED_HALO,
-      'circle-stroke-opacity',
-      haloStrokeOpacity,
-    );
+    map.setFilter(LAYER_UNICO_DECLARED_HALO, unicoHaloFilter);
   }
   if (map.getLayer(LAYER_UNICO_DECLARED_RING)) {
     map.setLayoutProperty(
@@ -2098,11 +2123,7 @@ function syncDeclaredHighlightLayers(
   }
   if (map.getLayer(LAYER_RMR_DECLARED_HALO)) {
     map.setLayoutProperty(LAYER_RMR_DECLARED_HALO, 'visibility', rmrVisibility);
-    map.setPaintProperty(
-      LAYER_RMR_DECLARED_HALO,
-      'circle-stroke-opacity',
-      haloStrokeOpacity,
-    );
+    map.setFilter(LAYER_RMR_DECLARED_HALO, rmrHaloFilter);
   }
   if (map.getLayer(LAYER_RMR_DECLARED_RING)) {
     map.setLayoutProperty(LAYER_RMR_DECLARED_RING, 'visibility', rmrVisibility);
@@ -3863,7 +3884,7 @@ export function AntenasMap(props: AntenasMapProps) {
 
     // Resaltado amarillo para antenas enlazadas con UNICO 5G Backhaul (≤ 500 m, Telefónica y Orange+Totem):
     // - Sin coincidencia con otro resaltado activo (UNICO 5G / RMR): mismo tamaño que UNICO 5G, en amarillo.
-    // - Con coincidencia: aro amarillo exterior grueso (mismo grosor que el aro interno verde) sustituyendo el borde fino del halo.
+    // - Con coincidencia: aro amarillo opaco grueso pegado directamente al aro interno verde (sin halo transparente intermedio).
     const backhaulStandaloneFilter = buildBackhaulStandaloneFilter(
       highlightUnicoActive,
       highlightRmrActive,
@@ -3874,7 +3895,12 @@ export function AntenasMap(props: AntenasMapProps) {
     );
     const backhaulCoincidentVisible =
       highlightBackhaulActive && (highlightUnicoActive || highlightRmrActive);
-    const declaredHaloStrokeOpacity = buildDeclaredHaloStrokeOpacityExpr(
+    const unicoHaloFilter = buildDeclaredHaloFilter(
+      UNICO_DECLARED_FILTER,
+      highlightBackhaulActive,
+    );
+    const rmrHaloFilter = buildDeclaredHaloFilter(
+      RMR_DECLARED_FILTER,
       highlightBackhaulActive,
     );
 
@@ -3932,8 +3958,10 @@ export function AntenasMap(props: AntenasMapProps) {
         },
         paint: {
           'circle-color': isDark ? '#FFFF00' : '#FFEE00',
-          'circle-opacity': 0,
-          'circle-radius': buildUnicoHaloRadiusExpr(disableClusteringActive),
+          'circle-opacity': 1,
+          'circle-radius': buildBackhaulCoincidentRingRadiusExpr(
+            disableClusteringActive,
+          ),
           'circle-pitch-scale': 'viewport',
           'circle-stroke-width': buildBackhaulCoincidentRingStrokeWidthExpr(
             disableClusteringActive,
@@ -3951,7 +3979,7 @@ export function AntenasMap(props: AntenasMapProps) {
         id: LAYER_UNICO_DECLARED_HALO,
         type: 'circle',
         source: ANTENAS_SOURCE_ID,
-        filter: UNICO_DECLARED_FILTER,
+        filter: unicoHaloFilter,
         layout: {
           visibility: highlightUnicoActive ? 'visible' : 'none',
         },
@@ -3966,7 +3994,6 @@ export function AntenasMap(props: AntenasMapProps) {
           'circle-stroke-color': isDark
             ? 'rgba(74, 222, 128, 0.52)'
             : 'rgba(22, 163, 74, 0.48)',
-          'circle-stroke-opacity': declaredHaloStrokeOpacity,
         },
       });
     }
@@ -3999,7 +4026,7 @@ export function AntenasMap(props: AntenasMapProps) {
         id: LAYER_RMR_DECLARED_HALO,
         type: 'circle',
         source: ANTENAS_SOURCE_ID,
-        filter: RMR_DECLARED_FILTER,
+        filter: rmrHaloFilter,
         layout: {
           visibility: highlightRmrActive ? 'visible' : 'none',
         },
@@ -4014,7 +4041,6 @@ export function AntenasMap(props: AntenasMapProps) {
           'circle-stroke-color': isDark
             ? 'rgba(205, 138, 82, 0.88)'
             : 'rgba(107, 52, 16, 0.82)',
-          'circle-stroke-opacity': declaredHaloStrokeOpacity,
         },
       });
     }

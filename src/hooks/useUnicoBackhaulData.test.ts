@@ -1063,7 +1063,7 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
     expect(indexBackhaulBlock).not.toMatch(/#(?:ca8a04|eab308|a16207|854d0e)/i);
   });
 
-  it('muestra Backhaul solo con el tamaño de UNICO 5G en amarillo y como aro amarillo grueso exterior al coincidir con UNICO 5G o RMR', async () => {
+  it('muestra Backhaul solo con el tamaño de UNICO 5G en amarillo y pegado al aro verde opaco (sin halo intermedio) al coincidir con UNICO 5G o RMR', async () => {
     const antenasMapSrc = await readUtf8(
       new URL('../components/map/AntenasMap.tsx', import.meta.url),
     );
@@ -1075,7 +1075,13 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
     expect(antenasMapSrc).not.toContain('BACKHAUL_OUTER_HALO_RADIUS_OFFSET_PX');
     expect(antenasMapSrc).toContain('function buildBackhaulStandaloneFilter(');
     expect(antenasMapSrc).toContain('function buildBackhaulCoincidentFilter(');
-    expect(antenasMapSrc).toContain('function buildDeclaredHaloStrokeOpacityExpr(');
+    expect(antenasMapSrc).toContain('function buildDeclaredHaloFilter(');
+    expect(antenasMapSrc).toContain(
+      'function buildBackhaulCoincidentRingRadiusExpr(',
+    );
+    expect(antenasMapSrc).toContain(
+      'expr.push(zoom, Number((baseRadius + gaps[i] + strokes[i]).toFixed(4)));',
+    );
     expect(antenasMapSrc).toContain(
       'expr.push(stops[i][0], Number((gaps[i] + strokes[i]).toFixed(4)));',
     );
@@ -1086,13 +1092,16 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
       /id:\s*LAYER_BACKHAUL_DECLARED_RING,[\s\S]{0,450}filter:\s*backhaulStandaloneFilter,[\s\S]{0,450}'circle-color':\s*isDark \? '#FFFF00' : '#FFEE00',[\s\S]{0,120}'circle-radius':\s*buildUnicoRingRadiusExpr\(disableClusteringActive\),[\s\S]{0,180}'circle-stroke-width':\s*buildUnicoRingStrokeWidthExpr\(\s*disableClusteringActive,\s*\),[\s\S]{0,120}'circle-stroke-color':\s*isDark \? '#FFFF00' : '#FFEE00'/,
     );
     expect(antenasMapSrc).toMatch(
-      /id:\s*LAYER_BACKHAUL_DECLARED_COINCIDENT_RING,[\s\S]{0,450}filter:\s*backhaulCoincidentFilter,[\s\S]{0,450}'circle-opacity':\s*0,[\s\S]{0,120}'circle-radius':\s*buildUnicoHaloRadiusExpr\(disableClusteringActive\),[\s\S]{0,180}'circle-stroke-width':\s*buildBackhaulCoincidentRingStrokeWidthExpr\(\s*disableClusteringActive,\s*\),[\s\S]{0,120}'circle-stroke-color':\s*isDark \? '#FFFF00' : '#FFEE00',[\s\S]{0,80}'circle-stroke-opacity':\s*1/,
+      /id:\s*LAYER_BACKHAUL_DECLARED_COINCIDENT_RING,[\s\S]{0,450}filter:\s*backhaulCoincidentFilter,[\s\S]{0,450}'circle-opacity':\s*1,[\s\S]{0,120}'circle-radius':\s*buildBackhaulCoincidentRingRadiusExpr\(\s*disableClusteringActive,\s*\),[\s\S]{0,180}'circle-stroke-width':\s*buildBackhaulCoincidentRingStrokeWidthExpr\(\s*disableClusteringActive,\s*\),[\s\S]{0,120}'circle-stroke-color':\s*isDark \? '#FFFF00' : '#FFEE00',[\s\S]{0,80}'circle-stroke-opacity':\s*1/,
     );
     expect(antenasMapSrc).toMatch(
-      /id:\s*LAYER_UNICO_DECLARED_HALO,[\s\S]{0,300}paint:\s*\{[^}]*'circle-stroke-opacity':\s*declaredHaloStrokeOpacity/,
+      /id:\s*LAYER_UNICO_DECLARED_HALO,[\s\S]{0,200}filter:\s*unicoHaloFilter,/,
     );
     expect(antenasMapSrc).toMatch(
-      /id:\s*LAYER_RMR_DECLARED_HALO,[\s\S]{0,300}paint:\s*\{[^}]*'circle-stroke-opacity':\s*declaredHaloStrokeOpacity/,
+      /id:\s*LAYER_RMR_DECLARED_HALO,[\s\S]{0,200}filter:\s*rmrHaloFilter,/,
+    );
+    expect(antenasMapSrc).toMatch(
+      /map\.setPaintProperty\(\s*LAYER_BACKHAUL_DECLARED_COINCIDENT_RING,\s*'circle-radius',\s*buildBackhaulCoincidentRingRadiusExpr\(disableClustering\),/,
     );
     expect(antenasMapSrc).toMatch(
       /map\.setPaintProperty\(\s*LAYER_BACKHAUL_DECLARED_RING,\s*'circle-color',\s*isDark \? '#FFFF00' : '#FFEE00',/,
