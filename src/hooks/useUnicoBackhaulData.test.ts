@@ -1278,7 +1278,7 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
       /\.map-backhaul-actions-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+57px;/s,
     );
     expect(mapCssSrc).toMatch(
-      /\.map-dual-layer-row\s+\.map-backhaul-actions-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.15fr\)\s+28px\s+minmax\(0,\s*0\.85fr\);/s,
+      /\.map-dual-layer-row\s+\.map-backhaul-actions-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.1fr\)\s+37px\s+minmax\(0,\s*0\.9fr\);/s,
     );
 
     const media405Idx = mapCssSrc.indexOf('@media (max-width: 405px)');
@@ -1291,7 +1291,7 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
       /\.map-backhaul-actions-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+47px;/s,
     );
     expect(media405Block).toMatch(
-      /\.map-dual-layer-row\s+\.map-backhaul-actions-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.16fr\)\s+24px\s+minmax\(0,\s*0\.84fr\);/s,
+      /\.map-dual-layer-row\s+\.map-backhaul-actions-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.11fr\)\s+32px\s+minmax\(0,\s*0\.89fr\);/s,
     );
   });
 
