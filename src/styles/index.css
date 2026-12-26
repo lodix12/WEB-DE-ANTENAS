@@ -1041,7 +1041,7 @@ body::-webkit-scrollbar {
 }
 
 .search-code-input.has-value {
-  padding-right: 48px;
+  padding-right: 59px;
 }
 
 .search-code-input:focus,
@@ -1057,9 +1057,30 @@ body::-webkit-scrollbar {
 }
 
 .search-inputs-row .search-code-clear-btn {
-  right: 26px;
-  width: 20px;
-  height: 20px;
+  right: 29px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-xs);
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.search-inputs-row .search-code-clear-btn:hover {
+  background: var(--status-danger);
+  color: #ffffff;
+}
+
+[data-theme='dark'] .search-inputs-row .search-code-clear-btn:hover {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.search-inputs-row .search-code-clear-btn:focus-visible {
+  outline: 2px solid var(--status-danger);
+  outline-offset: 1px;
 }
 
 .search-code-go-btn {

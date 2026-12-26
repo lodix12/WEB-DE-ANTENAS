@@ -1477,7 +1477,7 @@ export function FilterPanel({
                     aria-label="Limpiar código de antena"
                     title="Limpiar código"
                   >
-                    <X size={12} />
+                    <X size={18} strokeWidth={2.75} aria-hidden="true" />
                   </button>
                 )}
                 <button
