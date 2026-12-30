@@ -10,10 +10,12 @@ import { AntenasMap } from '../components/map/AntenasMap';
 import { AntennaInfoCard } from '../components/ui/AntennaInfoCard';
 import { FilterPanel } from '../components/ui/FilterPanel';
 import {
+  filterAntenasBySubsidyPrograms,
   getComunidadAutonomaByProvince,
   getN78PlusAntennaIds,
   inferOperatorKeyFromAntennaId,
   resolveLiveSelectedAntenna,
+  resolveSubsidyFiltersToRelax,
   useAntenasData,
   useFilteredAntenas,
   useMapFilterFacetCounts,
@@ -667,25 +669,28 @@ export function MapaView() {
         return;
       }
       const matchesUnico =
-        onlyUnicoDeclared &&
-        (!unicoDataset ||
-          phaseFilteredUnico.declaredRealAntennasById.has(antennaId));
+        !unicoDataset ||
+        phaseFilteredUnico.declaredRealAntennasById.has(antennaId);
       const matchesRmr =
-        onlyRedesMuyRuralesDeclared &&
-        (!rmrDataset || rmrDeclaredRealAntennasById.has(antennaId));
+        !rmrDataset || rmrDeclaredRealAntennasById.has(antennaId);
       const matchesBackhaul =
-        onlyUnicoBackhaulDeclared &&
-        (!backhaulDataset || backhaulDeclaredRealAntennasById.has(antennaId));
-      if (matchesUnico || matchesRmr || matchesBackhaul) {
-        return;
-      }
-      if (onlyUnicoDeclared) {
+        !backhaulDataset || backhaulDeclaredRealAntennasById.has(antennaId);
+      const { clearUnico, clearRmr, clearBackhaul } =
+        resolveSubsidyFiltersToRelax({
+          onlyUnicoDeclared,
+          onlyRedesMuyRuralesDeclared,
+          onlyUnicoBackhaulDeclared,
+          matchesUnico,
+          matchesRmr,
+          matchesBackhaul,
+        });
+      if (clearUnico) {
         setOnlyUnicoDeclared(false);
       }
-      if (onlyRedesMuyRuralesDeclared) {
+      if (clearRmr) {
         setOnlyRedesMuyRuralesDeclared(false);
       }
-      if (onlyUnicoBackhaulDeclared) {
+      if (clearBackhaul) {
         setOnlyUnicoBackhaulDeclared?.(false);
       }
     },
@@ -970,96 +975,47 @@ export function MapaView() {
     !cemeteryMode && onlyRedesMuyRuralesDeclared && canCountRmr;
   const applyBackhaulFilter =
     !cemeteryMode && onlyUnicoBackhaulDeclared && canCountBackhaul;
-  const applySubsidyFilter =
-    applyUnicoFilter || applyRmrFilter || applyBackhaulFilter;
 
   const {
     filteredAntenas,
     unicoDeclaredInBaseCount,
     rmrDeclaredInBaseCount,
     backhaulDeclaredInBaseCount,
-  } = useMemo(() => {
-    const checkUnico =
-      !cemeteryMode &&
-      canCountUnico &&
-      phaseFilteredUnico.declaredRealAntennasById.size > 0;
-    const checkRmr =
-      !cemeteryMode && canCountRmr && rmrDeclaredRealAntennasById.size > 0;
-    const checkBackhaul =
-      !cemeteryMode &&
-      canCountBackhaul &&
-      backhaulDeclaredRealAntennasById.size > 0;
-
-    let unicoCount = 0;
-    let rmrCount = 0;
-    let backhaulCount = 0;
-
-    if (!applySubsidyFilter) {
-      if (checkUnico || checkRmr || checkBackhaul) {
-        for (let i = 0; i < baseFilteredAntenas.length; i++) {
-          const antId = baseFilteredAntenas[i].id;
-          if (
-            checkUnico &&
-            phaseFilteredUnico.declaredRealAntennasById.has(antId)
-          ) {
-            unicoCount += 1;
-          }
-          if (checkRmr && rmrDeclaredRealAntennasById.has(antId)) {
-            rmrCount += 1;
-          }
-          if (checkBackhaul && backhaulDeclaredRealAntennasById.has(antId)) {
-            backhaulCount += 1;
-          }
-        }
-      }
-      return {
-        filteredAntenas: baseFilteredAntenas,
-        unicoDeclaredInBaseCount: unicoCount,
-        rmrDeclaredInBaseCount: rmrCount,
-        backhaulDeclaredInBaseCount: backhaulCount,
-      };
-    }
-
-    const matched: AntennaRecord[] = [];
-    for (let i = 0; i < baseFilteredAntenas.length; i++) {
-      const ant = baseFilteredAntenas[i];
-      const isUnico =
-        checkUnico && phaseFilteredUnico.declaredRealAntennasById.has(ant.id);
-      const isRmr = checkRmr && rmrDeclaredRealAntennasById.has(ant.id);
-      const isBackhaul =
-        checkBackhaul && backhaulDeclaredRealAntennasById.has(ant.id);
-      if (isUnico) unicoCount += 1;
-      if (isRmr) rmrCount += 1;
-      if (isBackhaul) backhaulCount += 1;
-      if (
-        (applyUnicoFilter && isUnico) ||
-        (applyRmrFilter && isRmr) ||
-        (applyBackhaulFilter && isBackhaul)
-      ) {
-        matched.push(ant);
-      }
-    }
-
-    return {
-      filteredAntenas: matched,
-      unicoDeclaredInBaseCount: unicoCount,
-      rmrDeclaredInBaseCount: rmrCount,
-      backhaulDeclaredInBaseCount: backhaulCount,
-    };
-  }, [
-    applyBackhaulFilter,
-    applyRmrFilter,
-    applySubsidyFilter,
-    applyUnicoFilter,
-    backhaulDeclaredRealAntennasById,
-    baseFilteredAntenas,
-    canCountBackhaul,
-    canCountRmr,
-    canCountUnico,
-    cemeteryMode,
-    phaseFilteredUnico.declaredRealAntennasById,
-    rmrDeclaredRealAntennasById,
-  ]);
+  } = useMemo(
+    () =>
+      filterAntenasBySubsidyPrograms({
+        antenas: baseFilteredAntenas,
+        applyUnicoFilter,
+        checkUnico:
+          !cemeteryMode &&
+          canCountUnico &&
+          phaseFilteredUnico.declaredRealAntennasById.size > 0,
+        unicoDeclaredIds: phaseFilteredUnico.declaredRealAntennasById,
+        applyRmrFilter,
+        checkRmr:
+          !cemeteryMode && canCountRmr && rmrDeclaredRealAntennasById.size > 0,
+        redesMuyRuralesDeclaredIds: rmrDeclaredRealAntennasById,
+        applyBackhaulFilter,
+        checkBackhaul:
+          !cemeteryMode &&
+          canCountBackhaul &&
+          backhaulDeclaredRealAntennasById.size > 0,
+        backhaulDeclaredIds: backhaulDeclaredRealAntennasById,
+      }),
+    [
+      applyBackhaulFilter,
+      applyRmrFilter,
+      applyUnicoFilter,
+      backhaulDeclaredRealAntennasById,
+      baseFilteredAntenas,
+      canCountBackhaul,
+      canCountRmr,
+      canCountUnico,
+      cemeteryMode,
+      phaseFilteredUnico.declaredRealAntennasById,
+      rmrDeclaredRealAntennasById,
+    ],
+  );
 
   const activeUnicoDeclaredIds = applyUnicoFilter
     ? phaseFilteredUnico.declaredRealAntennasById
@@ -1072,23 +1028,6 @@ export function MapaView() {
   const activeBackhaulDeclaredIds = applyBackhaulFilter
     ? backhaulDeclaredRealAntennasById
     : undefined;
-
-  const effectiveFacetUnicoOrBackhaulIds = useMemo<
-    ReadonlySet<string> | ReadonlyMap<string, unknown> | undefined
-  >(() => {
-    if (cemeteryMode) return undefined;
-    if (activeUnicoDeclaredIds && activeBackhaulDeclaredIds) {
-      const combined = new Set<string>();
-      for (const id of activeUnicoDeclaredIds.keys()) {
-        combined.add(id);
-      }
-      for (const id of activeBackhaulDeclaredIds.keys()) {
-        combined.add(id);
-      }
-      return combined;
-    }
-    return activeUnicoDeclaredIds ?? activeBackhaulDeclaredIds;
-  }, [cemeteryMode, activeUnicoDeclaredIds, activeBackhaulDeclaredIds]);
 
   const facetCounts = useMapFilterFacetCounts({
     derived: effectiveDerived,
@@ -1109,14 +1048,16 @@ export function MapaView() {
     yearBandMaskById: cemeteryMode ? undefined : activeYearBandMaskById,
     carteles5gMode: cemeteryMode ? DEFAULT_CARTELES_5G_MODE : carteles5gMode,
     microsMode: cemeteryMode ? DEFAULT_MICROS_MODE : microsMode,
-    onlyUnicoDeclared: cemeteryMode
-      ? false
-      : onlyUnicoDeclared || onlyUnicoBackhaulDeclared,
-    unicoDeclaredIds: effectiveFacetUnicoOrBackhaulIds,
+    onlyUnicoDeclared: cemeteryMode ? false : onlyUnicoDeclared,
+    unicoDeclaredIds: cemeteryMode ? undefined : activeUnicoDeclaredIds,
     onlyRedesMuyRuralesDeclared: cemeteryMode
       ? false
       : onlyRedesMuyRuralesDeclared,
     redesMuyRuralesDeclaredIds: cemeteryMode ? undefined : activeRmrDeclaredIds,
+    onlyUnicoBackhaulDeclared: cemeteryMode
+      ? false
+      : onlyUnicoBackhaulDeclared,
+    backhaulDeclaredIds: cemeteryMode ? undefined : activeBackhaulDeclaredIds,
   });
 
   const handleLocateAntennaByCode = useCallback(
@@ -1447,6 +1388,7 @@ export function MapaView() {
         unicoDeclaredCount={unicoDeclaredInBaseCount}
         unicoStatus={unicoStatus}
         highlightUnicoDeclared={highlightUnicoDeclared}
+        unicoDeclaredIds={activeUnicoDeclaredIds}
         onlyRedesMuyRuralesDeclared={onlyRedesMuyRuralesDeclared}
         onOnlyRedesMuyRuralesDeclaredChange={setOnlyRedesMuyRuralesDeclared}
         rmrDeclaredCount={rmrDeclaredInBaseCount}

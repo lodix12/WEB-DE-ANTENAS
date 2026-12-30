@@ -155,6 +155,7 @@ export interface FilterPanelProps {
   unicoStatus?: 'idle' | 'ready' | 'loading' | 'error';
   highlightUnicoDeclared?: boolean;
   activeUnicoFases?: readonly UnicoFase[];
+  unicoDeclaredIds?: ReadonlySet<string> | ReadonlyMap<string, unknown> | null;
   onlyRedesMuyRuralesDeclared?: boolean;
   onOnlyRedesMuyRuralesDeclaredChange?: (only: boolean) => void;
   rmrDeclaredCount?: number;
@@ -246,6 +247,7 @@ export function FilterPanel({
   unicoDeclaredCount = 0,
   unicoStatus = 'ready',
   activeUnicoFases,
+  unicoDeclaredIds,
   onlyRedesMuyRuralesDeclared = false,
   onOnlyRedesMuyRuralesDeclaredChange,
   rmrDeclaredCount = 0,
@@ -627,16 +629,18 @@ export function FilterPanel({
               ? DEFAULT_CARTELES_5G_MODE
               : carteles5gMode,
             microsMode: cemeteryMode ? DEFAULT_MICROS_MODE : microsMode,
-            onlyUnicoDeclared: cemeteryMode
-              ? false
-              : onlyUnicoBackhaulDeclared && Boolean(backhaulDeclaredIds),
-            unicoDeclaredIds: cemeteryMode ? undefined : backhaulDeclaredIds,
+            onlyUnicoDeclared: cemeteryMode ? false : onlyUnicoDeclared,
+            unicoDeclaredIds: cemeteryMode ? undefined : unicoDeclaredIds,
             onlyRedesMuyRuralesDeclared: cemeteryMode
               ? false
               : onlyRedesMuyRuralesDeclared,
             redesMuyRuralesDeclaredIds: cemeteryMode
               ? undefined
               : redesMuyRuralesDeclaredIds,
+            onlyUnicoBackhaulDeclared: cemeteryMode
+              ? false
+              : onlyUnicoBackhaulDeclared,
+            backhaulDeclaredIds: cemeteryMode ? undefined : backhaulDeclaredIds,
           }),
     [
       facetCounts,
@@ -658,6 +662,8 @@ export function FilterPanel({
       yearBandMaskById,
       carteles5gMode,
       microsMode,
+      onlyUnicoDeclared,
+      unicoDeclaredIds,
       onlyRedesMuyRuralesDeclared,
       redesMuyRuralesDeclaredIds,
       onlyUnicoBackhaulDeclared,

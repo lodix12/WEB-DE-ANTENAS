@@ -3680,6 +3680,162 @@ export function useFilteredAntenas({
   );
 }
 
+export interface SubsidyProgramFilterInput {
+  antenas: readonly AntennaRecord[];
+  applyUnicoFilter: boolean;
+  checkUnico: boolean;
+  unicoDeclaredIds?: ReadonlySet<string> | ReadonlyMap<string, unknown> | null;
+  applyRmrFilter: boolean;
+  checkRmr: boolean;
+  redesMuyRuralesDeclaredIds?:
+    | ReadonlySet<string>
+    | ReadonlyMap<string, unknown>
+    | null;
+  applyBackhaulFilter: boolean;
+  checkBackhaul: boolean;
+  backhaulDeclaredIds?:
+    | ReadonlySet<string>
+    | ReadonlyMap<string, unknown>
+    | null;
+}
+
+export interface SubsidyProgramFilterResult {
+  filteredAntenas: AntennaRecord[];
+  unicoDeclaredInBaseCount: number;
+  rmrDeclaredInBaseCount: number;
+  backhaulDeclaredInBaseCount: number;
+}
+
+/**
+ * Filtra las antenas visibles según los programas de subvención activos en el panel lateral:
+ * - `UNICO 5G` y `5G Redes Muy Rurales` forman el grupo radio 5G (mutuamente excluyentes entre sí,
+ *   combinados en unión OR si ambos están activos).
+ * - `UNICO 5G Backhaul` se combina en intersección (AND) con `UNICO 5G` y/o `5G Redes Muy Rurales`,
+ *   de modo que al activar Backhaul junto con UNICO 5G o 5G Redes Muy Rurales solo se muestran las
+ *   antenas que cumplen ambas condiciones.
+ * - Los contadores de cada botón reflejan el cruce con la dimensión ortogonal activa.
+ */
+export function filterAntenasBySubsidyPrograms({
+  antenas,
+  applyUnicoFilter,
+  checkUnico,
+  unicoDeclaredIds,
+  applyRmrFilter,
+  checkRmr,
+  redesMuyRuralesDeclaredIds,
+  applyBackhaulFilter,
+  checkBackhaul,
+  backhaulDeclaredIds,
+}: SubsidyProgramFilterInput): SubsidyProgramFilterResult {
+  const hasUnicoIds =
+    checkUnico && unicoDeclaredIds !== undefined && unicoDeclaredIds !== null;
+  const hasRmrIds =
+    checkRmr &&
+    redesMuyRuralesDeclaredIds !== undefined &&
+    redesMuyRuralesDeclaredIds !== null;
+  const hasBackhaulIds =
+    checkBackhaul &&
+    backhaulDeclaredIds !== undefined &&
+    backhaulDeclaredIds !== null;
+  const apply5gProgramFilter = applyUnicoFilter || applyRmrFilter;
+  const applySubsidyFilter = apply5gProgramFilter || applyBackhaulFilter;
+
+  let unicoCount = 0;
+  let rmrCount = 0;
+  let backhaulCount = 0;
+
+  if (!applySubsidyFilter) {
+    if (hasUnicoIds || hasRmrIds || hasBackhaulIds) {
+      for (let i = 0; i < antenas.length; i++) {
+        const antId = antenas[i].id;
+        if (hasUnicoIds && unicoDeclaredIds.has(antId)) {
+          unicoCount += 1;
+        }
+        if (hasRmrIds && redesMuyRuralesDeclaredIds.has(antId)) {
+          rmrCount += 1;
+        }
+        if (hasBackhaulIds && backhaulDeclaredIds.has(antId)) {
+          backhaulCount += 1;
+        }
+      }
+    }
+    return {
+      filteredAntenas: antenas as AntennaRecord[],
+      unicoDeclaredInBaseCount: unicoCount,
+      rmrDeclaredInBaseCount: rmrCount,
+      backhaulDeclaredInBaseCount: backhaulCount,
+    };
+  }
+
+  const matched: AntennaRecord[] = [];
+  for (let i = 0; i < antenas.length; i++) {
+    const ant = antenas[i];
+    const isUnico = hasUnicoIds && unicoDeclaredIds.has(ant.id);
+    const isRmr = hasRmrIds && redesMuyRuralesDeclaredIds.has(ant.id);
+    const isBackhaul = hasBackhaulIds && backhaulDeclaredIds.has(ant.id);
+    const matches5gProgram =
+      !apply5gProgramFilter ||
+      (applyUnicoFilter && isUnico) ||
+      (applyRmrFilter && isRmr);
+    const matchesBackhaul = !applyBackhaulFilter || isBackhaul;
+
+    if (isUnico && matchesBackhaul) unicoCount += 1;
+    if (isRmr && matchesBackhaul) rmrCount += 1;
+    if (isBackhaul && matches5gProgram) backhaulCount += 1;
+    if (matches5gProgram && matchesBackhaul) {
+      matched.push(ant);
+    }
+  }
+
+  return {
+    filteredAntenas: matched,
+    unicoDeclaredInBaseCount: unicoCount,
+    rmrDeclaredInBaseCount: rmrCount,
+    backhaulDeclaredInBaseCount: backhaulCount,
+  };
+}
+
+export interface RelaxSubsidyFiltersInput {
+  onlyUnicoDeclared: boolean;
+  onlyRedesMuyRuralesDeclared: boolean;
+  onlyUnicoBackhaulDeclared: boolean;
+  matchesUnico: boolean;
+  matchesRmr: boolean;
+  matchesBackhaul: boolean;
+}
+
+export interface RelaxSubsidyFiltersResult {
+  clearUnico: boolean;
+  clearRmr: boolean;
+  clearBackhaul: boolean;
+}
+
+/**
+ * Determina qué filtros de subvención deben desactivarse al enfocar una antena concreta
+ * para garantizar que sea visible, relajando únicamente las dimensiones que la ocultan.
+ */
+export function resolveSubsidyFiltersToRelax({
+  onlyUnicoDeclared,
+  onlyRedesMuyRuralesDeclared,
+  onlyUnicoBackhaulDeclared,
+  matchesUnico,
+  matchesRmr,
+  matchesBackhaul,
+}: RelaxSubsidyFiltersInput): RelaxSubsidyFiltersResult {
+  const has5gFilter = onlyUnicoDeclared || onlyRedesMuyRuralesDeclared;
+  const satisfies5g =
+    !has5gFilter ||
+    (onlyUnicoDeclared && matchesUnico) ||
+    (onlyRedesMuyRuralesDeclared && matchesRmr);
+  const satisfiesBackhaul = !onlyUnicoBackhaulDeclared || matchesBackhaul;
+
+  return {
+    clearUnico: !satisfies5g && onlyUnicoDeclared,
+    clearRmr: !satisfies5g && onlyRedesMuyRuralesDeclared,
+    clearBackhaul: !satisfiesBackhaul && onlyUnicoBackhaulDeclared,
+  };
+}
+
 export interface MapFilterFacetCountsInput extends AntenasFilterInput {
   onlyUnicoDeclared?: boolean;
   /**
@@ -3694,9 +3850,19 @@ export interface MapFilterFacetCountsInput extends AntenasFilterInput {
    * Conjunto/Mapa de IDs de antenas declaradas 5G Redes Muy Rurales.
    * Si `onlyRedesMuyRuralesDeclared` es `true` y este parámetro está definido, solo se contabilizan
    * antenas cuyo `id` exista en `redesMuyRuralesDeclaredIds` (o en la unión OR con `unicoDeclaredIds`
-   * cuando ambos filtros de subvención están activos simultáneamente).
+   * cuando ambos filtros de subvención 5G están activos simultáneamente).
    */
   redesMuyRuralesDeclaredIds?:
+    | ReadonlySet<string>
+    | ReadonlyMap<string, unknown>
+    | null;
+  onlyUnicoBackhaulDeclared?: boolean;
+  /**
+   * Conjunto/Mapa de IDs de antenas enlazadas con UNICO 5G Backhaul.
+   * Si `onlyUnicoBackhaulDeclared` es `true` y este parámetro está definido, se exige intersección
+   * (AND) con UNICO 5G y/o 5G Redes Muy Rurales cuando alguno de esos filtros esté activo.
+   */
+  backhaulDeclaredIds?:
     | ReadonlySet<string>
     | ReadonlyMap<string, unknown>
     | null;
@@ -3751,6 +3917,8 @@ export function computeMapFilterFacetCounts({
   unicoDeclaredIds,
   onlyRedesMuyRuralesDeclared = false,
   redesMuyRuralesDeclaredIds,
+  onlyUnicoBackhaulDeclared = false,
+  backhaulDeclaredIds,
 }: MapFilterFacetCountsInput): MapFilterFacetCounts {
   const emptyOperatorCounts: Record<OperatorKey, number> = {
     movistar: 0,
@@ -3811,7 +3979,12 @@ export function computeMapFilterFacetCounts({
     onlyRedesMuyRuralesDeclared &&
     redesMuyRuralesDeclaredIds !== undefined &&
     redesMuyRuralesDeclaredIds !== null;
-  const applySubsidyFilter = applyUnicoFilter || applyRmrFilter;
+  const applyBackhaulFilter =
+    onlyUnicoBackhaulDeclared &&
+    backhaulDeclaredIds !== undefined &&
+    backhaulDeclaredIds !== null;
+  const apply5gProgramFilter = applyUnicoFilter || applyRmrFilter;
+  const applySubsidyFilter = apply5gProgramFilter || applyBackhaulFilter;
   const applyNovedadesFilter =
     onlyNovedades &&
     novedadesMatchedIds !== undefined &&
@@ -3962,10 +4135,13 @@ export function computeMapFilterFacetCounts({
     if (applyNovedadesFilter && !novedadesMatchedIds.has(ant.id)) continue;
     if (applyYearFilter && !yearMatchedIds.has(ant.id)) continue;
     if (applySubsidyFilter) {
-      const matchesSubsidy =
-        (applyUnicoFilter && unicoDeclaredIds.has(ant.id)) ||
-        (applyRmrFilter && redesMuyRuralesDeclaredIds.has(ant.id));
-      if (!matchesSubsidy) continue;
+      if (applyBackhaulFilter && !backhaulDeclaredIds.has(ant.id)) continue;
+      if (apply5gProgramFilter) {
+        const matches5gProgram =
+          (applyUnicoFilter && unicoDeclaredIds.has(ant.id)) ||
+          (applyRmrFilter && redesMuyRuralesDeclaredIds.has(ant.id));
+        if (!matches5gProgram) continue;
+      }
     }
     if (selectedMunicipality && ant.mun !== selectedMunicipality) continue;
 
@@ -4141,6 +4317,8 @@ export function useMapFilterFacetCounts({
   unicoDeclaredIds,
   onlyRedesMuyRuralesDeclared = false,
   redesMuyRuralesDeclaredIds,
+  onlyUnicoBackhaulDeclared = false,
+  backhaulDeclaredIds,
 }: MapFilterFacetCountsInput): MapFilterFacetCounts {
   return useMemo(
     () =>
@@ -4170,6 +4348,8 @@ export function useMapFilterFacetCounts({
         unicoDeclaredIds,
         onlyRedesMuyRuralesDeclared,
         redesMuyRuralesDeclaredIds,
+        onlyUnicoBackhaulDeclared,
+        backhaulDeclaredIds,
       }),
     [
       derived,
@@ -4197,6 +4377,8 @@ export function useMapFilterFacetCounts({
       unicoDeclaredIds,
       onlyRedesMuyRuralesDeclared,
       redesMuyRuralesDeclaredIds,
+      onlyUnicoBackhaulDeclared,
+      backhaulDeclaredIds,
     ],
   );
 }

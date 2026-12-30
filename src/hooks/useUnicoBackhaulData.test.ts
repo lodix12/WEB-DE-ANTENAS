@@ -66,7 +66,10 @@ import {
 import { UnicoBackhaulView } from '../views/UnicoBackhaulView';
 import {
   buildDerivedAntenasStructures,
+  computeMapFilterFacetCounts,
+  filterAntenasBySubsidyPrograms,
   parseCustomAntenasJson,
+  resolveSubsidyFiltersToRelax,
 } from './useAntenasData';
 import { DATASET_META_QUERY_KEY, parseDatasetMetaJson } from './useDatasetMeta';
 import {
@@ -1522,5 +1525,405 @@ describe('UNICO 5G Backhaul — parser, emparejamiento 500 m, mapa y UI', () => 
     expect(mapOverlaysSrc).toContain('id="map-pin-operators-clear-all"');
     expect(mapOverlaysSrc).toContain('has-operator-filter');
     expect(mapOverlaysSrc).toContain('map-pin-filter-badge');
+  });
+
+  it('interseca Backhaul (AND) con UNICO 5G y con 5G Redes Muy Rurales en filtrado, contadores de botón, facetas y relajación de filtros', async () => {
+    const antUnicoOnly = makeAntenna({
+      id: 'mov-unico-only',
+      op: 'movistar',
+      lat: 40.41,
+      lon: -3.71,
+      prov: 'MADRID',
+      bandas: ['700 MHz', '3500 MHz'],
+      frecuencias: ['778.00 - 788.00', '3500.00 - 3600.00'],
+    });
+    const antRmrOnly = makeAntenna({
+      id: 'org-rmr-only',
+      op: 'orange',
+      lat: 41.76,
+      lon: -2.47,
+      prov: 'SORIA',
+      bandas: ['700 MHz'],
+      frecuencias: ['768.00 - 778.00'],
+    });
+    const antBackhaulOnly = makeAntenna({
+      id: 'mov-bh-only',
+      op: 'movistar',
+      lat: 39.47,
+      lon: -0.37,
+      prov: 'VALENCIA',
+      bandas: ['800 MHz'],
+      frecuencias: ['791.00 - 801.00'],
+    });
+    const antUnicoAndBackhaul = makeAntenna({
+      id: 'mov-unico-bh',
+      op: 'movistar',
+      lat: 42.6,
+      lon: -5.57,
+      prov: 'LEÓN',
+      bandas: ['700 MHz', '3500 MHz'],
+      frecuencias: ['778.00 - 788.00', '3500.00 - 3600.00'],
+    });
+    const antRmrAndBackhaul = makeAntenna({
+      id: 'org-rmr-bh',
+      op: 'orange',
+      lat: 40.35,
+      lon: -1.11,
+      prov: 'TERUEL',
+      bandas: ['700 MHz', '1800 MHz'],
+      frecuencias: ['768.00 - 778.00', '1805.00 - 1825.00'],
+    });
+    const antNone = makeAntenna({
+      id: 'vf-none',
+      op: 'vodafone',
+      opRaw: 'VODAFONE ESPAÑA, S.A.U.',
+      lat: 37.38,
+      lon: -5.98,
+      prov: 'SEVILLA',
+      bandas: ['900 MHz'],
+      frecuencias: ['925.00 - 935.00'],
+    });
+
+    const allAntenas = [
+      antUnicoOnly,
+      antRmrOnly,
+      antBackhaulOnly,
+      antUnicoAndBackhaul,
+      antRmrAndBackhaul,
+      antNone,
+    ];
+    const unicoIds = new Set([antUnicoOnly.id, antUnicoAndBackhaul.id]);
+    const rmrIds = new Set([antRmrOnly.id, antRmrAndBackhaul.id]);
+    const backhaulIds = new Set([
+      antBackhaulOnly.id,
+      antUnicoAndBackhaul.id,
+      antRmrAndBackhaul.id,
+    ]);
+
+    const runFilter = (flags: {
+      unico: boolean;
+      rmr: boolean;
+      backhaul: boolean;
+    }) =>
+      filterAntenasBySubsidyPrograms({
+        antenas: allAntenas,
+        applyUnicoFilter: flags.unico,
+        checkUnico: true,
+        unicoDeclaredIds: unicoIds,
+        applyRmrFilter: flags.rmr,
+        checkRmr: true,
+        redesMuyRuralesDeclaredIds: rmrIds,
+        applyBackhaulFilter: flags.backhaul,
+        checkBackhaul: true,
+        backhaulDeclaredIds: backhaulIds,
+      });
+
+    // 1. Ninguno activo: preserva referencia exacta y cuenta los 3 totales base
+    const resNone = runFilter({ unico: false, rmr: false, backhaul: false });
+    expect(resNone.filteredAntenas).toBe(allAntenas);
+    expect(resNone.unicoDeclaredInBaseCount).toBe(2);
+    expect(resNone.rmrDeclaredInBaseCount).toBe(2);
+    expect(resNone.backhaulDeclaredInBaseCount).toBe(3);
+
+    // 2. Solo UNICO 5G: filtra a UNICO; contador Backhaul refleja el cruce con UNICO (1)
+    const resUnico = runFilter({ unico: true, rmr: false, backhaul: false });
+    expect(resUnico.filteredAntenas.map((a) => a.id)).toEqual([
+      antUnicoOnly.id,
+      antUnicoAndBackhaul.id,
+    ]);
+    expect(resUnico.unicoDeclaredInBaseCount).toBe(2);
+    expect(resUnico.rmrDeclaredInBaseCount).toBe(2);
+    expect(resUnico.backhaulDeclaredInBaseCount).toBe(1);
+
+    // 3. Solo 5G Redes Muy Rurales: filtra a RMR; contador Backhaul refleja el cruce con RMR (1)
+    const resRmr = runFilter({ unico: false, rmr: true, backhaul: false });
+    expect(resRmr.filteredAntenas.map((a) => a.id)).toEqual([
+      antRmrOnly.id,
+      antRmrAndBackhaul.id,
+    ]);
+    expect(resRmr.unicoDeclaredInBaseCount).toBe(2);
+    expect(resRmr.rmrDeclaredInBaseCount).toBe(2);
+    expect(resRmr.backhaulDeclaredInBaseCount).toBe(1);
+
+    // 4. Solo Backhaul: filtra a Backhaul; contadores UNICO y RMR reflejan el cruce con Backhaul
+    const resBh = runFilter({ unico: false, rmr: false, backhaul: true });
+    expect(resBh.filteredAntenas.map((a) => a.id)).toEqual([
+      antBackhaulOnly.id,
+      antUnicoAndBackhaul.id,
+      antRmrAndBackhaul.id,
+    ]);
+    expect(resBh.unicoDeclaredInBaseCount).toBe(1);
+    expect(resBh.rmrDeclaredInBaseCount).toBe(1);
+    expect(resBh.backhaulDeclaredInBaseCount).toBe(3);
+
+    // 5. UNICO 5G + Backhaul -> SOLO antenas que cumplen AMBAS condiciones (intersección AND)
+    const resUnicoAndBh = runFilter({ unico: true, rmr: false, backhaul: true });
+    expect(resUnicoAndBh.filteredAntenas.map((a) => a.id)).toEqual([
+      antUnicoAndBackhaul.id,
+    ]);
+    expect(resUnicoAndBh.unicoDeclaredInBaseCount).toBe(1);
+    expect(resUnicoAndBh.rmrDeclaredInBaseCount).toBe(1);
+    expect(resUnicoAndBh.backhaulDeclaredInBaseCount).toBe(1);
+
+    // 6. 5G Redes Muy Rurales + Backhaul -> SOLO antenas que cumplen AMBAS condiciones (intersección AND)
+    const resRmrAndBh = runFilter({ unico: false, rmr: true, backhaul: true });
+    expect(resRmrAndBh.filteredAntenas.map((a) => a.id)).toEqual([
+      antRmrAndBackhaul.id,
+    ]);
+    expect(resRmrAndBh.unicoDeclaredInBaseCount).toBe(1);
+    expect(resRmrAndBh.rmrDeclaredInBaseCount).toBe(1);
+    expect(resRmrAndBh.backhaulDeclaredInBaseCount).toBe(1);
+
+    // 7. UNICO 5G + 5G Redes Muy Rurales (sin Backhaul) -> mantiene unión OR entre ambos programas 5G
+    const resUnicoOrRmr = runFilter({ unico: true, rmr: true, backhaul: false });
+    expect(resUnicoOrRmr.filteredAntenas.map((a) => a.id)).toEqual([
+      antUnicoOnly.id,
+      antRmrOnly.id,
+      antUnicoAndBackhaul.id,
+      antRmrAndBackhaul.id,
+    ]);
+    expect(resUnicoOrRmr.unicoDeclaredInBaseCount).toBe(2);
+    expect(resUnicoOrRmr.rmrDeclaredInBaseCount).toBe(2);
+    expect(resUnicoOrRmr.backhaulDeclaredInBaseCount).toBe(2);
+
+    // 8. UNICO 5G + 5G Redes Muy Rurales + Backhaul -> (UNICO || RMR) && Backhaul
+    const resAllThree = runFilter({ unico: true, rmr: true, backhaul: true });
+    expect(resAllThree.filteredAntenas.map((a) => a.id)).toEqual([
+      antUnicoAndBackhaul.id,
+      antRmrAndBackhaul.id,
+    ]);
+    expect(resAllThree.unicoDeclaredInBaseCount).toBe(1);
+    expect(resAllThree.rmrDeclaredInBaseCount).toBe(1);
+    expect(resAllThree.backhaulDeclaredInBaseCount).toBe(2);
+
+    // 9. Caso límite: conjunto Backhaul vacío con filtro activo -> 0 resultados y 0 en UNICO/RMR
+    const resEmptyBh = filterAntenasBySubsidyPrograms({
+      antenas: allAntenas,
+      applyUnicoFilter: true,
+      checkUnico: true,
+      unicoDeclaredIds: unicoIds,
+      applyRmrFilter: false,
+      checkRmr: true,
+      redesMuyRuralesDeclaredIds: rmrIds,
+      applyBackhaulFilter: true,
+      checkBackhaul: false,
+      backhaulDeclaredIds: new Set<string>(),
+    });
+    expect(resEmptyBh.filteredAntenas).toEqual([]);
+    expect(resEmptyBh.unicoDeclaredInBaseCount).toBe(0);
+    expect(resEmptyBh.rmrDeclaredInBaseCount).toBe(0);
+    expect(resEmptyBh.backhaulDeclaredInBaseCount).toBe(0);
+
+    // 10. Facetas dinámicas (computeMapFilterFacetCounts) coherentes con intersección AND
+    const derived = buildDerivedAntenasStructures({
+      updatedAt: '2026-12-30T10:00:00Z',
+      sourceUrl: 'https://geoportal.minetur.gob.es/VCTEL/vcne.do',
+      total: allAntenas.length,
+      crawlStats: {
+        requestsCount: 1,
+        durationSeconds: 0.1,
+        gridBoxesVisited: 1,
+        subdividedBoxes: 0,
+        zoomParam: 12,
+        delaySeconds: 0,
+      },
+      operators: {
+        movistar: { key: 'movistar', name: 'Telefónica', count: 3, legalEntities: [] },
+        orange: { key: 'orange', name: 'Orange', count: 2, legalEntities: [] },
+        vodafone: { key: 'vodafone', name: 'Vodafone', count: 1, legalEntities: [] },
+        digi: { key: 'digi', name: 'DIGI', count: 0, legalEntities: [] },
+        otros: { key: 'otros', name: 'Otros', count: 0, legalEntities: [] },
+      },
+      provinces: [
+        { provincia: 'MADRID', count: 1, byOperator: { movistar: 1 } },
+        { provincia: 'SORIA', count: 1, byOperator: { orange: 1 } },
+        { provincia: 'VALENCIA', count: 1, byOperator: { movistar: 1 } },
+        { provincia: 'LEÓN', count: 1, byOperator: { movistar: 1 } },
+        { provincia: 'TERUEL', count: 1, byOperator: { orange: 1 } },
+        { provincia: 'SEVILLA', count: 1, byOperator: { vodafone: 1 } },
+      ],
+      antenas: allAntenas,
+    });
+
+    const facetsUnicoAndBh = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      activeOperators: [...OPERATOR_ORDER],
+      onlyUnicoDeclared: true,
+      unicoDeclaredIds: unicoIds,
+      onlyUnicoBackhaulDeclared: true,
+      backhaulDeclaredIds: backhaulIds,
+    });
+    expect(facetsUnicoAndBh.operatorCounts).toEqual({
+      movistar: 1,
+      orange: 0,
+      vodafone: 0,
+      digi: 0,
+      otros: 0,
+    });
+    expect(Array.from(facetsUnicoAndBh.provinceCounts.entries())).toEqual([
+      ['LEÓN', 1],
+    ]);
+
+    const facetsRmrAndBh = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      activeOperators: [...OPERATOR_ORDER],
+      onlyRedesMuyRuralesDeclared: true,
+      redesMuyRuralesDeclaredIds: rmrIds,
+      onlyUnicoBackhaulDeclared: true,
+      backhaulDeclaredIds: backhaulIds,
+    });
+    expect(facetsRmrAndBh.operatorCounts).toEqual({
+      movistar: 0,
+      orange: 1,
+      vodafone: 0,
+      digi: 0,
+      otros: 0,
+    });
+    expect(Array.from(facetsRmrAndBh.provinceCounts.entries())).toEqual([
+      ['TERUEL', 1],
+    ]);
+
+    const facetsAllThree = computeMapFilterFacetCounts({
+      derived,
+      searchQuery: '',
+      activeOperators: [...OPERATOR_ORDER],
+      onlyUnicoDeclared: true,
+      unicoDeclaredIds: unicoIds,
+      onlyRedesMuyRuralesDeclared: true,
+      redesMuyRuralesDeclaredIds: rmrIds,
+      onlyUnicoBackhaulDeclared: true,
+      backhaulDeclaredIds: backhaulIds,
+    });
+    expect(facetsAllThree.operatorCounts).toEqual({
+      movistar: 1,
+      orange: 1,
+      vodafone: 0,
+      digi: 0,
+      otros: 0,
+    });
+    expect(facetsAllThree.provinceCounts.get('LEÓN')).toBe(1);
+    expect(facetsAllThree.provinceCounts.get('TERUEL')).toBe(1);
+    expect(facetsAllThree.provinceCounts.size).toBe(2);
+
+    // 11. Relajación selectiva al enfocar una antena (resolveSubsidyFiltersToRelax)
+    expect(
+      resolveSubsidyFiltersToRelax({
+        onlyUnicoDeclared: true,
+        onlyRedesMuyRuralesDeclared: false,
+        onlyUnicoBackhaulDeclared: true,
+        matchesUnico: true,
+        matchesRmr: false,
+        matchesBackhaul: true,
+      }),
+    ).toEqual({ clearUnico: false, clearRmr: false, clearBackhaul: false });
+    expect(
+      resolveSubsidyFiltersToRelax({
+        onlyUnicoDeclared: true,
+        onlyRedesMuyRuralesDeclared: false,
+        onlyUnicoBackhaulDeclared: true,
+        matchesUnico: true,
+        matchesRmr: false,
+        matchesBackhaul: false,
+      }),
+    ).toEqual({ clearUnico: false, clearRmr: false, clearBackhaul: true });
+    expect(
+      resolveSubsidyFiltersToRelax({
+        onlyUnicoDeclared: true,
+        onlyRedesMuyRuralesDeclared: false,
+        onlyUnicoBackhaulDeclared: true,
+        matchesUnico: false,
+        matchesRmr: false,
+        matchesBackhaul: true,
+      }),
+    ).toEqual({ clearUnico: true, clearRmr: false, clearBackhaul: false });
+    expect(
+      resolveSubsidyFiltersToRelax({
+        onlyUnicoDeclared: false,
+        onlyRedesMuyRuralesDeclared: true,
+        onlyUnicoBackhaulDeclared: true,
+        matchesUnico: false,
+        matchesRmr: true,
+        matchesBackhaul: false,
+      }),
+    ).toEqual({ clearUnico: false, clearRmr: false, clearBackhaul: true });
+    expect(
+      resolveSubsidyFiltersToRelax({
+        onlyUnicoDeclared: false,
+        onlyRedesMuyRuralesDeclared: true,
+        onlyUnicoBackhaulDeclared: true,
+        matchesUnico: false,
+        matchesRmr: false,
+        matchesBackhaul: true,
+      }),
+    ).toEqual({ clearUnico: false, clearRmr: true, clearBackhaul: false });
+    expect(
+      resolveSubsidyFiltersToRelax({
+        onlyUnicoDeclared: true,
+        onlyRedesMuyRuralesDeclared: true,
+        onlyUnicoBackhaulDeclared: true,
+        matchesUnico: false,
+        matchesRmr: false,
+        matchesBackhaul: false,
+      }),
+    ).toEqual({ clearUnico: true, clearRmr: true, clearBackhaul: true });
+
+    // 12. FilterPanel fallbackFacetCounts (sin prop facetCounts) también interseca UNICO + Backhaul
+    const fallbackHtml = renderToStaticMarkup(
+      createElement(FilterPanel, {
+        derived,
+        filteredAntenas: [antUnicoAndBackhaul],
+        collapsed: false,
+        mobileOpen: false,
+        onCollapseDesktop: () => {},
+        onCloseMobile: () => {},
+        searchQuery: '',
+        onSearchChange: () => {},
+        selectedBands: [],
+        onToggleBand: () => {},
+        onClearBands: () => {},
+        exclusiveBands: false,
+        onExclusiveBandsChange: () => {},
+        onlyUnicoDeclared: true,
+        onOnlyUnicoDeclaredChange: () => {},
+        unicoDeclaredCount: 1,
+        unicoStatus: 'ready',
+        unicoDeclaredIds: unicoIds,
+        onlyRedesMuyRuralesDeclared: false,
+        onOnlyRedesMuyRuralesDeclaredChange: () => {},
+        rmrDeclaredCount: 1,
+        rmrStatus: 'ready',
+        redesMuyRuralesDeclaredIds: rmrIds,
+        onlyUnicoBackhaulDeclared: true,
+        onOnlyUnicoBackhaulDeclaredChange: () => {},
+        backhaulDeclaredCount: 1,
+        backhaulStatus: 'ready',
+        backhaulDeclaredIds: backhaulIds,
+        activeOperators: [...OPERATOR_ORDER],
+        onToggleOperator: () => {},
+        onSelectAllOperators: () => {},
+        onClearAllOperators: () => {},
+        hasActiveFilters: true,
+        onResetFilters: () => {},
+        onFlyTo: () => {},
+      }),
+    );
+    expect(fallbackHtml).toMatch(
+      /id="filter-op-movistar"[\s\S]*?<span class="operator-pill-count">1<\/span>/,
+    );
+    expect(fallbackHtml).toMatch(
+      /id="filter-op-orange"[\s\S]*?<span class="operator-pill-count">0<\/span>/,
+    );
+
+    // 13. Cableado en MapaView.tsx sin unión OR heredada con Backhaul
+    const mapaViewSrc = await readUtf8(
+      new URL('../views/MapaView.tsx', import.meta.url),
+    );
+    expect(mapaViewSrc).toContain('filterAntenasBySubsidyPrograms({');
+    expect(mapaViewSrc).toContain('resolveSubsidyFiltersToRelax({');
+    expect(mapaViewSrc).toContain('onlyUnicoBackhaulDeclared: cemeteryMode');
+    expect(mapaViewSrc).toContain('backhaulDeclaredIds: cemeteryMode');
+    expect(mapaViewSrc).not.toContain('effectiveFacetUnicoOrBackhaulIds');
   });
 });
